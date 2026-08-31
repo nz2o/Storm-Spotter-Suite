@@ -1,37 +1,327 @@
 # Requirements Document
 
-What we are building toward.
+This is an attempt at an all-in-one application for amateur radio and storm spotter groups, integrated.
 
 ## Overview
 
-_Short description of the problem this project solves and who it's for._
+_Integrated storm spotter suite._
 
 ## Goals
 
-- _Goal 1_
-- _Goal 2_
+- _Relay storm alerts and storm reports from NWS data to a Slack channel via an app/bot. Maybe support other chats like Discord, etc later on, but not now._
+- _Provide an easy way for storm spotters, net control to make storm reports, documenting it to a database and rebroadcasting them_
+- _Provide a filterable map dashboard for net control operators to see a radar, with storm alerts overlayed, APRS and/or spotter network locations of spotters, home locations registered in the FCC ULS for amateur radio operators, repeater locations, put storm reports from spotters on that map too._
+- _Provide a dashboard view for net control operators to include storm reports received, mark where assets/key points (FEMA ICS locations) are, track who is checked in and out of the net, make notes with timestamps during the net, and assists with creating after-action reporting as time passes._
 
 ## Non-Goals
 
-- _Things explicitly out of scope_
+- Winlink integration — out of scope for now.
+- _Other things explicitly out of scope? Who knows_
+
+## Technology Stack
+
+- **Language/runtime:** Python
+- **Database:** PostgreSQL with the PostGIS extension (spatial queries for map data, ULS locations, repeater/report positions, etc.)
+- **Migrations:** Alembic
+- **Packaging/deployment:** Docker / Docker Compose, built and deployed via GitLab CI/CD
+- **Target platforms:** anywhere Docker runs — Linux, Windows, macOS
+- **Service topology:** the admin control panel (FR-111) is a separate service/port from the public-facing map app, not a route namespace within it — two services in the Docker stack, not one
+- **Secrets:** no secrets (Slack tokens, OAuth client secrets, DB credentials, geocoding/API keys, etc.) are ever committed to the git repo. Docker config is supplied via `.env` files, git-ignored by default, with a checked-in `.env.example` documenting the expected variables without real values.
 
 ## Functional Requirements
 
+Grouped into modules for readability. FR IDs are assigned in the order requirements were captured, not per-module — so numbering isn't contiguous within a module, and every ID stays stable so cross-references elsewhere in this document (Constraints, Open Questions, User Profile Data) keep working. A given requirement lives in exactly one module even when it touches another (e.g. a repeater's map pin is owned by Net Control, not Mapping — the Mapping module cross-references it instead of duplicating it).
+
+### 1. Alerting
+
+The primary reason this project exists: pull alerts/LSRs from `api.weather.gov` and relay them to Slack, governed by an instance-level, admin-only control panel.
+
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-1 | | Must / Should / Could |
+| FR-1 | Relay NWS storm alerts and storm reports to a Slack channel via bot | Must |
+| FR-2 | Support additional chat platforms (e.g. Discord) for alert relay | Could (later) |
+| FR-4 | Submitted storm reports are rebroadcast (e.g. to Slack). The rebroadcast includes who submitted it, the date/time of the event, a "user submitted" tag distinguishing it from an official NWS/LSR product, and a map image of the reported location (from the cross-street/location description, per FR-115) | Must |
+| FR-32 | Admin control panel to configure the Slack integration (no manual file/config editing required) | Must |
+| FR-33 | Control panel generates a Slack app manifest, so the user can create the Slack app from it directly rather than configuring one by hand | Must |
+| FR-34 | Control panel accepts and stores the Slack app credentials (tokens/secrets) needed once the app is created | Must |
+| FR-35 | Control panel lets the user filter what gets pushed to Slack on two axes: which product/document types (alerts, LSRs, MCDs, etc.) and, within alerts, which specific alert/event types (e.g. Tornado Warning, Severe Thunderstorm Warning, Flash Flood Warning) — `api.weather.gov` returns everything by default, and both axes must be filterable | Must |
+| FR-36 | Control panel lets the user select which NWS office(s)/CWA(s) to push alerts for and to poll `api.weather.gov` against — more than one CWA can be selected, but exactly one must be designated the primary CWA. Scoping to selected CWAs, rather than pulling everything, is what keeps the app from hammering the API. | Must |
+| FR-37 | Relay Local Storm Reports (LSRs) to Slack, sourced from `api.weather.gov`'s text products endpoint (product type `LSR`, per office) | Must |
+| FR-38 | Store alert history in Postgres/PostGIS, including the alert's geometry/polygon, so each version of an alert can be compared to the last | Must |
+| FR-39 | Do not repost an alert to Slack unless it is new, updated, cancelled, or expired — no duplicate posts for unchanged alerts | Must |
+| FR-40 | When a previously-posted alert is updated, conspicuously mark the Slack post as **UPDATED** | Must |
+| FR-41 | When a previously-posted alert is cancelled, conspicuously mark the Slack post as **CANCELLED** | Must |
+| FR-42 | When a previously-posted alert expires, conspicuously mark the Slack post as **EXPIRED** | Must |
+| FR-43 | Slack alert post includes a rendered map image showing the alert's polygon/warning shape | Must |
+| FR-44 | Slack alert post title includes a short description of the alert and its location | Must |
+| FR-45 | Slack alert post includes a link to a UI for submitting a storm report tied to that specific alert | Must |
+| FR-110 | Admin control panel lets an admin manually pick an alert — from the live `api.weather.gov` feed or from stored alert history (FR-38) in the database — and manually trigger its (re)transmission to Slack, outside the normal automatic relay pipeline | Must |
+| FR-112 | Slack alert posts include unicode emoji indicating the weather phenomenon and severity/urgency level (e.g. 🌪️🔭 Tornado Watch, 🌪️⚠️ Tornado Warning, 🌪️🚨 Tornado Emergency), for at-a-glance visibility alongside the title (FR-44). The phenomenon × severity → emoji mapping is admin-editable through the control panel (FR-32), not hardcoded, and ships pre-seeded with a best-effort default set covering the common alert types. | Must |
+| FR-113 | Slack alert post includes links to: the NWS full-text product for the alert, the equivalent Iowa Environmental Mesonet (IEM) VTEC event page, and IEM's storm-based warning verification tool ("IEM Cow"), where applicable to that alert type | Must |
+| FR-114 | Support iNWWS (NWS's XMPP-based real-time alert feed) as a lower-latency alternative to polling `api.weather.gov`, with the `api.weather.gov` pipeline remaining as the fallback for instances that don't have iNWWS access. Not started first because iNWWS access must be individually requested from NWS and isn't guaranteed. | Should (later) |
+
+### 2. User Profile & Accounts
+
+Identity, authentication, roles, preferences, and the signup/compliance gates every account passes through.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-19 | Individual user logins (no shared/anonymous accounts) | Must |
+| FR-20 | Authentication via Google OAuth | Must |
+| FR-21 | Authentication via local database accounts | Must |
+| FR-22 | Authentication is pluggable to support additional OAuth providers later | Should |
+| FR-23 | Role-based access: administrator, moderator, standard user, and NWS employee/official government user (FR-80) | Must |
+| FR-51 | Maintain a user database capturing, at minimum: full name, amateur radio callsign, GMRS callsign, storm spotter training date (first and most recent), phone number(s), email(s), and linked Slack user identity | Must |
+| FR-63 | Maintain a login event table recording both login and logout events per user (timestamp, event type, auth method used) — not just a "last login" field on the user record | Must |
+| FR-64 | Track user "last seen" / presence, based on an activity timeout, for use in net rosters and admin views | Must |
+| FR-80 | Add a fourth role, "government user" (e.g. NWS/NOAA employee), distinct from administrator/moderator/standard user. Granted automatically to accounts with a verified `.gov` email address; anyone without a `.gov` email must be granted the role manually by an administrator. | Must |
+| FR-81 | NWS employee role has read access to verified/dispositioned storm reports and exports (FR-75) across all districts/CWAs — not scoped to a single org or net, unlike a standard user | Must |
+| FR-82 | NWS employee role has no moderation or admin permissions, and cannot post/relay anything on the app's behalf (e.g. to Slack) — read/export access only | Must |
+| FR-83 | Dark mode is the default UI theme; light mode is available as a user-selectable alternative | Must |
+| FR-84 | User's theme preference (and other UI preferences) persist server-side, tied to their account — not just local browser storage | Must |
+| FR-85 | With the user's explicit consent, use browser geolocation to place them on the map | Must |
+| FR-86 | If geolocation isn't available or consent is declined, fall back to a pin at the centroid of the user's registered zip code | Must |
+| FR-94 | Users can upload a small photo as their profile avatar | Must |
+| FR-95 | Uploaded avatar photos are resized down, preserving aspect ratio; if the source image isn't already in the target aspect ratio, crop it to fit rather than distort it | Must |
+| FR-96 | Users can enable a public profile and choose, per field, which profile elements are visible publicly vs. kept private | Must |
+| FR-97 | Certain profile fields (at minimum phone number) are always visible to the government-user role (FR-80), regardless of the user's public/private profile settings | Must |
+| FR-101 | Registration requires self-attesting to being 13 years of age or older (the COPPA threshold) — no parental-consent/COPPA-compliance flow is built; the service is closed to users who self-attest as under 13 instead | Must |
+| FR-102 | An account discovered or reported to belong to someone under 13 is subject to removal | Must |
+| FR-103 | New users are presented with the current Privacy Policy, Disclaimer, Trademarks policy, and Code of Conduct, and must affirmatively agree before they can use the app | Must |
+| FR-104 | Each user's policy agreement is logged in its own record (which document(s), and the exact date/time agreed) tied to their account — not a single overwritable field on the profile | Must |
+| FR-109 | Administrators can suspend or revoke any user's access at any time, at their sole discretion, without being limited to a fixed list of causes (per docs/code-of-conduct.md, "Access is a privilege, not a right") | Must |
+| FR-119 | Users cannot delete their own account. They can deactivate it instead (the existing Active/inactive status field in User Profile Data becomes the mechanism) | Must |
+| FR-120 | On account deactivation, sensitive/private profile data (at minimum phone number(s), email(s), and emergency contact info) is purged. Public-facing attribution data that appears on the user's historical storm reports and net records — at minimum full name and amateur radio callsign — is retained, so past reports and net logs keep their attribution. | Must |
+
+### 3. Storm Spotter Reports
+
+Report submission, its lifecycle (edit window, disposition, quality/conduct flags), and the criteria spotters see while reporting.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-3 | Storm spotters / net control can submit storm reports, saved to the database | Must |
+| FR-46 | Storm reports submitted by a registered, logged-in user are published directly (no moderation delay) | Must |
+| FR-47 | Storm reports submitted by a non-registered/unauthenticated user are accepted but held in a moderation queue until a moderator approves them, before they appear anywhere | Must |
+| FR-49 | Spotter report interface displays the applicable spotter reporting criteria to the user while they compose a report | Must |
+| FR-50 | Spotter reporting criteria are configurable per NWS office/CWA, not a single hardcoded national threshold set (e.g. NWS Birmingham wants *all* hail reported, not just severe/≥1") | Must |
+| FR-56 | Storm report form supports photo evidence via: direct image upload, one or more image URLs (max 5), or one of three status checkboxes — "Sent via Slack", "Available on request — contact me", or "No photos" | Must |
+| FR-66 | Spotters can edit their own submitted storm report until its associated net event concludes. Once the net event ends, all storm reports logged during that net event become read-only. | Must |
+| FR-67 | Net control can disposition a storm report as "relayed to NWS" or "not relayed"; marking it "not relayed" requires selecting a reason code | Must |
+| FR-68 | Moderators/net control can flag a storm report as problematic, selecting one of: "False report", "Incomplete/unusable", or "Low quality" | Must |
+| FR-105 | Storm report photos are visible only to logged-in users, or to an unauthenticated visitor holding that specific report's share link (FR-117) — not exposed to anonymous/public visitors otherwise. No blur/content-warning mechanism; access control is the gate, not obscuring. | Must |
+| FR-106 | Any user (not just moderators) can report a storm report/photo as violating the Code of Conduct (docs/code-of-conduct.md) | Must |
+| FR-107 | Moderators can flag/hide content that violates the Code of Conduct, but cannot delete it outright — only an administrator can delete content (see FR-118). Repeat or severe violations are grounds for account suspension or removal (an administrator action, per FR-109). | Must |
+| FR-108 | Submitting a photo with a storm report grants the deployment operator a non-exclusive license to use, reproduce, and distribute it — including media release and release to government partners — with credit to the submitter. Covered by the standing Disclaimer agreement (FR-103/104), not a separate per-upload consent step. | Must |
+| FR-115 | Report submission screen geocodes the cross-street/location description the user typed and shows a pin on a map for where it thinks that location is. The user can click elsewhere on the map to override it — that click's lat/lon becomes the report's actual location instead of the geocoded guess. | Must |
+| FR-116 | The storm report submission screen (and the report UI generally) is usable on a mobile device, not just a desktop browser | Must |
+| FR-117 | Provide a share link/icon on a storm report so it can be shared with an unauthenticated viewer, without requiring them to log in. The link grants access to that specific report only (including its photos, per FR-105) — not general access to other reports. | Must |
+| FR-118 | A report's own submitter has no ability to delete it, at any time — not before, and not after, the net event concludes (FR-66). Only an administrator can delete a storm report outright; moderators can flag (FR-68) or hide (FR-107) but not delete. | Must |
+
+### 4. Net Control
+
+Net events, their logs, rosters, repeaters, and the district/coordinator structure a net operates within.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-11 | Repeater locations, sourced from a maintained repeater table in the database (the same repeater records referenced by net events, FR-52) — rendered on the map, see Mapping module | Should |
+| FR-13 | Event chronology view: chronological list of net/storm events | Must |
+| FR-14 | Net control dashboard: incoming storm reports feed | Must |
+| FR-15 | Net control dashboard: check-in / check-out roster for the net | Must |
+| FR-16 | Net control dashboard: timestamped operator notes during the net | Must |
+| FR-17 | Net control dashboard: mark assets / key points (e.g. FEMA ICS locations) | Should |
+| FR-18 | Net control dashboard: assist with after-action report generation | Should |
+| FR-52 | Track amateur radio weather net events as records: sponsoring organization, time period (start/end), and associated repeater(s) — a net may use one repeater or roam across several (e.g. a Central Net) | Must |
+| FR-53 | Each net event has its own chronological log of entries — storm reports, operator notes, traffic passed, check-ins/check-outs, etc. — each timestamped and tied back to that net event | Must |
+| FR-62 | Repeater table tracks last-used timestamp (derived from net event association, FR-52), shown on the map/repeater view | Could |
+| FR-76 | Maintain a generic coordination-districts table (not named/modeled after one specific org like ARES) covering a geography of counties, each district belonging to a sponsoring organization | Must |
+| FR-77 | Multiple organizations can each define their own district structure over the same geography — e.g. two orgs can carve up the same counties differently | Must |
+| FR-78 | Each district can have one or more coordinators, and a coordinator can be either a linked user account or a standalone contact entry (name/phone/email) not tied to a user account | Must |
+
+### 5. Mapping / Live Map View
+
+The map itself — layers, overlays, base maps, playback, and the personalization (distance, custom pins) built on top of it.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-5 | Map dashboard: refresh interval is user-configurable, in seconds | Must |
+| FR-6 | Map dashboard: radar overlay | Must |
+| FR-7 | Map dashboard: active storm alerts overlay | Must |
+| FR-8 | Map dashboard: submitted storm reports plotted | Must |
+| FR-9 | Map dashboard: APRS and/or spotter network operator locations | Should |
+| FR-10 | Map dashboard: amateur radio operator home locations from FCC ULS | Should |
+| FR-12 | Map dashboard: filterable layers | Should |
+| FR-27 | Radar layer: user can opt in to display radar on the map | Must |
+| FR-28 | Radar layer: user selects a single radar site to view (one site at a time) | Must |
+| FR-29 | Radar layer: reflectivity (Level 3) product | Must |
+| FR-30 | Radar layer: velocity (Level 3) product | Must |
+| FR-31 | Radar layer: correlation coefficient (Level 3) product | Must |
+| FR-54 | Map dashboard: optional overlay showing NOAA Weather Radio (NWR) transmitter coverage by county | Must |
+| FR-55 | Map dashboard: overlay outlining CWA (County Warning Area) boundaries | Should |
+| FR-57 | Map/dashboard: SPC Convective Outlooks and Mesoscale Discussions. **Not** sourced from `api.weather.gov` — confirmed against the live API that SPC only issues "Alert Administrative Message" and "Watch Status Report" through that endpoint, not outlooks/discussions. Must be pulled from SPC's own feed (`spc.noaa.gov`) instead, a separate data source from the rest of this app's `api.weather.gov` pipeline. | Should |
+| FR-121 | Map/dashboard: Hazardous Weather Outlook (HWO), sourced from `api.weather.gov` products (product type `HWO`, per office — same mechanism as LSR, FR-37) | Should |
+| FR-122 | Map/dashboard: Area Hydrologic Discussion (AHD) — hydrology/flooding discussion — sourced from `api.weather.gov` products (product type `AHD`, per office — same mechanism as LSR, FR-37) | Should |
+| FR-58 | Map: live surface observations (temp/dewpoint/wind) from nearby ASOS/AWOS stations via `api.weather.gov` | Should |
+| FR-59 | Map: river/flood gauge stage data, sourced from NOAA's National Water Prediction Service API, to support flash-flood spotting criteria (FR-49/50) | Should |
+| FR-60 | Map: hyperlocal weather station overlay from CWOP (Citizen Weather Observer Program), a free public feed | Could |
+| FR-61 | Map: community lightning strike overlay from a free source (e.g. Blitzortung.org), clearly labeled as non-official/crowd-sourced data, not an NWS product | Could |
+| FR-79 | Generate GR2Analyst/GRLevel3-compatible placefiles (served via URL) for map data — e.g. storm reports, spotter/operator locations, repeaters, district boundaries — for direct use in that desktop radar software | Should |
+| FR-87 | User's location (FR-85/86) is used to show distance, in nautical miles, from the user to items on the map | Must |
+| FR-88 | Alert/warning/watch polygons use standard NWS color coding, as practicable | Should |
+| FR-89 | Radar layer supports standard NWS/NEXRAD color tables for reflectivity/velocity/correlation coefficient, where practicable — optional/toggleable | Should |
+| FR-90 | Users can create custom, private map overlays of named locations (e.g. addresses of loved ones), visible only to themselves and tied to their own profile | Must |
+| FR-91 | Both the overlay itself and each location within it are user-nameable | Must |
+| FR-93 | Map base layer selector: roads at minimum; satellite and topographic layers where practicable (e.g. via OpenStreetMap tile sources) | Must (roads) / Should (satellite, topo) |
+| FR-98 | Map provides an animated time slider to play back historical radar, alerts, and events over a selected time window | Must |
+| FR-99 | During playback, alert/warning polygons shown reflect what was actually active at the displayed time (using the alert history from FR-38–42) | Must |
+| FR-100 | During playback, point-in-time events (storm reports/LSRs recorded as a single instant rather than a start/end period) render as icons that stay visible for a minimum of 5 seconds of playback time, even though the underlying data has no duration | Must |
+
+### 6. Reporting (Analytics)
+
+Aggregate/operational reports built on top of the other modules' data — not to be confused with a "storm report."
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-69 | User activity report: per-user report counts, quality metrics (flag rate per FR-68, relay rate per FR-67), last login/last seen (FR-63/64), and cumulative logged-in time | Must |
+| FR-70 | Net report: aggregate stats across nets over a selectable period — net count, duration, check-in counts, repeaters used | Must |
+| FR-71 | Net event log report: formatted, exportable report of a single net event's full log (check-ins/outs, notes, traffic passed, storm reports) — the formal shape of the after-action assist in FR-18 | Must |
+| FR-72 | Spotter training compliance report: flags users whose spotter training is stale/overdue | Should |
+| FR-73 | Report-quality/moderation report: pending moderation queue count, average time-to-moderate, flagged-report breakdown by category (FR-68) | Should |
+| FR-74 | Alert relay operational report: counts of alerts posted/updated/cancelled/expired, and latency from NWS issuance to Slack post | Should |
+| FR-75 | Reports (FR-69–74) are exportable (CSV/GeoJSON as applicable), not just viewable on-screen | Should |
+
+### 7. Reference Data & Background Jobs
+
+The FCC ULS import pipeline that feeds operator locations (Mapping) and license info (User Profile) elsewhere in the app.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-24 | Automated weekly refresh of the FCC ULS amateur radio operator database | Must |
+| FR-25 | Geocode refreshed ULS operator addresses to lat/long locally, using a free geocoding source | Must |
+| FR-26 | Job monitoring for the ULS refresh/geocode job: run duration, success/failure status, and count of geocoding exceptions/issues | Must |
+
+### 8. Administration
+
+The admin-only surface that ties the other modules' admin functions together in one place.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-92 | Provide a unified admin dashboard consolidating admin-only functions: user/role management (incl. government-role approval, FR-80), the Slack control panel (FR-32–36, FR-110, FR-112), ULS job monitoring (FR-26), the moderation queue (FR-47), districts/coordinators (FR-76–78), repeater table management, disposition/flag reason-code configuration (FR-67/68), and API key/client credential management (FR-123/124) | Must |
+| FR-111 | The admin control panel runs as a separate web service/port from the public-facing map app — not just a gated set of routes within the same app — so it can be network-isolated and hardened independently | Must |
+| FR-123 | Support API key / client ID-based authentication for programmatic access to the app's internal API, for scripts/integrations/external tooling — a separate auth mechanism from user login (Google OAuth/DB auth, FR-20/21), which is for people, not machines | Should |
+| FR-124 | Admins can create, view, and revoke API keys/client credentials through the admin control panel (FR-92) | Should |
+
+### 9. Platform / Cross-Cutting
+
+Requirements that apply across every module rather than belonging to one.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-48 | App terminology follows FEMA ICS common terminology where applicable (net control, roles, incident-related language) | Must |
+| FR-65 | Key records (storm reports, net events, net log entries, user accounts, etc.) capture created-by/created-at and last-modified-by/modified-at | Must |
+
+## User Profile Data
+
+Fields explicitly requested, plus candidates worth considering — final field list to be confirmed by the project owner (DBA) before schema is cut.
+
+"Required" = mandatory on the user profile (form won't save without it). "Requested" = owner asked for it to be captured, but not necessarily mandatory. "Suggested" = candidate added for the owner to confirm or cut.
+
+"On Deactivation" (per FR-120) marks whether a field is purged or retained when a user deactivates their account (FR-119 — there is no self-service account deletion). Entries marked "needs confirmation" are this author's best-guess classification, not a decision the project owner has made — flag any that should move columns.
+
+| Field | Status | On Deactivation |
+|---|---|---|
+| Full name | **Required** | Retained — explicit; needed for attribution on past reports/net logs |
+| Phone number(s) — supports multiple, at least one required | **Required** | Purged |
+| Email(s) — supports multiple, at least one required | **Required** | Purged |
+| Emergency contact name and phone | **Required** | Purged |
+| Amateur radio callsign | Requested | Retained — explicit; needed for attribution on past reports/net logs |
+| GMRS callsign | Requested | Retained (needs confirmation) — inferred by analogy to ham callsign as a public FCC-adjacent identifier |
+| Storm spotter training date — first | Requested | Retained (needs confirmation) — low sensitivity |
+| Storm spotter training date — most recent | Requested | Retained (needs confirmation) — low sensitivity |
+| Slack user (linked identity) | Requested | Purged/unlinked (needs confirmation) — an active credential-like link, not needed once inactive |
+| Home CWA / county (which NWS office's criteria and net applies to them) | Suggested — ties to FR-50 | Needs confirmation — more personal than callsign/name, less sensitive than phone/email |
+| Affiliation(s) — e.g. ARES, RACES, SKYWARN, EMA, Public Safety, other agency/org, with an ID number where applicable. Informational metadata, not a permission role. | Suggested | Retained (needs confirmation) — reads more like a title than private data |
+| FCC ULS license class and expiration (cross-referenced from FR-24/25 ULS import) | Suggested | Retained — already public FCC record |
+| Active/inactive status | **Required** — this is the FR-119 deactivation mechanism itself | N/A — this field *is* the switch |
+| Role (administrator / moderator / standard user / government user, per FR-23/80) | Required by FR-23, listed here for completeness | Becomes inert (no access) while inactive, not purged |
+| Avatar photo (per FR-94/95) | Requested | Purged (needs confirmation) — leans toward purge as a personal photo |
+| Notes (free text, moderator-visible) | Suggested | Retained (needs confirmation) — operational/moderation record |
+| Last seen (activity timeout, per FR-64) | Required by FR-64 | Retained — just a timestamp |
+
+Login/logout history itself lives in its own event table (FR-63), not as columns on the user profile — "last login" is derivable from that table rather than stored redundantly on the user record. That event table's own retention on deactivation isn't decided — see Open Questions.
 
 ## Non-Functional Requirements
 
-- **Performance:**
+- **Performance:** Cache `api.weather.gov` responses and minimize external calls — the API is rate-limited. Prefer serving rendered/aggregated data from PostgreSQL over hitting upstream APIs directly wherever practical.
 - **Reliability:**
-- **Security:**
-- **Compatibility:**
+- **Security:** Every user has an individual login; no shared credentials. Multiple authentication methods are supported side by side (Google OAuth, database auth), with room to add more providers later. Access is role-based (administrator, moderator, standard user). The admin control panel is a network-isolated separate service (FR-111), not just an app-level permission check — it can be bound to an internal network, VPN, or reverse-proxy rule the public map app isn't subject to. No secrets are ever committed to the git repository — Docker/runtime configuration is supplied via git-ignored `.env` files (see `.gitignore` and Technology Stack), and the repo's `.gitignore` is kept current as new tooling/config is added, not written once and forgotten.
+- **Compatibility:** Runs anywhere Docker runs — Linux, Windows, macOS — via a Docker/Docker Compose stack.
+- **Scalability:** Must support up to ~300 concurrently active users within a single CWA (County Warning Area) without degraded performance.
+- **Data retention:** Historical data (alerts, reports, net logs, etc.) is retained for a tunable period, at least one year by default. Large tables are partitioned by month to keep retention manageable.
+- **Database engineering:** Schema is to be designed, indexed, partitioned, and maintained to DBA standards — not just "whatever the ORM generates." Partitioning, indexing, and query plans are expected to be reviewed and tuned, not left to defaults.
+- **Deployability:** Ships as a Docker stack, built and deployed through GitLab CI/CD.
+- **Observability:** Background jobs (starting with the weekly FCC ULS refresh/geocode job) must be monitorable — run duration, success/failure, and error/exception counts, at minimum.
+- **Cost:** Geocoding of ULS addresses must use a free service or dataset — no paid geocoding API.
+- **Privacy:** Data collection, sharing, and user rights follow [docs/privacy-policy.md](privacy-policy.md), modeled on the Consumer Privacy Bill of Rights principles. FR-96 (public/private profile fields) and FR-97 (phone number always shared with government users) are the two FRs that directly implement it; any new feature that collects or shares user data should be checked against it.
 
 ## Constraints & Assumptions
 
-- _Constraint or assumption_
+- Database schema, partitioning, and indexing decisions are to be reviewed by the project owner, who is a professional DBA — do not treat schema design as an implementation detail to be decided unilaterally.
+- Baseline spotter reporting criteria (FR-49) are sourced from the NWS spotter guide: https://www.weather.gov/spotterguide/reports — covering tornado/funnel cloud, hail size, wind, flash flooding, winter weather, and marine/visibility events. That page itself states criteria should follow the local NWS office's own instructions, confirming FR-50's need for per-office overrides (e.g. NWS Birmingham reporting all hail, not just severe).
+- Repeater table (FR-11/FR-52): needs to carry more than just a lat/long pin — at minimum call sign, frequency, offset, tone (PL/CTCSS or DCS), and sponsoring club/organization, since the same record is referenced both for map display and for net-event association. Exact field list still to be confirmed (DBA review, per the note above).
+- Net events (FR-52) relate to repeaters many-to-many — a single-repeater net links to one, a roaming net (e.g. Central Net) links to several over its duration. The net log (FR-53) generalizes FR-15/16 (check-in/out, timestamped notes) and FR-13 (event chronology) into one per-net-event timeline that a report, note, or traffic-passed entry all feed into.
+- FEMA ICS terminology (FR-48) should be applied consistently — e.g. net control / incident command language — across the UI and documentation, not just internally.
+- Storm report moderation (FR-46/FR-47): interpreted as — registered users' reports publish immediately; anyone else can still submit a report, but it sits in a moderation queue until a moderator approves it. Flag if the intent was actually "only registered users may submit at all."
+- `api.weather.gov` serves LSRs through its text-products endpoint (`/products/types/LSR/locations/{officeId}`), not the `/alerts` endpoint — confirmed against the live API. The Slack product filter (FR-35/FR-37) needs to handle both the alerts endpoint and the products/LSR endpoint as separate data sources feeding the same relay.
+- Geocoding runs locally and must be free — no paid geocoding API budget. Candidate free sources to evaluate: the US Census Bureau's geocoder (free, no key, no rate limit, good US address coverage) or a locally-hosted geocoder built on free reference data (e.g. TIGER/Line). Final choice is still open — see Open Questions.
+- Radar (Level 3 reflectivity/velocity/correlation coefficient) data source is assumed to come from a free public feed (e.g. NOAA/NWS or a public mirror) — specific source still to be selected.
+- SPC Mesoscale Discussion/Convective Outlook (FR-57): confirmed directly against the live API that these are **not** available through `api.weather.gov` — SPC's own product-types list (`/products/locations/SPC/types`) only contains "Alert Administrative Message" (ADM) and "Watch Status Report" (WWA), no outlooks or discussions. This makes sense architecturally: SPC is a national center (NCEP), not a local WFO, and its outlook/discussion products aren't distributed through the WFO-oriented text-products mechanism the rest of this app's alerting (FR-1, FR-37, FR-121, FR-122) relies on. FR-57 needs its own SPC-specific ingestion path, not a reuse of the `api.weather.gov` products pipeline — worth deciding whether that's SPC's website, an SPC-specific feed/API, or something else.
+- NWSChat is effectively retired — NWS partner/media coordination has largely moved to Slack, which reinforces why this project's Slack-first approach (FR-1, FR-32–37) already covers that use case. No separate NWSChat integration is planned.
+- Audit fields (FR-65) are a cross-cutting schema requirement, not a single feature — every table holding user-editable records needs created/modified tracking, which the DBA review (see above) should account for from the start rather than retrofit later.
+- Report edit lockout (FR-66): the trigger is the parent net event (FR-52/53) concluding — reports are read-only for everyone (including net control's own edits, if any) once their net event ends. Disposition (FR-67) is a separate, net-control-only action and can still be set after that read-only point.
+- Disposition reason codes (FR-67): no fixed list yet. Candidates to consider — duplicate report, unverifiable/insufficient detail, below local reporting threshold (ties to FR-50's per-office criteria), outside the office's CWA, spotter later retracted, other (free text). Final list needs the project owner's sign-off before it's built as an enum.
+- Placefiles (FR-79) are plain-text files in Gibson Ridge's format (title/refresh header, then per-object icon/color/popup-text entries); GR2Analyst/GRLevel3 polls a URL for them at a self-declared refresh interval. Generating them straight from Postgres queries fits the existing "prefer serving from Postgres over re-hitting upstream APIs" performance NFR — worth picking which layers (storm reports, operator locations, repeaters, districts) get a placefile endpoint first rather than building all of them at once.
+- Districts (FR-76–78) belong to an organization and cover a set of counties — a district-to-county relationship needs to be many-to-many, since a district spans multiple counties and, with multiple orgs each drawing their own boundaries, a given county can fall inside several different orgs' districts simultaneously. Coordinator (FR-78) needs a nullable link to a user account plus fallback name/phone/email columns for the standalone-contact case, rather than forcing every coordinator to be a registered user.
+- Government user role (FR-80): auto-granted on a verified `.gov` email domain (relies on the app's own auth flow actually verifying email ownership, per FR-19–22 — a domain check is only as good as the email verification behind it); everyone else requires manual admin approval. No PIV/CAC or login.gov-grade identity proofing is in scope. "Public Safety" and "EMA" are affiliations (metadata on the user profile), not separate RBAC roles — someone can be a standard user *and* affiliated with EMA, or a government user *and* affiliated with Public Safety; affiliation and role are independent axes.
+- Custom private location overlays (FR-90/91) hold sensitive personal data — home addresses of a user's family/loved ones. This data must never appear in any report, export (FR-75), or other user's view; it should be treated as more sensitive than an ordinary map pin (access-controlled to the owning user only, worth considering encryption at rest) given the personal-safety stakes if it leaked.
+- Geolocation (FR-85/86): unclear whether the resolved location should persist server-side like theme preference (FR-84), or be re-requested each session. Leaning toward persisting the zip-centroid fallback (it's already low-precision and profile-derived) while treating live browser geolocation as session-only, but that's a judgment call worth confirming.
+- NWS color coding (FR-88) and NWS/NEXRAD radar color tables (FR-89): no canonical reference has been picked yet — needs a specific source (e.g. NWS's published hazard color standard, or a maintained open-source palette) rather than eyeballing screenshots.
+- The 5-second minimum visibility for point-in-time events (FR-100) is a playback/rendering rule only — it does not change what's stored (a single timestamp stays a single timestamp in Postgres); it's purely about how long the animation keeps the icon on screen so it isn't a one-frame flash. Actual on-screen duration also depends on playback speed, which isn't specified yet — worth deciding whether "5 seconds" is wall-clock (regardless of speed) or a fixed frame count.
+- Age gate (FR-101/102): self-attestation only — there's no age-verification service in scope, just a checkbox/field at registration. This is the standard approach most US services use to sidestep COPPA rather than build compliance machinery for a population they've chosen not to serve; it's not foolproof against a minor lying about their age, only a good-faith gate plus a removal policy for accounts later found to violate it.
+- Policy agreement (FR-103/104) is modeled the same way as login events (FR-63) — its own append-only record per acceptance, not a mutable field — so history is preserved if policies change and a user re-agrees later.
+- Photo/media release (FR-108): assumed covered by the standing Disclaimer agreement (FR-103/104) rather than a separate explicit checkbox at each photo upload — flag if a distinct, per-upload consent is wanted instead, since media/press release is a more consequential grant than most of what the Disclaimer otherwise covers.
+- Photo visibility (FR-105): the mechanism is authentication, not content moderation — logged-in users see storm report photos, anonymous/public visitors don't. This doesn't replace the Code of Conduct's photo rules (docs/code-of-conduct.md — no injured/deceased/victim/gore/violence content, damage-only photos are fine); it's an access gate, and prohibited content is still reported (FR-106) and removed (FR-107) regardless of who can view it.
+- Map base layers (FR-93): roads via OpenStreetMap tiles is the easy/free baseline (already used for other map data — see docs/trademarks.md's OSM/ODbL attribution note, which applies here too). Satellite and topo layers typically come from other providers (e.g. Esri World Imagery, USGS topo) with their own usage terms/attribution requirements — treated as "Should," not "Must," until a specific free-to-use source is picked for each.
+- Avatar crop strategy (FR-95): assumed to be a center crop when the source image isn't in the target aspect ratio, since that's the common default — flag if a different crop anchor (e.g. face-detection-based) is wanted.
+- Always-shared profile fields (FR-97): phone number is confirmed. Unclear whether other fields (e.g. full name, callsign, email) should also always be visible to the government-user role, or if phone number is the only carve-out — needs confirmation.
+- Database engine (evaluated per the project owner's request): PostgreSQL + PostGIS remains the right choice over MongoDB or other options, holistically — on the technical merits, not on staffing (the project owner is a SQL Server DBA by trade who's also certified in MongoDB and has used Postgres, so this isn't a skills-limitation call either way). The deciding factors are the app's own shape: the core workload is polygon-heavy geospatial querying (alert/CWA/district/NWR boundaries) where PostGIS is the most mature option available, the data model is relational with real many-to-many relationships and RBAC/audit needs that benefit from enforced foreign keys and constraints, monthly partitioning (already an NFR) is a native Postgres feature rather than what Mongo's sharding is built for, and Alembic (already chosen) is built for a relational schema. Where a document store's flexible-schema pitch would normally apply, Postgres's `JSONB` columns cover that without giving up relational integrity elsewhere. No architecture change from what's already in the Technology Stack section.
+- Alert relay latency: "as fast as possible" isn't quantified yet — no target number (e.g. under N seconds from NWS issuance to Slack post) has been set. FR-74's operational report already measures this latency, so a target could be set once real numbers exist, or set now as a goal — not yet decided which.
+- Report rebroadcast (FR-4): "user submitted" tag and the map-image are new since FR-43 already does something similar for official alerts (a rendered polygon map) — FR-4's map image is simpler (a point/pin from FR-115's geocoded or click-overridden location), not a polygon.
+- Report location capture (FR-115): the geocoded pin needs the same free/local geocoding approach as FR-25 (ULS addresses) — worth reusing the same geocoding service/pipeline rather than standing up a second one, though cross-street geocoding (as opposed to structured mailing addresses) may need a different free source or fallback than what works for ULS addresses.
+- Share links (FR-117) grant access to that one specific report, photos included — resolving the earlier open question about whether FR-105's login-wall applies to share-link viewers. A share link is scoped per-report (presumably an unguessable token/URL, not just the report's numeric ID), which needs to hold up as the actual access-control mechanism, not just an obscurity convenience.
+- Storm spotter report history: already covered by FR-3 (reports saved to the database) plus the Data Retention NFR (≥1 year, tunable, monthly-partitioned) — no separate FR needed for "store report history," it's the same data.
+- IEM links (FR-113): confirmed against the live site that Iowa Environmental Mesonet hosts a VTEC event browser at `mesonet.agron.iastate.edu/vtec/` and a storm-based warning verification tool called "IEM Cow" at `mesonet.agron.iastate.edu/cow/` — both keyed by an alert's VTEC identifier (WFO, phenomena, significance, event number, year), which is present in `api.weather.gov`'s alert data. The exact query-parameter format for deep-linking a specific event wasn't confirmed and needs checking at implementation time, same caveat as the SPC product codes above. SBW verification only applies to storm-based (polygon) warning types — not every alert has one, so that link should only appear when applicable, not for every alert type.
+- Emoji mapping (FR-112) needs an actual phenomenon × severity lookup table (e.g. event type "Tornado" + level "Watch"/"Warning"/"Emergency" → an emoji pair), not a one-off if/else — NWS has dozens of alert event types (severe thunderstorm, flash flood, winter storm, high wind, etc.) plus their own severity ladders that don't all map cleanly to watch/warning/emergency. It's admin-editable through the control panel (FR-32) rather than hardcoded, ships pre-seeded with a best-effort default covering the common types, and needs a sensible generic fallback (e.g. a plain ⚠️) for whatever the seed data doesn't cover.
+- Admin panel as a separate service (FR-111): both services still share the same Postgres database and user/role table (FR-23) — "separate" means network topology and deployment surface, not a second copy of the data. Docker Compose needs two service definitions instead of one, and the admin service is the one a deployment operator would reasonably bind to localhost/an internal network/VPN rather than exposing publicly — that's a deployment choice the software should allow, not force.
+- CWA scoping (FR-36) is also the answer to the earlier "Performance" NFR concern about `api.weather.gov` rate limits — the app only polls the CWAs an instance is actually configured for, not every office nationwide. The primary CWA is understood to be the default/anchor context for the rest of the app (e.g. default map center, default spotter-criteria office per FR-50) — but exactly which app behaviors key off "primary" versus "any selected" CWA isn't enumerated yet; see Open Questions.
+- API key auth (FR-123/124) is a machine-to-machine credential, orthogonal to the user RBAC roles (FR-23/80) — it authenticates a script/integration, not a person, so "which role does an API key have" isn't quite the right question; it more likely needs its own scope/permission model (e.g. read-only vs. read-write, which endpoints), not yet designed. Also unclear whether this secures the public map app's API, the separate admin service's API (FR-111), or both — likely both, but scope isn't decided.
+- A repo-root `.gitignore` now exists, covering secrets/`.env` files, Python artifacts, Docker overrides, local database files, editor/OS noise, and logs. A checked-in `.env.example` (documenting expected variable names with no real values) should be added once actual implementation starts and there are real config variables (Slack tokens, DB connection string, geocoding key if any, etc.) to document — premature to write now with no code behind it.
+- Deletion policy resolved: neither storm reports nor user accounts are ever user-deletable. A submitter can't delete their own report (FR-118, admin-only); a user can't delete their own account (FR-119, deactivation only, with the selective purge in FR-120). This replaces the earlier open question about deletion scope — what's still open is *export* (a data-portability request), which wasn't addressed and remains a separate, unresolved question.
+- Policy re-agreement resolved: only new users are gated by FR-103/104's agreement requirement. An existing user does **not** need to re-agree when the Privacy Policy, Disclaimer, Trademarks policy, or Code of Conduct materially changes. These documents may change with or without notice — see each document's own "Changes" language, which now states this explicitly (docs/privacy-policy.md).
 
 ## Open Questions
 
+- Whether/how net control stations need to be designated or access-controlled distinctly from moderators — not yet decided.
+- Which additional OAuth providers (beyond Google) to support, and when.
+- Which free geocoding source/method to use for ULS addresses (Census Bureau geocoder vs. a locally-hosted option).
+- Which source/feed to pull Level 3 radar products (reflectivity, velocity, correlation coefficient) from.
+- Which source/dataset to use for NWR transmitter coverage-by-county (FR-54) — NWS publishes an NWR transmitter site list and a public coverage viewer, but the exact data source/format to ingest still needs to be picked.
+- What a problem flag (FR-68) actually does beyond labeling — does a flagged report stay visible on the map/dashboard with a badge, get hidden from public/spotter-facing views, or something else? Also unclear whether flagging is exclusive (one category at a time) or a report can carry more than one flag.
+- Data *export* mechanism for user data rights (docs/privacy-policy.md, "Individual Control") — deletion is resolved (see Constraints — neither reports nor accounts are user-deletable), but whether users can export/download their own data is still unaddressed.
+- Who/what serves as the privacy-request contact point for a given deployment (docs/privacy-policy.md, "Accountability") — currently a placeholder in that document.
+- Several User Profile Data fields' deactivation handling (FR-120) are marked "needs confirmation" rather than decided — see the "On Deactivation" column in the User Profile Data table (GMRS callsign, training dates, Slack identity, home CWA/county, affiliations, avatar photo, moderator notes).
+- Which SPC data source/format to ingest for Convective Outlooks and Mesoscale Discussions (FR-57), now that `api.weather.gov` is confirmed not to carry them — candidates include SPC's own text products, GIS layers (shapefile/KML for outlook categorical areas), or an RSS/other feed from `spc.noaa.gov`; not yet picked.
+- Whether the login/logout event table (FR-63) is purged or retained when an account deactivates (FR-119/120) — not yet decided; security audit trails often warrant retention regardless of account status, but that's not been confirmed for this project.
+- Whether the separate admin service (FR-111) shares a single sign-on session with the main map app, or requires its own independent login — not yet decided, and it affects how isolated the admin surface really is in practice.
+- Whether to set a concrete latency target for alert relay (FR-1/FR-4) now, or wait until FR-74's operational report has real numbers to set a target against.
+- Exactly which app behaviors are driven by the *primary* CWA (FR-36) versus apply to *any* of an instance's selected CWAs — e.g. does the map default-center on the primary CWA, does FR-50's spotter criteria default to the primary office, do districts (FR-76) need their own CWA scoping independent of this — not yet spelled out.
 - _Unresolved decision_

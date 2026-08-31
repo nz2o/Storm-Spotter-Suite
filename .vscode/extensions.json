@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "GitLab.gitlab-workflow",
+    "ms-python.python",
+    "ms-azuretools.vscode-docker",
+    "ms-vscode-remote.remote-containers"
+  ]
+}

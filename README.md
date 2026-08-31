@@ -2,9 +2,9 @@
 
 _This application provides assistance and tooling to teams of storm spotters.._
 
-> ⚠️ **Not a life-safety tool.** This app does not replace official NOAA/NWS warnings, EAS/WEA alerts, or your local emergency management guidance. Operator safety is the operator's responsibility. You are responsible for your own safety. 
+> ⚠️ **Not a life-safety tool.** This app does not replace official NOAA/NWS warnings, EAS/WEA alerts, or your local emergency management guidance. Operator safety is the operator's responsibility. You are responsible for your own safety. Use your brain. This machine has none.
 
-> ⚠️ **The developer is not responsible for damage or injury for your use of this tool.** By using this code, you agree that you will not sue me if you get kilt 👗, disassembled 🦾, diskaboomerated ⚡, knocked on your coconut 🧊, go to the land of Oz 🌪️, break a nail 💅, get your feelings hurt or become prone to fits of rage 😡, or experience any other injury, boo-boo, damage or mental illness, resulting from the use of this code. See the [disclaimer](docs/disclaimer.md).
+> ⚠️ **The developer is not responsible for damage or injury for your use of this tool.** By using this code, you agree that you will not sue me if you get kilt 👗, disassembled 🦾, diskaboomerated ⚡, knocked on your coconut 🧊, go to the land of Oz 🌪️, break a nail 💅, get your feelings hurt or become prone to fits of rage 😡, or experience any other injury 🤕, boo-boo 🩹, damage 🩼 or mental illness 🤪, resulting from the use of this code. See the [disclaimer](docs/disclaimer.md).
 
 ## Why This Exists
 
@@ -20,6 +20,8 @@ It's also why this project stays deliberately independent of any one organizatio
 - [Installation](docs/installation.md) — setup procedures, CI/CD
 - [Trademarks](docs/trademarks.md) — naming/logo policy, SKYWARN®/NWS non-affiliation
 - [Disclaimer](docs/disclaimer.md) — warranty, safety, and support terms
+- [Privacy Policy](docs/privacy-policy.md) — what data is collected, who it's shared with, and user data rights
+- [Code of Conduct](docs/code-of-conduct.md) — content and behavior rules
 - This README — how to use the app
 
 ## Features

@@ -8,6 +8,8 @@ Index of project documentation for Storm Spotter Suite.
 | [Installation](installation.md) | How to set up the project locally and (optionally) via CI/CD |
 | [Trademarks](trademarks.md) | Project naming/logo policy, SKYWARN®/NWS non-affiliation notice, third-party marks |
 | [Disclaimer](disclaimer.md) | No-warranty, no-life-safety-use, and no-support terms |
+| [Privacy Policy](privacy-policy.md) | What data is collected, who it's shared with, and user data rights |
+| [Code of Conduct](code-of-conduct.md) | Content and behavior rules — photo restrictions, legal content, enforcement |
 | [Root README](../README.md) | What the app is and how to use it |
 | [License](../LICENSE) | Apache License 2.0 (full text) |
 
@@ -19,5 +21,7 @@ docs/
 ├── requirements.md     # requirements document
 ├── installation.md     # installation & setup procedures
 ├── trademarks.md        # trademark policy & SKYWARN/NWS non-affiliation
-└── disclaimer.md        # warranty, safety, and support disclaimers
+├── disclaimer.md        # warranty, safety, and support disclaimers
+├── privacy-policy.md    # data collection, sharing, and user rights
+└── code-of-conduct.md   # content and behavior rules
 ```
