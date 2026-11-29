@@ -129,8 +129,9 @@ class SlackPost(models.Model):
     alert = models.ForeignKey(
         "alerts.Alert", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
-    # (id, sent_at) of the alerts_alert_version row relayed; no FK (partitioned target).
-    alert_version_id = models.BigIntegerField(null=True, blank=True)
+    alert_version = models.ForeignKey(
+        "alerts.AlertVersion", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     storm_report = models.ForeignKey(
         "alerts.LocalStormReport", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )

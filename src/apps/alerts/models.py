@@ -6,7 +6,7 @@ calculations cast to geography where accuracy matters (e.g. FR-87 nautical miles
 
 from django.contrib.gis.db import models as gis
 from django.contrib.postgres.fields import ArrayField
-from django.contrib.postgres.indexes import GistIndex
+from django.contrib.postgres.indexes import GinIndex, GistIndex
 from django.db import models
 from django.db.models import Q
 
@@ -67,8 +67,8 @@ class Alert(models.Model):
 
     event_key: "O.NEW"-independent VTEC key "KBMX.TO.W.0042.2026" when the alert has VTEC,
     otherwise the CAP identifier of the first message. Current state (status, geometry,
-    times) is denormalized here from the latest version so map/relay queries never scan
-    the partitioned version table.
+    times) is denormalized here from the latest version so map/relay queries never touch
+    the version history.
     """
 
     class Status(models.TextChoices):
@@ -92,9 +92,13 @@ class Alert(models.Model):
     last_sent_at = models.DateTimeField()
     expires_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
-    # Latest version: (id, sent_at) of alerts_alert_version. No FK constraint, because that
-    # table is partitioned and its key is (id, sent_at); see the schema review doc.
-    latest_version_id = models.BigIntegerField(null=True, blank=True)
+    latest_version = models.ForeignKey(
+        "AlertVersion",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
 
     class Meta:
         db_table = "alerts_alert"
@@ -116,10 +120,10 @@ class Alert(models.Model):
 
 
 class AlertVersion(models.Model):
-    """Every CAP message received for an alert (FR-38/39). Partitioned monthly on sent_at.
+    """Every CAP message received for an alert (FR-38/39).
 
-    The real table is created by hand-written DDL in the migration (PARTITION BY RANGE,
-    PRIMARY KEY (id, sent_at)); Django treats `id` as the primary key for lookups.
+    Not partitioned (DBA decision): volume is small, and real foreign keys to it
+    (alerts_alert.latest_version, slack_post.alert_version) matter more.
     """
 
     class MessageType(models.TextChoices):
@@ -127,10 +131,13 @@ class AlertVersion(models.Model):
         UPDATE = "Update"
         CANCEL = "Cancel"
 
-    id = models.BigAutoField(primary_key=True)
+    alert = models.ForeignKey(
+        Alert, on_delete=models.PROTECT, related_name="versions", db_index=False
+    )
     sent_at = models.DateTimeField()
-    alert = models.ForeignKey(Alert, on_delete=models.PROTECT, related_name="versions")
-    cap_id = models.CharField(max_length=200, help_text="api.weather.gov alert id (URN)")
+    cap_id = models.CharField(
+        max_length=200, unique=True, help_text="api.weather.gov alert id (URN)"
+    )
     message_type = models.CharField(max_length=6, choices=MessageType.choices)
     effective_at = models.DateTimeField(null=True, blank=True)
     onset_at = models.DateTimeField(null=True, blank=True)
@@ -159,8 +166,17 @@ class AlertVersion(models.Model):
 
     class Meta:
         db_table = "alerts_alert_version"
-        # Partitioned: DDL is hand-written in this app's migrations, not generated.
-        managed = False
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(message_type__in=["Alert", "Update", "Cancel"]),
+                name="alerts_alert_version_message_type",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["alert", "-sent_at"], name="alerts_alert_version_alert_idx"),
+            GistIndex(fields=["geom"], name="alerts_alert_version_geom_gist"),
+            GinIndex(fields=["affected_zones"], name="alerts_alert_version_zones_gin"),
+        ]
 
 
 class TextProduct(models.Model):
@@ -186,12 +202,23 @@ class TextProduct(models.Model):
 class LocalStormReport(models.Model):
     """One report parsed out of an LSR text product (FR-37).
 
-    The same report can reappear in later (summary/corrected) LSR products, so rows are
-    deduplicated on dedupe_key (hash of office, event time, type, location), not on product.
+    The same report reappears in later summary and corrected LSR products. report_key
+    identifies it across products: a hash of office, event time and location text (not
+    magnitude, type or remarks, which corrections commonly change). A repeat with no
+    changes is ignored; a correction updates the row in place, bumps `revision`, sets
+    `corrected_at`, and points `text_product` at the correcting product.
+    Limitation: a correction that changes the event time or location text can't be
+    matched, so it arrives as a new report.
     """
 
     text_product = models.ForeignKey(
-        TextProduct, on_delete=models.PROTECT, related_name="storm_reports"
+        TextProduct,
+        on_delete=models.PROTECT,
+        related_name="storm_reports",
+        help_text="Latest product that supplied this report's current values",
+    )
+    first_text_product = models.ForeignKey(
+        TextProduct, on_delete=models.PROTECT, related_name="+", help_text="First seen in"
     )
     office = models.ForeignKey(Office, on_delete=models.PROTECT, related_name="+", db_index=False)
     event_at = models.DateTimeField()
@@ -207,7 +234,9 @@ class LocalStormReport(models.Model):
     source = models.CharField(max_length=60, blank=True, default="")
     remarks = models.TextField(blank=True, default="")
     geom = gis.PointField(srid=4326, spatial_index=False)
-    dedupe_key = models.CharField(max_length=64, unique=True)
+    report_key = models.CharField(max_length=64, unique=True)
+    revision = models.PositiveSmallIntegerField(default=1)
+    corrected_at = models.DateTimeField(null=True, blank=True)
     received_at = models.DateTimeField()
 
     class Meta:
@@ -215,4 +244,14 @@ class LocalStormReport(models.Model):
         indexes = [
             models.Index(fields=["office", "-event_at"], name="alerts_lsr_office_event_idx"),
             GistIndex(fields=["geom"], name="alerts_lsr_geom_gist"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(revision__gte=1), name="alerts_lsr_revision_positive"
+            ),
+            models.CheckConstraint(
+                condition=Q(revision=1, corrected_at__isnull=True)
+                | Q(revision__gt=1, corrected_at__isnull=False),
+                name="alerts_lsr_corrected_at_matches_revision",
+            ),
         ]

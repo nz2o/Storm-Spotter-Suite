@@ -164,7 +164,15 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.core.tasks.ensure_partitions",
         "schedule": crontab(hour=3, minute=17),
     },
+    # Archive/drop old months per core_retention_policy (admin-editable).
+    "apply-retention": {
+        "task": "apps.core.tasks.apply_retention",
+        "schedule": crontab(hour=3, minute=47),
+    },
 }
+
+# Monthly partitions kept created ahead of now, for the partitioned log tables.
+PARTITION_MONTHS_AHEAD = int(env("PARTITION_MONTHS_AHEAD", "3"))
 
 LOGGING = {
     "version": 1,

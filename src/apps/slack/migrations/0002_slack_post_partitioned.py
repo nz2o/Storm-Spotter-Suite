@@ -1,7 +1,8 @@
 """slack_post: append-only relay log, partitioned monthly on posted_at (FR-39–42, FR-74).
 
 Hand-written DDL (the model is unmanaged). Monthly partitions are created ahead of time by
-`manage.py ensure_partitions`; the DEFAULT partition only catches rows outside them.
+`manage.py ensure_partitions`. There is deliberately no DEFAULT partition (DBA decision):
+an insert outside the created months fails loudly instead of silently piling up.
 """
 
 from django.db import migrations
@@ -19,7 +20,8 @@ CREATE TABLE slack_post (
         CHECK (action IN ('new', 'updated', 'cancelled', 'expired', 'manual', 'test')),
     alert_id          bigint      NULL
         REFERENCES alerts_alert (id) DEFERRABLE INITIALLY DEFERRED,
-    alert_version_id  bigint      NULL,
+    alert_version_id  bigint      NULL
+        REFERENCES alerts_alert_version (id) DEFERRABLE INITIALLY DEFERRED,
     storm_report_id   bigint      NULL
         REFERENCES alerts_local_storm_report (id) DEFERRABLE INITIALLY DEFERRED,
     spotter_report_id bigint      NULL
@@ -42,7 +44,39 @@ CREATE TABLE slack_post (
         CHECK (alert_version_id IS NULL OR alert_id IS NOT NULL)
 ) PARTITION BY RANGE (posted_at);
 
-CREATE TABLE slack_post_default PARTITION OF slack_post DEFAULT;
+-- Archive (retention, see core_retention_policy): whole monthly partitions are moved here
+-- by DETACH/ATTACH after `archive_after_months`, then dropped after `archive_keep_months`.
+-- Same columns and CHECK constraint names as the live table (ATTACH requires matching
+-- names); no identity and no foreign keys.
+CREATE TABLE slack_post_archive (
+    id                bigint      NOT NULL,
+    posted_at         timestamptz NOT NULL,
+    stream_id         bigint      NOT NULL,
+    delivery_method   varchar(7)  NOT NULL
+        CONSTRAINT slack_post_delivery_method CHECK (delivery_method IN ('bot', 'webhook')),
+    action            varchar(10) NOT NULL
+        CONSTRAINT slack_post_action
+        CHECK (action IN ('new', 'updated', 'cancelled', 'expired', 'manual', 'test')),
+    alert_id          bigint      NULL,
+    alert_version_id  bigint      NULL,
+    storm_report_id   bigint      NULL,
+    spotter_report_id bigint      NULL,
+    channel_id        varchar(20) NOT NULL DEFAULT '',
+    ts                varchar(20) NOT NULL DEFAULT '',
+    thread_ts         varchar(20) NOT NULL DEFAULT '',
+    succeeded         boolean     NOT NULL,
+    error             text        NOT NULL DEFAULT '',
+    source_issued_at  timestamptz NULL,
+    CONSTRAINT slack_post_archive_pkey PRIMARY KEY (id, posted_at),
+    CONSTRAINT slack_post_one_subject CHECK (
+        CASE WHEN action = 'test'
+             THEN num_nonnulls(alert_id, storm_report_id, spotter_report_id) = 0
+             ELSE num_nonnulls(alert_id, storm_report_id, spotter_report_id) = 1
+        END
+    ),
+    CONSTRAINT slack_post_version_needs_alert
+        CHECK (alert_version_id IS NULL OR alert_id IS NOT NULL)
+) PARTITION BY RANGE (posted_at);
 
 CREATE INDEX slack_post_alert_idx
     ON slack_post (alert_id, posted_at DESC) WHERE alert_id IS NOT NULL;
@@ -59,5 +93,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunSQL(SQL, reverse_sql="DROP TABLE slack_post;"),
+        migrations.RunSQL(SQL, reverse_sql="DROP TABLE slack_post_archive; DROP TABLE slack_post;"),
     ]

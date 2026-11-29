@@ -31,14 +31,12 @@ class User(AbstractUser):
     emergency_contact_phone = models.CharField(max_length=16, blank=True, default="")
 
     slack_user_id = models.CharField(max_length=20, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
-    home_office = models.ForeignKey(
+    offices = models.ManyToManyField(
         "alerts.Office",
-        on_delete=models.PROTECT,
-        null=True,
+        through="UserOffice",
+        related_name="members",
         blank=True,
-        related_name="+",
-        db_index=False,
-        help_text="Home NWS office/CWA (suggested field; ties to FR-50).",
+        help_text="CWAs the user belongs to; one may be marked primary.",
     )
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
@@ -82,6 +80,25 @@ class User(AbstractUser):
         ]
         indexes = [
             models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
+        ]
+
+
+class UserOffice(models.Model):
+    """A user's NWS offices/CWAs (FR-50 context): several allowed, at most one primary."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    office = models.ForeignKey("alerts.Office", on_delete=models.PROTECT, related_name="+")
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "accounts_user_office"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "office"], name="accounts_user_office_uniq"),
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(is_primary=True),
+                name="accounts_user_office_one_primary",
+            ),
         ]
 
 
@@ -211,7 +228,7 @@ class UserSuspension(models.Model):
     reason = models.TextField()
     suspended_at = models.DateTimeField()
     suspended_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", db_index=False
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     lifted_at = models.DateTimeField(null=True, blank=True)
     lifted_by = models.ForeignKey(
@@ -220,7 +237,6 @@ class UserSuspension(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        db_index=False,
     )
 
     class Meta:

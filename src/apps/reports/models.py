@@ -94,7 +94,6 @@ class SpotterReport(AuditModel):
         null=True,
         blank=True,
         related_name="+",
-        db_index=False,
     )
     moderated_at = models.DateTimeField(null=True, blank=True)
 

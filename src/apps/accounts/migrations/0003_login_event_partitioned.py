@@ -1,7 +1,8 @@
 """accounts_login_event: append-only, partitioned monthly on occurred_at (FR-63).
 
 Hand-written DDL (the model is unmanaged). Monthly partitions are created ahead of time by
-`manage.py ensure_partitions`; the DEFAULT partition only catches rows outside them.
+`manage.py ensure_partitions`. There is deliberately no DEFAULT partition (DBA decision):
+an insert outside the created months fails loudly instead of silently piling up.
 """
 
 from django.db import migrations
@@ -21,7 +22,22 @@ CREATE TABLE accounts_login_event (
     CONSTRAINT accounts_login_event_pkey PRIMARY KEY (id, occurred_at)
 ) PARTITION BY RANGE (occurred_at);
 
-CREATE TABLE accounts_login_event_default PARTITION OF accounts_login_event DEFAULT;
+-- Archive (retention, see core_retention_policy): whole monthly partitions are moved here
+-- by DETACH/ATTACH after `archive_after_months`, then dropped after `archive_keep_months`.
+-- Same columns and CHECK constraint names as the live table (ATTACH requires matching
+-- names); no identity and no foreign keys.
+CREATE TABLE accounts_login_event_archive (
+    id                   bigint       NOT NULL,
+    occurred_at          timestamptz  NOT NULL,
+    user_id              bigint       NULL,
+    event_type           varchar(12)  NOT NULL
+        CONSTRAINT accounts_login_event_type CHECK (event_type IN ('login', 'logout', 'login_failed')),
+    auth_method          varchar(20)  NOT NULL,
+    attempted_identifier varchar(254) NOT NULL DEFAULT '',
+    ip_address           inet         NULL,
+    user_agent           text         NOT NULL DEFAULT '',
+    CONSTRAINT accounts_login_event_archive_pkey PRIMARY KEY (id, occurred_at)
+) PARTITION BY RANGE (occurred_at);
 
 CREATE INDEX accounts_login_event_user_idx
     ON accounts_login_event (user_id, occurred_at DESC) WHERE user_id IS NOT NULL;
@@ -34,5 +50,5 @@ class Migration(migrations.Migration):
     dependencies = [("accounts", "0002_profile_policies_events")]
 
     operations = [
-        migrations.RunSQL(SQL, reverse_sql="DROP TABLE accounts_login_event;"),
+        migrations.RunSQL(SQL, reverse_sql="DROP TABLE accounts_login_event_archive; DROP TABLE accounts_login_event;"),
     ]

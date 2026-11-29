@@ -8,6 +8,8 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from .partitions import missing_partitions
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,6 +35,14 @@ def healthz(request):
     except Exception:
         logger.exception("healthz: redis check failed")
         checks["redis"] = "error"
+
+    if checks["database"] == "ok":
+        try:
+            missing = missing_partitions()
+            checks["partitions"] = "ok" if not missing else "missing: " + ", ".join(missing)
+        except Exception:
+            logger.exception("healthz: partition check failed")
+            checks["partitions"] = "error"
 
     healthy = all(v == "ok" for v in checks.values())
     return JsonResponse(
