@@ -33,11 +33,12 @@ docker compose up --build
 
 `docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below).
 
-Create your first administrator account:
+### First administrator account
 
-```
-docker compose exec admin entrypoint manage createsuperuser
-```
+Either:
+
+- **Bootstrap from the env file (no shell needed):** set `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` (optionally `DJANGO_SUPERUSER_EMAIL`) in `.env`, or in a deployed environment's `ENV_FILE`. On the next start or deploy, the `migrate` service creates that superuser, but **only if the database has no superuser yet**. After that the variables are ignored: no second account and no password changes. The password must pass the normal password rules, or the deploy fails with the reason. After your first login, change the password in the admin panel and remove `DJANGO_SUPERUSER_PASSWORD` from the env file.
+- **Or interactively:** `docker compose exec admin entrypoint manage createsuperuser`
 
 ## Configuration
 

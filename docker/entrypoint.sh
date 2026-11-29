@@ -24,7 +24,9 @@ case "$role" in
       --schedule /tmp/celerybeat-schedule
     ;;
   migrate)
-    exec python manage.py migrate --noinput
+    python manage.py migrate --noinput
+    # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.
+    exec python manage.py bootstrap_admin
     ;;
   manage)
     shift
