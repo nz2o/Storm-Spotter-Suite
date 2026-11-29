@@ -5,8 +5,11 @@ None and the post goes out without an image rather than not at all.
 """
 
 import io
+import json
 import logging
 import uuid
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
@@ -15,18 +18,44 @@ from staticmap import CircleMarker, Polygon, StaticMap
 logger = logging.getLogger(__name__)
 
 WIDTH, HEIGHT = 800, 500
-# Simple per-event colours; the full NWS hazard palette is FR-88 (MVP3).
-COLORS = {
-    "Tornado Warning": "#FF0000",
-    "Tornado Watch": "#FFFF00",
-    "Severe Thunderstorm Warning": "#FFA500",
-    "Severe Thunderstorm Watch": "#DB7093",
-    "Flash Flood Warning": "#8B0000",
-    "Flood Warning": "#00FF00",
-    "Special Marine Warning": "#FFA500",
-}
-DEFAULT_COLOR = "#1E90FF"
 TILE_HEADERS = {"User-Agent": "storm-spotter-suite/0.1 (map images)"}
+_HAZARD_COLORS_FILE = (
+    Path(__file__).resolve().parent.parent / "alerts" / "data" / "nws_hazard_colors.json"
+)
+
+
+@dataclass(frozen=True)
+class HazardStyle:
+    fill: str  # #RRGGBBAA
+    outline: str  # #RRGGBB
+    width: int
+    dashed: bool
+
+
+DEFAULT_HAZARD_HEX = "#808080"
+
+
+@lru_cache(maxsize=1)
+def hazard_colors():
+    """Official NWS hazard colours by event name (lower-case), from weather.gov/help-map."""
+    data = json.loads(_HAZARD_COLORS_FILE.read_text())
+    return {h["event"].lower(): h for h in data["hazards"]}
+
+
+def hazard_style(event_name, storm_based):
+    """Map styling for an alert (FR-88). Colours are NWS's official hazard colours; line and
+    shading follow common warning-display practice:
+      - storm-based warnings (the alert has its own polygon): thick outline, light fill
+      - watches: dashed outline, medium fill
+      - county/zone-based products: shaded area, thin outline
+    """
+    entry = hazard_colors().get((event_name or "").lower())
+    color = entry["hex"] if entry else DEFAULT_HAZARD_HEX
+    if storm_based:
+        return HazardStyle(fill=color + "33", outline=color, width=5, dashed=False)
+    if (event_name or "").lower().endswith("watch"):
+        return HazardStyle(fill=color + "55", outline=color, width=4, dashed=True)
+    return HazardStyle(fill=color + "77", outline=color, width=2, dashed=False)
 
 
 def _map():
@@ -43,15 +72,19 @@ def _png(static_map):
     return buffer.getvalue()
 
 
-def render_alert_png(geom, event_name):
+def render_alert_png(geom, event_name, storm_based=False):
+    """Alert area in the official NWS hazard colour, styled by kind of product (FR-88)."""
     if geom is None:
         return None
-    color = COLORS.get(event_name, DEFAULT_COLOR)
+    style = hazard_style(event_name, storm_based)
     try:
         static_map = _map()
         for polygon in geom:
-            static_map.add_polygon(Polygon(list(polygon.exterior_ring.coords), color + "55", color))
-        return _png(static_map)
+            static_map.add_polygon(Polygon(list(polygon.exterior_ring.coords), style.fill, None))
+        image = static_map.render()
+        rings = [polygon.exterior_ring.coords for polygon in geom]
+        _draw_rings(static_map, image, rings, style.outline, style.width, dashed=style.dashed)
+        return _png_image(image)
     except Exception:
         logger.exception("Alert map render failed")
         return None
@@ -83,28 +116,71 @@ SPC_LAYER_ORDER = {
 }  # fmt: skip
 
 
-def _draw_outlines(static_map, image, boundaries, color="#000000", width=3):
-    """Draw CWA outlines on top of a rendered map.
+def _px(static_map, lon, lat):
+    import staticmap as sm
+
+    return (
+        static_map._x_to_px(sm.staticmap._lon_to_x(lon, static_map.zoom)),
+        static_map._y_to_px(sm.staticmap._lat_to_y(lat, static_map.zoom)),
+    )
+
+
+def _dashes(points, dash=14, gap=9):
+    """Split a polyline into dash segments of `dash` px separated by `gap` px."""
+    segments, current, drawn, on = [], [points[0]], 0.0, True
+    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
+        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+        position = 0.0
+        while length - position > 0:
+            limit = dash if on else gap
+            step = min(limit - drawn, length - position)
+            position += step
+            drawn += step
+            t = position / length if length else 1.0
+            point = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
+            if on:
+                current.append(point)
+            if drawn >= limit:
+                if on and len(current) > 1:
+                    segments.append(current)
+                on, drawn, current = not on, 0.0, [point]
+    if on and len(current) > 1:
+        segments.append(current)
+    return segments
+
+
+def _draw_rings(static_map, image, rings, color, width, dashed=False, halo="#202020"):
+    """Draw polygon outlines on top of a rendered map.
 
     staticmap draws polygons after lines on the same layer without blending, so a filled
-    risk area would paint over a Line; drawing on the finished image keeps outlines on top.
-    Relies on staticmap 0.5.x projection helpers.
+    area would paint over a Line; drawing on the finished image keeps outlines on top. A
+    thin dark halo keeps pale hazard colours (e.g. Tornado Watch yellow) visible on light
+    map tiles. Relies on staticmap 0.5.x projection helpers.
     """
-    import staticmap as sm
     from PIL import ImageDraw
 
     draw = ImageDraw.Draw(image)
-    for boundary in boundaries:
-        for polygon in boundary:
-            points = [
-                (
-                    static_map._x_to_px(sm.staticmap._lon_to_x(lon, static_map.zoom)),
-                    static_map._y_to_px(sm.staticmap._lat_to_y(lat, static_map.zoom)),
-                )
-                for lon, lat in polygon.exterior_ring.coords
-            ]
-            draw.line(points, fill=color, width=width, joint="curve")
+    for ring in rings:
+        points = [_px(static_map, lon, lat) for lon, lat in ring]
+        parts = _dashes(points) if dashed else [points]
+        for part in parts:
+            if halo:
+                draw.line(part, fill=halo, width=width + 2, joint="curve")
+        for part in parts:
+            draw.line(part, fill=color, width=width, joint="curve")
     return image
+
+
+def _draw_outlines(static_map, image, boundaries, color="#000000", width=3):
+    """CWA outlines (solid black, no halo) on top of a rendered map."""
+    rings = [polygon.exterior_ring.coords for boundary in boundaries for polygon in boundary]
+    return _draw_rings(static_map, image, rings, color, width, halo=None)
+
+
+def _png_image(image):
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
 
 
 def render_outlook_png(product, boundaries, margin_degrees=1.5):
@@ -156,9 +232,7 @@ def render_outlook_png(product, boundaries, margin_degrees=1.5):
                         )
         image = static_map.render(zoom=zoom, center=center)
         _draw_outlines(static_map, image, boundaries)
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG", optimize=True)
-        return buffer.getvalue()
+        return _png_image(image)
     except Exception:
         logger.exception("Outlook map render failed")
         return None

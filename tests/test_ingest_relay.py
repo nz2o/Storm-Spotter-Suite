@@ -79,7 +79,9 @@ def offices():
 def bot(monkeypatch):
     fake = FakeBot()
     monkeypatch.setattr(relay, "make_bot", lambda token: fake)
-    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name: b"png" if geom else None)
+    monkeypatch.setattr(
+        maps, "render_alert_png", lambda geom, name, storm_based=False: b"png" if geom else None
+    )
     monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
     config = SlackConfig.objects.get(id=1)
     config.delivery_method = "bot"
@@ -280,7 +282,7 @@ def test_missing_configuration_is_logged_not_raised(offices, api, bot):
 def test_webhook_mode_posts_follow_ups(offices, api, monkeypatch):
     hook = FakeWebhook()
     monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
-    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name: b"png")
+    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name, storm_based=False: b"png")
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
     RelayStream.objects.filter(code="alerts").update(

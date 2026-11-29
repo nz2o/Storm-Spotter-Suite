@@ -176,7 +176,8 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
             return action
 
         try:
-            png = maps.render_alert_png(alert.geom, alert.event_type.name)
+            storm_based = bool((version.raw or {}).get("geometry"))
+            png = maps.render_alert_png(alert.geom, alert.event_type.name, storm_based)
             image = _image(transport, method, png, alert.event_type.name)
             text, blocks_ = msg.alert_message(
                 alert, version, action, image, nws_url=_nws_hazards_url(alert)

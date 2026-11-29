@@ -1,0 +1,674 @@
+{
+ "source": "https://www.weather.gov/help-map",
+ "retrieved": "2026-11-29",
+ "list_version": "March 10th, 2025",
+ "note": "NWS hazard map colours and display priority (1 = highest). Regenerate from the source page when NWS updates it.",
+ "hazards": [
+  {
+   "event": "Tsunami Warning",
+   "priority": 1,
+   "color_name": "Tomato",
+   "hex": "#FD6347"
+  },
+  {
+   "event": "Tornado Warning",
+   "priority": 2,
+   "color_name": "Red",
+   "hex": "#FF0000"
+  },
+  {
+   "event": "Extreme Wind Warning",
+   "priority": 3,
+   "color_name": "Darkorange",
+   "hex": "#FF8C00"
+  },
+  {
+   "event": "Severe Thunderstorm Warning",
+   "priority": 4,
+   "color_name": "Orange",
+   "hex": "#FFA500"
+  },
+  {
+   "event": "Flash Flood Warning",
+   "priority": 5,
+   "color_name": "Darkred",
+   "hex": "#8B0000"
+  },
+  {
+   "event": "Flash Flood Statement",
+   "priority": 6,
+   "color_name": "Darkred",
+   "hex": "#8B0000"
+  },
+  {
+   "event": "Severe Weather Statement",
+   "priority": 7,
+   "color_name": "Aqua",
+   "hex": "#00FFFF"
+  },
+  {
+   "event": "Shelter In Place Warning",
+   "priority": 8,
+   "color_name": "Salmon",
+   "hex": "#FA8072"
+  },
+  {
+   "event": "Evacuation Immediate",
+   "priority": 9,
+   "color_name": "Chartreuse",
+   "hex": "#7FFF00"
+  },
+  {
+   "event": "Civil Danger Warning",
+   "priority": 10,
+   "color_name": "Lightpink",
+   "hex": "#FFB6C1"
+  },
+  {
+   "event": "Nuclear Power Plant Warning",
+   "priority": 11,
+   "color_name": "Indigo",
+   "hex": "#4B0082"
+  },
+  {
+   "event": "Radiological Hazard Warning",
+   "priority": 12,
+   "color_name": "Indigo",
+   "hex": "#4B0082"
+  },
+  {
+   "event": "Hazardous Materials Warning",
+   "priority": 13,
+   "color_name": "Indigo",
+   "hex": "#4B0082"
+  },
+  {
+   "event": "Fire Warning",
+   "priority": 14,
+   "color_name": "Sienna",
+   "hex": "#A0522D"
+  },
+  {
+   "event": "Civil Emergency Message",
+   "priority": 15,
+   "color_name": "Lightpink",
+   "hex": "#FFB6C1"
+  },
+  {
+   "event": "Law Enforcement Warning",
+   "priority": 16,
+   "color_name": "Silver",
+   "hex": "#C0C0C0"
+  },
+  {
+   "event": "Storm Surge Warning",
+   "priority": 17,
+   "color_name": "Darkpurple",
+   "hex": "#B524F7"
+  },
+  {
+   "event": "Hurricane Force Wind Warning",
+   "priority": 18,
+   "color_name": "Westernred",
+   "hex": "#CD5C5C"
+  },
+  {
+   "event": "Hurricane Warning",
+   "priority": 19,
+   "color_name": "Crimson",
+   "hex": "#DC143C"
+  },
+  {
+   "event": "Typhoon Warning",
+   "priority": 20,
+   "color_name": "Crimson",
+   "hex": "#DC143C"
+  },
+  {
+   "event": "Special Marine Warning",
+   "priority": 21,
+   "color_name": "Orange",
+   "hex": "#FFA500"
+  },
+  {
+   "event": "Blizzard Warning",
+   "priority": 22,
+   "color_name": "Orangered",
+   "hex": "#FF4500"
+  },
+  {
+   "event": "Snow Squall Warning",
+   "priority": 23,
+   "color_name": "Mediumvioletred",
+   "hex": "#C71585"
+  },
+  {
+   "event": "Ice Storm Warning",
+   "priority": 24,
+   "color_name": "Darkmagenta",
+   "hex": "#8B008B"
+  },
+  {
+   "event": "Heavy Freezing Spray Warning",
+   "priority": 25,
+   "color_name": "Deepskyblue",
+   "hex": "#00BFFF"
+  },
+  {
+   "event": "Winter Storm Warning",
+   "priority": 26,
+   "color_name": "Hotpink",
+   "hex": "#FF69B4"
+  },
+  {
+   "event": "Lake Effect Snow Warning",
+   "priority": 27,
+   "color_name": "Darkcyan",
+   "hex": "#008B8B"
+  },
+  {
+   "event": "Dust Storm Warning",
+   "priority": 28,
+   "color_name": "Bisque",
+   "hex": "#FFE4C4"
+  },
+  {
+   "event": "Blowing Dust Warning",
+   "priority": 29,
+   "color_name": "Bisque",
+   "hex": "#FFE4C4"
+  },
+  {
+   "event": "High Wind Warning",
+   "priority": 30,
+   "color_name": "Goldenrod",
+   "hex": "#DAA520"
+  },
+  {
+   "event": "Tropical Storm Warning",
+   "priority": 31,
+   "color_name": "Firebrick",
+   "hex": "#B22222"
+  },
+  {
+   "event": "Storm Warning",
+   "priority": 32,
+   "color_name": "Darkviolet",
+   "hex": "#9400D3"
+  },
+  {
+   "event": "Tsunami Advisory",
+   "priority": 33,
+   "color_name": "Chocolate",
+   "hex": "#D2691E"
+  },
+  {
+   "event": "Tsunami Watch",
+   "priority": 34,
+   "color_name": "Fushsia",
+   "hex": "#FF00FF"
+  },
+  {
+   "event": "Avalanche Warning",
+   "priority": 35,
+   "color_name": "Dodgerblue",
+   "hex": "#1E90FF"
+  },
+  {
+   "event": "Earthquake Warning",
+   "priority": 36,
+   "color_name": "Saddlebrown",
+   "hex": "#8B4513"
+  },
+  {
+   "event": "Volcano Warning",
+   "priority": 37,
+   "color_name": "darkslategray",
+   "hex": "#2F4F4F"
+  },
+  {
+   "event": "Ashfall Warning",
+   "priority": 38,
+   "color_name": "Darkgray",
+   "hex": "#A9A9A9"
+  },
+  {
+   "event": "Flood Warning",
+   "priority": 39,
+   "color_name": "Lime",
+   "hex": "#00FF00"
+  },
+  {
+   "event": "Coastal Flood Warning",
+   "priority": 40,
+   "color_name": "Forestgreen",
+   "hex": "#228B22"
+  },
+  {
+   "event": "Lakeshore Flood Warning",
+   "priority": 41,
+   "color_name": "Forestgreen",
+   "hex": "#228B22"
+  },
+  {
+   "event": "Ashfall Advisory",
+   "priority": 42,
+   "color_name": "Dimgray",
+   "hex": "#696969"
+  },
+  {
+   "event": "High Surf Warning",
+   "priority": 43,
+   "color_name": "Forestgreen",
+   "hex": "#228B22"
+  },
+  {
+   "event": "Extreme Heat Warning",
+   "priority": 44,
+   "color_name": "Mediumvioletred",
+   "hex": "#C71585"
+  },
+  {
+   "event": "Tornado Watch",
+   "priority": 45,
+   "color_name": "Yellow",
+   "hex": "#FFFF00"
+  },
+  {
+   "event": "Severe Thunderstorm Watch",
+   "priority": 46,
+   "color_name": "Palevioletred",
+   "hex": "#DB7093"
+  },
+  {
+   "event": "Flash Flood Watch",
+   "priority": 47,
+   "color_name": "Seagreen",
+   "hex": "#2E8B57"
+  },
+  {
+   "event": "Gale Warning",
+   "priority": 48,
+   "color_name": "Plum",
+   "hex": "#DDA0DD"
+  },
+  {
+   "event": "Flood Statement",
+   "priority": 49,
+   "color_name": "Lime",
+   "hex": "#00FF00"
+  },
+  {
+   "event": "Extreme Cold Warning",
+   "priority": 50,
+   "color_name": "Blue",
+   "hex": "#0000FF"
+  },
+  {
+   "event": "Freeze Warning",
+   "priority": 51,
+   "color_name": "Darkslateblue",
+   "hex": "#483D8B"
+  },
+  {
+   "event": "Red Flag Warning",
+   "priority": 52,
+   "color_name": "Deeppink",
+   "hex": "#FF1493"
+  },
+  {
+   "event": "Storm Surge Watch",
+   "priority": 53,
+   "color_name": "Lightpurple",
+   "hex": "#DB7FF7"
+  },
+  {
+   "event": "Hurricane Watch",
+   "priority": 54,
+   "color_name": "Magenta",
+   "hex": "#FF00FF"
+  },
+  {
+   "event": "Hurricane Force Wind Watch",
+   "priority": 55,
+   "color_name": "Darkorchid",
+   "hex": "#9932CC"
+  },
+  {
+   "event": "Typhoon Watch",
+   "priority": 56,
+   "color_name": "Magenta",
+   "hex": "#FF00FF"
+  },
+  {
+   "event": "Tropical Storm Watch",
+   "priority": 57,
+   "color_name": "Lightcoral",
+   "hex": "#F08080"
+  },
+  {
+   "event": "Storm Watch",
+   "priority": 58,
+   "color_name": "Moccasin",
+   "hex": "#FFE4B5"
+  },
+  {
+   "event": "Tropical Cyclone Local Statement",
+   "priority": 59,
+   "color_name": "Moccasin",
+   "hex": "#FFE4B5"
+  },
+  {
+   "event": "Winter Weather Advisory",
+   "priority": 60,
+   "color_name": "Mediumslateblue",
+   "hex": "#7B68EE"
+  },
+  {
+   "event": "Avalanche Advisory",
+   "priority": 61,
+   "color_name": "Peru",
+   "hex": "#CD853F"
+  },
+  {
+   "event": "Cold Weather Advisory",
+   "priority": 62,
+   "color_name": "Paleturquoise",
+   "hex": "#AFEEEE"
+  },
+  {
+   "event": "Heat Advisory",
+   "priority": 63,
+   "color_name": "Coral",
+   "hex": "#FF7F50"
+  },
+  {
+   "event": "Flood Advisory",
+   "priority": 64,
+   "color_name": "Springgreen",
+   "hex": "#00FF7F"
+  },
+  {
+   "event": "Coastal Flood Advisory",
+   "priority": 65,
+   "color_name": "Lawngreen",
+   "hex": "#7CFC00"
+  },
+  {
+   "event": "Lakeshore Flood Advisory",
+   "priority": 66,
+   "color_name": "Lawngreen",
+   "hex": "#7CFC00"
+  },
+  {
+   "event": "High Surf Advisory",
+   "priority": 67,
+   "color_name": "Mediumorchid",
+   "hex": "#BA55D3"
+  },
+  {
+   "event": "Dense Fog Advisory",
+   "priority": 68,
+   "color_name": "Slategray",
+   "hex": "#708090"
+  },
+  {
+   "event": "Dense Smoke Advisory",
+   "priority": 69,
+   "color_name": "Khaki",
+   "hex": "#F0E68C"
+  },
+  {
+   "event": "Small Craft Advisory",
+   "priority": 70,
+   "color_name": "Thistle",
+   "hex": "#D8BFD8"
+  },
+  {
+   "event": "Brisk Wind Advisory",
+   "priority": 71,
+   "color_name": "Thistle",
+   "hex": "#D8BFD8"
+  },
+  {
+   "event": "Hazardous Seas Warning",
+   "priority": 72,
+   "color_name": "Thistle",
+   "hex": "#D8BFD8"
+  },
+  {
+   "event": "Dust Advisory",
+   "priority": 73,
+   "color_name": "Darkkhaki",
+   "hex": "#BDB76B"
+  },
+  {
+   "event": "Blowing Dust Advisory",
+   "priority": 74,
+   "color_name": "Darkkhaki",
+   "hex": "#BDB76B"
+  },
+  {
+   "event": "Lake Wind Advisory",
+   "priority": 75,
+   "color_name": "Tan",
+   "hex": "#D2B48C"
+  },
+  {
+   "event": "Wind Advisory",
+   "priority": 76,
+   "color_name": "Tan",
+   "hex": "#D2B48C"
+  },
+  {
+   "event": "Frost Advisory",
+   "priority": 77,
+   "color_name": "Cornflowerblue",
+   "hex": "#6495ED"
+  },
+  {
+   "event": "Freezing Fog Advisory",
+   "priority": 78,
+   "color_name": "Teal",
+   "hex": "#008080"
+  },
+  {
+   "event": "Freezing Spray Advisory",
+   "priority": 79,
+   "color_name": "Deepskyblue",
+   "hex": "#00BFFF"
+  },
+  {
+   "event": "Low Water Advisory",
+   "priority": 80,
+   "color_name": "Brown",
+   "hex": "#A52A2A"
+  },
+  {
+   "event": "Local Area Emergency",
+   "priority": 81,
+   "color_name": "Silver",
+   "hex": "#C0C0C0"
+  },
+  {
+   "event": "Winter Storm Watch",
+   "priority": 82,
+   "color_name": "Steelblue",
+   "hex": "#4682B4"
+  },
+  {
+   "event": "Rip Current Statement",
+   "priority": 83,
+   "color_name": "Turquoise",
+   "hex": "#40E0D0"
+  },
+  {
+   "event": "Beach Hazards Statement",
+   "priority": 84,
+   "color_name": "Turquoise",
+   "hex": "#40E0D0"
+  },
+  {
+   "event": "Gale Watch",
+   "priority": 85,
+   "color_name": "Pink",
+   "hex": "#FFC0CB"
+  },
+  {
+   "event": "Avalanche Watch",
+   "priority": 86,
+   "color_name": "Sandybrown",
+   "hex": "#F4A460"
+  },
+  {
+   "event": "Hazardous Seas Watch",
+   "priority": 87,
+   "color_name": "Darkslateblue",
+   "hex": "#483D8B"
+  },
+  {
+   "event": "Heavy Freezing Spray Watch",
+   "priority": 88,
+   "color_name": "Rosybrown",
+   "hex": "#BC8F8F"
+  },
+  {
+   "event": "Flood Watch",
+   "priority": 89,
+   "color_name": "Seagreen",
+   "hex": "#2E8B57"
+  },
+  {
+   "event": "Coastal Flood Watch",
+   "priority": 90,
+   "color_name": "Mediumaquamarine",
+   "hex": "#66CDAA"
+  },
+  {
+   "event": "Lakeshore Flood Watch",
+   "priority": 91,
+   "color_name": "Mediumaquamarine",
+   "hex": "#66CDAA"
+  },
+  {
+   "event": "High Wind Watch",
+   "priority": 92,
+   "color_name": "Darkgoldenrod",
+   "hex": "#B8860B"
+  },
+  {
+   "event": "Extreme Heat Watch",
+   "priority": 93,
+   "color_name": "Maroon",
+   "hex": "#800000"
+  },
+  {
+   "event": "Extreme Cold Watch",
+   "priority": 94,
+   "color_name": "CadetBlue",
+   "hex": "#5F9EA0"
+  },
+  {
+   "event": "Freeze Watch",
+   "priority": 95,
+   "color_name": "Cyan",
+   "hex": "#00FFFF"
+  },
+  {
+   "event": "Fire Weather Watch",
+   "priority": 96,
+   "color_name": "Navajowhite",
+   "hex": "#FFDEAD"
+  },
+  {
+   "event": "Extreme Fire Danger",
+   "priority": 97,
+   "color_name": "Darksalmon",
+   "hex": "#E9967A"
+  },
+  {
+   "event": "911 Telephone Outage",
+   "priority": 98,
+   "color_name": "Silver",
+   "hex": "#C0C0C0"
+  },
+  {
+   "event": "Coastal Flood Statement",
+   "priority": 99,
+   "color_name": "Olivedrab",
+   "hex": "#6B8E23"
+  },
+  {
+   "event": "Lakeshore Flood Statement",
+   "priority": 100,
+   "color_name": "Olivedrab",
+   "hex": "#6B8E23"
+  },
+  {
+   "event": "Special Weather Statement",
+   "priority": 101,
+   "color_name": "Moccasin",
+   "hex": "#FFE4B5"
+  },
+  {
+   "event": "Marine Weather Statement",
+   "priority": 102,
+   "color_name": "Peachpuff",
+   "hex": "#FFDAB9"
+  },
+  {
+   "event": "Air Quality Alert",
+   "priority": 103,
+   "color_name": "Gray",
+   "hex": "#808080"
+  },
+  {
+   "event": "Air Stagnation Advisory",
+   "priority": 104,
+   "color_name": "Gray",
+   "hex": "#808080"
+  },
+  {
+   "event": "Hazardous Weather Outlook",
+   "priority": 105,
+   "color_name": "Palegoldenrod",
+   "hex": "#EEE8AA"
+  },
+  {
+   "event": "Hydrologic Outlook",
+   "priority": 106,
+   "color_name": "Lightgreen",
+   "hex": "#90EE90"
+  },
+  {
+   "event": "Short Term Forecast",
+   "priority": 107,
+   "color_name": "Palegreen",
+   "hex": "#98FB98"
+  },
+  {
+   "event": "Administrative Message",
+   "priority": 108,
+   "color_name": "Silver",
+   "hex": "#C0C0C0"
+  },
+  {
+   "event": "Test",
+   "priority": 109,
+   "color_name": "Azure",
+   "hex": "#F0FFFF"
+  },
+  {
+   "event": "Child Abduction Emergency",
+   "priority": 110,
+   "color_name": "Transparent",
+   "hex": "#FFFFFF"
+  },
+  {
+   "event": "Blue Alert",
+   "priority": 111,
+   "color_name": "Transparent",
+   "hex": "#FFFFFF"
+  }
+ ]
+}
