@@ -42,5 +42,10 @@ def relay_spc_product(self, product_id):
 
 
 @shared_task
+def refire_alerts(alert_ids=None):
+    return {k: str(v) for k, v in relay.refire_alerts(alert_ids).items()}
+
+
+@shared_task
 def post_all_active():
     return {str(k): str(v) for k, v in relay.post_all_active().items()}

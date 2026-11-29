@@ -1070,15 +1070,15 @@ ALTER TABLE ONLY public.slack_relay_stream_event_type
 ALTER TABLE ONLY public.slack_relay_stream
     ADD CONSTRAINT slack_relay_stream_pkey PRIMARY KEY (id);
 
+-- Name: slack_thread slack_thread_message_uniq; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.slack_thread
+    ADD CONSTRAINT slack_thread_message_uniq UNIQUE (channel_id, ts);
+
 -- Name: slack_thread slack_thread_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.slack_thread
     ADD CONSTRAINT slack_thread_pkey PRIMARY KEY (id);
-
--- Name: slack_thread slack_thread_stream_alert_uniq; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.slack_thread
-    ADD CONSTRAINT slack_thread_stream_alert_uniq UNIQUE (stream_id, alert_id);
 
 -- Name: socialaccount_socialaccount socialaccount_socialaccount_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
@@ -1464,6 +1464,10 @@ CREATE INDEX slack_relay_stream_modified_by_id_7901b8d0 ON public.slack_relay_st
 -- Name: slack_thread_alert_id_02e15128; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX slack_thread_alert_id_02e15128 ON public.slack_thread USING btree (alert_id);
+
+-- Name: slack_thread_alert_recent_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX slack_thread_alert_recent_idx ON public.slack_thread USING btree (stream_id, alert_id, created_at DESC);
 
 -- Name: slack_thread_stream_id_d6b69cb6; Type: INDEX; Schema: public; Owner: -
 

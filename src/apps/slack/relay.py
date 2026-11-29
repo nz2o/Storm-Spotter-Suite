@@ -153,8 +153,12 @@ def _alert_context(stream, alert, version, expiring, force):
     )
 
 
-def relay_alert(alert_id, expiring=False, force=False, now=None):
-    """Relay an alert's current state to the alerts stream. Returns the Action taken."""
+def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
+    """Relay an alert's current state to the alerts stream. Returns the Action taken.
+
+    refire=True (FR-110 "Re-post as new"): post a brand-new copy of an active alert even if
+    it was posted before; later changes then edit every copy and reply on the newest.
+    """
     now = now or timezone.now()
     stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
     with transaction.atomic():
@@ -163,7 +167,12 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
         version = alert.latest_version
         if version is None:
             return Action.SKIP
-        action = decide(_alert_context(stream, alert, version, expiring, force))
+        if refire:
+            if not stream.is_enabled or alert.status != Alert.Status.ACTIVE:
+                return Action.SKIP
+            action = Action.MANUAL
+        else:
+            action = decide(_alert_context(stream, alert, version, expiring, force))
         if action == Action.SKIP:
             return action
 
@@ -184,27 +193,31 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
             text, blocks_ = msg.alert_message(
                 alert, version, action, image, nws_url=_nws_hazards_url(alert)
             )
-            thread = SlackThread.objects.filter(stream=stream, alert=alert).first()
+            threads = list(
+                SlackThread.objects.filter(stream=stream, alert=alert).order_by("-created_at")
+            )
             initial = action in (Action.NEW, Action.MANUAL)
 
-            if method == DeliveryMethod.BOT and not initial and thread:
-                transport.update(thread.channel_id, thread.ts, text, blocks_)
+            if method == DeliveryMethod.BOT and not initial and threads:
+                # Keep every copy current; reply only on the most recent one.
+                stale = _edit_copies(transport, threads, text, blocks_)
+                newest = threads[0]
                 reply_text, reply_blocks = msg.alert_thread_reply(alert, version, action)
                 posted = transport.post(
-                    thread.channel_id, reply_text, reply_blocks, thread.ts,
+                    newest.channel_id, reply_text, reply_blocks, newest.ts,
                     reply_broadcast=(action == Action.CANCELLED),
                 )  # fmt: skip
                 _log(
-                    stream, method, action, True, now, posted=posted, thread_ts=thread.ts, **subject
-                )
+                    stream, method, action, True, now, posted=posted, thread_ts=newest.ts,
+                    error=stale, **subject,
+                )  # fmt: skip
                 return action
 
             posted = _send(stream, method, transport, text, blocks_)
             if method == DeliveryMethod.BOT and initial:
-                SlackThread.objects.update_or_create(
-                    stream=stream, alert=alert,
-                    defaults={"channel_id": posted.channel_id, "ts": posted.ts},
-                )  # fmt: skip
+                SlackThread.objects.create(
+                    stream=stream, alert=alert, channel_id=posted.channel_id, ts=posted.ts
+                )
             _log(stream, method, action, True, now, posted=posted, **subject)
             return action
         except DeliveryError as exc:
@@ -212,6 +225,48 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
             if exc.retry_after is not None:
                 raise
             return action
+
+
+def _edit_copies(transport, threads, text, blocks_):
+    """Edit every Slack copy of an alert. A copy that can't be edited (e.g. deleted in Slack)
+    doesn't stop the others; rate limits still propagate for a retry. Returns a note of
+    failures for the post log ("" if all edited)."""
+    failed = []
+    for thread in threads:
+        try:
+            transport.update(thread.channel_id, thread.ts, text, blocks_)
+        except DeliveryError as exc:
+            if exc.retry_after is not None:
+                raise
+            failed.append(f"copy {thread.ts}: {exc}")
+    return "; ".join(failed)
+
+
+def refire_alerts(alert_ids=None, now=None):
+    """Re-post the given active alerts (or all active ones) as new Slack messages (FR-110).
+
+    Each alert is isolated; a summary goes to Status -> Events.
+    """
+    from apps.core import status
+
+    active = Alert.objects.filter(status=Alert.Status.ACTIVE)
+    if alert_ids is not None:
+        active = active.filter(id__in=alert_ids)
+    results = {}
+    for alert in active.select_related("event_type"):
+        label = f"{alert.event_type.name} ({alert.event_key})"
+        try:
+            results[label] = relay_alert(alert.id, refire=True, now=now)
+        except Exception as exc:
+            logger.exception("Re-post failed for alert %s", alert.id)
+            results[label] = f"error: {exc}"
+    posted = sum(1 for v in results.values() if v == Action.MANUAL)
+    detail = "; ".join(f"{k}: {v}" for k, v in results.items()) or "no active alerts selected"
+    try:
+        status.add_event(f"Re-post as new: {posted} of {len(results)} posted. {detail}")
+    except Exception:
+        logger.exception("Could not record re-post summary")
+    return results
 
 
 def post_all_active(now=None):

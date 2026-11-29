@@ -22,6 +22,7 @@ from apps.slack.delivery import DeliveryError
 from apps.slack.manifest import app_manifest
 from apps.slack.models import RelayStream, SlackConfig, SlackPost
 from apps.slack.tasks import post_all_active as post_all_active_task
+from apps.slack.tasks import refire_alerts as refire_alerts_task
 
 from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm
 
@@ -330,3 +331,24 @@ def event_type_reset_color(request, pk):
     event.modified_by = request.user
     event.save(update_fields=["color_hex", "modified_by", "modified_at"])
     return _event_row(request, event, saved=True)
+
+
+@staff_member_required
+@require_POST
+def alerts_refire(request):
+    """Re-post selected (or all) active NWS alerts as new Slack messages (FR-110)."""
+    if request.POST.get("all"):
+        ids, what = None, "all active alerts"
+    else:
+        ids = [int(i) for i in request.POST.getlist("alert") if i.isdigit()]
+        if not ids:
+            return render(
+                request, "console/_result.html", {"ok": False, "detail": "Tick at least one alert."}
+            )
+        what = f"{len(ids)} selected alert(s)"
+    refire_alerts_task.delay(ids)
+    detail = (
+        f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
+        "and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})

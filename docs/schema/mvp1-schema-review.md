@@ -209,6 +209,14 @@ Requested by the owner: hazard colours and per-event emoji editable in Config â†
 | **Audit columns on `alerts_event_type`** (`created_at/by`, `modified_at/by`, FKs indexed) | It's now user-editable (FR-65) |
 | **Seed:** colour and priority for all 111 NWS hazards from `src/apps/alerts/data/nws_hazard_colors.json`; missing event types created; existing emoji kept | That JSON stays in the repo as the "NWS colour" reset target |
 
+## 11. Round 6: re-post alerts as new (2026-11-29)
+
+Requested by the owner (FR-110): re-post selected or all active alerts as new Slack messages, with later updates editing every copy.
+
+| Change | Why |
+|---|---|
+| **`slack_thread`**: drop `slack_thread_stream_alert_uniq (stream_id, alert_id)`; add unique `(channel_id, ts)` and index `(stream_id, alert_id, created_at DESC)` | An alert can now have several Slack copies (first post plus re-posts). Updates edit all of them and reply on the newest; `(channel_id, ts)` still identifies one Slack message |
+
 ## Regenerating the DDL
 
 ```

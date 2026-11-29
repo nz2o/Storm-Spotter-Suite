@@ -409,3 +409,102 @@ def test_relay_map_uses_configured_event_colour(offices, api, bot, monkeypatch):
     EventType.objects.filter(id=mlb.event_type_id).update(color_hex="#123ABC")
     relay.relay_alert(mlb.id)
     assert seen["color"] == "#123ABC"
+
+
+# --- re-post as new (FR-110) -------------------------------------------------------------
+
+
+def test_refire_posts_new_copy_and_updates_edit_every_copy(offices, api, bot):
+    payload = features()
+    serve(api, payload)
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    assert relay.relay_alert(mlb.id) == Action.NEW
+    assert relay.relay_alert(mlb.id, refire=True) == Action.MANUAL  # posted before: still re-posts
+    copies = list(SlackThread.objects.filter(alert=mlb).order_by("created_at"))
+    assert len(copies) == 2 and copies[0].ts != copies[1].ts
+
+    serve(api, {"features": [follow_up(mlb_feature(payload), 10, headline="More rain")]}, 'W/"2"')
+    poll()
+    bot.calls.clear()
+    assert relay.relay_alert(mlb.id) == Action.UPDATED
+    edits = [c for c in bot.calls if c[0] == "update"]
+    replies = [c for c in bot.calls if c[0] == "post"]
+    assert sorted(c[2] for c in edits) == sorted(t.ts for t in copies)  # every copy edited
+    assert len(replies) == 1 and replies[0][3] == copies[1].ts  # reply only on the newest
+
+    cancel = follow_up(mlb_feature(payload), 20, message_type="Cancel", action="CAN")
+    serve(api, {"features": [cancel]}, 'W/"3"')
+    poll()
+    bot.calls.clear()
+    assert relay.relay_alert(mlb.id) == Action.CANCELLED
+    assert len([c for c in bot.calls if c[0] == "update"]) == 2
+    reply = [c for c in bot.calls if c[0] == "post"][-1]
+    assert reply[3] == copies[1].ts and reply[4] is True  # broadcast once, from the newest
+    assert relay.relay_alert(mlb.id, refire=True) == Action.SKIP  # no longer active
+
+
+def test_edit_failure_on_one_copy_does_not_stop_the_others(offices, api, bot, monkeypatch):
+    from apps.slack.delivery import DeliveryError
+
+    payload = features()
+    serve(api, payload)
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    relay.relay_alert(mlb.id, refire=True)
+    first = SlackThread.objects.filter(alert=mlb).order_by("created_at").first()
+    real_update = bot.update
+
+    def update(channel, ts, text, blocks):
+        if ts == first.ts:
+            raise DeliveryError("Slack API error: message_not_found")
+        real_update(channel, ts, text, blocks)
+
+    monkeypatch.setattr(bot, "update", update)
+    serve(api, {"features": [follow_up(mlb_feature(payload), 10, headline="x")]}, 'W/"2"')
+    poll()
+    assert relay.relay_alert(mlb.id) == Action.UPDATED
+    log = SlackPost.objects.filter(alert=mlb, action="updated").get()
+    assert log.succeeded and "message_not_found" in log.error
+
+
+def test_refire_selected_and_all_with_summary(offices, api, bot):
+    serve(api, features())
+    poll()
+    ids = list(Alert.objects.filter(office_id__in=["MLB", "JAN"]).values_list("id", flat=True))
+    results = relay.refire_alerts(ids)
+    assert len(results) == 2 and all(v == Action.MANUAL for v in results.values())
+    assert "Re-post as new: 2 of 2 posted" in status.events()[0]["message"]
+    assert len(relay.refire_alerts()) == 3  # all active
+
+
+def test_refire_in_webhook_mode_posts_a_new_message(offices, api, monkeypatch):
+    hook = FakeWebhook()
+    monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
+    monkeypatch.setattr(maps, "render_alert_png", lambda *a, **k: None)
+    SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
+    RelayStream.objects.filter(code="alerts").update(
+        is_enabled=True, webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x")
+    )
+    serve(api, features())
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    assert relay.relay_alert(mlb.id, refire=True) == Action.MANUAL
+    assert len(hook.posts) == 2
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_page_refire_buttons(offices, api, bot, admin_client):
+    serve(api, features())
+    poll()
+    page = admin_client.get("/config/status/").content.decode()
+    assert "Re-post selected as new" in page and 'name="alert"' in page
+    mlb = Alert.objects.get(office_id="MLB")
+    response = admin_client.post("/config/alerts/refire/", {"alert": [str(mlb.id)]})
+    assert b"Queued: re-posting 1 selected" in response.content
+    assert SlackThread.objects.filter(alert=mlb).count() == 1  # Celery runs eagerly in tests
+    assert b"Tick at least one" in admin_client.post("/config/alerts/refire/", {}).content
+    admin_client.post("/config/alerts/refire/", {"all": "1"})
+    assert SlackThread.objects.count() == 4  # MLB twice + JAN + PSR

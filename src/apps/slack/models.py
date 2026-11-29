@@ -103,10 +103,11 @@ class RelayStreamEventType(models.Model):
 
 
 class SlackThread(models.Model):
-    """The original Slack post for an alert in a stream (bot mode, FR-135).
+    """A Slack post of an alert in a stream (bot mode, FR-135).
 
-    Later UPDATED/CANCELLED/EXPIRED actions edit this message (chat.update) and reply in
-    its thread (thread_ts = ts).
+    An alert can have several: the first post plus any manual re-posts ("Re-post as new",
+    FR-110). Later UPDATED/CANCELLED/EXPIRED actions edit every copy (chat.update) so none
+    shows stale content, and reply only in the thread of the most recent copy.
     """
 
     stream = models.ForeignKey(RelayStream, on_delete=models.PROTECT, related_name="+")
@@ -120,8 +121,11 @@ class SlackThread(models.Model):
     class Meta:
         db_table = "slack_thread"
         constraints = [
-            models.UniqueConstraint(
-                fields=["stream", "alert"], name="slack_thread_stream_alert_uniq"
+            models.UniqueConstraint(fields=["channel_id", "ts"], name="slack_thread_message_uniq"),
+        ]
+        indexes = [
+            models.Index(
+                fields=["stream", "alert", "-created_at"], name="slack_thread_alert_recent_idx"
             ),
         ]
 

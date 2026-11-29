@@ -7,6 +7,7 @@ app_name = "console"
 urlpatterns = [
     path("", views.index, name="index"),
     path("status/", views.status_page, name="status"),
+    path("alerts/refire/", views.alerts_refire, name="alerts-refire"),
     path("slack/", views.slack_page, name="slack"),
     path("slack/verify/", views.slack_verify, name="slack-verify"),
     path("slack/manifest.json", views.slack_manifest, name="slack-manifest"),
