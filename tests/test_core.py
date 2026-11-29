@@ -37,3 +37,10 @@ def test_admin_service_mounts_admin_and_healthz(client):
     assert response.status_code == 302
     assert "/login/" in response["Location"]
     assert client.get("/healthz").json()["service"] == "admin"
+
+
+@override_settings(ROOT_URLCONF="spotter.urls_admin", SERVICE_ROLE="admin")
+def test_admin_view_site_links_to_public_app(admin_client, settings):
+    response = admin_client.get("/")
+    assert response.status_code == 200
+    assert f'href="{settings.PUBLIC_BASE_URL}/"' in response.content.decode()
