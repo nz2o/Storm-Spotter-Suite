@@ -46,6 +46,15 @@ if env_bool("DJANGO_BEHIND_TLS_PROXY", False):
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 
+# Optionally let plain-HTTP requests from local networks keep working (cookies without the
+# Secure flag) while proxied HTTPS traffic stays HTTPS-only. Off by default; see
+# apps.core.middleware.LocalHttpCookieMiddleware.
+ALLOW_HTTP_FROM_LOCAL = env_bool("DJANGO_ALLOW_HTTP_FROM_LOCAL", False)
+LOCAL_NETWORKS = env_list(
+    "DJANGO_LOCAL_NETWORKS",
+    "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7",
+)
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -61,6 +70,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Above Session/CSRF middleware so its response pass sees the cookies they set.
+    "apps.core.middleware.LocalHttpCookieMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
