@@ -199,8 +199,12 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
             initial = action in (Action.NEW, Action.MANUAL)
 
             if method == DeliveryMethod.BOT and not initial and threads:
-                # Keep every copy current; reply only on the most recent one.
-                stale = _edit_copies(transport, threads, text, blocks_)
+                # Keep every copy current; reply only on the most recent one. If no copy could
+                # be edited, count the action as failed (no reply) so it is retried whole.
+                edited, stale = _edit_copies(transport, threads, text, blocks_)
+                if not edited:
+                    _log(stream, method, action, False, now, error=stale, **subject)
+                    return action
                 newest = threads[0]
                 reply_text, reply_blocks = msg.alert_thread_reply(alert, version, action)
                 posted = transport.post(
@@ -228,18 +232,61 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
 
 
 def _edit_copies(transport, threads, text, blocks_):
-    """Edit every Slack copy of an alert. A copy that can't be edited (e.g. deleted in Slack)
-    doesn't stop the others; rate limits still propagate for a retry. Returns a note of
-    failures for the post log ("" if all edited)."""
-    failed = []
+    """Edit every Slack copy. A copy that can't be edited (e.g. deleted in Slack) doesn't
+    stop the others; rate limits still propagate for a retry.
+
+    Returns (edited_count, note of failures or "").
+    """
+    edited, failed = 0, []
     for thread in threads:
         try:
             transport.update(thread.channel_id, thread.ts, text, blocks_)
+            edited += 1
         except DeliveryError as exc:
             if exc.retry_after is not None:
                 raise
             failed.append(f"copy {thread.ts}: {exc}")
-    return "; ".join(failed)
+    return edited, "; ".join(failed)
+
+
+def retry_failed_closings(now=None, window_hours=6, backoff_minutes=10):
+    """Retry EXPIRED/CANCELLED posts that failed (e.g. Slack rejected the edit).
+
+    Closed alerts are no longer picked up by the expiry sweep, so without this a failed
+    closing edit would leave the Slack post looking active. Only alerts with a failed
+    closing attempt in the window are retried, at most once per backoff period each.
+    Returns {alert_id: Action}.
+    """
+    from datetime import timedelta
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.filter(code=RelayStream.Code.ALERTS).first()
+    if stream is None:
+        return {}
+    closing = (Action.CANCELLED.value, Action.EXPIRED.value)
+    failed_ids = set(
+        SlackPost.objects.filter(
+            stream=stream,
+            action__in=closing,
+            succeeded=False,
+            posted_at__gte=now - timedelta(hours=window_hours),
+        ).values_list("alert_id", flat=True)
+    )
+    results = {}
+    for alert in Alert.objects.filter(id__in=failed_ids - {None}):
+        posts = SlackPost.objects.filter(stream=stream, alert=alert)
+        if posts.filter(action__in=closing, succeeded=True).exists():
+            continue
+        last = posts.order_by("-posted_at").first()
+        if last and last.posted_at > now - timedelta(minutes=backoff_minutes):
+            continue
+        try:
+            results[alert.id] = relay_alert(
+                alert.id, expiring=alert.status == Alert.Status.EXPIRED, now=now
+            )
+        except Exception:
+            logger.exception("Retrying closing post failed for alert %s", alert.id)
+    return results
 
 
 def refire_alerts(alert_ids=None, now=None):
@@ -267,6 +314,42 @@ def refire_alerts(alert_ids=None, now=None):
     except Exception:
         logger.exception("Could not record re-post summary")
     return results
+
+
+def refire_spc(product_ids=None, now=None):
+    """Re-post current SPC outlooks/MDs (all, or the given latest-issuance ids) as new Slack
+    messages. Only products overlapping the CWAs (and above the stream's minimum) qualify.
+    """
+    from apps.alerts.spc import current_products
+    from apps.core import status
+
+    stream = RelayStream.objects.filter(code=RelayStream.Code.SPC).first()
+    products = current_products(now)
+    if product_ids is not None:
+        products = [p for p in products if p.id in set(product_ids)]
+    results = {}
+    for product in products:
+        label = f"{product.get_kind_display()} ({product.series_key})"
+        try:
+            outcome = relay_spc_product(product.id, refire=True, now=now)
+        except Exception as exc:
+            logger.exception("Re-post failed for SPC product %s", product.id)
+            outcome = f"error: {exc}"
+        if outcome == Action.SKIP and stream is not None:
+            outcome = explain_spc(stream, product) or "skipped"
+        results[label] = outcome
+    posted = sum(1 for v in results.values() if v == Action.MANUAL)
+    detail = "; ".join(f"{k}: {v}" for k, v in results.items()) or "nothing current selected"
+    try:
+        status.add_event(f"Re-post SPC as new: {posted} of {len(results)} posted. {detail}")
+    except Exception:
+        logger.exception("Could not record SPC re-post summary")
+    return results
+
+
+def refire_everything(now=None):
+    """'Re-post everything as new': every active NWS alert and every current SPC product."""
+    return {"alerts": refire_alerts(now=now), "spc": refire_spc(now=now)}
 
 
 def post_all_active(now=None):
@@ -449,9 +532,13 @@ def _spc_image(transport, method, product, boundaries):
     return _image(transport, method, png, f"SPC {product.get_kind_display()}")
 
 
-def relay_spc_product(product_id, force=False, now=None):
+def relay_spc_product(product_id, force=False, refire=False, now=None):
     """Relay one SPC issuance. A series (e.g. today's Day 1 outlook) is one post; later
-    issuances edit it, with a thread reply only when the risk over the CWAs changes."""
+    issuances edit it, with a thread reply only when the risk over the CWAs changes.
+
+    refire=True ("Re-post as new"): post a fresh copy even if the series was posted. Later
+    issuances then edit every copy and reply on the newest.
+    """
     now = now or timezone.now()
     stream = RelayStream.objects.get(code=RelayStream.Code.SPC)
     product = SpcProduct.objects.get(id=product_id)
@@ -466,14 +553,21 @@ def relay_spc_product(product_id, force=False, now=None):
             spc_product__series_key=product.series_key,
             succeeded=True,
         )
-        if series.filter(spc_product=product).exists():
+        if not refire and series.filter(spc_product=product).exists():
             return Action.SKIP
-        root = series.filter(action__in=INITIAL_ACTIONS).order_by("posted_at").first()
+        initials = series.filter(action__in=INITIAL_ACTIONS)
+        posted_before = initials.exists()
+        # Editable Slack copies (bot mode), newest first; webhook posts have no ts.
+        copies = list(initials.exclude(ts="").order_by("-posted_at"))
         relevant = _spc_relevant(stream, product)
         selected = list(Office.objects.filter(is_selected=True).order_by("code"))
         offices = ", ".join(o.code for o in selected) or "your CWAs"
 
-        if root is None:
+        if refire:
+            if not relevant:
+                return Action.SKIP
+            action = Action.MANUAL
+        elif not posted_before:
             if not relevant:
                 return Action.SKIP
             if not force and stream.baseline_at and product.issued_at <= stream.baseline_at:
@@ -507,18 +601,23 @@ def relay_spc_product(product_id, force=False, now=None):
             last = series.order_by("-posted_at").select_related("spc_product").first()
             previous = msg.spc_state(last.spc_product, _spc_relevant(stream, last.spc_product))
             changed = msg.spc_state(product, relevant) != previous
-            if method == DeliveryMethod.BOT and root.ts:
+            if method == DeliveryMethod.BOT and copies:
                 image = _spc_image(transport, method, product, boundaries)
                 text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
-                transport.update(root.channel_id, root.ts, text, blocks_)
+                edited, stale = _edit_copies(transport, copies, text, blocks_)
+                if not edited:
+                    _log(stream, method, action, False, now, error=stale, **subject)
+                    return action
+                newest = copies[0]
                 posted, thread_ts = None, ""
                 if changed:
                     reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
-                    posted = transport.post(root.channel_id, reply_text, reply_blocks, root.ts)
-                    thread_ts = root.ts
+                    posted = transport.post(newest.channel_id, reply_text, reply_blocks, newest.ts)
+                    thread_ts = newest.ts
                 _log(
-                    stream, method, action, True, now, posted=posted, thread_ts=thread_ts, **subject
-                )
+                    stream, method, action, True, now, posted=posted, thread_ts=thread_ts,
+                    error=stale, **subject,
+                )  # fmt: skip
                 return action
             if not changed:
                 return Action.SKIP  # webhook mode can't edit; only post real changes

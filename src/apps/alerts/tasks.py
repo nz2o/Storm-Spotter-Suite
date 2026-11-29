@@ -65,6 +65,10 @@ def expire_alerts():
     changes = ingest.expire_alerts()
     for change in changes:
         relay_alert.delay(change.alert_id, expiring=True)
+    # Closing posts that failed earlier (e.g. Slack rejected the edit) get another try.
+    from apps.slack.relay import retry_failed_closings
+
+    retry_failed_closings()
     return len(changes)
 
 

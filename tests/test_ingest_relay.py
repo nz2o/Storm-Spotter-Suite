@@ -508,3 +508,32 @@ def test_status_page_refire_buttons(offices, api, bot, admin_client):
     assert b"Tick at least one" in admin_client.post("/config/alerts/refire/", {}).content
     admin_client.post("/config/alerts/refire/", {"all": "1"})
     assert SlackThread.objects.count() == 4  # MLB twice + JAN + PSR
+
+
+def test_failed_expiry_edit_is_retried_by_the_sweep(offices, api, bot, monkeypatch):
+    from datetime import timedelta
+
+    from apps.slack.delivery import DeliveryError
+
+    serve(api, features())
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    Alert.objects.filter(id=mlb.id).update(ends_at=timezone.now() - timedelta(minutes=1))
+    ingest.expire_alerts()
+
+    def rejected(*args, **kwargs):
+        raise DeliveryError("Slack API error: invalid_blocks")
+
+    monkeypatch.setattr(bot, "update", rejected)
+    t0 = timezone.now()
+    assert relay.relay_alert(mlb.id, expiring=True, now=t0) == Action.EXPIRED
+    assert not SlackPost.objects.get(alert=mlb, action="expired").succeeded
+
+    monkeypatch.undo()  # Slack accepts again
+    monkeypatch.setattr(relay, "make_bot", lambda token: bot)
+    monkeypatch.setattr(maps, "render_alert_png", lambda *a, **k: b"png")
+    assert relay.retry_failed_closings(now=t0 + timedelta(minutes=2)) == {}  # backoff
+    assert relay.retry_failed_closings(now=t0 + timedelta(minutes=11)) == {mlb.id: Action.EXPIRED}
+    assert SlackPost.objects.filter(alert=mlb, action="expired", succeeded=True).exists()
+    assert relay.retry_failed_closings(now=t0 + timedelta(minutes=30)) == {}  # done

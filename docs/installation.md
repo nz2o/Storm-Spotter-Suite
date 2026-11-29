@@ -76,7 +76,12 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - Each outlook day is one post with a map of the risk areas over your CWA. Later issuances edit that post, with a thread reply only when the risk over your CWA changes.
    - Tick which products to include, and optionally raise the minimum Day 1–3 risk; the default "General thunderstorms" posts any overlap.
    - SPC watches already arrive on the alerts stream, through your local office.
-5. **Re-posting:** on **Status**, tick active NWS alerts and press **Re-post selected as new**, or use **Re-post all active as new**. Each becomes a fresh Slack message (handy when the original has scrolled away). In bot mode, later NWS updates, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest one.
+5. **Re-posting:**
+   - On **Status**, tick active NWS alerts or current SPC outlooks/discussions and press **Re-post selected as new**, or use the **Re-post all … as new** buttons.
+   - **Streams → Re-post everything as new** does all active NWS alerts and all current SPC products over your CWAs in one go.
+   - Each becomes a fresh Slack message, handy when the original has scrolled away.
+   - In bot mode, later updates, reissues, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest.
+   - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
 6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
 The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWOs every `HWO_POLL_SECONDS` (900), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.

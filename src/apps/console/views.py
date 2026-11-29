@@ -23,6 +23,8 @@ from apps.slack.manifest import app_manifest
 from apps.slack.models import RelayStream, SlackConfig, SlackPost
 from apps.slack.tasks import post_all_active as post_all_active_task
 from apps.slack.tasks import refire_alerts as refire_alerts_task
+from apps.slack.tasks import refire_everything as refire_everything_task
+from apps.slack.tasks import refire_spc as refire_spc_task
 
 from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm
 
@@ -350,5 +352,39 @@ def alerts_refire(request):
     detail = (
         f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
         "and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def spc_refire(request):
+    """Re-post selected (or all current) SPC outlooks/MDs as new Slack messages."""
+    if request.POST.get("all"):
+        ids, what = None, "all current SPC products"
+    else:
+        ids = [int(i) for i in request.POST.getlist("spc") if i.isdigit()]
+        if not ids:
+            return render(
+                request,
+                "console/_result.html",
+                {"ok": False, "detail": "Tick at least one product."},
+            )
+        what = f"{len(ids)} selected SPC product(s)"
+    refire_spc_task.delay(ids)
+    detail = (
+        f"Queued: re-posting {what} as new Slack messages (only those over your CWAs). Later "
+        "SPC reissues will edit every copy and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def refire_everything(request):
+    refire_everything_task.delay()
+    detail = (
+        "Queued: re-posting every active NWS alert and every current SPC outlook/discussion over "
+        "your CWAs as new Slack messages. Results appear under Status → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})

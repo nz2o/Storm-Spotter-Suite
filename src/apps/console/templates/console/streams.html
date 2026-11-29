@@ -5,9 +5,13 @@
 <div class="console-grid">
   {% for card in cards %}{{ card|safe }}{% endfor %}
   <section class="panel">
-    <h2>Post all active now</h2>
+    <h2>Post / re-post</h2>
     <p class="muted">Posts every active alert, and the current SPC outlooks and discussions overlapping your CWAs, that isn't already in its channel. Later updates then edit those posts.</p>
-    <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts to the alerts stream?">Post all active now</button>
+    <div class="row">
+      <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts and SPC products that aren't in Slack yet?">Post all active now</button>
+      <button class="btn" hx-post="{% url 'console:refire-everything' %}" hx-target="#post-all" hx-confirm="Re-post EVERY active NWS alert and current SPC product as NEW Slack messages, even ones already posted?">Re-post everything as new</button>
+    </div>
+    <p class="muted"><b>Post all active now</b> posts only what isn't in Slack yet. <b>Re-post everything as new</b> posts a fresh copy of every active NWS alert and current SPC outlook/discussion over your CWAs, even if already posted; later updates edit every copy. To pick individual items, use the checkboxes on Status.</p>
     <div id="post-all"></div>
   </section>
 </div>

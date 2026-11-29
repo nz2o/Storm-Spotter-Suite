@@ -330,3 +330,46 @@ def test_spc_series_with_large_crc_relays(bmx, bot, monkeypatch):
     monkeypatch.setattr(zlib, "crc32", lambda data: 3_606_566_942)  # the key from the dev error
     (pid,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
     assert relay.relay_spc_product(pid) == Action.NEW
+
+
+def test_spc_refire_adds_copy_and_reissues_edit_every_copy(bmx, bot):
+    boundaries = {"BMX": bmx.boundary}
+    (first,) = ingest_day1(day1_layers(), boundaries)
+    assert relay.relay_spc_product(first) == Action.NEW
+    assert relay.relay_spc_product(first, refire=True) == Action.MANUAL
+    copies = [c for c in bot.calls if c[0] == "post"]
+    assert len(copies) == 2
+
+    (second,) = ingest_day1(
+        day1_layers(issue="2026-11-30T06:00:00+00:00", relabel={"MRGL": ("SLGT", 4)}), boundaries
+    )
+    bot.calls.clear()
+    assert relay.relay_spc_product(second) == Action.UPDATED
+    edits = [c for c in bot.calls if c[0] == "update"]
+    replies = [c for c in bot.calls if c[0] == "post"]
+    assert len(edits) == 2  # both copies edited
+    assert len(replies) == 1 and replies[0][3] == edits[0][2]  # reply on the newest copy
+
+
+def test_spc_refire_skips_products_not_over_cwas(bmx, bot):
+    (far,) = ingest_day1(day1_layers(), {"BMX": MultiPolygon(NOWHERE, srid=4326)})
+    assert relay.relay_spc_product(far, refire=True) == Action.SKIP
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_spc_and_everything_refire_buttons(bmx, bot, admin_client):
+    from apps.core import status
+
+    (pid,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    SpcProduct.objects.update(valid_to=timezone.now() + timedelta(hours=6))
+    page = admin_client.get("/config/status/").content.decode()
+    assert 'name="spc"' in page and "Re-post all current as new" in page
+    response = admin_client.post("/config/spc/refire/", {"spc": [str(pid)]})
+    assert b"Queued: re-posting 1 selected SPC" in response.content
+    assert "Re-post SPC as new: 1 of 1 posted" in status.events()[0]["message"]
+
+    streams = admin_client.get("/config/streams/").content.decode()
+    assert "Re-post everything as new" in streams
+    admin_client.post("/config/refire-everything/")
+    assert "Re-post SPC as new: 1 of 1 posted" in status.events()[0]["message"]
+    assert SlackPost.objects.filter(spc_product_id=pid, action="manual").count() == 2
