@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+ARG PYTHON_VERSION=3.13
+
+FROM ghcr.io/astral-sh/uv:0.9 AS uv
+
+FROM python:${PYTHON_VERSION}-slim AS base
+# GeoDjango needs GDAL/GEOS/PROJ at runtime; gdal-bin pulls in all three.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gdal-bin \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+WORKDIR /app
+
+# Dependencies first, for layer caching.
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv sync --frozen --no-dev --no-install-project
+
+COPY src/ /app/src/
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint
+WORKDIR /app/src
+
+# Collect static files at build time (settings need a key, but nothing real).
+RUN DJANGO_SECRET_KEY=collectstatic-only python manage.py collectstatic --noinput \
+ && useradd --uid 10001 --no-create-home --home-dir /app app \
+ && mkdir -p /app/media \
+ && chown app:app /app/media
+
+USER app
+EXPOSE 8000
+ENTRYPOINT ["entrypoint"]
+CMD ["web"]

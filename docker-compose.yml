@@ -1,0 +1,84 @@
+# Local development stack: builds from source and bind-mounts src/, so code edits
+# reload without a rebuild (Django runserver).
+#   cp .env.example .env   # then set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+#   docker compose up --build
+#
+# Deployed environments use docker-compose.deploy.yml instead (see .gitlab-ci.yml).
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: storm-spotter-suite:local
+  env_file:
+    - .env
+  volumes:
+    - ./src:/app/src
+    - media:/app/media
+  depends_on: &app-deps
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-after-migrate: &after-migrate
+  <<: *app-deps
+  migrate:
+    condition: service_completed_successfully
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-spotter}
+      POSTGRES_USER: ${POSTGRES_USER:-spotter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+
+  web:
+    <<: *app
+    command: ["manage", "runserver", "0.0.0.0:8000"]
+    ports:
+      - "${PUBLIC_BIND:-127.0.0.1}:${HOST_PORT:-8000}:8000"
+    depends_on: *after-migrate
+
+  admin:
+    <<: *app
+    command: ["manage", "runserver", "0.0.0.0:8000"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.admin
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_HOST_PORT:-8001}:8000"
+    depends_on: *after-migrate
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    depends_on: *after-migrate
+
+  beat:
+    <<: *app
+    command: ["beat"]
+    depends_on: *after-migrate
+
+volumes:
+  pgdata:
+  media:
