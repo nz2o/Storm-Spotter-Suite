@@ -1,0 +1,247 @@
+"""Admin-service configuration console (FR-32–36): Slack, streams, CWAs, status."""
+
+import json
+
+from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
+from django.db import transaction
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from apps.alerts.models import Alert, Office, Zone
+from apps.alerts.nws import NWSClient, NWSNotConfigured
+from apps.alerts.offices import OfficeNotFound, add_office
+from apps.core import status
+from apps.core.crypto import SecretUnavailable, decrypt
+from apps.slack import relay
+from apps.slack.delivery import DeliveryError
+from apps.slack.manifest import app_manifest
+from apps.slack.models import RelayStream, SlackConfig, SlackPost
+from apps.slack.tasks import post_all_active as post_all_active_task
+
+from .forms import AddOfficeForm, SlackConfigForm, StreamForm
+
+
+def _config():
+    return SlackConfig.objects.get_or_create(id=1)[0]
+
+
+def _streams():
+    order = [c.value for c in RelayStream.Code]
+    return sorted(RelayStream.objects.all(), key=lambda s: order.index(s.code))
+
+
+@staff_member_required
+def index(request):
+    return redirect("console:status")
+
+
+# --- Status --------------------------------------------------------------------------------
+
+
+@staff_member_required
+def status_page(request):
+    try:
+        feeds, events = status.feeds(), status.events()
+    except Exception as exc:  # Redis down: show the page anyway
+        feeds, events = {}, [{"at": "", "message": f"Status store unavailable: {exc}"}]
+    active = Alert.objects.filter(status=Alert.Status.ACTIVE).select_related("event_type")
+    posted = {
+        p.alert_id: p
+        for p in SlackPost.objects.filter(alert__in=active, succeeded=True).order_by("posted_at")
+    }
+    context = {
+        "feeds": feeds,
+        "events": events,
+        "active": [(a, posted.get(a.id)) for a in active.order_by("-last_sent_at")[:100]],
+        "posts": SlackPost.objects.select_related("stream").order_by("-posted_at")[:50],
+        "selected_offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
+    }
+    return render(request, "console/status.html", context)
+
+
+# --- Slack ---------------------------------------------------------------------------------
+
+
+@staff_member_required
+def slack_page(request):
+    config = _config()
+    if request.method == "POST":
+        form = SlackConfigForm(request.POST)
+        if form.is_valid():
+            form.save(config, request.user)
+            messages.success(request, "Slack settings saved.")
+            return redirect("console:slack")
+    else:
+        form = SlackConfigForm(initial={"delivery_method": config.delivery_method})
+    return render(
+        request,
+        "console/slack.html",
+        {"form": form, "config": config, "has_token": bool(config.bot_token_encrypted)},
+    )
+
+
+@staff_member_required
+@require_POST
+def slack_verify(request):
+    config = _config()
+    try:
+        token = decrypt(config.bot_token_encrypted)
+        if not token:
+            raise DeliveryError("No bot token saved yet.")
+        info = relay.make_bot(token).auth_test()
+    except (DeliveryError, SecretUnavailable) as exc:
+        return render(request, "console/_result.html", {"ok": False, "detail": str(exc)})
+    config.team_id = info.get("team_id", "")
+    config.team_name = info.get("team", "")
+    config.bot_user_id = info.get("user_id", "")
+    config.save(update_fields=["team_id", "team_name", "bot_user_id", "modified_at"])
+    detail = f"Connected to workspace “{config.team_name}” as bot user {info.get('user', '?')}."
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+@staff_member_required
+def slack_manifest(request):
+    method = request.GET.get("method") or _config().delivery_method
+    body = json.dumps(app_manifest(method), indent=2)
+    response = HttpResponse(body, content_type="application/json")
+    response["Content-Disposition"] = (
+        'attachment; filename="storm-spotter-suite-slack-manifest.json"'
+    )
+    return response
+
+
+# --- Streams -------------------------------------------------------------------------------
+
+
+def _stream_card(request, stream, form=None, result=None):
+    form = form or StreamForm(
+        stream=stream,
+        initial={
+            "is_enabled": stream.is_enabled,
+            "channel_id": stream.channel_id,
+            "product_types": stream.product_types,
+            "event_types": stream.event_types.all(),
+        },
+    )
+    return render(
+        request,
+        "console/_stream_card.html",
+        {
+            "stream": stream,
+            "form": form,
+            "result": result,
+            "config": _config(),
+            "has_webhook": bool(stream.webhook_url_encrypted),
+        },
+    )
+
+
+@staff_member_required
+def streams_page(request):
+    cards = [_stream_card(request, s).content.decode() for s in _streams()]
+    return render(request, "console/streams.html", {"cards": cards, "config": _config()})
+
+
+@staff_member_required
+@require_POST
+def stream_save(request, code):
+    stream = get_object_or_404(RelayStream, code=code)
+    form = StreamForm(request.POST, stream=stream)
+    if not form.is_valid():
+        return _stream_card(request, stream, form=form)
+    with transaction.atomic():
+        enabling = form.save(request.user, timezone.now())
+    note = "Saved." + (
+        " Enabled — alerts already active were baselined, not posted." if enabling else ""
+    )
+    return _stream_card(request, stream, result={"ok": True, "detail": note})
+
+
+@staff_member_required
+@require_POST
+def stream_test(request, code):
+    stream = get_object_or_404(RelayStream, code=code)
+    ok, detail = relay.send_test(stream)
+    return _stream_card(request, stream, result={"ok": ok, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def post_all_active(request):
+    post_all_active_task.delay()
+    count = Alert.objects.filter(status=Alert.Status.ACTIVE).count()
+    detail = (
+        f"Queued: {count} active alert(s) will be posted if not already in the channel. "
+        "Check Status for results."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+# --- CWAs ----------------------------------------------------------------------------------
+
+
+def _cwa_table(request, form=None, result=None):
+    zone_counts = (
+        Zone.objects.filter(cwa=OuterRef("code")).values("cwa").annotate(n=Count("*")).values("n")
+    )
+    offices = Office.objects.annotate(zone_count=Coalesce(Subquery(zone_counts), 0)).order_by(
+        "-is_primary", "-is_selected", "code"
+    )
+    return render(
+        request,
+        "console/_cwa_table.html",
+        {"offices": offices, "form": form or AddOfficeForm(), "result": result},
+    )
+
+
+@staff_member_required
+def cwas_page(request):
+    return render(request, "console/cwas.html", {"table": _cwa_table(request).content.decode()})
+
+
+@staff_member_required
+@require_POST
+def cwa_add(request):
+    form = AddOfficeForm(request.POST)
+    if not form.is_valid():
+        return _cwa_table(request, form=form)
+    try:
+        office = add_office(form.cleaned_data["code"], NWSClient())
+    except NWSNotConfigured:
+        return _cwa_table(
+            request,
+            form=form,
+            result={"ok": False, "detail": "NWS_USER_AGENT is not set; can't look up offices."},
+        )
+    except OfficeNotFound as exc:
+        return _cwa_table(request, form=form, result={"ok": False, "detail": str(exc)})
+    detail = f"Added {office.code} — {office.name} ({', '.join(office.states) or 'no states'})."
+    return _cwa_table(request, result={"ok": True, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def cwa_toggle(request, code):
+    with transaction.atomic():
+        office = get_object_or_404(Office.objects.select_for_update(), code=code)
+        office.is_selected = not office.is_selected
+        if not office.is_selected:
+            office.is_primary = False
+        office.save(update_fields=["is_selected", "is_primary"])
+    return _cwa_table(request)
+
+
+@staff_member_required
+@require_POST
+def cwa_primary(request, code):
+    with transaction.atomic():
+        Office.objects.filter(is_primary=True).update(is_primary=False)
+        office = get_object_or_404(Office, code=code)
+        office.is_selected = office.is_primary = True
+        office.save(update_fields=["is_selected", "is_primary"])
+    return _cwa_table(request)

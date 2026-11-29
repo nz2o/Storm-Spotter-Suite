@@ -1,0 +1,38 @@
+from celery import shared_task
+
+from . import relay
+from .delivery import DeliveryError
+
+
+def _retry(task, exc):
+    countdown = exc.retry_after or 2**task.request.retries
+    raise task.retry(exc=exc, countdown=countdown)
+
+
+@shared_task(bind=True, max_retries=5)
+def relay_alert(self, alert_id, expiring=False):
+    try:
+        return str(relay.relay_alert(alert_id, expiring=expiring))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task(bind=True, max_retries=5)
+def relay_storm_report(self, report_id, corrected=False):
+    try:
+        return str(relay.relay_storm_report(report_id, corrected=corrected))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task(bind=True, max_retries=5)
+def relay_text_product(self, product_id):
+    try:
+        return str(relay.relay_text_product(product_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task
+def post_all_active():
+    return {str(k): str(v) for k, v in relay.post_all_active().items()}

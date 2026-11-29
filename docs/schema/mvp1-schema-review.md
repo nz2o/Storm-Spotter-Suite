@@ -175,6 +175,18 @@ The archive tables have the same columns and the **same CHECK constraint names**
 - Retention for alerts, alert versions and spotter reports (§4 scope note).
 - Is "archived for 24 months, dropped at 36 months total" the right reading of "keep for 2 years"? If you meant 2 years total, set `archive_keep_months` to 12. It's a setting, not a schema change.
 
+## 8. Round 3: ingest and relay additions (2026-11-29)
+
+These additions came with the NWS ingest and Slack relay feature. They were approved as part of that feature's plan, except `slack_post.text_product_id`, which turned up during implementation.
+
+| Change | Why |
+|---|---|
+| **`alerts_zone`** (`ugc` PK, `name`, `zone_type` CHECK, `state`, `cwa`, `geom` MultiPolygon nullable, `fetched_at`; GiST on geom, index on `cwa`) | Zone-based alerts arrive with UGC codes only. Their map polygon is the union of cached zone shapes, fetched lazily from `/zones/{type}/{id}` |
+| **`alerts_office.states varchar(2)[]`**, replacing `state` | A CWA can span states (MOB: AL/FL/MS), and alerts can only be queried by state |
+| **`slack_relay_stream.baseline_at`** | "Baseline silently": alerts whose latest version was sent at or before this are not auto-posted. Set on enable and after relay downtime |
+| **`slack_post.text_product_id`** + `slack_post_one_subject` now counts four subjects; same on `slack_post_archive` (column + CHECK only, no FK) | HWOs relayed on the alerts stream need a subject in the post log. Hand-written migration `slack/0005`, because the table is partitioned |
+| **Seed:** 50 common NWS event types with VTEC codes and emoji pairs | FR-112 default mapping; unknown types fall back to ⚠️ |
+
 ## Regenerating the DDL
 
 ```

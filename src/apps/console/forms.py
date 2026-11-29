@@ -1,0 +1,111 @@
+from django import forms
+
+from apps.alerts.models import EventType
+from apps.core.crypto import encrypt
+from apps.slack.models import DeliveryMethod, RelayStream
+
+SECRET_HELP = "Stored encrypted. Leave blank to keep the current value."  # noqa: S105
+
+
+class SlackConfigForm(forms.Form):
+    delivery_method = forms.ChoiceField(choices=DeliveryMethod.choices, widget=forms.RadioSelect)
+    bot_token = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off", "placeholder": "xoxb-…"}),
+        help_text=SECRET_HELP,
+    )
+
+    def clean_bot_token(self):
+        token = self.cleaned_data["bot_token"].strip()
+        if token and not token.startswith("xoxb-"):
+            raise forms.ValidationError("A bot token starts with xoxb-.")
+        return token
+
+    def save(self, config, user):
+        config.delivery_method = self.cleaned_data["delivery_method"]
+        if self.cleaned_data["bot_token"]:
+            config.bot_token_encrypted = encrypt(self.cleaned_data["bot_token"])
+            config.team_id = config.team_name = config.bot_user_id = ""
+        config.modified_by = user
+        config.save()
+
+
+PRODUCT_TYPE_CHOICES = {
+    RelayStream.Code.ALERTS: [("HWO", "Hazardous Weather Outlook (HWO)")],
+    RelayStream.Code.LSR: [("LSR", "Local Storm Reports (LSR)")],
+    RelayStream.Code.SPOTTER: [],
+}
+
+
+class StreamForm(forms.Form):
+    is_enabled = forms.BooleanField(required=False, label="Enabled")
+    channel_id = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Channel ID (bot mode)",
+        help_text="In Slack: channel details → copy the ID at the bottom (e.g. C0123ABCD).",
+    )
+    webhook_url = forms.CharField(
+        required=False,
+        label="Webhook URL (webhook mode)",
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "off", "placeholder": "https://hooks.slack.com/…"}
+        ),
+        help_text=SECRET_HELP,
+    )
+    product_types = forms.MultipleChoiceField(
+        required=False, widget=forms.CheckboxSelectMultiple, label="Text products"
+    )
+    event_types = forms.ModelMultipleChoiceField(
+        queryset=EventType.objects.filter(is_active=True).order_by("name"),
+        required=False,
+        widget=forms.SelectMultiple(attrs={"size": 10, "class": "event-types"}),
+        label="Only these alert types (none selected = all)",
+    )
+
+    def __init__(self, *args, stream, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.stream = stream
+        self.fields["product_types"].choices = PRODUCT_TYPE_CHOICES[stream.code]
+        if stream.code != RelayStream.Code.ALERTS:
+            del self.fields["event_types"]
+        if not PRODUCT_TYPE_CHOICES[stream.code]:
+            del self.fields["product_types"]
+
+    def clean_channel_id(self):
+        value = self.cleaned_data["channel_id"].strip().upper()
+        if value and value[:1] not in "CG":
+            raise forms.ValidationError("Channel IDs start with C (or G for private channels).")
+        return value
+
+    def clean_webhook_url(self):
+        value = self.cleaned_data["webhook_url"].strip()
+        if value and not value.startswith("https://hooks.slack.com/"):
+            raise forms.ValidationError("Expected a https://hooks.slack.com/ URL.")
+        return value
+
+    def save(self, user, now):
+        stream = self.stream
+        enabling = self.cleaned_data["is_enabled"] and not stream.is_enabled
+        stream.is_enabled = self.cleaned_data["is_enabled"]
+        if enabling:
+            stream.baseline_at = now  # baseline silently: don't post what's already active
+        stream.channel_id = self.cleaned_data["channel_id"]
+        if self.cleaned_data["webhook_url"]:
+            stream.webhook_url_encrypted = encrypt(self.cleaned_data["webhook_url"])
+        if "product_types" in self.fields:
+            stream.product_types = self.cleaned_data["product_types"]
+        stream.modified_by = user
+        stream.save()
+        if "event_types" in self.fields:
+            stream.event_types.set(self.cleaned_data["event_types"])
+        return enabling
+
+
+class AddOfficeForm(forms.Form):
+    code = forms.RegexField(
+        regex=r"^[A-Za-z]{3}$",
+        label="Office code",
+        widget=forms.TextInput(attrs={"placeholder": "BMX", "maxlength": 3, "size": 5}),
+        error_messages={"invalid": "Use the 3-letter NWS office code, e.g. BMX."},
+    )

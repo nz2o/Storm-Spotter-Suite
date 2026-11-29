@@ -1,0 +1,38 @@
+{% extends "console/page.html" %}
+{% block page_title %}Status{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel">
+    <h2>Feeds</h2>
+    <p class="muted">CWAs: {% for o in selected_offices %}<span class="chip{% if o.is_primary %} primary{% endif %}">{{ o.code }}</span>{% empty %}none selected — <a href="{% url 'console:cwas' %}">choose CWAs</a>{% endfor %}</p>
+    <table class="data">
+      <tr><th>Feed</th><th>State</th><th>Last poll (UTC)</th><th>Detail</th></tr>
+      {% for name, f in feeds.items %}
+      <tr><td class="mono">{{ name }}</td><td>{% if f.ok %}<span class="ok">OK</span>{% else %}<span class="err">Error</span>{% endif %}</td><td class="mono">{{ f.at|slice:":19" }}</td><td>{{ f.detail }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">No polls yet. Ingest runs from the worker every few seconds once NWS_USER_AGENT is set and a CWA is selected.</td></tr>{% endfor %}
+    </table>
+  </section>
+  <section class="panel">
+    <h2>Events</h2>
+    {% for e in events %}<p><span class="mono muted">{{ e.at|slice:":19" }}</span> {{ e.message }}</p>{% empty %}<p class="muted">None.</p>{% endfor %}
+  </section>
+  <section class="panel wide">
+    <h2>Active alerts ({{ active|length }})</h2>
+    <table class="data">
+      <tr><th>Alert</th><th>Area</th><th>Until (UTC)</th><th>Last relay</th></tr>
+      {% for alert, post in active %}
+      <tr><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|date:"H:i\Z M d" }}</td><td>{% if post %}{{ post.action }} <span class="muted mono">{{ post.posted_at|date:"H:i\Z" }}</span>{% else %}<span class="muted">not posted</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">No active alerts for the selected CWAs.</td></tr>{% endfor %}
+    </table>
+  </section>
+  <section class="panel wide">
+    <h2>Recent Slack posts</h2>
+    <table class="data">
+      <tr><th>Time (UTC)</th><th>Stream</th><th>Mode</th><th>Action</th><th>Result</th></tr>
+      {% for p in posts %}
+      <tr><td class="mono">{{ p.posted_at|date:"Y-m-d H:i:s" }}</td><td>{{ p.stream.code }}</td><td>{{ p.delivery_method }}</td><td>{{ p.action }}</td><td>{% if p.succeeded %}<span class="ok">sent</span>{% else %}<span class="err">{{ p.error|truncatechars:140 }}</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="5" class="muted">Nothing posted yet.</td></tr>{% endfor %}
+    </table>
+  </section>
+</div>
+{% endblock %}

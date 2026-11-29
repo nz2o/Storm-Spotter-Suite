@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "apps.alerts",
     "apps.reports",
     "apps.slack",
+    "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
 
 AUTHENTICATION_BACKENDS = [
@@ -170,6 +171,38 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=47),
     },
 }
+# Ingest schedules are added below, once their intervals are known.
+
+# --- NWS ingest and Slack relay ------------------------------------------------------
+# api.weather.gov requires a User-Agent identifying the app and a contact for its operator,
+# e.g. "storm-spotter-suite (you@example.org)". Ingest is paused while this is unset.
+NWS_USER_AGENT = env("NWS_USER_AGENT", "").strip()
+NWS_API_BASE = env("NWS_API_BASE", "https://api.weather.gov").rstrip("/")
+NWS_POLL_SECONDS = int(env("NWS_POLL_SECONDS", "30"))
+LSR_POLL_SECONDS = int(env("LSR_POLL_SECONDS", "120"))
+HWO_POLL_SECONDS = int(env("HWO_POLL_SECONDS", "900"))
+# If the last successful alert poll is older than this, enabled streams are re-baselined
+# before processing (changes from the outage are not auto-posted; see the status page).
+RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
+MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+# Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
+FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")
+# Dev convenience: on deploy, add and select this office as primary if none is selected.
+DEV_SEED_CWA = env("DEV_SEED_CWA", "").strip().upper()
+
+CELERY_TASK_ROUTES = {
+    "apps.alerts.tasks.*": {"queue": "ingest"},
+    "apps.slack.tasks.*": {"queue": "relay"},
+}
+CELERY_TASK_DEFAULT_QUEUE = "default"
+CELERY_BEAT_SCHEDULE.update(
+    {
+        "ingest-alerts": {"task": "apps.alerts.tasks.ingest_alerts", "schedule": NWS_POLL_SECONDS},
+        "expire-alerts": {"task": "apps.alerts.tasks.expire_alerts", "schedule": 60},
+        "ingest-lsr": {"task": "apps.alerts.tasks.ingest_lsr", "schedule": LSR_POLL_SECONDS},
+        "ingest-hwo": {"task": "apps.alerts.tasks.ingest_hwo", "schedule": HWO_POLL_SECONDS},
+    }
+)
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.
 PARTITION_MONTHS_AHEAD = int(env("PARTITION_MONTHS_AHEAD", "3"))

@@ -1,0 +1,26 @@
+<section class="panel" id="stream-{{ stream.code }}">
+  <h2>{{ stream.get_code_display }} {% if stream.is_enabled %}<span class="chip ok">ON</span>{% else %}<span class="chip">off</span>{% endif %}</h2>
+  <form class="stack" hx-post="{% url 'console:stream-save' stream.code %}" hx-target="#stream-{{ stream.code }}" hx-swap="outerHTML">
+    {{ form.non_field_errors }}
+    <label class="check">{{ form.is_enabled }} {{ form.is_enabled.label }}</label>
+    {% if config.delivery_method == "bot" %}
+      <label>{{ form.channel_id.label }}{{ form.channel_id }}</label><small class="muted">{{ form.channel_id.help_text }}</small>{{ form.channel_id.errors }}
+    {% else %}
+      <label>{{ form.webhook_url.label }} {% if has_webhook %}<span class="chip">saved</span>{% endif %}{{ form.webhook_url }}</label><small class="muted">{{ form.webhook_url.help_text }}</small>{{ form.webhook_url.errors }}
+    {% endif %}
+    {% if form.product_types %}<fieldset><legend>{{ form.product_types.label }}</legend>{{ form.product_types }}</fieldset>{% endif %}
+    {% if form.event_types %}
+      <label>{{ form.event_types.label }}
+        <input type="search" placeholder="Filter types…" oninput="for(const o of this.parentElement.querySelector('select').options){o.hidden=!o.text.toLowerCase().includes(this.value.toLowerCase())}">
+        {{ form.event_types }}</label>
+      <small class="muted">Ctrl/Cmd-click to select several.</small>
+    {% endif %}
+    {% if stream.code == "spotter" %}<p class="muted">Spotter reports arrive with the report form (next feature).</p>{% endif %}
+    <div class="row">
+      <button type="submit" class="btn primary">Save</button>
+      <button type="button" class="btn" hx-post="{% url 'console:stream-test' stream.code %}" hx-target="#stream-{{ stream.code }}" hx-swap="outerHTML">Send test</button>
+    </div>
+  </form>
+  {% if stream.baseline_at %}<p class="muted">Baselined at <span class="mono">{{ stream.baseline_at|date:"Y-m-d H:i\Z" }}</span></p>{% endif %}
+  {% if result %}{% include "console/_result.html" with ok=result.ok detail=result.detail %}{% endif %}
+</section>

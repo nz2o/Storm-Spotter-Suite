@@ -12,6 +12,11 @@ dependencies = [
     "celery[redis]>=5.5",
     "redis>=5",
     "django-allauth[socialaccount]>=65.4",
+    "httpx>=0.28",
+    "slack-sdk>=3.33",
+    "staticmap>=0.5.7",
+    "pillow>=11",
+    "cryptography>=44",
 ]
 
 [dependency-groups]
@@ -19,6 +24,7 @@ dev = [
     "pytest>=8",
     "pytest-django>=4.9",
     "ruff>=0.8",
+    "respx>=0.22",
 ]
 
 [tool.uv]

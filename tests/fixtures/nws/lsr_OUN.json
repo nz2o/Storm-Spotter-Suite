@@ -1,0 +1,14 @@
+{
+    "@context": {
+        "@version": "1.1",
+        "@vocab": "https://api.weather.gov/ontology#"
+    },
+    "@id": "https://api.weather.gov/products/b2c52190-57b3-4fd8-90c8-bcbe60aca26d",
+    "id": "b2c52190-57b3-4fd8-90c8-bcbe60aca26d",
+    "wmoCollectiveId": "NWUS54",
+    "issuingOffice": "KOUN",
+    "issuanceTime": "2026-11-29T11:11:00+00:00",
+    "productCode": "LSR",
+    "productName": "Local Storm Report",
+    "productText": "\n000\nNWUS54 KOUN 291111\nLSROUN\n\nPreliminary Local Storm Report\nNational Weather Service Norman OK\n511 AM CST Sun Nov 29 2026\n\n..TIME...   ...EVENT...      ...CITY LOCATION...     ...LAT.LON...\n..DATE...   ....MAG....      ..COUNTY LOCATION..ST.. ...SOURCE....\n            ..REMARKS..\n\n0420 AM     Non-Tstm Wnd Gst 4 SE Frederick          34.34N 98.98W\n11/29/2026  M61 MPH          Tillman            OK   ASOS/AWOS\n\n            Observation Site ID: KFDR\n            Data Provider: Synoptic (ASOS/AWOS)\n\n0453 AM     Non-Tstm Wnd Gst 4 S Lawton              34.56N 98.42W\n11/29/2026  M59 MPH          Comanche           OK   ASOS/AWOS\n\n            Observation Site ID: KLAW\n            Data Provider: Synoptic (ASOS/AWOS)\n\n0452 AM     Non-Tstm Wnd Gst 1 E Sheppard Afb        33.98N 98.49W\n11/29/2026  M61 MPH          Wichita            TX   ASOS/AWOS\n\n            Observation Site ID: KSPS\n            Data Provider: Synoptic (ASOS/AWOS)\n\n0400 AM     Non-Tstm Wnd Gst 4 S Meers               34.73N 98.57W\n11/29/2026  M65 MPH          Comanche           OK   Mesonet\n\n            Observation Site ID: OKMEDI\n            Data Provider: Synoptic (OKMESO)\n\n0429 AM     Non-Tstm Wnd Gst 10 N Indiahoma          34.76N 98.74W\n11/29/2026  M59 MPH          Comanche           OK   Mesonet\n\n            Observation Site ID: WMRO2\n            Data Provider: Synoptic (RAWS)\n\n&&\n\n$$\nRB\n\n\n"
+}

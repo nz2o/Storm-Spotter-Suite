@@ -1,0 +1,269 @@
+"""Relay orchestration: decide, render, deliver, and log every attempt to slack_post.
+
+Each alert is relayed under a per-alert advisory lock, always from the alert's *current*
+state (latest version), so out-of-order or rapid updates collapse into the right posts.
+"""
+
+import logging
+
+from django.db import connection, transaction
+from django.utils import timezone
+
+from apps.alerts.models import Alert, LocalStormReport, TextProduct
+from apps.core.crypto import SecretUnavailable, decrypt
+
+from . import blocks as msg
+from . import maps
+from .decide import Action, AlertRelayContext, decide
+from .delivery import DeliveryError, SlackBot, Webhook
+from .models import DeliveryMethod, RelayStream, SlackConfig, SlackPost, SlackThread
+
+logger = logging.getLogger(__name__)
+
+INITIAL_ACTIONS = (Action.NEW.value, Action.MANUAL.value)
+CONTENT_ACTIONS = (Action.NEW.value, Action.MANUAL.value, Action.UPDATED.value)
+
+
+class NotConfigured(DeliveryError):
+    pass
+
+
+# Indirection so tests can substitute fakes.
+def make_bot(token):
+    return SlackBot(token)
+
+
+def make_webhook(url):
+    return Webhook(url)
+
+
+def _config():
+    return SlackConfig.objects.get_or_create(id=1)[0]
+
+
+def _transport(stream, config):
+    """(method, transport) for a stream, or raise NotConfigured."""
+    try:
+        if config.delivery_method == DeliveryMethod.BOT:
+            token = decrypt(config.bot_token_encrypted)
+            if not token or not stream.channel_id:
+                raise NotConfigured("Bot mode needs a bot token and a channel for this stream")
+            return DeliveryMethod.BOT, make_bot(token)
+        url = decrypt(stream.webhook_url_encrypted)
+        if not url:
+            raise NotConfigured("Webhook mode needs a webhook URL for this stream")
+        return DeliveryMethod.WEBHOOK, make_webhook(url)
+    except SecretUnavailable as exc:
+        raise NotConfigured(f"Stored Slack secret can't be read: {exc}") from exc
+
+
+def _log(stream, method, action, succeeded, now, error="", posted=None, thread_ts="", **subject):
+    return SlackPost.objects.create(
+        posted_at=now,
+        stream=stream,
+        delivery_method=method,
+        action=action,
+        succeeded=succeeded,
+        error=error[:2000],
+        channel_id=posted.channel_id if posted else "",
+        ts=posted.ts if posted else "",
+        thread_ts=thread_ts,
+        **subject,
+    )
+
+
+def _image(transport, method, png, title):
+    if not png:
+        return None
+    if method == DeliveryMethod.BOT:
+        file_id = transport.upload_png(png, title)
+        return {"slack_file_id": file_id} if file_id else None
+    return {"image_url": maps.publish_png(png)}
+
+
+def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadcast=False):
+    if method == DeliveryMethod.BOT:
+        return transport.post(stream.channel_id, text, blocks_, thread_ts, reply_broadcast)
+    transport.post(text, blocks_)
+    return None
+
+
+# --- alerts --------------------------------------------------------------------------------
+
+
+def _alert_context(stream, alert, version, expiring, force):
+    posts = SlackPost.objects.filter(stream=stream, alert=alert, succeeded=True)
+    last = posts.exclude(action="test").order_by("-posted_at").first()
+    last_content = posts.filter(action__in=CONTENT_ACTIONS).order_by("-posted_at").first()
+    filters = set(stream.event_types.values_list("id", flat=True))
+    return AlertRelayContext(
+        stream_enabled=stream.is_enabled,
+        event_type_allowed=not filters or alert.event_type_id in filters,
+        baseline_at=stream.baseline_at,
+        alert_status=alert.status,
+        version_sent_at=version.sent_at,
+        content_sha256=version.content_sha256,
+        posted_before=posts.filter(action__in=INITIAL_ACTIONS).exists(),
+        last_posted_action=last.action if last else None,
+        last_posted_sha256=(
+            last_content.alert_version.content_sha256
+            if last_content and last_content.alert_version_id
+            else None
+        ),
+        expiring=expiring,
+        force=force,
+    )
+
+
+def relay_alert(alert_id, expiring=False, force=False, now=None):
+    """Relay an alert's current state to the alerts stream. Returns the Action taken."""
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [7301, alert_id])
+        alert = Alert.objects.select_related("event_type", "latest_version").get(id=alert_id)
+        version = alert.latest_version
+        if version is None:
+            return Action.SKIP
+        action = decide(_alert_context(stream, alert, version, expiring, force))
+        if action == Action.SKIP:
+            return action
+
+        config = _config()
+        subject = {"alert": alert, "alert_version": version, "source_issued_at": version.sent_at}
+        try:
+            method, transport = _transport(stream, config)
+        except NotConfigured as exc:
+            _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
+            return action
+
+        try:
+            png = maps.render_alert_png(alert.geom, alert.event_type.name)
+            image = _image(transport, method, png, alert.event_type.name)
+            text, blocks_ = msg.alert_message(alert, version, action, image)
+            thread = SlackThread.objects.filter(stream=stream, alert=alert).first()
+            initial = action in (Action.NEW, Action.MANUAL)
+
+            if method == DeliveryMethod.BOT and not initial and thread:
+                transport.update(thread.channel_id, thread.ts, text, blocks_)
+                reply_text, reply_blocks = msg.alert_thread_reply(alert, version, action)
+                posted = transport.post(
+                    thread.channel_id, reply_text, reply_blocks, thread.ts,
+                    reply_broadcast=(action == Action.CANCELLED),
+                )  # fmt: skip
+                _log(
+                    stream, method, action, True, now, posted=posted, thread_ts=thread.ts, **subject
+                )
+                return action
+
+            posted = _send(stream, method, transport, text, blocks_)
+            if method == DeliveryMethod.BOT and initial:
+                SlackThread.objects.update_or_create(
+                    stream=stream, alert=alert,
+                    defaults={"channel_id": posted.channel_id, "ts": posted.ts},
+                )  # fmt: skip
+            _log(stream, method, action, True, now, posted=posted, **subject)
+            return action
+        except DeliveryError as exc:
+            _log(stream, method, action, False, now, error=str(exc), **subject)
+            if exc.retry_after is not None:
+                raise
+            return action
+
+
+def post_all_active(now=None):
+    """Force an initial post for every active alert not yet posted ("Post all active now")."""
+    results = {}
+    for alert_id in Alert.objects.filter(status=Alert.Status.ACTIVE).values_list("id", flat=True):
+        results[alert_id] = relay_alert(alert_id, force=True, now=now)
+    return results
+
+
+# --- LSRs ----------------------------------------------------------------------------------
+
+
+def relay_storm_report(report_id, corrected=False, now=None):
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.LSR)
+    report = LocalStormReport.objects.get(id=report_id)
+    if not stream.is_enabled:
+        return Action.SKIP
+    posts = SlackPost.objects.filter(stream=stream, storm_report=report, succeeded=True)
+    root = posts.filter(action__in=INITIAL_ACTIONS).order_by("posted_at").first()
+    if root is None and stream.baseline_at and report.received_at <= stream.baseline_at:
+        return Action.SKIP
+    action = Action.UPDATED if corrected and root else Action.NEW
+    if action == Action.NEW and root:
+        return Action.SKIP
+
+    config = _config()
+    subject = {"storm_report": report, "source_issued_at": report.text_product.issued_at}
+    try:
+        method, transport = _transport(stream, config)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
+        return action
+    try:
+        png = maps.render_point_png(report.geom)
+        image = _image(transport, method, png, report.event_type)
+        text, blocks_ = msg.lsr_message(report, corrected=corrected, image=image)
+        if method == DeliveryMethod.BOT and root and root.ts:
+            transport.update(root.channel_id, root.ts, text, blocks_)
+            posted = transport.post(root.channel_id, "✏️ Corrected by NWS", None, root.ts)
+            _log(stream, method, action, True, now, posted=posted, thread_ts=root.ts, **subject)
+        else:
+            posted = _send(stream, method, transport, text, blocks_)
+            _log(stream, method, action, True, now, posted=posted, **subject)
+        return action
+    except DeliveryError as exc:
+        _log(stream, method, action, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return action
+
+
+# --- text products (HWO) -------------------------------------------------------------------
+
+
+def relay_text_product(product_id, now=None):
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
+    product = TextProduct.objects.select_related("office").get(id=product_id)
+    if not stream.is_enabled or product.product_type not in stream.product_types:
+        return Action.SKIP
+    if stream.baseline_at and product.issued_at <= stream.baseline_at:
+        return Action.SKIP
+    if SlackPost.objects.filter(stream=stream, text_product=product, succeeded=True).exists():
+        return Action.SKIP
+
+    config = _config()
+    subject = {"text_product": product, "source_issued_at": product.issued_at}
+    try:
+        method, transport = _transport(stream, config)
+        text, blocks_ = msg.text_product_message(product)
+        posted = _send(stream, method, transport, text, blocks_)
+        _log(stream, method, Action.NEW, True, now, posted=posted, **subject)
+    except DeliveryError as exc:
+        _log(stream, config.delivery_method, Action.NEW, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+    return Action.NEW
+
+
+# --- tests ---------------------------------------------------------------------------------
+
+
+def send_test(stream, now=None):
+    """Post a test message to a stream's destination. Returns (ok, detail)."""
+    now = now or timezone.now()
+    config = _config()
+    try:
+        method, transport = _transport(stream, config)
+        text, blocks_ = msg.test_message(stream)
+        posted = _send(stream, method, transport, text, blocks_)
+        _log(stream, method, "test", True, now, posted=posted)
+        return True, "Test message sent."
+    except DeliveryError as exc:
+        _log(stream, config.delivery_method, "test", False, now, error=str(exc))
+        return False, str(exc)

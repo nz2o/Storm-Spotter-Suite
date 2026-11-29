@@ -7,11 +7,20 @@
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <header class="topbar">
     <span class="brand">Storm Spotter Suite</span>
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
+    {% if service_role == "admin" and request.user.is_staff %}
+    <nav class="tabs">
+      {% url "console:status" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Status</a>
+      {% url "console:slack" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Slack</a>
+      {% url "console:streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Streams</a>
+      {% url "console:cwas" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>CWAs</a>
+      <a href="/">Data admin</a>
+    </nav>
+    {% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-utc-clock>--:--:--Z</span>
   </header>
@@ -29,6 +38,7 @@
       tick(); setInterval(tick, 1000);
     })();
   </script>
+  <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

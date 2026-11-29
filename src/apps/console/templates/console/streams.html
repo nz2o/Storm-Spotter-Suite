@@ -1,0 +1,14 @@
+{% extends "console/page.html" %}
+{% block page_title %}Streams{% endblock %}
+{% block page %}
+<p class="muted">Delivery method: <b>{{ config.get_delivery_method_display }}</b> (<a href="{% url 'console:slack' %}">change</a>). Turning a stream on baselines it: alerts already active are not posted. Use “Post all active now” to post them anyway.</p>
+<div class="console-grid">
+  {% for card in cards %}{{ card|safe }}{% endfor %}
+  <section class="panel">
+    <h2>Post all active now</h2>
+    <p class="muted">Posts every active alert for the selected CWAs that isn't already in the alerts channel. Later updates then edit those posts.</p>
+    <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts to the alerts stream?">Post all active now</button>
+    <div id="post-all"></div>
+  </section>
+</div>
+{% endblock %}
