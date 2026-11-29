@@ -6,6 +6,7 @@ Index of project documentation for Storm Spotter Suite.
 |---|---|
 | [Requirements](requirements.md) | What we are building toward — goals, scope, and functional/non-functional requirements |
 | [Installation](installation.md) | How to set up the project locally and (optionally) via CI/CD |
+| [MVP1 schema review](schema/mvp1-schema-review.md) | Database design for MVP1, decisions pending DBA sign-off, with the exact [DDL](schema/mvp1-ddl.sql) |
 | [Trademarks](trademarks.md) | Project naming/logo policy, SKYWARN®/NWS non-affiliation notice, third-party marks |
 | [Disclaimer](disclaimer.md) | No-warranty, no-life-safety-use, and no-support terms |
 | [Privacy Policy](privacy-policy.md) | What data is collected, who it's shared with, and user data rights |
@@ -20,6 +21,9 @@ docs/
 ├── README.md          # this index
 ├── requirements.md     # requirements document
 ├── installation.md     # installation & setup procedures
+├── schema/
+│   ├── mvp1-schema-review.md  # MVP1 database design for DBA review
+│   └── mvp1-ddl.sql           # generated DDL (pg_dump of migrated schema)
 ├── trademarks.md        # trademark policy & SKYWARN/NWS non-affiliation
 ├── disclaimer.md        # warranty, safety, and support disclaimers
 ├── privacy-policy.md    # data collection, sharing, and user rights

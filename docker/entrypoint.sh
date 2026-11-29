@@ -25,6 +25,7 @@ case "$role" in
     ;;
   migrate)
     python manage.py migrate --noinput
+    python manage.py ensure_partitions
     # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.
     exec python manage.py bootstrap_admin
     ;;

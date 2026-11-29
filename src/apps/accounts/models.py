@@ -1,13 +1,238 @@
+"""Accounts: users, phones, login events, policy acceptance, suspensions.
+
+Emails: a user's multiple email addresses (FR-51) live in django-allauth's
+account_emailaddress table (email, verified, primary). User.email mirrors the primary.
+Roles (FR-23): Django auth groups "administrator", "moderator", "standard" (seeded).
+"""
+
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Upper
+
+from apps.core.models import AuditModel
+
+CALLSIGN_RE = r"^[A-Z0-9/]{3,10}$"
+E164_RE = r"^\+[1-9][0-9]{6,14}$"
 
 
 class User(AbstractUser):
-    """Custom user model, in place from the first migration so it never has to be swapped.
+    """Person account. first_name/last_name hold the required full name (FR-51)."""
 
-    Deliberately empty for now: profile fields (callsigns, training dates, phones,
-    emails, etc. — see "User Profile Data" in docs/requirements.md) are added only
-    after the DBA schema review.
-    """
+    # Amateur radio / GMRS identity (FR-51). Stored upper-case; unique when present.
+    callsign = models.CharField(max_length=10, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
+    gmrs_callsign = models.CharField(max_length=10, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
+
+    spotter_training_first = models.DateField(null=True, blank=True)
+    spotter_training_latest = models.DateField(null=True, blank=True)
+
+    emergency_contact_name = models.CharField(max_length=150, blank=True, default="")
+    emergency_contact_phone = models.CharField(max_length=16, blank=True, default="")
+
+    slack_user_id = models.CharField(max_length=20, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
+    home_office = models.ForeignKey(
+        "alerts.Office",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        db_index=False,
+        help_text="Home NWS office/CWA (suggested field; ties to FR-50).",
+    )
+
+    # FR-101: self-attestation of age >= 13, timestamped at registration.
+    age_attested_at = models.DateTimeField(null=True, blank=True)
+    # FR-64: presence, updated by throttled middleware.
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    modified_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "accounts_user"
+        constraints = [
+            models.UniqueConstraint(
+                Upper("callsign"),
+                condition=Q(callsign__isnull=False),
+                name="accounts_user_callsign_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["slack_user_id"],
+                condition=Q(slack_user_id__isnull=False),
+                name="accounts_user_slack_user_id_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(callsign__isnull=True) | Q(callsign__regex=CALLSIGN_RE),
+                name="accounts_user_callsign_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(gmrs_callsign__isnull=True) | Q(gmrs_callsign__regex=CALLSIGN_RE),
+                name="accounts_user_gmrs_callsign_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(emergency_contact_phone="") | Q(emergency_contact_phone__regex=E164_RE),
+                name="accounts_user_emergency_phone_e164",
+            ),
+            models.CheckConstraint(
+                condition=Q(spotter_training_first__isnull=True)
+                | Q(spotter_training_latest__isnull=True)
+                | Q(spotter_training_latest__gte=models.F("spotter_training_first")),
+                name="accounts_user_training_dates_order",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
+        ]
+
+
+class UserPhone(AuditModel):
+    """A user's phone numbers (FR-51: multiple, at least one required at the form level)."""
+
+    class Kind(models.TextChoices):
+        MOBILE = "mobile"
+        HOME = "home"
+        WORK = "work"
+        OTHER = "other"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="phones"
+    )
+    number = models.CharField(max_length=16, help_text="E.164, e.g. +12055551234")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.MOBILE)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "accounts_user_phone"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "number"], name="accounts_user_phone_uniq"),
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(is_primary=True),
+                name="accounts_user_phone_one_primary",
+            ),
+            models.CheckConstraint(
+                condition=Q(number__regex=E164_RE), name="accounts_user_phone_e164"
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["mobile", "home", "work", "other"]),
+                name="accounts_user_phone_kind",
+            ),
+        ]
+
+
+class LoginEvent(models.Model):
+    """Append-only login/logout/failed-login log (FR-63). Partitioned monthly on occurred_at.
+
+    The real table is created by hand-written DDL in the migration (PARTITION BY RANGE,
+    PRIMARY KEY (id, occurred_at)); Django treats `id` as the primary key for lookups.
+    """
+
+    class EventType(models.TextChoices):
+        LOGIN = "login"
+        LOGOUT = "logout"
+        LOGIN_FAILED = "login_failed"
+
+    id = models.BigAutoField(primary_key=True)
+    occurred_at = models.DateTimeField()
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="login_events",
+        help_text="Null for failed logins that matched no account.",
+    )
+    event_type = models.CharField(max_length=12, choices=EventType.choices)
+    auth_method = models.CharField(max_length=20, help_text='e.g. "password", "google"')
+    attempted_identifier = models.CharField(max_length=254, blank=True, default="")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_login_event"
+        # Partitioned: DDL is hand-written in this app's migrations, not generated.
+        managed = False
+
+
+class PolicyDocument(models.Model):
+    """A specific version of a policy users must agree to (FR-103)."""
+
+    class Slug(models.TextChoices):
+        PRIVACY_POLICY = "privacy-policy"
+        DISCLAIMER = "disclaimer"
+        TRADEMARKS = "trademarks"
+        CODE_OF_CONDUCT = "code-of-conduct"
+
+    slug = models.CharField(max_length=30, choices=Slug.choices)
+    version = models.CharField(max_length=40, help_text="e.g. git short SHA or date")
+    title = models.CharField(max_length=200)
+    content_sha256 = models.CharField(max_length=64)
+    effective_at = models.DateTimeField()
+    is_current = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "accounts_policy_document"
+        constraints = [
+            models.UniqueConstraint(fields=["slug", "version"], name="accounts_policy_doc_uniq"),
+            models.UniqueConstraint(
+                fields=["slug"],
+                condition=Q(is_current=True),
+                name="accounts_policy_doc_one_current",
+            ),
+        ]
+
+
+class PolicyAcceptance(models.Model):
+    """Append-only record of a user agreeing to a policy version (FR-104)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="policy_acceptances"
+    )
+    document = models.ForeignKey(PolicyDocument, on_delete=models.PROTECT, related_name="+")
+    accepted_at = models.DateTimeField()
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_policy_acceptance"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "document"], name="accounts_policy_acceptance_uniq"
+            ),
+        ]
+
+
+class UserSuspension(models.Model):
+    """History of admin suspensions/revocations (FR-109). The live switch is User.is_active."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="suspensions"
+    )
+    reason = models.TextField()
+    suspended_at = models.DateTimeField()
+    suspended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", db_index=False
+    )
+    lifted_at = models.DateTimeField(null=True, blank=True)
+    lifted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        db_index=False,
+    )
+
+    class Meta:
+        db_table = "accounts_user_suspension"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(lifted_at__isnull=True),
+                name="accounts_user_suspension_one_open",
+            ),
+            models.CheckConstraint(
+                condition=Q(lifted_at__isnull=True) | Q(lifted_at__gte=models.F("suspended_at")),
+                name="accounts_user_suspension_lift_after",
+            ),
+        ]

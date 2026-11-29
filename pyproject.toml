@@ -11,6 +11,7 @@ dependencies = [
     "whitenoise>=6.9",
     "celery[redis]>=5.5",
     "redis>=5",
+    "django-allauth[socialaccount]>=65.4",
 ]
 
 [dependency-groups]
@@ -31,7 +32,10 @@ extend-exclude = ["src/apps/*/migrations"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "DJ", "S"]
-ignore = ["S101"]  # assert is fine in tests
+ignore = [
+    "S101",   # assert is fine in tests
+    "DJ008",  # __str__ is not required on log/join tables
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
