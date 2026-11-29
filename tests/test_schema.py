@@ -203,7 +203,12 @@ def test_seed_data_present():
         "tornado_funnel",
     ]
     assert SlackConfig.objects.get().delivery_method == "bot"
-    assert set(RelayStream.objects.values_list("code", flat=True)) == {"alerts", "lsr", "spotter"}
+    assert set(RelayStream.objects.values_list("code", flat=True)) == {
+        "alerts",
+        "lsr",
+        "spotter",
+        "spc",
+    }
     assert not RelayStream.objects.filter(is_enabled=True).exists()
     policies = {p.table_name: p for p in RetentionPolicy.objects.all()}
     assert set(policies) == {t for t, _ in PARTITIONED_TABLES}

@@ -187,6 +187,36 @@ These additions came with the NWS ingest and Slack relay feature. They were appr
 | **`slack_post.text_product_id`** + `slack_post_one_subject` now counts four subjects; same on `slack_post_archive` (column + CHECK only, no FK) | HWOs relayed on the alerts stream need a subject in the post log. Hand-written migration `slack/0005`, because the table is partitioned |
 | **Seed:** 50 common NWS event types with VTEC codes and emoji pairs | FR-112 default mapping; unknown types fall back to ⚠️ |
 
+## 9. Round 4: SPC outlooks and Mesoscale Discussions (2026-11-29)
+
+Approved as part of the SPC feature plan (FR-57).
+
+| Change | Why |
+|---|---|
+| **`alerts_spc_product`**: `kind` (D1, D2, D3, D48, MD, FW1, FW2; CHECK), `series_key`, `issued_at`, `valid_from`/`valid_to`, `md_number`, `forecaster`, `geom` MultiPolygon, `overlap_offices varchar(4)[]`, `max_category`, `details jsonb`, `raw jsonb`, `source_url`, `received_at` | One row per SPC issuance. Issuances for the same forecast period share `series_key` (one Slack post, edited by later issuances). Unique `(kind, series_key, issued_at)`; partial unique `md_number WHERE kind = 'MD'`; GiST on `geom`; `(kind, series_key, issued_at DESC)` index |
+| **`slack_relay_stream`**: code CHECK gains `'spc'` (seeded, disabled, all products ticked); `spc_min_category varchar(4) NOT NULL DEFAULT 'TSTM'` with CHECK | The fourth stream and its "minimum Day 1–3 risk over your CWAs" setting; the default posts any overlap |
+| **`slack_post.spc_product_id`** (+ partial index), and `slack_post_one_subject` now counts five subjects; same column + CHECK on `slack_post_archive` (no FK) | SPC posts in the relay log. Hand-written migration `slack/0007`, because the table is partitioned |
+| `alerts_office.boundary` (existing column) is now populated | The union of the office's county zone shapes, filled lazily. Used for the overlap test and the map outline |
+
+## 10. Round 5: editable event-type colours and emoji (2026-11-29)
+
+Requested by the owner: hazard colours and per-event emoji editable in Config → Event types.
+
+| Change | Why |
+|---|---|
+| **`alerts_event_type.color_hex varchar(7) NOT NULL DEFAULT ''`** with CHECK `'' or ^#[0-9A-F]{6}$` | Map colour per event type (FR-88). Blank = generic grey |
+| **`alerts_event_type.priority smallint NULL`** | NWS display priority (1 = highest), from the NWS table |
+| **Audit columns on `alerts_event_type`** (`created_at/by`, `modified_at/by`, FKs indexed) | It's now user-editable (FR-65) |
+| **Seed:** colour and priority for all 111 NWS hazards from `src/apps/alerts/data/nws_hazard_colors.json`; missing event types created; existing emoji kept | That JSON stays in the repo as the "NWS colour" reset target |
+
+## 11. Round 6: re-post alerts as new (2026-11-29)
+
+Requested by the owner (FR-110): re-post selected or all active alerts as new Slack messages, with later updates editing every copy.
+
+| Change | Why |
+|---|---|
+| **`slack_thread`**: drop `slack_thread_stream_alert_uniq (stream_id, alert_id)`; add unique `(channel_id, ts)` and index `(stream_id, alert_id, created_at DESC)` | An alert can now have several Slack copies (first post plus re-posts). Updates edit all of them and reply on the newest; `(channel_id, ts)` still identifies one Slack message |
+
 ## Regenerating the DDL
 
 ```

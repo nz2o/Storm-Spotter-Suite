@@ -99,6 +99,15 @@ label { display: flex; flex-direction: column; gap: 4px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 fieldset { border: 1px solid var(--panel-border); border-radius: 6px; padding: 8px 10px; }
 fieldset ul, fieldset div { list-style: none; margin: 0; padding: 0; }
+/* Checkbox/radio groups: Django wraps each input in its own <label>; keep box and text on
+   one line (the generic label rule above stacks them for text fields). */
+fieldset label {
+  flex-direction: row; align-items: center; gap: 8px;
+  padding: 3px 0; cursor: pointer;
+}
+fieldset input[type=checkbox], fieldset input[type=radio], label.check input {
+  margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent);
+}
 legend { color: var(--muted); padding: 0 4px; }
 input[type=text], input[type=password], input[type=search], select, textarea {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
@@ -130,3 +139,21 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1p
 .errorlist { color: var(--danger); margin: 0; padding-left: 16px; }
 ol.steps { padding-left: 20px; }
 ol.steps li { margin: 6px 0; }
+
+/* Event types page */
+table.events td { vertical-align: middle; }
+table.events input.emoji { width: 5em; text-align: center; font-size: 16px; }
+table.events input[type=color] {
+  width: 44px; height: 28px; padding: 0; border: 1px solid var(--panel-border);
+  background: none; vertical-align: middle; cursor: pointer;
+}
+.swatch {
+  display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px;
+  vertical-align: middle; border: 1px solid rgba(255, 255, 255, .35);
+}
+
+/* Status page: Feeds and Events side by side, ~50/50 (stacked on narrow screens). */
+.split { display: grid; gap: var(--gap); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+.events-log { max-height: 420px; overflow-y: auto; }
+.events-log p { margin: 0 0 8px; overflow-wrap: anywhere; line-height: 1.45; }

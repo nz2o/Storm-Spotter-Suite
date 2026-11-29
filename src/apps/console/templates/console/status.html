@@ -2,6 +2,7 @@
 {% block page_title %}Status{% endblock %}
 {% block page %}
 <div class="console-grid">
+  <div class="split wide">
   <section class="panel">
     <h2>Feeds</h2>
     <p class="muted">CWAs: {% for o in selected_offices %}<span class="chip{% if o.is_primary %} primary{% endif %}">{{ o.code }}</span>{% empty %}none selected — <a href="{% url 'console:cwas' %}">choose CWAs</a>{% endfor %}</p>
@@ -14,16 +15,55 @@
   </section>
   <section class="panel">
     <h2>Events</h2>
+    <div class="events-log">
     {% for e in events %}<p><span class="mono muted">{{ e.at|slice:":19" }}</span> {{ e.message }}</p>{% empty %}<p class="muted">None.</p>{% endfor %}
+    </div>
+  </section>
+  </div>
+  <section class="panel wide">
+    <h2>Active NWS alerts ({{ active|length }})</h2>
+    <form id="refire" hx-post="{% url 'console:alerts-refire' %}" hx-target="#refire-result">
+    <table class="data">
+      <tr><th><input type="checkbox" title="Select all" onclick="for (const c of this.closest('form').querySelectorAll('input[name=alert]')) c.checked = this.checked"></th><th>Alert</th><th>Area</th><th>Until (UTC)</th><th>Last relay</th></tr>
+      {% for alert, post in active %}
+      <tr><td><input type="checkbox" name="alert" value="{{ alert.id }}"></td><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|date:"H:i\Z M d" }}</td><td>{% if post %}{{ post.action }} <span class="muted mono">{{ post.posted_at|date:"H:i\Z" }}</span>{% else %}<span class="muted">not posted</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="5" class="muted">No active alerts for the selected CWAs.</td></tr>{% endfor %}
+    </table>
+    {% if active %}
+    <div class="row">
+      <button type="submit" class="btn" hx-confirm="Re-post the ticked alerts to Slack as new messages?">Re-post selected as new</button>
+      <button type="submit" class="btn" name="all" value="1" hx-confirm="Re-post ALL active alerts to Slack as new messages?">Re-post all active as new</button>
+      <span class="muted">Each becomes a fresh Slack message. Later NWS updates edit every copy and reply on the newest.</span>
+    </div>
+    {% endif %}
+    </form>
+    <div id="refire-result"></div>
   </section>
   <section class="panel wide">
-    <h2>Active alerts ({{ active|length }})</h2>
+    <h2>Current SPC outlooks &amp; discussions ({{ spc_rows|length }})</h2>
+    <form id="spc-refire" hx-post="{% url 'console:spc-refire' %}" hx-target="#spc-refire-result">
     <table class="data">
-      <tr><th>Alert</th><th>Area</th><th>Until (UTC)</th><th>Last relay</th></tr>
-      {% for alert, post in active %}
-      <tr><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|date:"H:i\Z M d" }}</td><td>{% if post %}{{ post.action }} <span class="muted mono">{{ post.posted_at|date:"H:i\Z" }}</span>{% else %}<span class="muted">not posted</span>{% endif %}</td></tr>
-      {% empty %}<tr><td colspan="4" class="muted">No active alerts for the selected CWAs.</td></tr>{% endfor %}
+      <tr><th><input type="checkbox" title="Select all" onclick="for (const c of this.closest('form').querySelectorAll('input[name=spc]')) c.checked = this.checked"></th><th>Product</th><th>Issued (UTC)</th><th>Valid until</th><th>Over your CWAs</th><th>Slack</th></tr>
+      {% for p, last, reason in spc_rows %}
+      <tr>
+        <td><input type="checkbox" name="spc" value="{{ p.id }}"></td>
+        <td>{% if p.kind == "MD" %}📝 MD #{{ p.md_number }} <span class="muted">{{ p.details.areas|truncatechars:60 }}</span>{% else %}{{ p.get_kind_display }}{% endif %}</td>
+        <td class="mono">{{ p.issued_at|date:"H:i\Z M d" }}</td>
+        <td class="mono">{{ p.valid_to|date:"H:i\Z M d" }}</td>
+        <td>{% if p.overlap_offices %}{{ p.overlap_offices|join:", " }}{% if p.max_category %} — <b>{{ p.max_category }}</b>{% endif %}{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{% if last %}{% if last.succeeded %}<span class="ok">{{ last.action }}</span>{% else %}<span class="err">{{ last.error|truncatechars:120 }}</span>{% endif %} <span class="muted mono">{{ last.posted_at|date:"H:i\Z" }}</span>{% elif reason %}<span class="muted">won't post: {{ reason }}</span>{% else %}<span class="muted">not posted yet (baselined — use Post all active now)</span>{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="6" class="muted">No current SPC products yet. Outlooks are fetched every few minutes once a CWA boundary is built (first run fetches its county shapes).</td></tr>{% endfor %}
     </table>
+    {% if spc_rows %}
+    <div class="row">
+      <button type="submit" class="btn" hx-confirm="Re-post the ticked SPC products to Slack as new messages?">Re-post selected as new</button>
+      <button type="submit" class="btn" name="all" value="1" hx-confirm="Re-post ALL current SPC products over your CWAs as new messages?">Re-post all current as new</button>
+      <span class="muted">Only products over your CWAs post. Later SPC reissues edit every copy and reply on the newest.</span>
+    </div>
+    {% endif %}
+    </form>
+    <div id="spc-refire-result"></div>
   </section>
   <section class="panel wide">
     <h2>Recent Slack posts</h2>

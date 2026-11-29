@@ -1,0 +1,369 @@
+"""SPC outlooks and Mesoscale Discussions (FR-57), from spc.noaa.gov.
+
+Outlooks: one GeoJSON layer per product/hazard (e.g. day1otlk_cat.lyr.geojson). Each
+feature is one risk area with DN (rank), LABEL ("SLGT", "0.05", "SIGN", "CRIT", ...),
+SPC's own fill/stroke colours and ISSUE/VALID/EXPIRE times. Empty layers carry a single
+DN=0 placeholder ("No Areas") with an empty GeometryCollection.
+
+Mesoscale Discussions: the RSS feed lists current MDs; each MD page has the text in <pre>,
+including a LAT...LON polygon of 8-digit pairs (36898777 = 36.89N 87.77W; a longitude
+below 50 means 100 more, e.g. 0432 = 104.32W).
+"""
+
+import html
+import logging
+import re
+from datetime import UTC, datetime, timedelta
+from datetime import timezone as dt_timezone
+
+from django.contrib.gis.db.models import Union
+from django.contrib.gis.geos import MultiPolygon, Polygon
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from apps.core import status
+
+from .lsr import TZ_OFFSETS
+from .models import Office, SpcProduct, Zone
+from .nws import NWSError
+from .offices import ensure_zone_geometries, to_multipolygon
+
+logger = logging.getLogger(__name__)
+
+CATEGORIES = ["TSTM", "MRGL", "SLGT", "ENH", "MDT", "HIGH"]
+CATEGORY_NAMES = {
+    "TSTM": "General Thunderstorms", "MRGL": "Marginal Risk", "SLGT": "Slight Risk",
+    "ENH": "Enhanced Risk", "MDT": "Moderate Risk", "HIGH": "High Risk",
+}  # fmt: skip
+
+# kind -> {layer name: path under /products/}; the first layer is the primary one (its ETag
+# decides whether anything changed; its metadata gives the issuance).
+OUTLOOK_LAYERS = {
+    "D1": {
+        "cat": "outlook/day1otlk_cat",
+        "torn": "outlook/day1otlk_torn",
+        "hail": "outlook/day1otlk_hail",
+        "wind": "outlook/day1otlk_wind",
+    },
+    "D2": {
+        "cat": "outlook/day2otlk_cat",
+        "torn": "outlook/day2otlk_torn",
+        "hail": "outlook/day2otlk_hail",
+        "wind": "outlook/day2otlk_wind",
+    },
+    "D3": {"cat": "outlook/day3otlk_cat"},
+    "D48": {f"d{n}": f"exper/day4-8/day{n}prob" for n in range(4, 9)},
+    "FW1": {"windrh": "fire_wx/day1fw_windrh", "dryt": "fire_wx/day1fw_dryt"},
+    "FW2": {"windrh": "fire_wx/day2fw_windrh", "dryt": "fire_wx/day2fw_dryt"},
+}
+PAGES = {
+    "D1": "/products/outlook/day1otlk.html",
+    "D2": "/products/outlook/day2otlk.html",
+    "D3": "/products/outlook/day3otlk.html",
+    "D48": "/products/exper/day4-8/",
+    "FW1": "/products/fire_wx/fwdy1.html",
+    "FW2": "/products/fire_wx/fwdy2.html",
+}
+
+
+def category_rank(label):
+    return CATEGORIES.index(label) if label in CATEGORIES else -1
+
+
+def layer_features(layer):
+    """[(properties, MultiPolygon)] for real risk areas (DN > 0, polygonal geometry)."""
+    found = []
+    for feature in (layer or {}).get("features", []):
+        props = feature.get("properties", {})
+        geometry = feature.get("geometry") or {}
+        if not props.get("DN") or geometry.get("type") not in ("Polygon", "MultiPolygon"):
+            continue
+        found.append((props, to_multipolygon(geometry)))
+    return found
+
+
+def _first_props(layer):
+    features = (layer or {}).get("features", [])
+    return features[0].get("properties", {}) if features else {}
+
+
+# --- CWA boundaries -------------------------------------------------------------------------
+
+
+def ensure_office_boundaries(nws_client):
+    """Fill alerts_office.boundary for selected offices from their county zone shapes."""
+    boundaries = {}
+    for office in Office.objects.filter(is_selected=True):
+        if office.boundary is None:
+            counties = list(
+                Zone.objects.filter(cwa=office.code, zone_type=Zone.ZoneType.COUNTY).values_list(
+                    "ugc", flat=True
+                )
+            )
+            if not counties:
+                continue
+            ensure_zone_geometries(counties, nws_client)
+            merged = Zone.objects.filter(ugc__in=counties, geom__isnull=False).aggregate(
+                u=Union("geom")
+            )["u"]
+            office.boundary = to_multipolygon(merged)
+            if office.boundary is None:
+                continue
+            office.save(update_fields=["boundary"])
+        boundaries[office.code] = office.boundary
+    return boundaries
+
+
+def _overlapping(geom, boundaries):
+    return sorted(code for code, boundary in boundaries.items() if geom.intersects(boundary))
+
+
+# --- outlooks -------------------------------------------------------------------------------
+
+
+def summarize_outlook(kind, layers, boundaries):
+    """(overlap_offices, max_category, details) for an outlook against the CWA boundaries."""
+    offices, details = set(), {}
+    if kind in ("D1", "D2", "D3"):
+        per_office = {}
+        for props, geom in layer_features(layers.get("cat")):
+            for code in _overlapping(geom, boundaries):
+                offices.add(code)
+                if category_rank(props.get("LABEL")) > category_rank(per_office.get(code)):
+                    per_office[code] = props["LABEL"]
+        details["categories"] = per_office
+        probs = {}
+        for hazard in ("torn", "hail", "wind"):
+            best, significant = None, False
+            for props, geom in layer_features(layers.get(hazard)):
+                if not _overlapping(geom, boundaries):
+                    continue
+                label = props.get("LABEL", "")
+                if label == "SIGN":
+                    significant = True
+                elif best is None or float(label) > float(best):
+                    best = label
+            if best or significant:
+                probs[hazard] = {"max": best, "significant": significant}
+        details["probabilities"] = probs
+        top = max(per_office.values(), key=category_rank, default="")
+        return sorted(offices), top, details
+
+    # Day 4-8 and fire weather: any risk area overlapping counts; report the top label.
+    top_label, top_dn = "", 0
+    by_layer = {}
+    for name, layer in layers.items():
+        for props, geom in layer_features(layer):
+            hit = _overlapping(geom, boundaries)
+            if not hit:
+                continue
+            offices.update(hit)
+            label = props.get("LABEL2") or props.get("LABEL", "")
+            by_layer.setdefault(name, []).append(label)
+            if props["DN"] > top_dn:
+                top_dn, top_label = props["DN"], props.get("LABEL", "")
+    details["areas"] = by_layer
+    return sorted(offices), top_label, details
+
+
+def _series_key(kind, meta):
+    if kind == "D48":
+        return f"D48-{(meta.get('ISSUE_ISO') or '')[:10]}"
+    return f"{kind}-{(meta.get('EXPIRE_ISO') or '')[:16]}"
+
+
+def _footprint(layers, primary):
+    polygons = [p for _, geom in layer_features(layers.get(primary)) for p in geom]
+    return MultiPolygon(*polygons, srid=4326) if polygons else None
+
+
+def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
+    """Fetch outlook layers; store new issuances. Returns new SpcProduct ids."""
+    now = now or timezone.now()
+    new_ids, notes = [], []
+    for kind, paths in OUTLOOK_LAYERS.items():
+        if kinds and kind not in kinds:
+            continue
+        primary = next(iter(paths))
+        try:
+            first = spc_client.get_json(f"/products/{paths[primary]}.lyr.geojson", use_etag=True)
+        except NWSError as exc:
+            notes.append(f"{kind}: {exc}")
+            continue
+        if first is None:
+            continue  # unchanged since last poll
+        layers = {primary: first}
+        for name, path in list(paths.items())[1:]:
+            try:
+                layers[name] = spc_client.get_json(f"/products/{path}.lyr.geojson")
+            except NWSError:
+                layers[name] = None  # optional hazard layers may be missing
+        meta = _first_props(first)
+        issued = parse_datetime(meta.get("ISSUE_ISO") or "")
+        if issued is None:
+            continue
+        series_key = _series_key(kind, meta)
+        if SpcProduct.objects.filter(kind=kind, series_key=series_key, issued_at=issued).exists():
+            continue
+        offices, top, details = summarize_outlook(kind, layers, boundaries)
+        product = SpcProduct.objects.create(
+            kind=kind,
+            series_key=series_key,
+            issued_at=issued,
+            valid_from=parse_datetime(meta.get("VALID_ISO") or ""),
+            valid_to=parse_datetime(meta.get("EXPIRE_ISO") or ""),
+            forecaster=(meta.get("FORECASTER") or "")[:100],
+            geom=_footprint(layers, primary),
+            overlap_offices=offices,
+            max_category=top[:10],
+            details=details,
+            raw={name: layer for name, layer in layers.items() if layer},
+            source_url=f"{spc_client.base_url}{PAGES[kind]}",
+            received_at=now,
+        )
+        new_ids.append(product.id)
+    status.set_feed(
+        "spc:outlooks",
+        not notes,
+        "; ".join(notes) or f"{len(new_ids)} new issuance(s)",
+        now=now,
+    )
+    return new_ids
+
+
+# --- Mesoscale Discussions ------------------------------------------------------------------
+
+_MD_LINK = re.compile(r"/products/md/md(\d{4})\.html")
+_PRE = re.compile(r"<pre>(.*?)</pre>", re.S | re.I)
+_ISSUED = re.compile(
+    r"^\s*(\d{3,4}) ([AP]M) ([A-Z]{3,4}) [A-Z][a-z]{2} ([A-Z][a-z]{2}) +(\d{1,2}) (\d{4})\s*$", re.M
+)
+
+
+def _section(text, label):
+    match = re.search(rf"{label}\.\.\.(.*?)(?:\n\s*\n|$)", text, re.S)
+    return " ".join(match.group(1).split()) if match else ""
+
+
+def decode_latlon(block):
+    """'36898777 37928764 ...' -> [(lon, lat), ...] as a closed ring."""
+    points = []
+    for pair in re.findall(r"\d{8}", block):
+        lat = int(pair[:4]) / 100
+        lon = int(pair[4:]) / 100
+        if lon < 50:
+            lon += 100
+        points.append((-lon, lat))
+    if points and points[0] != points[-1]:
+        points.append(points[0])
+    return points
+
+
+def parse_md(page_html):
+    """Fields of an MD page, or None if it doesn't look like one."""
+    pre = _PRE.search(page_html)
+    if not pre:
+        return None
+    text = html.unescape(re.sub(r"<[^>]+>", "", pre.group(1)))
+    number = re.search(r"Mesoscale Discussion (\d+)", text)
+    issued = _ISSUED.search(text)
+    if not number or not issued:
+        return None
+    hhmm, ampm, tz, month, day, year = issued.groups()
+    local = datetime.strptime(f"{hhmm.zfill(4)} {ampm} {month} {day} {year}", "%I%M %p %b %d %Y")
+    issued_at = local.replace(
+        tzinfo=dt_timezone(timedelta(hours=TZ_OFFSETS.get(tz, 0)))
+    ).astimezone(UTC)
+
+    def ddhhmm(value):
+        day_, hour, minute = int(value[:2]), int(value[2:4]), int(value[4:6])
+        candidate = issued_at.replace(day=1, hour=hour, minute=minute, second=0)
+        if day_ < issued_at.day - 15:  # rolled into next month
+            candidate = (candidate + timedelta(days=32)).replace(day=1)
+        return candidate.replace(day=day_)
+
+    valid = re.search(r"Valid (\d{6})Z - (\d{6})Z", text)
+    watch = re.search(r"Probability of Watch Issuance\.\.\.(\d+) percent", text)
+    latlon = re.search(r"LAT\.\.\.LON\s+((?:\d{8}\s*)+)", text)
+    attn = re.search(r"ATTN\.\.\.WFO\.\.\.(.*?)(?:\n\s*\n|$)", text, re.S)
+    forecasters = re.search(r"\.\.([A-Za-z/ .'-]+)\.\. \d{2}/\d{2}/\d{4}", text)
+    ring = decode_latlon(latlon.group(1)) if latlon else []
+    return {
+        "number": int(number.group(1)),
+        "issued_at": issued_at,
+        "valid_from": ddhhmm(valid.group(1)) if valid else None,
+        "valid_to": ddhhmm(valid.group(2)) if valid else None,
+        "areas": _section(text, "Areas affected"),
+        "concerning": _section(text, "Concerning"),
+        "summary": _section(text, "SUMMARY"),
+        "watch_probability": int(watch.group(1)) if watch else None,
+        "attn_wfos": [w.strip() for w in attn.group(1).split("...") if w.strip()] if attn else [],
+        "forecasters": forecasters.group(1).strip() if forecasters else "",
+        "polygon": MultiPolygon(Polygon(ring), srid=4326) if len(ring) >= 4 else None,
+        "text": text.strip(),
+    }
+
+
+def ingest_mds(spc_client, boundaries, now=None):
+    """Store MDs listed in the RSS feed that aren't stored yet. Returns new SpcProduct ids."""
+    now = now or timezone.now()
+    feed = spc_client.get_text("/products/spcmdrss.xml", use_etag=True)
+    if feed is None:
+        status.set_feed("spc:md", True, "Unchanged (ETag)", now=now)
+        return []
+    numbers = sorted({int(n) for n in _MD_LINK.findall(feed)})
+    known = set(
+        SpcProduct.objects.filter(kind=SpcProduct.Kind.MD, md_number__in=numbers).values_list(
+            "md_number", flat=True
+        )
+    )
+    new_ids = []
+    for number in numbers:
+        if number in known:
+            continue
+        path = f"/products/md/md{number:04d}.html"
+        try:
+            md = parse_md(spc_client.get_text(path))
+        except NWSError as exc:
+            logger.warning("Could not fetch SPC MD %s: %s", number, exc)
+            continue
+        if md is None:
+            logger.warning("Could not parse SPC MD %s", number)
+            continue
+        if md["polygon"] is not None:
+            offices = _overlapping(md["polygon"], boundaries)
+        else:
+            offices = sorted(set(md["attn_wfos"]) & set(boundaries))
+        with transaction.atomic():
+            product = SpcProduct.objects.create(
+                kind=SpcProduct.Kind.MD,
+                series_key=f"MD-{md['number']}",
+                issued_at=md["issued_at"],
+                valid_from=md["valid_from"],
+                valid_to=md["valid_to"],
+                md_number=md["number"],
+                forecaster=md["forecasters"][:100],
+                geom=md["polygon"],
+                overlap_offices=offices,
+                max_category="",
+                details={
+                    k: md[k]
+                    for k in ("areas", "concerning", "summary", "watch_probability", "attn_wfos")
+                },
+                raw={"text": md["text"]},
+                source_url=f"{spc_client.base_url}{path}",
+                received_at=now,
+            )
+        new_ids.append(product.id)
+    status.set_feed("spc:md", True, f"{len(numbers)} current, {len(new_ids)} new", now=now)
+    return new_ids
+
+
+def current_products(now=None):
+    """Latest issuance of each SPC series that is still valid (for "post all active")."""
+    now = now or timezone.now()
+    latest = {}
+    for product in SpcProduct.objects.filter(valid_to__gt=now).order_by("issued_at"):
+        latest[(product.kind, product.series_key)] = product
+    return list(latest.values())

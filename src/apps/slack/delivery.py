@@ -52,28 +52,48 @@ class SlackBot:
             logger.warning("Map upload failed: %s", exc)
             return None
 
+    def _send_blocks(self, method, kwargs):
+        """Call chat.postMessage / chat.update, tolerating a just-uploaded map image.
+
+        Slack answers invalid_blocks while an image uploaded moments ago (files_upload_v2) is
+        still being processed. Retry with backoff; if it still fails, send the message
+        without image blocks, so an EXPIRED/CANCELLED/UPDATED notice is never lost over a
+        map. Other errors are raised as DeliveryError.
+        """
+        for delay in (*self.IMAGE_RETRY_DELAYS, None):
+            try:
+                return method(**kwargs)
+            except SlackApiError as exc:
+                if exc.response.get("error") != "invalid_blocks" or not kwargs.get("blocks"):
+                    _raise(exc)
+                if delay is not None:
+                    self._sleep(delay)
+                    continue
+                stripped = [b for b in kwargs["blocks"] if b.get("type") != "image"]
+                if stripped == kwargs["blocks"]:
+                    _raise(exc)
+                logger.warning("Slack rejected blocks with the map image; sending without it")
+                try:
+                    return method(**{**kwargs, "blocks": stripped})
+                except SlackApiError as retry_exc:
+                    _raise(retry_exc)
+
+    IMAGE_RETRY_DELAYS = (1, 2, 4)
+
     def post(self, channel, text, blocks, thread_ts=None, reply_broadcast=False):
         kwargs = {"channel": channel, "text": text, "unfurl_links": False}
         if blocks:
             kwargs["blocks"] = blocks
         if thread_ts:
             kwargs.update(thread_ts=thread_ts, reply_broadcast=reply_broadcast)
-        for attempt in range(2):
-            try:
-                response = self.client.chat_postMessage(**kwargs)
-                return Posted(channel_id=response["channel"], ts=response["ts"])
-            except SlackApiError as exc:
-                # A just-uploaded image can take a moment to become usable in blocks.
-                if exc.response.get("error") == "invalid_blocks" and attempt == 0:
-                    self._sleep(2)
-                    continue
-                _raise(exc)
+        response = self._send_blocks(self.client.chat_postMessage, kwargs)
+        return Posted(channel_id=response["channel"], ts=response["ts"])
 
     def update(self, channel, ts, text, blocks):
-        try:
-            self.client.chat_update(channel=channel, ts=ts, text=text, blocks=blocks)
-        except SlackApiError as exc:
-            _raise(exc)
+        kwargs = {"channel": channel, "ts": ts, "text": text}
+        if blocks:
+            kwargs["blocks"] = blocks
+        self._send_blocks(self.client.chat_update, kwargs)
 
 
 class Webhook:

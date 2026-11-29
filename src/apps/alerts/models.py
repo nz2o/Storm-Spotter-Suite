@@ -10,6 +10,8 @@ from django.contrib.postgres.indexes import GinIndex, GistIndex
 from django.db import models
 from django.db.models import Q
 
+from apps.core.models import AuditModel
+
 
 class Office(models.Model):
     """An NWS Weather Forecast Office / County Warning Area (FR-36)."""
@@ -84,9 +86,12 @@ class Zone(models.Model):
         return self.ugc
 
 
-class EventType(models.Model):
-    """NWS alert event type, e.g. "Tornado Warning" (FR-35 filter axis, FR-112 emoji).
+class EventType(AuditModel):
+    """NWS alert event type, e.g. "Tornado Warning" (FR-35 filter axis).
 
+    emoji (FR-112) and color_hex (FR-88) are admin-editable in Config → Event types.
+    color_hex is seeded from NWS's hazard map colours (data/nws_hazard_colors.json, which
+    stays the "NWS default" to reset to); blank means the generic default grey.
     New types seen in the feed are inserted automatically, so filters can reference them.
     """
 
@@ -96,10 +101,22 @@ class EventType(models.Model):
         max_length=1, blank=True, default="", help_text="VTEC: W, A, Y, S, ..."
     )
     emoji = models.CharField(max_length=32, blank=True, default="")
+    color_hex = models.CharField(
+        max_length=7, blank=True, default="", help_text="Map colour, #RRGGBB"
+    )
+    priority = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="NWS display priority (1 = highest)"
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
         db_table = "alerts_event_type"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(color_hex="") | Q(color_hex__regex=r"^#[0-9A-F]{6}$"),
+                name="alerts_event_type_color_hex",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -298,3 +315,63 @@ class LocalStormReport(models.Model):
                 name="alerts_lsr_corrected_at_matches_revision",
             ),
         ]
+
+
+class SpcProduct(models.Model):
+    """One issuance of an SPC product (FR-57): a Day 1–3 convective outlook, Day 4–8
+    outlook, fire weather outlook, or a Mesoscale Discussion.
+
+    Outlook issuances that cover the same forecast period share a series_key, e.g. the five
+    daily Day 1 issuances valid until 12Z tomorrow; a series is one Slack post that later
+    issuances edit. MDs are a series of one ("MD-2475").
+    overlap_offices / max_category / details are computed at ingest against the CWAs that
+    were selected then.
+    """
+
+    class Kind(models.TextChoices):
+        D1 = "D1", "Day 1 Convective Outlook"
+        D2 = "D2", "Day 2 Convective Outlook"
+        D3 = "D3", "Day 3 Convective Outlook"
+        D48 = "D48", "Day 4–8 Convective Outlook"
+        MD = "MD", "Mesoscale Discussion"
+        FW1 = "FW1", "Day 1 Fire Weather Outlook"
+        FW2 = "FW2", "Day 2 Fire Weather Outlook"
+
+    kind = models.CharField(max_length=3, choices=Kind.choices)
+    series_key = models.CharField(max_length=40)
+    issued_at = models.DateTimeField()
+    valid_from = models.DateTimeField(null=True, blank=True)
+    valid_to = models.DateTimeField(null=True, blank=True)
+    md_number = models.PositiveIntegerField(null=True, blank=True)
+    forecaster = models.CharField(max_length=100, blank=True, default="")
+    geom = gis.MultiPolygonField(srid=4326, spatial_index=False, null=True, blank=True)
+    overlap_offices = ArrayField(models.CharField(max_length=4), default=list, blank=True)
+    max_category = models.CharField(max_length=10, blank=True, default="")
+    details = models.JSONField(default=dict, blank=True)
+    raw = models.JSONField(default=dict, blank=True)
+    source_url = models.URLField(max_length=300)
+    received_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "alerts_spc_product"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=["D1", "D2", "D3", "D48", "MD", "FW1", "FW2"]),
+                name="alerts_spc_product_kind",
+            ),
+            models.UniqueConstraint(
+                fields=["kind", "series_key", "issued_at"], name="alerts_spc_product_issuance_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["md_number"], condition=Q(kind="MD"), name="alerts_spc_product_md_uniq"
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["kind", "series_key", "-issued_at"], name="alerts_spc_product_series_idx"
+            ),
+            GistIndex(fields=["geom"], name="alerts_spc_product_geom_gist"),
+        ]
+
+    def __str__(self):
+        return f"{self.kind} {self.series_key} {self.issued_at:%Y-%m-%d %H:%MZ}"

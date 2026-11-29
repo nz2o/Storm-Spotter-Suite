@@ -12,6 +12,17 @@ class DeliveryMethod(models.TextChoices):
     WEBHOOK = "webhook", "Incoming webhooks (fallback)"
 
 
+# SPC convective categories, lowest to highest.
+SPC_CATEGORY_CHOICES = [
+    ("TSTM", "General thunderstorms"),
+    ("MRGL", "Marginal"),
+    ("SLGT", "Slight"),
+    ("ENH", "Enhanced"),
+    ("MDT", "Moderate"),
+    ("HIGH", "High"),
+]
+
+
 class SlackConfig(AuditModel):
     """Instance-wide Slack settings (single row, id = 1). FR-34, FR-134."""
 
@@ -43,6 +54,7 @@ class RelayStream(AuditModel):
         ALERTS = "alerts", "NWS watches, warnings, advisories & outlooks"
         LSR = "lsr", "Local Storm Reports"
         SPOTTER = "spotter", "Unconfirmed spotter reports"
+        SPC = "spc", "SPC outlooks & discussions"
 
     code = models.CharField(max_length=10, choices=Code.choices, unique=True)
     is_enabled = models.BooleanField(default=False)
@@ -53,6 +65,8 @@ class RelayStream(AuditModel):
     webhook_url_encrypted = models.TextField(blank=True, default="", help_text="Webhook mode")
     # FR-35 axis 1: which NWS text product types this stream carries (e.g. HWO on "alerts").
     product_types = ArrayField(models.CharField(max_length=3), default=list, blank=True)
+    # SPC stream: lowest Day 1–3 categorical risk over the CWAs that gets posted.
+    spc_min_category = models.CharField(max_length=4, choices=SPC_CATEGORY_CHOICES, default="TSTM")
     # FR-35 axis 2: which alert event types (alerts stream). Empty = all.
     event_types = models.ManyToManyField(
         "alerts.EventType", through="RelayStreamEventType", related_name="+", blank=True
@@ -62,7 +76,12 @@ class RelayStream(AuditModel):
         db_table = "slack_relay_stream"
         constraints = [
             models.CheckConstraint(
-                condition=Q(code__in=["alerts", "lsr", "spotter"]), name="slack_relay_stream_code"
+                condition=Q(code__in=["alerts", "lsr", "spotter", "spc"]),
+                name="slack_relay_stream_code",
+            ),
+            models.CheckConstraint(
+                condition=Q(spc_min_category__in=[c for c, _ in SPC_CATEGORY_CHOICES]),
+                name="slack_relay_stream_spc_min_category",
             ),
         ]
 
@@ -84,10 +103,11 @@ class RelayStreamEventType(models.Model):
 
 
 class SlackThread(models.Model):
-    """The original Slack post for an alert in a stream (bot mode, FR-135).
+    """A Slack post of an alert in a stream (bot mode, FR-135).
 
-    Later UPDATED/CANCELLED/EXPIRED actions edit this message (chat.update) and reply in
-    its thread (thread_ts = ts).
+    An alert can have several: the first post plus any manual re-posts ("Re-post as new",
+    FR-110). Later UPDATED/CANCELLED/EXPIRED actions edit every copy (chat.update) so none
+    shows stale content, and reply only in the thread of the most recent copy.
     """
 
     stream = models.ForeignKey(RelayStream, on_delete=models.PROTECT, related_name="+")
@@ -101,16 +121,19 @@ class SlackThread(models.Model):
     class Meta:
         db_table = "slack_thread"
         constraints = [
-            models.UniqueConstraint(
-                fields=["stream", "alert"], name="slack_thread_stream_alert_uniq"
+            models.UniqueConstraint(fields=["channel_id", "ts"], name="slack_thread_message_uniq"),
+        ]
+        indexes = [
+            models.Index(
+                fields=["stream", "alert", "-created_at"], name="slack_thread_alert_recent_idx"
             ),
         ]
 
 
 class SlackPost(models.Model):
     """Append-only log of every relay attempt (FR-39–42; feeds FR-74). Partitioned monthly
-    on posted_at. Exactly one of alert / storm report / spotter report / text product is
-    the subject.
+    on posted_at. Exactly one of alert / storm report / spotter report / text product /
+    SPC product is the subject.
 
     The real table is created by hand-written DDL in the migration (PARTITION BY RANGE,
     PRIMARY KEY (id, posted_at)); Django treats `id` as the primary key for lookups.
@@ -144,6 +167,9 @@ class SlackPost(models.Model):
     )
     text_product = models.ForeignKey(
         "alerts.TextProduct", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    spc_product = models.ForeignKey(
+        "alerts.SpcProduct", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
 
     channel_id = models.CharField(max_length=20, blank=True, default="")

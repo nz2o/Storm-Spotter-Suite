@@ -33,6 +33,30 @@ def relay_text_product(self, product_id):
         _retry(self, exc)
 
 
+@shared_task(bind=True, max_retries=5)
+def relay_spc_product(self, product_id):
+    try:
+        return str(relay.relay_spc_product(product_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task
+def refire_alerts(alert_ids=None):
+    return {k: str(v) for k, v in relay.refire_alerts(alert_ids).items()}
+
+
+@shared_task
+def refire_spc(product_ids=None):
+    return {k: str(v) for k, v in relay.refire_spc(product_ids).items()}
+
+
+@shared_task
+def refire_everything():
+    results = relay.refire_everything()
+    return {group: {k: str(v) for k, v in items.items()} for group, items in results.items()}
+
+
 @shared_task
 def post_all_active():
     return {str(k): str(v) for k, v in relay.post_all_active().items()}

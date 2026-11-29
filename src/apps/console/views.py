@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.alerts.models import Alert, Office, Zone
+from apps.alerts.models import Alert, EventType, Office, Zone
 from apps.alerts.nws import NWSClient, NWSNotConfigured
 from apps.alerts.offices import OfficeNotFound, add_office
 from apps.core import status
@@ -22,8 +22,11 @@ from apps.slack.delivery import DeliveryError
 from apps.slack.manifest import app_manifest
 from apps.slack.models import RelayStream, SlackConfig, SlackPost
 from apps.slack.tasks import post_all_active as post_all_active_task
+from apps.slack.tasks import refire_alerts as refire_alerts_task
+from apps.slack.tasks import refire_everything as refire_everything_task
+from apps.slack.tasks import refire_spc as refire_spc_task
 
-from .forms import AddOfficeForm, SlackConfigForm, StreamForm
+from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm
 
 
 def _config():
@@ -54,7 +57,26 @@ def status_page(request):
         p.alert_id: p
         for p in SlackPost.objects.filter(alert__in=active, succeeded=True).order_by("posted_at")
     }
+    from apps.alerts.spc import current_products
+
+    spc_stream = RelayStream.objects.filter(code=RelayStream.Code.SPC).first()
+    spc_rows = []
+    for product in sorted(current_products(), key=lambda p: (p.kind, p.issued_at)):
+        last = (
+            SlackPost.objects.filter(
+                stream=spc_stream,
+                spc_product__kind=product.kind,
+                spc_product__series_key=product.series_key,
+            )
+            .order_by("-posted_at")
+            .first()
+            if spc_stream
+            else None
+        )
+        reason = relay.explain_spc(spc_stream, product) if spc_stream else "No SPC stream"
+        spc_rows.append((product, last, reason))
     context = {
+        "spc_rows": spc_rows,
         "feeds": feeds,
         "events": events,
         "active": [(a, posted.get(a.id)) for a in active.order_by("-last_sent_at")[:100]],
@@ -125,6 +147,7 @@ def _stream_card(request, stream, form=None, result=None):
             "is_enabled": stream.is_enabled,
             "channel_id": stream.channel_id,
             "product_types": stream.product_types,
+            "spc_min_category": stream.spc_min_category,
             "event_types": stream.event_types.all(),
         },
     )
@@ -176,8 +199,8 @@ def post_all_active(request):
     post_all_active_task.delay()
     count = Alert.objects.filter(status=Alert.Status.ACTIVE).count()
     detail = (
-        f"Queued: {count} active alert(s) will be posted if not already in the channel. "
-        "Check Status for results."
+        f"Queued: {count} active alert(s) and the current SPC outlooks/discussions over your "
+        "CWAs will be posted if not already in their channels. Check Status for results."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -245,3 +268,123 @@ def cwa_primary(request, code):
         office.is_selected = office.is_primary = True
         office.save(update_fields=["is_selected", "is_primary"])
     return _cwa_table(request)
+
+
+# --- Event types (emoji + map colour) --------------------------------------------------------
+
+
+def _event_row(request, event, form=None, saved=False):
+    from apps.slack.maps import DEFAULT_HAZARD_HEX, nws_default_color
+
+    return render(
+        request,
+        "console/_event_type_row.html",
+        {
+            "event": event,
+            # A colour picker can't show "blank" (browsers render it black), so start it at
+            # the default grey the map would use anyway.
+            "form": form
+            or EventTypeForm(
+                instance=event,
+                prefix=f"e{event.id}",
+                initial={"color_hex": event.color_hex or DEFAULT_HAZARD_HEX},
+            ),
+            "saved": saved,
+            "nws_color": nws_default_color(event.name),
+            "default_color": DEFAULT_HAZARD_HEX,
+        },
+    )
+
+
+@staff_member_required
+def event_types_page(request):
+    query = request.GET.get("q", "").strip()
+    events = EventType.objects.all()
+    if query:
+        events = events.filter(name__icontains=query)
+    events = events.order_by(Coalesce("priority", 9999), "name")
+    rows = [_event_row(request, e).content.decode() for e in events]
+    template = (
+        "console/_event_type_rows.html"
+        if request.headers.get("HX-Request")
+        else "console/event_types.html"
+    )
+    return render(request, template, {"rows": rows, "query": query, "count": len(rows)})
+
+
+@staff_member_required
+@require_POST
+def event_type_save(request, pk):
+    event = get_object_or_404(EventType, pk=pk)
+    form = EventTypeForm(request.POST, instance=event, prefix=f"e{event.id}")
+    if not form.is_valid():
+        return _event_row(request, event, form=form)
+    form.save(request.user)
+    return _event_row(request, event, saved=True)
+
+
+@staff_member_required
+@require_POST
+def event_type_reset_color(request, pk):
+    from apps.slack.maps import nws_default_color
+
+    event = get_object_or_404(EventType, pk=pk)
+    event.color_hex = nws_default_color(event.name) or ""
+    event.modified_by = request.user
+    event.save(update_fields=["color_hex", "modified_by", "modified_at"])
+    return _event_row(request, event, saved=True)
+
+
+@staff_member_required
+@require_POST
+def alerts_refire(request):
+    """Re-post selected (or all) active NWS alerts as new Slack messages (FR-110)."""
+    if request.POST.get("all"):
+        ids, what = None, "all active alerts"
+    else:
+        ids = [int(i) for i in request.POST.getlist("alert") if i.isdigit()]
+        if not ids:
+            return render(
+                request, "console/_result.html", {"ok": False, "detail": "Tick at least one alert."}
+            )
+        what = f"{len(ids)} selected alert(s)"
+    refire_alerts_task.delay(ids)
+    detail = (
+        f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
+        "and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def spc_refire(request):
+    """Re-post selected (or all current) SPC outlooks/MDs as new Slack messages."""
+    if request.POST.get("all"):
+        ids, what = None, "all current SPC products"
+    else:
+        ids = [int(i) for i in request.POST.getlist("spc") if i.isdigit()]
+        if not ids:
+            return render(
+                request,
+                "console/_result.html",
+                {"ok": False, "detail": "Tick at least one product."},
+            )
+        what = f"{len(ids)} selected SPC product(s)"
+    refire_spc_task.delay(ids)
+    detail = (
+        f"Queued: re-posting {what} as new Slack messages (only those over your CWAs). Later "
+        "SPC reissues will edit every copy and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+@staff_member_required
+@require_POST
+def refire_everything(request):
+    refire_everything_task.delay()
+    detail = (
+        "Queued: re-posting every active NWS alert and every current SPC outlook/discussion over "
+        "your CWAs as new Slack messages. Results appear under Status → Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})

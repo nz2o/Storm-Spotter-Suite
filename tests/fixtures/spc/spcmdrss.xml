@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"> 
+  <channel>
+    <title>SPC Mesoscale Discussions</title>
+    <link>https://www.spc.noaa.gov/</link>
+    <description>Storm Prediction Center</description>
+    <language>en-us</language>
+    <copyright>None</copyright>
+    <managingEditor>spc.feedback@noaa.gov (spc.feedback@noaa.gov)</managingEditor>
+    <webMaster>spc.feedback@noaa.gov (spc.feedback@noaa.gov)</webMaster>
+    <pubDate>Sun, 29 Nov 2026 21:27:02 +0000</pubDate>
+    <lastBuildDate>Sun, 29 Nov 2026 21:27:02 +0000</lastBuildDate>
+    <rating>general</rating>
+    <docs>http://validator.w3.org/feed/rss2.html</docs>
+    <ttl>1</ttl>
+    <atom:link href="https://www.spc.noaa.gov/products/spcmdrss.xml" rel="self" type="application/rss+xml" />
+
+    <image>
+      <url>http://weather.gov/images/xml_logo.gif</url>
+      <title>SPC Mesoscale Discussions</title>
+      <link>https://www.spc.noaa.gov/</link>
+    </image> 
+
+      <item>
+        <link>https://www.spc.noaa.gov/products/md/md2475.html</link>
+        <title>SPC MD 2475</title>
+        <description>MD 2475 CONCERNING SEVERE POTENTIAL...WATCH UNLIKELY FOR PORTIONS OF WESTERN AND CENTRAL KENTUCKY INTO FAR SOUTHERN INDIANA
+        <![CDATA[<br /><a href="https://www.spc.noaa.gov/products/md/md2475.html"><img src="https://www.spc.noaa.gov/products/md/mcd2475.png" border="1" alt="MD 2475 Image" hspace="1" vspace="1" width="815" height="611" align="center" /></a><pre>
+
+Mesoscale Discussion 2475
+NWS Storm Prediction Center Norman OK
+0324 PM CST Sun Nov 29 2026
+
+Areas affected...portions of western and central Kentucky into far
+southern Indiana
+
+Concerning...Severe potential...Watch unlikely 
+
+Valid 292124Z - 300000Z
+
+Probability of Watch Issuance...20 percent
+
+SUMMARY...The threat for locally damaging wind gusts and a brief
+tornado or two is expected to persist into late afternoon or early
+evening. The limited areal coverage and magnitude of the threat are
+expected to be too limited to warrant a watch.
+
+DISCUSSION...A short line segment with embedded mesovortices has
+recently intensified over western KY, east of the I-69 corridor.
+That convection is likely associated with a zone of strong forcing
+for ascent associated with a migratory surface low developing
+through southern IL into southwest IN. While observed dewpoints and
+air temperatures are only in the mid 50s, strong dynamic cooling
+aloft is apparently contributing to sufficient surface-based
+instability to support boundary-layer based convection. The current
+KHPX VWP is likely representative of the ambient kinematic
+environment, featuring strong deep-layer shear and 0-1 km SRH
+approaching 300 m2/s2. As such, a conditional risk for locally
+damaging winds and a brief tornado or two may persist into late
+afternoon or early evening, given sufficient instability to sustain
+surface-based storms.
+
+..Mead/Gleason.. 11/29/2026
+
+...Please see www.spc.noaa.gov for graphic product...
+
+ATTN...WFO...ILN...LMK...IND...PAH...
+
+LAT...LON   36898777 37928764 38518694 38808574 38668504 38148493
+            37288536 36718601 36688724 36898777 
+
+MOST PROBABLE PEAK TORNADO INTENSITY...UP TO 90 MPH
+MOST PROBABLE PEAK WIND GUST...UP TO 60 MPH
+
+</pre>
+<a href="https://www.spc.noaa.gov/products/md/md2475.html">Read more</a>
+]]>
+        </description>
+        <pubDate>Sun, 29 Nov 2026 21:26:04 +0000</pubDate>
+        <guid isPermaLink="false">https://www.spc.noaa.gov/products/md/md2475.html/20261129</guid>
+      </item>
+      <item>
+        <link>https://www.spc.noaa.gov/products/md/md2474.html</link>
+        <title>SPC MD 2474</title>
+        <description>MD 2474 CONCERNING SEVERE POTENTIAL...WATCH UNLIKELY FOR MIDDLE TENNESSEE INTO NORTHERN AND CENTRAL ALABAMA
+        <![CDATA[<br /><a href="https://www.spc.noaa.gov/products/md/md2474.html"><img src="https://www.spc.noaa.gov/products/md/mcd2474.png" border="1" alt="MD 2474 Image" hspace="1" vspace="1" width="815" height="611" align="center" /></a><pre>
+
+Mesoscale Discussion 2474
+NWS Storm Prediction Center Norman OK
+0216 PM CST Sun Nov 29 2026
+
+Areas affected...middle Tennessee into northern and central Alabama
+
+Concerning...Severe potential...Watch unlikely 
+
+Valid 292016Z - 292245Z
+
+Probability of Watch Issuance...20 percent
+
+SUMMARY...A conditional risk for damaging winds and perhaps a brief
+tornado or two will exist with the deepest, most-sustained
+convective elements moving through the discussion area from mid
+afternoon into early evening. A watch is not anticipated.
+
+DISCUSSION...As of 20Z, volumetric radar and lightning data were
+sampling multiple bands of generally weakening showers and
+thunderstorms from western TN into northeast MS, along and ahead of
+a cold front moving through the I-55 corridor. Despite the poleward
+return of an increasingly moist boundary layer from off the northern
+Gulf, latest objective analysis suggests that only a narrow axis of
+weak surface-based instability (i.e., MLCAPE less than 300-400 J/kg)
+exists ahead of the cold front. That is largely due to widespread
+clouds and persistent showery precipitation, which have limited
+daytime heating across much of the prefrontal warm sector,
+relegating convection to a narrow zone along the front.
+
+Latest deterministic and ensemble guidance suggests that the ongoing
+convection (most of which may remain void of lightning) will
+gradually overspread the region from mid afternoon into early
+evening, driven largely by strong dynamic forcing for ascent
+preceding a powerful midlevel trough moving through the Mid-South.
+Regional VWPs are sampling strong low-level and deep-layer shear,
+which will conditionally support the potential for isolated damaging
+wind gusts and perhaps a brief tornado or two. However, the meager
+instability is expected to limit the overall severe weather threat.
+
+..Mead/Gleason.. 11/29/2026
+
+...Please see www.spc.noaa.gov for graphic product...
+
+ATTN...WFO...MRX...LMK...OHX...BMX...HUN...
+
+LAT...LON   33408812 35148785 36478737 36668670 36548616 35438573
+            34728567 33818573 33428565 33058607 32998712 33408812 
+
+MOST PROBABLE PEAK TORNADO INTENSITY...UP TO 90 MPH
+MOST PROBABLE PEAK WIND GUST...UP TO 60 MPH
+
+</pre>
+<a href="https://www.spc.noaa.gov/products/md/md2474.html">Read more</a>
+]]>
+        </description>
+        <pubDate>Sun, 29 Nov 2026 21:26:04 +0000</pubDate>
+        <guid isPermaLink="false">https://www.spc.noaa.gov/products/md/md2474.html/20261129</guid>
+      </item>
+  </channel>
+</rss>

@@ -49,7 +49,7 @@ def alert_title(alert, version):
     return f"{emoji} {event} — {area} ({alert.office_id})"
 
 
-def alert_message(alert, version, action, image=None):
+def alert_message(alert, version, action, image=None, nws_url=None):
     """(fallback text, blocks) for an alert post or root-message edit."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
@@ -79,10 +79,19 @@ def alert_message(alert, version, action, image=None):
         }
     )
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
-    links = [f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert>"]
+    from apps.alerts.links import iem_product_url
+
+    links = []
+    if nws_url:
+        links.append(f"<{nws_url}|NWS hazard page>")
+    product_url = iem_product_url(version)
+    if product_url:
+        links.append(f"<{product_url}|IEM product text>")
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
+    if not links:
+        links.append(f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert data>")
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]})
     prefix = {
         Action.CANCELLED: "CANCELLED: ",
@@ -168,3 +177,133 @@ def test_message(stream):
         f"connected. ({settings.PUBLIC_BASE_URL})"
     )
     return text, [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+
+
+# --- SPC ----------------------------------------------------------------------------------
+
+SPC_CATEGORY_EMOJI = {
+    "TSTM": "⛈️", "MRGL": "🟢", "SLGT": "🟡", "ENH": "🟠", "MDT": "🔴", "HIGH": "🟣",
+}  # fmt: skip
+SPC_KIND_EMOJI = {"D48": "📅", "FW1": "🔥", "FW2": "🔥", "MD": "📝"}
+HAZARD_NAMES = {"torn": "Tornado", "wind": "Wind", "hail": "Hail"}
+
+
+def _pct(label):
+    try:
+        return f"{round(float(label) * 100)}%"
+    except (TypeError, ValueError):
+        return label or "?"
+
+
+def spc_state(product, relevant):
+    """What a reader sees about their CWAs; a change in this triggers a thread reply."""
+    return (relevant, product.max_category if relevant else "", tuple(product.overlap_offices))
+
+
+def spc_headline(product, relevant, offices):
+    from apps.alerts.spc import CATEGORY_NAMES
+
+    kind = product.get_kind_display()
+    where = ", ".join(product.overlap_offices) or offices
+    if not relevant:
+        return f"✅ SPC {kind}: not in the outlook for {offices}"
+    if product.kind in ("D1", "D2", "D3"):
+        cat = product.max_category
+        emoji = SPC_CATEGORY_EMOJI.get(cat, "⛈️")
+        return f"{emoji} SPC {kind}: {CATEGORY_NAMES.get(cat, cat)} over {where}"
+    label = product.max_category
+    shown = _pct(label) if label.startswith("0.") else label
+    return f"{SPC_KIND_EMOJI.get(product.kind, '📄')} SPC {kind}: {shown} area over {where}"
+
+
+def spc_outlook_message(product, relevant, offices, image=None):
+    title = spc_headline(product, relevant, offices)
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}}]
+    lines = []
+    categories = product.details.get("categories") or {}
+    if relevant and len(categories) > 1:
+        lines.append("By CWA: " + ", ".join(f"{k} {v}" for k, v in sorted(categories.items())))
+    probabilities = product.details.get("probabilities") or {}
+    if relevant and probabilities:
+        parts = []
+        for hazard, value in probabilities.items():
+            text = f"{HAZARD_NAMES.get(hazard, hazard)} {_pct(value.get('max'))}"
+            if value.get("significant"):
+                text += " (significant)"
+            parts.append(text)
+        lines.append("Peak probabilities over your CWA: " + " · ".join(parts))
+    areas = product.details.get("areas") or {}
+    if relevant and areas:
+        lines.append(" · ".join(f"{k.upper()}: {', '.join(v)}" for k, v in sorted(areas.items())))
+    if lines:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}})
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"Issued {_z(product.issued_at)} · Valid {_z(product.valid_from)} – "
+                    f"{_z(product.valid_to)}"
+                    + (f" · {product.forecaster}" if product.forecaster else "")
+                    + f" · <{product.source_url}|SPC page>",
+                }
+            ],
+        }
+    )
+    blocks.extend(_image_block(image, f"SPC {product.get_kind_display()}"))
+    return title, blocks
+
+
+def spc_reply(product, relevant, offices, previous_state):
+    from apps.alerts.spc import CATEGORY_NAMES
+
+    was_relevant, was_cat, _ = previous_state
+    if not relevant:
+        text = (
+            f"✅ {offices} is no longer in the {product.get_kind_display()} "
+            f"(issued {_z(product.issued_at)})."
+        )
+    elif not was_relevant:
+        text = f"⚠️ {offices} is now in the {product.get_kind_display()}: " + spc_headline(
+            product, True, offices
+        )
+    elif product.max_category != was_cat:
+        old = CATEGORY_NAMES.get(was_cat, was_cat or "none")
+        new = CATEGORY_NAMES.get(product.max_category, product.max_category)
+        where = ", ".join(product.overlap_offices)
+        text = f"🔄 Risk over {where}: {old} → {new} (issued {_z(product.issued_at)})."
+    else:
+        where = ", ".join(product.overlap_offices)
+        text = f"🔄 Area changed: now over {where} (issued {_z(product.issued_at)})."
+    return text, [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+
+
+def spc_md_message(product, image=None):
+    d = product.details
+    title = f"📝 SPC Mesoscale Discussion #{product.md_number} — {_truncate(d.get('areas'), 120)}"
+    lines = []
+    if d.get("concerning"):
+        lines.append(f"*Concerning:* {d['concerning']}")
+    if d.get("watch_probability") is not None:
+        lines.append(f"*Probability of watch issuance:* {d['watch_probability']}%")
+    if d.get("summary"):
+        lines.append(_truncate(d["summary"], 2500))
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}}]
+    if lines:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}})
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"Valid {_z(product.valid_from)} – {_z(product.valid_to)}"
+                    f" · Over {', '.join(product.overlap_offices) or '?'}"
+                    f" · <{product.source_url}|SPC MD page>",
+                }
+            ],
+        }
+    )
+    blocks.extend(_image_block(image, f"SPC MD {product.md_number}"))
+    return title, blocks

@@ -99,3 +99,14 @@ def test_add_office_validates_live_and_sets_primary(admin_client):
     admin_client.post("/config/cwas/BMX/toggle/")
     office.refresh_from_db()
     assert not office.is_selected and not office.is_primary
+
+
+def test_data_admin_links_to_config_console(admin_client):
+    for url in ("/", "/core/retentionpolicy/"):
+        content = admin_client.get(url).content.decode()
+        assert 'id="console-links"' in content
+        assert 'href="/config/status/"' in content
+
+
+def test_admin_login_page_has_no_console_links(client):
+    assert b'id="console-links"' not in client.get("/login/").content

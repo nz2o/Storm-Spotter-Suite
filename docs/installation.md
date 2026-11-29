@@ -68,13 +68,23 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - **Incoming webhooks (fallback):** for workspaces that can't install an app. Updates become new posts. Map images only appear if `PUBLIC_BASE_URL` is reachable from the internet.
 
    Download the app manifest from the Slack page, create the app at `api.slack.com/apps` → **Create New App → From a manifest**, and install it. Then paste the `xoxb-` token and press **Verify**.
-3. **Streams:** there are three, which can share a channel or use separate ones.
+3. **Streams:** there are four, which can share a channel or use separate ones.
    - **NWS alerts** (plus HWO if ticked), **Local Storm Reports**, and **unconfirmed spotter reports** (arrives with the report form).
    - For each stream, set the channel ID (bot mode) or webhook URL (webhook mode), and optionally which alert types to include.
    - **Send test** checks the connection.
-4. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
+4. **SPC outlooks & discussions** is the fourth stream (FR-57). It posts any SPC Day 1–3, Day 4–8 or fire weather outlook, and any Mesoscale Discussion, that **overlaps a selected CWA**.
+   - Each outlook day is one post with a map of the risk areas over your CWA. Later issuances edit that post, with a thread reply only when the risk over your CWA changes.
+   - Tick which products to include, and optionally raise the minimum Day 1–3 risk; the default "General thunderstorms" posts any overlap.
+   - SPC watches already arrive on the alerts stream, through your local office.
+5. **Re-posting:**
+   - On **Status**, tick active NWS alerts or current SPC outlooks/discussions and press **Re-post selected as new**, or use the **Re-post all … as new** buttons.
+   - **Streams → Re-post everything as new** does all active NWS alerts and all current SPC products over your CWAs in one go.
+   - Each becomes a fresh Slack message, handy when the original has scrolled away.
+   - In bot mode, later updates, reissues, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest.
+   - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
+6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
-The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120) and HWOs every `HWO_POLL_SECONDS` (900). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
+The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWOs every `HWO_POLL_SECONDS` (900), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 
 ### Reverse proxy
 
