@@ -99,6 +99,15 @@ label { display: flex; flex-direction: column; gap: 4px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 fieldset { border: 1px solid var(--panel-border); border-radius: 6px; padding: 8px 10px; }
 fieldset ul, fieldset div { list-style: none; margin: 0; padding: 0; }
+/* Checkbox/radio groups: Django wraps each input in its own <label>; keep box and text on
+   one line (the generic label rule above stacks them for text fields). */
+fieldset label {
+  flex-direction: row; align-items: center; gap: 8px;
+  padding: 3px 0; cursor: pointer;
+}
+fieldset input[type=checkbox], fieldset input[type=radio], label.check input {
+  margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent);
+}
 legend { color: var(--muted); padding: 0 4px; }
 input[type=text], input[type=password], input[type=search], select, textarea {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
