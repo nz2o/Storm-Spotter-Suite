@@ -1,0 +1,108 @@
+# Deploy-time compose file, used by .gitlab-ci.yml's deploy-dev / deploy-release jobs.
+# NOT for local development: that's docker-compose.yml, which builds from source and
+# bind-mounts src/. Neither belongs in a deployed stack running an immutable registry
+# image, so this is its own file rather than an override layered on top.
+#
+# ${VAR} interpolation: the deploy job sets APP_IMAGE, HOST_PORT and ADMIN_HOST_PORT
+# as real environment variables. Everything else (POSTGRES_PASSWORD, ADMIN_BIND, ...)
+# comes from the environment's ENV_FILE content, which the job copies to a literal
+# `.env` next to this file before running compose. Compose auto-loads `.env` for its own
+# interpolation, and env_file: below injects the same file into each app container.
+#
+# Manual (non-CI) deploy: put a filled-in .env next to this file, then
+#   APP_IMAGE=<registry>/<project>:<tag> docker compose -p storm-spotter-suite \
+#     -f docker-compose.deploy.yml up -d --wait
+#
+# TLS and public routing are handled by your own external reverse proxy; this stack
+# only publishes ports.
+
+x-app: &app
+  image: ${APP_IMAGE:?APP_IMAGE must be set (the deploy job sets it)}
+  env_file:
+    - .env
+  restart: unless-stopped
+  volumes:
+    - media:/app/media
+  depends_on: &app-deps
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-after-migrate: &after-migrate
+  <<: *app-deps
+  migrate:
+    condition: service_completed_successfully
+
+x-web-healthcheck: &web-healthcheck
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+  interval: 15s
+  timeout: 6s
+  retries: 5
+  start_period: 20s
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-spotter}
+      POSTGRES_USER: ${POSTGRES_USER:-spotter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+    volumes:
+      # Named volume, scoped by the compose project name (-p), so data survives redeploys.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+
+  web:
+    <<: *app
+    command: ["web"]
+    ports:
+      - "${PUBLIC_BIND:-0.0.0.0}:${HOST_PORT:-8000}:8000"
+    depends_on: *after-migrate
+    healthcheck: *web-healthcheck
+
+  admin:
+    <<: *app
+    command: ["admin"]
+    # Localhost-only by default (FR-111). Set ADMIN_BIND in the env file to expose it
+    # deliberately, e.g. to an internal/VPN interface.
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_HOST_PORT:-8001}:8000"
+    depends_on: *after-migrate
+    healthcheck: *web-healthcheck
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    depends_on: *after-migrate
+
+  beat:
+    <<: *app
+    command: ["beat"]
+    depends_on: *after-migrate
+
+volumes:
+  pgdata:
+  redisdata:
+  media:

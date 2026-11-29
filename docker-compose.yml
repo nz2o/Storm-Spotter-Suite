@@ -1,12 +1,19 @@
-# Storm Spotter Suite: deployable stack.
-# TLS and public routing are handled by your own external reverse proxy; this stack
-# only publishes ports. Copy .env.example to .env and fill it in before starting.
+# Local development stack: builds from source and bind-mounts src/, so code edits
+# reload without a rebuild (Django runserver).
+#   cp .env.example .env   # then set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+#   docker compose up --build
+#
+# Deployed environments use docker-compose.deploy.yml instead (see .gitlab-ci.yml).
 
 x-app: &app
-  image: ${APP_IMAGE:-storm-spotter-suite}:${APP_TAG:-latest}
-  env_file: .env
-  restart: unless-stopped
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: storm-spotter-suite:local
+  env_file:
+    - .env
   volumes:
+    - ./src:/app/src
     - media:/app/media
   depends_on: &app-deps
     db:
@@ -19,17 +26,9 @@ x-after-migrate: &after-migrate
   migrate:
     condition: service_completed_successfully
 
-x-web-healthcheck: &web-healthcheck
-  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
-  interval: 15s
-  timeout: 6s
-  retries: 5
-  start_period: 20s
-
 services:
   db:
     image: postgis/postgis:17-3.5
-    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
@@ -38,42 +37,37 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
 
   redis:
     image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
 
   migrate:
     <<: *app
     command: ["migrate"]
-    restart: "no"
 
   web:
     <<: *app
-    command: ["web"]
+    command: ["manage", "runserver", "0.0.0.0:8000"]
     ports:
-      - "${PUBLIC_BIND:-0.0.0.0}:${PUBLIC_PORT:-8000}:8000"
+      - "${PUBLIC_BIND:-127.0.0.1}:${HOST_PORT:-8000}:8000"
     depends_on: *after-migrate
-    healthcheck: *web-healthcheck
 
   admin:
     <<: *app
-    command: ["admin"]
-    # Localhost-only by default (FR-111). Point your proxy/VPN at it deliberately.
+    command: ["manage", "runserver", "0.0.0.0:8000"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.admin
     ports:
-      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8001}:8000"
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_HOST_PORT:-8001}:8000"
     depends_on: *after-migrate
-    healthcheck: *web-healthcheck
 
   worker:
     <<: *app
@@ -87,5 +81,4 @@ services:
 
 volumes:
   pgdata:
-  redisdata:
   media:

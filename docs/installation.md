@@ -12,8 +12,8 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 
 | Service | Purpose | Published port |
 |---|---|---|
-| `web` | Public map app (spotters, net control) | `PUBLIC_BIND:PUBLIC_PORT`, default `0.0.0.0:8000` |
-| `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_PORT`, default **`127.0.0.1`**`:8001` |
+| `web` | Public map app (spotters, net control) | `PUBLIC_BIND:HOST_PORT`, default `0.0.0.0:8000` |
+| `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_HOST_PORT`, default **`127.0.0.1`**`:8001` |
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 17 + PostGIS | none (internal only) |
@@ -28,10 +28,10 @@ git clone https://example.org/example/storm-spotter-suite.git
 cd storm-spotter-suite
 cp .env.example .env
 # Edit .env: at minimum set DJANGO_SECRET_KEY and POSTGRES_PASSWORD.
-docker compose -f compose.yaml -f compose.dev.yaml up --build
+docker compose up --build
 ```
 
-`compose.dev.yaml` builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild.
+`docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below).
 
 Create your first administrator account:
 
@@ -55,37 +55,47 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 
 ### Reverse proxy
 
-Point your proxy at `PUBLIC_PORT` for the public app. Keep the admin panel (`ADMIN_PORT`) off the public internet. Reach it over SSH tunnel, VPN or an internal-only proxy route.
+Point your proxy at `HOST_PORT` for the public app. Keep the admin panel (`ADMIN_HOST_PORT`) off the public internet. Reach it over SSH tunnel, VPN or an internal-only proxy route.
 
-## CI/CD (GitLab → dev server)
+## CI/CD (GitLab)
 
-[.gitlab-ci.yml](../.gitlab-ci.yml) runs these stages:
+[.gitlab-ci.yml](../.gitlab-ci.yml) follows the same model as example and the `pipeline templates` snippets.
 
-1. **lint**: `ruff check` and `ruff format --check`
-2. **test**: pytest against PostGIS and Redis service containers, plus a check that no model changes are missing a migration
-3. **build** (default branch and tags): builds the image and pushes it to the GitLab Container Registry as `:<short-sha>` and `:dev`
-4. **deploy_dev** (default branch): SSHes to the dev server, copies `compose.yaml`, pulls the new image and runs `docker compose up -d --wait`. The job fails if any service doesn't become healthy within 3 minutes.
+**When pipelines run:** only for **merge request** pipelines (→ dev) and **`vX.Y.Z` tag** pushes (→ production). A plain push to a branch, including `main`, creates no pipeline.
 
-SAST and Secret Detection run via GitLab's job templates.
+| Stage | Job(s) | What it does |
+|---|---|---|
+| lint | `lint` | `ruff check` and `ruff format --check` |
+| test | `test`, `sast`, `secret_detection` | pytest against PostGIS + Redis service containers, a missing-migration check, and GitLab's SAST / Secret Detection |
+| build | `build-dev` (MRs) / `build-release` (tags) | Builds `docker/Dockerfile` with Docker-in-Docker and pushes `:<sha>` plus `:dev` (MRs) or `:vX.Y.Z` + `:latest` (tags) |
+| deploy | `deploy-dev` (MRs) / `deploy-release` (tags) | `docker compose -f docker-compose.deploy.yml pull` then `up -d --wait` against the runner host's Docker daemon. The job fails if any service isn't healthy within 3 minutes. |
+| deploy | `stop-dev` (manual) | `docker compose down` for the dev stack. Volumes (database, media) are kept. |
 
-### One-time dev server setup
+| Environment | Runner tag | Compose project | Public / admin port |
+|---|---|---|---|
+| dev | `dev-runner` (10.0.1.111) | `storm-spotter-suite-dev` | 8000 / 8001 |
 
-1. Install Docker Engine and the Compose plugin on the dev server, and create a deploy user that can run `docker`.
-2. Create the deploy directory (default `~/storm-spotter-suite`). Copy `.env.example` there as `.env` and fill it in. **CI never writes `.env`**; it lives only on the server.
-3. In GitLab, enable the project's **Container Registry**.
-4. Create a **deploy token** named exactly `gitlab-deploy-token` with the `read_registry` scope (Settings → Repository → Deploy tokens). GitLab then exposes it to jobs automatically as `CI_DEPLOY_USER` / `CI_DEPLOY_PASSWORD`.
-5. Add CI/CD variables (Settings → CI/CD → Variables, **protected**):
-   - `DEV_HOST`: dev server hostname
-   - `DEV_USER`: SSH user
-   - `DEV_SSH_KEY` (type **File**): that user's private key
-   - `DEV_SSH_KNOWN_HOSTS` (type **File**): output of `ssh-keyscan <DEV_HOST>`
-   - `DEV_DEPLOY_DIR` (optional): deploy directory, if not the default
+Dev is published through the Pangolin reverse proxy: public app at `https://example.org` (→ 10.0.1.111:8000), admin at `https://example.org` (→ 10.0.1.111:8001). For the proxy to reach the admin port, the dev `ENV_FILE` sets `ADMIN_BIND=0.0.0.0`; put authentication on the admin resource in the proxy, since that bypasses the default localhost-only binding (FR-111).
+| production | `release-runner` | `storm-spotter-suite-production` | 9000 / 9001 |
 
-On each deploy, CI writes `image.env` (image name + tag) next to `.env`. To run compose by hand on the server, pass both files:
+Dev is one shared stack: the latest MR pipeline wins. Each environment is its own compose project, so its database and media volumes persist across redeploys and never mix with the other environment's. Change the ports in the `deploy-dev` / `deploy-release` job variables if they collide with something else on those hosts.
 
-```
-docker compose --env-file .env --env-file image.env ps
-```
+### One-time GitLab / runner setup
+
+1. **Container Registry** enabled for the project.
+2. **Runners** `dev-runner` and `release-runner` available to the project, set up as in `pipeline templates`:
+   - `privileged = true` (Docker-in-Docker builds run on `dev-runner`)
+   - host Docker socket mounted at **`/var/run/docker-host.sock`** (not `/var/run/docker.sock`) in `config.toml`:
+     ```toml
+     [runners.docker]
+       volumes = ["/var/run/docker.sock:/var/run/docker-host.sock", "/cache"]
+     ```
+3. **`ENV_FILE` CI/CD variable**, type **File**, two entries (Settings → CI/CD → Variables). Start each from [.env.example](../.env.example) with real values:
+   - Environment scope **`dev`**: *not* Protected (MR pipelines run on unprotected refs).
+   - Environment scope **`production`**: Protected. (A multi-line File variable can't be masked, so it isn't; Protected is what keeps it out of non-release pipelines.)
+4. **Protected tags**: add a `v*` pattern (Settings → Repository → Protected tags), so release pipelines can read the production `ENV_FILE`.
+
+Releasing to production: create and push a tag such as `v0.1.0` from `main`.
 
 ## Verifying the Install
 
