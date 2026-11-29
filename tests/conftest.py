@@ -30,4 +30,6 @@ def clean_status_store():
 
 def load_fixture(name):
     path = FIXTURES / name
-    return json.loads(path.read_text()) if path.suffix == ".json" else path.read_text()
+    return (
+        json.loads(path.read_text()) if path.suffix in (".json", ".geojson") else path.read_text()
+    )

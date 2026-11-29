@@ -680,7 +680,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "redis", specifier = ">=5" },
     { name = "slack-sdk", specifier = ">=3.33" },
-    { name = "staticmap", specifier = ">=0.5.7" },
+    { name = "staticmap", specifier = ">=0.5.7,<0.6" },
     { name = "whitenoise", specifier = ">=6.9" },
 ]
 

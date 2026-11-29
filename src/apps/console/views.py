@@ -125,6 +125,7 @@ def _stream_card(request, stream, form=None, result=None):
             "is_enabled": stream.is_enabled,
             "channel_id": stream.channel_id,
             "product_types": stream.product_types,
+            "spc_min_category": stream.spc_min_category,
             "event_types": stream.event_types.all(),
         },
     )
@@ -176,8 +177,8 @@ def post_all_active(request):
     post_all_active_task.delay()
     count = Alert.objects.filter(status=Alert.Status.ACTIVE).count()
     detail = (
-        f"Queued: {count} active alert(s) will be posted if not already in the channel. "
-        "Check Status for results."
+        f"Queued: {count} active alert(s) and the current SPC outlooks/discussions over your "
+        "CWAs will be posted if not already in their channels. Check Status for results."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 

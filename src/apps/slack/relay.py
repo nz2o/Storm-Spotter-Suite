@@ -5,11 +5,12 @@ state (latest version), so out-of-order or rapid updates collapse into the right
 """
 
 import logging
+import zlib
 
 from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.alerts.models import Alert, LocalStormReport, TextProduct
+from apps.alerts.models import Alert, LocalStormReport, Office, SpcProduct, TextProduct
 from apps.core.crypto import SecretUnavailable, decrypt
 
 from . import blocks as msg
@@ -173,10 +174,15 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
 
 
 def post_all_active(now=None):
-    """Force an initial post for every active alert not yet posted ("Post all active now")."""
+    """Force an initial post for every active alert, and every current SPC outlook/MD
+    overlapping the CWAs, not yet posted ("Post all active now")."""
+    from apps.alerts.spc import current_products
+
     results = {}
     for alert_id in Alert.objects.filter(status=Alert.Status.ACTIVE).values_list("id", flat=True):
-        results[alert_id] = relay_alert(alert_id, force=True, now=now)
+        results[f"alert:{alert_id}"] = relay_alert(alert_id, force=True, now=now)
+    for product in current_products(now):
+        results[f"spc:{product.id}"] = relay_spc_product(product.id, force=True, now=now)
     return results
 
 
@@ -267,3 +273,121 @@ def send_test(stream, now=None):
     except DeliveryError as exc:
         _log(stream, config.delivery_method, "test", False, now, error=str(exc))
         return False, str(exc)
+
+
+# --- SPC outlooks and Mesoscale Discussions --------------------------------------------------
+
+
+def _spc_relevant(stream, product):
+    from apps.alerts.spc import category_rank
+
+    if not product.overlap_offices:
+        return False
+    if product.kind in ("D1", "D2", "D3"):
+        return category_rank(product.max_category) >= category_rank(stream.spc_min_category)
+    return True
+
+
+def _spc_image(transport, method, product, boundaries):
+    """Bot: upload PNG. Webhook: SPC's own MD graphic is public; our outlook map needs
+    PUBLIC_BASE_URL."""
+    from apps.alerts.nws import NWSError, NWSNotConfigured, SpcClient
+
+    if product.kind == SpcProduct.Kind.MD:
+        path = f"/products/md/mcd{product.md_number:04d}.png"
+        if method == DeliveryMethod.WEBHOOK:
+            return {"image_url": f"{product.source_url.rsplit('/products/', 1)[0]}{path}"}
+        try:
+            png = SpcClient().get_bytes(path)
+        except (NWSError, NWSNotConfigured):
+            png = None
+    else:
+        png = maps.render_outlook_png(product, boundaries)
+    return _image(transport, method, png, f"SPC {product.get_kind_display()}")
+
+
+def relay_spc_product(product_id, force=False, now=None):
+    """Relay one SPC issuance. A series (e.g. today's Day 1 outlook) is one post; later
+    issuances edit it, with a thread reply only when the risk over the CWAs changes."""
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPC)
+    product = SpcProduct.objects.get(id=product_id)
+    if not stream.is_enabled or product.kind not in stream.product_types:
+        return Action.SKIP
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            lock = zlib.crc32(f"{product.kind}:{product.series_key}".encode())
+            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [7302, lock])
+        series = SlackPost.objects.filter(
+            stream=stream,
+            spc_product__kind=product.kind,
+            spc_product__series_key=product.series_key,
+            succeeded=True,
+        )
+        if series.filter(spc_product=product).exists():
+            return Action.SKIP
+        root = series.filter(action__in=INITIAL_ACTIONS).order_by("posted_at").first()
+        relevant = _spc_relevant(stream, product)
+        selected = list(Office.objects.filter(is_selected=True).order_by("code"))
+        offices = ", ".join(o.code for o in selected) or "your CWAs"
+
+        if root is None:
+            if not relevant:
+                return Action.SKIP
+            if not force and stream.baseline_at and product.issued_at <= stream.baseline_at:
+                return Action.SKIP
+            action = Action.MANUAL if force else Action.NEW
+        else:
+            if force:
+                return Action.SKIP
+            action = Action.UPDATED
+
+        config = _config()
+        subject = {"spc_product": product, "source_issued_at": product.issued_at}
+        try:
+            method, transport = _transport(stream, config)
+        except NotConfigured as exc:
+            _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
+            return action
+
+        try:
+            boundaries = [o.boundary for o in selected if o.boundary is not None]
+            if action != Action.UPDATED:
+                image = _spc_image(transport, method, product, boundaries)
+                if product.kind == SpcProduct.Kind.MD:
+                    text, blocks_ = msg.spc_md_message(product, image)
+                else:
+                    text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
+                posted = _send(stream, method, transport, text, blocks_)
+                _log(stream, method, action, True, now, posted=posted, **subject)
+                return action
+
+            last = series.order_by("-posted_at").select_related("spc_product").first()
+            previous = msg.spc_state(last.spc_product, _spc_relevant(stream, last.spc_product))
+            changed = msg.spc_state(product, relevant) != previous
+            if method == DeliveryMethod.BOT and root.ts:
+                image = _spc_image(transport, method, product, boundaries)
+                text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
+                transport.update(root.channel_id, root.ts, text, blocks_)
+                posted, thread_ts = None, ""
+                if changed:
+                    reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
+                    posted = transport.post(root.channel_id, reply_text, reply_blocks, root.ts)
+                    thread_ts = root.ts
+                _log(
+                    stream, method, action, True, now, posted=posted, thread_ts=thread_ts, **subject
+                )
+                return action
+            if not changed:
+                return Action.SKIP  # webhook mode can't edit; only post real changes
+            reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
+            text, blocks_ = msg.spc_outlook_message(product, relevant, offices, None)
+            posted = _send(stream, method, transport, reply_text, reply_blocks + blocks_)
+            _log(stream, method, action, True, now, posted=posted, **subject)
+            return action
+        except DeliveryError as exc:
+            _log(stream, method, action, False, now, error=str(exc), **subject)
+            if exc.retry_after is not None:
+                raise
+            return action

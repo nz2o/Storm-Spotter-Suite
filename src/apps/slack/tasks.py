@@ -33,6 +33,14 @@ def relay_text_product(self, product_id):
         _retry(self, exc)
 
 
+@shared_task(bind=True, max_retries=5)
+def relay_spc_product(self, product_id):
+    try:
+        return str(relay.relay_spc_product(product_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
 @shared_task
 def post_all_active():
     return {str(k): str(v) for k, v in relay.post_all_active().items()}

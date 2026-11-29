@@ -9,8 +9,8 @@ from django.conf import settings
 
 from apps.core import status
 
-from . import ingest, lsr
-from .nws import NWSClient, NWSNotConfigured
+from . import ingest, lsr, spc
+from .nws import NWSClient, NWSNotConfigured, SpcClient
 
 logger = logging.getLogger(__name__)
 
@@ -93,4 +93,47 @@ def ingest_hwo():
         new_ids = lsr.ingest_hwo(client)
         for product_id in new_ids:
             relay_text_product.delay(product_id)
+        return len(new_ids)
+
+
+def _spc_setup(feed):
+    nws = _client(feed)
+    if not nws:
+        return None, None
+    boundaries = spc.ensure_office_boundaries(nws)
+    if not boundaries:
+        status.set_feed(feed, False, "No selected CWA with a boundary yet")
+        return None, None
+    return SpcClient(), boundaries
+
+
+@shared_task
+def ingest_spc_outlooks():
+    from apps.slack.tasks import relay_spc_product
+
+    with _single_run("ingest_spc_outlooks") as go:
+        client, boundaries = _spc_setup("spc:outlooks") if go else (None, None)
+        if not client:
+            return 0
+        new_ids = spc.ingest_outlooks(client, boundaries)
+        for product_id in new_ids:
+            relay_spc_product.delay(product_id)
+        return len(new_ids)
+
+
+@shared_task
+def ingest_spc_mds():
+    from apps.slack.tasks import relay_spc_product
+
+    with _single_run("ingest_spc_mds") as go:
+        client, boundaries = _spc_setup("spc:md") if go else (None, None)
+        if not client:
+            return 0
+        try:
+            new_ids = spc.ingest_mds(client, boundaries)
+        except Exception as exc:
+            status.set_feed("spc:md", False, str(exc)[:200])
+            raise
+        for product_id in new_ids:
+            relay_spc_product.delay(product_id)
         return len(new_ids)

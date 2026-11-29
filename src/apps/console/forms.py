@@ -1,8 +1,8 @@
 from django import forms
 
-from apps.alerts.models import EventType
+from apps.alerts.models import EventType, SpcProduct
 from apps.core.crypto import encrypt
-from apps.slack.models import DeliveryMethod, RelayStream
+from apps.slack.models import SPC_CATEGORY_CHOICES, DeliveryMethod, RelayStream
 
 SECRET_HELP = "Stored encrypted. Leave blank to keep the current value."  # noqa: S105
 
@@ -34,6 +34,7 @@ PRODUCT_TYPE_CHOICES = {
     RelayStream.Code.ALERTS: [("HWO", "Hazardous Weather Outlook (HWO)")],
     RelayStream.Code.LSR: [("LSR", "Local Storm Reports (LSR)")],
     RelayStream.Code.SPOTTER: [],
+    RelayStream.Code.SPC: SpcProduct.Kind.choices,
 }
 
 
@@ -56,6 +57,12 @@ class StreamForm(forms.Form):
     product_types = forms.MultipleChoiceField(
         required=False, widget=forms.CheckboxSelectMultiple, label="Text products"
     )
+    spc_min_category = forms.ChoiceField(
+        choices=SPC_CATEGORY_CHOICES,
+        required=False,
+        label="Minimum Day 1–3 risk over your CWAs",
+        help_text="General thunderstorms = post any convective outlook that touches your CWAs.",
+    )
     event_types = forms.ModelMultipleChoiceField(
         queryset=EventType.objects.filter(is_active=True).order_by("name"),
         required=False,
@@ -69,6 +76,8 @@ class StreamForm(forms.Form):
         self.fields["product_types"].choices = PRODUCT_TYPE_CHOICES[stream.code]
         if stream.code != RelayStream.Code.ALERTS:
             del self.fields["event_types"]
+        if stream.code != RelayStream.Code.SPC:
+            del self.fields["spc_min_category"]
         if not PRODUCT_TYPE_CHOICES[stream.code]:
             del self.fields["product_types"]
 
@@ -95,6 +104,8 @@ class StreamForm(forms.Form):
             stream.webhook_url_encrypted = encrypt(self.cleaned_data["webhook_url"])
         if "product_types" in self.fields:
             stream.product_types = self.cleaned_data["product_types"]
+        if "spc_min_category" in self.fields:
+            stream.spc_min_category = self.cleaned_data["spc_min_category"] or "TSTM"
         stream.modified_by = user
         stream.save()
         if "event_types" in self.fields:

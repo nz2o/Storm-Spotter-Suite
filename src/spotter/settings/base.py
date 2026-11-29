@@ -184,6 +184,9 @@ HWO_POLL_SECONDS = int(env("HWO_POLL_SECONDS", "900"))
 # If the last successful alert poll is older than this, enabled streams are re-baselined
 # before processing (changes from the outage are not auto-posted; see the status page).
 RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
+SPC_BASE_URL = env("SPC_BASE_URL", "https://www.spc.noaa.gov").rstrip("/")
+SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "300"))
+SPC_MD_POLL_SECONDS = int(env("SPC_MD_POLL_SECONDS", "120"))
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 # Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")
@@ -201,6 +204,14 @@ CELERY_BEAT_SCHEDULE.update(
         "expire-alerts": {"task": "apps.alerts.tasks.expire_alerts", "schedule": 60},
         "ingest-lsr": {"task": "apps.alerts.tasks.ingest_lsr", "schedule": LSR_POLL_SECONDS},
         "ingest-hwo": {"task": "apps.alerts.tasks.ingest_hwo", "schedule": HWO_POLL_SECONDS},
+        "ingest-spc-outlooks": {
+            "task": "apps.alerts.tasks.ingest_spc_outlooks",
+            "schedule": SPC_OUTLOOK_POLL_SECONDS,
+        },
+        "ingest-spc-mds": {
+            "task": "apps.alerts.tasks.ingest_spc_mds",
+            "schedule": SPC_MD_POLL_SECONDS,
+        },
     }
 )
 

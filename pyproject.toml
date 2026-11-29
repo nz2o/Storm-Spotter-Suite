@@ -14,7 +14,7 @@ dependencies = [
     "django-allauth[socialaccount]>=65.4",
     "httpx>=0.28",
     "slack-sdk>=3.33",
-    "staticmap>=0.5.7",
+    "staticmap>=0.5.7,<0.6",  # maps.py uses its 0.5.x projection helpers
     "pillow>=11",
     "cryptography>=44",
 ]

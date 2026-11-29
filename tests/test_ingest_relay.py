@@ -242,7 +242,7 @@ def test_baselined_alerts_are_not_posted_until_forced(offices, api, bot):
     mlb = Alert.objects.get(office_id="MLB")
     assert relay.relay_alert(mlb.id) == Action.SKIP
     results = relay.post_all_active()
-    assert results[mlb.id] == Action.MANUAL
+    assert results[f"alert:{mlb.id}"] == Action.MANUAL
     assert SlackThread.objects.filter(alert=mlb).exists()
 
 

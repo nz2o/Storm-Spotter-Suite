@@ -187,6 +187,17 @@ These additions came with the NWS ingest and Slack relay feature. They were appr
 | **`slack_post.text_product_id`** + `slack_post_one_subject` now counts four subjects; same on `slack_post_archive` (column + CHECK only, no FK) | HWOs relayed on the alerts stream need a subject in the post log. Hand-written migration `slack/0005`, because the table is partitioned |
 | **Seed:** 50 common NWS event types with VTEC codes and emoji pairs | FR-112 default mapping; unknown types fall back to ⚠️ |
 
+## 9. Round 4: SPC outlooks and Mesoscale Discussions (2026-11-29)
+
+Approved as part of the SPC feature plan (FR-57).
+
+| Change | Why |
+|---|---|
+| **`alerts_spc_product`**: `kind` (D1, D2, D3, D48, MD, FW1, FW2; CHECK), `series_key`, `issued_at`, `valid_from`/`valid_to`, `md_number`, `forecaster`, `geom` MultiPolygon, `overlap_offices varchar(4)[]`, `max_category`, `details jsonb`, `raw jsonb`, `source_url`, `received_at` | One row per SPC issuance. Issuances for the same forecast period share `series_key` (one Slack post, edited by later issuances). Unique `(kind, series_key, issued_at)`; partial unique `md_number WHERE kind = 'MD'`; GiST on `geom`; `(kind, series_key, issued_at DESC)` index |
+| **`slack_relay_stream`**: code CHECK gains `'spc'` (seeded, disabled, all products ticked); `spc_min_category varchar(4) NOT NULL DEFAULT 'TSTM'` with CHECK | The fourth stream and its "minimum Day 1–3 risk over your CWAs" setting; the default posts any overlap |
+| **`slack_post.spc_product_id`** (+ partial index), and `slack_post_one_subject` now counts five subjects; same column + CHECK on `slack_post_archive` (no FK) | SPC posts in the relay log. Hand-written migration `slack/0007`, because the table is partitioned |
+| `alerts_office.boundary` (existing column) is now populated | The union of the office's county zone shapes, filled lazily. Used for the overlap test and the map outline |
+
 ## Regenerating the DDL
 
 ```

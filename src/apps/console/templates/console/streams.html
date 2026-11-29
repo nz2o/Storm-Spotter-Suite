@@ -6,7 +6,7 @@
   {% for card in cards %}{{ card|safe }}{% endfor %}
   <section class="panel">
     <h2>Post all active now</h2>
-    <p class="muted">Posts every active alert for the selected CWAs that isn't already in the alerts channel. Later updates then edit those posts.</p>
+    <p class="muted">Posts every active alert, and the current SPC outlooks and discussions overlapping your CWAs, that isn't already in its channel. Later updates then edit those posts.</p>
     <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts to the alerts stream?">Post all active now</button>
     <div id="post-all"></div>
   </section>
