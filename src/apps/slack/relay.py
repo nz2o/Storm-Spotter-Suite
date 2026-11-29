@@ -175,14 +175,44 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
 
 def post_all_active(now=None):
     """Force an initial post for every active alert, and every current SPC outlook/MD
-    overlapping the CWAs, not yet posted ("Post all active now")."""
-    from apps.alerts.spc import current_products
+    overlapping the CWAs, not yet posted ("Post all active now").
 
-    results = {}
+    Each item is isolated: one failure doesn't stop the rest. Returns {key: Action | str}
+    and records a summary (with reasons for SPC skips) on the Status page.
+    """
+    from apps.alerts.spc import current_products
+    from apps.core import status
+
+    results, lines = {}, []
     for alert_id in Alert.objects.filter(status=Alert.Status.ACTIVE).values_list("id", flat=True):
-        results[f"alert:{alert_id}"] = relay_alert(alert_id, force=True, now=now)
+        try:
+            results[f"alert:{alert_id}"] = relay_alert(alert_id, force=True, now=now)
+        except Exception as exc:
+            logger.exception("Post all: alert %s failed", alert_id)
+            results[f"alert:{alert_id}"] = f"error: {exc}"
+
+    spc_stream = RelayStream.objects.filter(code=RelayStream.Code.SPC).first()
     for product in current_products(now):
-        results[f"spc:{product.id}"] = relay_spc_product(product.id, force=True, now=now)
+        key = f"spc:{product.id}"
+        try:
+            results[key] = relay_spc_product(product.id, force=True, now=now)
+        except Exception as exc:
+            logger.exception("Post all: SPC product %s failed", product.id)
+            results[key] = f"error: {exc}"
+        outcome = results[key]
+        if outcome == Action.SKIP and spc_stream is not None:
+            outcome = explain_spc(spc_stream, product) or "already posted"
+        lines.append(f"{product.get_kind_display()} ({product.series_key}): {outcome}")
+
+    posted = sum(1 for v in results.values() if v == Action.MANUAL)
+    errors = sum(1 for v in results.values() if isinstance(v, str) and v.startswith("error"))
+    summary = f"Post all active now: {posted} posted, {errors} error(s), {len(results)} checked."
+    if lines:
+        summary += " SPC — " + "; ".join(lines)
+    try:
+        status.add_event(summary)
+    except Exception:
+        logger.exception("Could not record post-all summary")
     return results
 
 
@@ -286,6 +316,23 @@ def _spc_relevant(stream, product):
     if product.kind in ("D1", "D2", "D3"):
         return category_rank(product.max_category) >= category_rank(stream.spc_min_category)
     return True
+
+
+def explain_spc(stream, product):
+    """Why an SPC product won't post, or "" if it qualifies (Status page, post-all summary)."""
+    from apps.alerts.spc import category_rank
+
+    if not stream.is_enabled:
+        return "SPC stream is turned off"
+    if product.kind not in stream.product_types:
+        return f"{product.get_kind_display()} isn't ticked on the SPC stream"
+    if not product.overlap_offices:
+        return "doesn't overlap your CWAs"
+    if product.kind in ("D1", "D2", "D3") and category_rank(product.max_category) < category_rank(
+        stream.spc_min_category
+    ):
+        return f"{product.max_category} is below the stream's minimum ({stream.spc_min_category})"
+    return ""
 
 
 def _spc_image(transport, method, product, boundaries):

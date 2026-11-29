@@ -54,7 +54,26 @@ def status_page(request):
         p.alert_id: p
         for p in SlackPost.objects.filter(alert__in=active, succeeded=True).order_by("posted_at")
     }
+    from apps.alerts.spc import current_products
+
+    spc_stream = RelayStream.objects.filter(code=RelayStream.Code.SPC).first()
+    spc_rows = []
+    for product in sorted(current_products(), key=lambda p: (p.kind, p.issued_at)):
+        last = (
+            SlackPost.objects.filter(
+                stream=spc_stream,
+                spc_product__kind=product.kind,
+                spc_product__series_key=product.series_key,
+            )
+            .order_by("-posted_at")
+            .first()
+            if spc_stream
+            else None
+        )
+        reason = relay.explain_spc(spc_stream, product) if spc_stream else "No SPC stream"
+        spc_rows.append((product, last, reason))
     context = {
+        "spc_rows": spc_rows,
         "feeds": feeds,
         "events": events,
         "active": [(a, posted.get(a.id)) for a in active.order_by("-last_sent_at")[:100]],

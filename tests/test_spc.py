@@ -270,3 +270,46 @@ def test_slack_post_allows_exactly_one_subject_including_spc(bmx):
             alert_free_insert, [timezone.now() + timedelta(seconds=1), stream_id, pid, 999999]
         )
     assert SlackPost.objects.filter(spc_product_id=pid).count() == 1
+
+
+def test_post_all_reports_spc_reasons_and_isolates_failures(bmx, bot, monkeypatch):
+    from apps.core import status
+
+    (d1,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    RelayStream.objects.filter(code="spc").update(baseline_at=timezone.now())
+    # An alert that blows up must not stop the SPC part.
+    monkeypatch.setattr(relay, "relay_alert", lambda *a, **k: 1 / 0)
+    from apps.alerts.models import Alert, EventType
+
+    Alert.objects.create(
+        event_key="X",
+        event_type=EventType.objects.first(),
+        first_sent_at=timezone.now(),
+        last_sent_at=timezone.now(),
+    )
+    results = relay.post_all_active()
+    assert results[f"spc:{d1}"] == Action.MANUAL
+    assert any(str(v).startswith("error") for k, v in results.items() if k.startswith("alert:"))
+    summary = status.events()[0]["message"]
+    assert "1 posted, 1 error(s)" in summary and "Day 1 Convective Outlook" in summary
+
+
+def test_explain_spc_reasons(bmx):
+    (pid,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    product, stream = SpcProduct.objects.get(id=pid), RelayStream.objects.get(code="spc")
+    assert relay.explain_spc(stream, product) == "SPC stream is turned off"
+    stream.is_enabled = True
+    assert relay.explain_spc(stream, product) == ""
+    stream.spc_min_category = "SLGT"
+    assert "below the stream's minimum" in relay.explain_spc(stream, product)
+    stream.product_types = ["MD"]
+    assert "isn't ticked" in relay.explain_spc(stream, product)
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_page_lists_current_spc_products(bmx, admin_client):
+    ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    SpcProduct.objects.update(valid_to=timezone.now() + timedelta(hours=6))
+    content = admin_client.get("/config/status/").content.decode()
+    assert "Current SPC outlooks" in content and "Day 1 Convective Outlook" in content
+    assert "MRGL" in content and "SPC stream is turned off" in content

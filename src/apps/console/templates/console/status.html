@@ -17,12 +17,27 @@
     {% for e in events %}<p><span class="mono muted">{{ e.at|slice:":19" }}</span> {{ e.message }}</p>{% empty %}<p class="muted">None.</p>{% endfor %}
   </section>
   <section class="panel wide">
-    <h2>Active alerts ({{ active|length }})</h2>
+    <h2>Active NWS alerts ({{ active|length }})</h2>
     <table class="data">
       <tr><th>Alert</th><th>Area</th><th>Until (UTC)</th><th>Last relay</th></tr>
       {% for alert, post in active %}
       <tr><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|date:"H:i\Z M d" }}</td><td>{% if post %}{{ post.action }} <span class="muted mono">{{ post.posted_at|date:"H:i\Z" }}</span>{% else %}<span class="muted">not posted</span>{% endif %}</td></tr>
       {% empty %}<tr><td colspan="4" class="muted">No active alerts for the selected CWAs.</td></tr>{% endfor %}
+    </table>
+  </section>
+  <section class="panel wide">
+    <h2>Current SPC outlooks &amp; discussions ({{ spc_rows|length }})</h2>
+    <table class="data">
+      <tr><th>Product</th><th>Issued (UTC)</th><th>Valid until</th><th>Over your CWAs</th><th>Slack</th></tr>
+      {% for p, last, reason in spc_rows %}
+      <tr>
+        <td>{% if p.kind == "MD" %}📝 MD #{{ p.md_number }} <span class="muted">{{ p.details.areas|truncatechars:60 }}</span>{% else %}{{ p.get_kind_display }}{% endif %}</td>
+        <td class="mono">{{ p.issued_at|date:"H:i\Z M d" }}</td>
+        <td class="mono">{{ p.valid_to|date:"H:i\Z M d" }}</td>
+        <td>{% if p.overlap_offices %}{{ p.overlap_offices|join:", " }}{% if p.max_category %} — <b>{{ p.max_category }}</b>{% endif %}{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{% if last %}{% if last.succeeded %}<span class="ok">{{ last.action }}</span>{% else %}<span class="err">{{ last.error|truncatechars:120 }}</span>{% endif %} <span class="muted mono">{{ last.posted_at|date:"H:i\Z" }}</span>{% elif reason %}<span class="muted">won't post: {{ reason }}</span>{% else %}<span class="muted">not posted yet (baselined — use Post all active now)</span>{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="5" class="muted">No current SPC products yet. Outlooks are fetched every few minutes once a CWA boundary is built (first run fetches its county shapes).</td></tr>{% endfor %}
     </table>
   </section>
   <section class="panel wide">
