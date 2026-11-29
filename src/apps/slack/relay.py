@@ -117,6 +117,18 @@ def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadc
 # --- alerts --------------------------------------------------------------------------------
 
 
+def _nws_hazards_url(alert):
+    """Best effort: a missing User-Agent, API error or Redis hiccup just omits the link."""
+    from apps.alerts.links import nws_hazards_url
+    from apps.alerts.nws import NWSClient
+
+    try:
+        return nws_hazards_url(alert.geom, NWSClient())
+    except Exception:
+        logger.info("NWS hazard link unavailable for alert %s", alert.id, exc_info=True)
+        return None
+
+
 def _alert_context(stream, alert, version, expiring, force):
     posts = SlackPost.objects.filter(stream=stream, alert=alert, succeeded=True)
     last = posts.exclude(action="test").order_by("-posted_at").first()
@@ -166,7 +178,9 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
         try:
             png = maps.render_alert_png(alert.geom, alert.event_type.name)
             image = _image(transport, method, png, alert.event_type.name)
-            text, blocks_ = msg.alert_message(alert, version, action, image)
+            text, blocks_ = msg.alert_message(
+                alert, version, action, image, nws_url=_nws_hazards_url(alert)
+            )
             thread = SlackThread.objects.filter(stream=stream, alert=alert).first()
             initial = action in (Action.NEW, Action.MANUAL)
 

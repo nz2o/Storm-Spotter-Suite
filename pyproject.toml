@@ -50,3 +50,4 @@ ignore = [
 DJANGO_SETTINGS_MODULE = "spotter.settings.test"
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = ["live_links: run the real NWS hazard-link lookup (HTTP is still mocked)"]

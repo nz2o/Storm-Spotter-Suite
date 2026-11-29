@@ -49,7 +49,7 @@ def alert_title(alert, version):
     return f"{emoji} {event} — {area} ({alert.office_id})"
 
 
-def alert_message(alert, version, action, image=None):
+def alert_message(alert, version, action, image=None, nws_url=None):
     """(fallback text, blocks) for an alert post or root-message edit."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
@@ -79,10 +79,19 @@ def alert_message(alert, version, action, image=None):
         }
     )
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
-    links = [f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert>"]
+    from apps.alerts.links import iem_product_url
+
+    links = []
+    if nws_url:
+        links.append(f"<{nws_url}|NWS hazard page>")
+    product_url = iem_product_url(version)
+    if product_url:
+        links.append(f"<{product_url}|IEM product text>")
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
+    if not links:
+        links.append(f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert data>")
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]})
     prefix = {
         Action.CANCELLED: "CANCELLED: ",

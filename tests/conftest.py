@@ -33,3 +33,14 @@ def load_fixture(name):
     return (
         json.loads(path.read_text()) if path.suffix in (".json", ".geojson") else path.read_text()
     )
+
+
+@pytest.fixture(autouse=True)
+def no_live_nws_hazard_links(request, monkeypatch):
+    """Relay looks up an NWS hazard-page link via /points; keep tests offline by default.
+    Tests that exercise the lookup itself mark themselves with @pytest.mark.live_links."""
+    if request.node.get_closest_marker("live_links"):
+        return
+    from apps.slack import relay
+
+    monkeypatch.setattr(relay, "_nws_hazards_url", lambda alert: None)
