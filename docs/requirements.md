@@ -12,6 +12,7 @@ _Integrated storm spotter suite._
 - _Provide an easy way for storm spotters, net control to make storm reports, documenting it to a database and rebroadcasting them_
 - _Provide a filterable map dashboard for net control operators to see a radar, with storm alerts overlayed, APRS and/or spotter network locations of spotters, home locations registered in the FCC ULS for amateur radio operators, repeater locations, put storm reports from spotters on that map too._
 - _Provide a dashboard view for net control operators to include storm reports received, mark where assets/key points (FEMA ICS locations) are, track who is checked in and out of the net, make notes with timestamps during the net, and assists with creating after-action reporting as time passes._
+- _Make configuration / new installs easy. .env file, OR override with GUI - use the .env file last modified date to determine which wins, if possible._
 
 ## Non-Goals
 
