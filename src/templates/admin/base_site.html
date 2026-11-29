@@ -1,0 +1,38 @@
+{% extends "admin/base.html" %}
+{% comment %}
+  Django's stock admin/base_site.html plus a link bar to the Config console (/config/),
+  shown to signed-in staff on every data-admin page.
+{% endcomment %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  #console-links { display: flex; gap: 6px; align-items: center; margin-left: 24px; flex-wrap: wrap; }
+  #console-links span { color: var(--header-color); opacity: .7; font-size: 12px; }
+  #console-links a {
+    color: var(--header-link-color); font-size: 13px; padding: 3px 10px;
+    border: 1px solid rgba(255, 255, 255, .25); border-radius: 4px;
+  }
+  #console-links a:hover { background: rgba(255, 255, 255, .12); text-decoration: none; }
+</style>
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}">{{ site_header|default:_('Django administration') }}</a></div>
+{% if user.is_anonymous %}
+  {% include "admin/color_theme_toggle.html" %}
+{% endif %}
+{% endblock %}
+
+{% block nav-global %}
+{% if user.is_active and user.is_staff %}
+<nav id="console-links" aria-label="Config console">
+  <span>Config:</span>
+  <a href="{% url 'console:status' %}">Status</a>
+  <a href="{% url 'console:slack' %}">Slack</a>
+  <a href="{% url 'console:streams' %}">Streams</a>
+  <a href="{% url 'console:cwas' %}">CWAs</a>
+</nav>
+{% endif %}
+{% endblock %}
