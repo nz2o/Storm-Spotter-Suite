@@ -1,0 +1,28 @@
+# Local development override:
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+# Builds from source and bind-mounts src/ so code edits reload without a rebuild.
+
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: storm-spotter-suite:dev
+  volumes:
+    - ./src:/app/src
+    - media:/app/media
+
+services:
+  migrate:
+    <<: *dev
+  web:
+    <<: *dev
+    command: ["manage", "runserver", "0.0.0.0:8000"]
+  admin:
+    <<: *dev
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.admin
+    command: ["manage", "runserver", "0.0.0.0:8000"]
+  worker:
+    <<: *dev
+  beat:
+    <<: *dev

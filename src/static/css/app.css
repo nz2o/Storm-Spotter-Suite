@@ -1,0 +1,72 @@
+/* Storm Spotter Suite: dark, map-centric operations layout (see "UI Layout" in docs/requirements.md). */
+:root {
+  --bg: #0b0f16;
+  --panel: #111723;
+  --panel-border: #1f2937;
+  --text: #e5e7eb;
+  --muted: #8b95a5;
+  --accent: #7cc4fa;   /* primary actions */
+  --warn: #f0a830;     /* ACTIVE, send */
+  --danger: #f2706a;   /* warnings, unsent */
+  --ok: #4ade80;       /* verified / relayed */
+  --radius: 8px;
+  --gap: 8px;
+  --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.mono, .clock { font-family: var(--mono); }
+.muted { color: var(--muted); }
+h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  margin: var(--gap) var(--gap) 0; padding: 10px 14px;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius);
+}
+.brand { font-weight: 700; }
+.spacer { flex: 1; }
+.badge {
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+  background: var(--warn); color: #1a1205;
+}
+.badge-admin { background: var(--danger); }
+
+main { flex: 1; min-height: 0; padding: var(--gap); }
+.panel {
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius);
+  padding: 12px; min-height: 0; overflow: auto;
+}
+
+/* Desktop operations grid: left | map | right, with a log strip underneath. */
+.ops-grid {
+  display: grid; gap: var(--gap);
+  grid-template-columns: minmax(220px, 1fr) 2.4fr minmax(240px, 1fr);
+  grid-template-rows: 1fr minmax(140px, 28vh);
+  grid-template-areas: "left map right" "bottom bottom bottom";
+}
+.panel-left { grid-area: left; }
+.panel-map { grid-area: map; display: flex; flex-direction: column; }
+.panel-right { grid-area: right; }
+.panel-bottom { grid-area: bottom; }
+.map-placeholder {
+  flex: 1; min-height: 240px; display: grid; place-items: center;
+  background: #0e1520; border-radius: 6px;
+}
+
+/* Phones: stack the panels, map first. */
+@media (max-width: 800px) {
+  .ops-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    grid-template-areas: "map" "left" "right" "bottom";
+  }
+}
+
+.footer { padding: 4px 14px 8px; font-size: 12px; color: var(--muted); }

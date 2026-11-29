@@ -1,0 +1,34 @@
+{% load static %}<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Storm Spotter Suite{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="topbar">
+    <span class="brand">Storm Spotter Suite</span>
+    {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
+    {% block topbar %}{% endblock %}
+    <span class="spacer"></span>
+    <span class="clock mono" data-utc-clock>--:--:--Z</span>
+  </header>
+  <main class="{% block main_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">
+    Not a life-safety tool. Follow official NWS warnings and local emergency management.
+  </footer>
+  <script>
+    (function () {
+      var el = document.querySelector("[data-utc-clock]");
+      if (!el) return;
+      function tick() { el.textContent = new Date().toISOString().slice(11, 19) + "Z"; }
+      tick(); setInterval(tick, 1000);
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

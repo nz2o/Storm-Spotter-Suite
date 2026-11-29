@@ -40,3 +40,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Deploy: image tag written by CI on the server
+image.env
