@@ -1,0 +1,24 @@
+"""Slack app manifests for the admin "Download manifest" button (FR-33)."""
+
+APP_NAME = "Storm Spotter Suite"
+
+
+def app_manifest(delivery_method):
+    if delivery_method == "webhook":
+        scopes = ["incoming-webhook"]
+    else:
+        scopes = ["chat:write", "chat:write.public", "files:write"]
+    return {
+        "display_information": {
+            "name": APP_NAME,
+            "description": "Relays NWS alerts, Local Storm Reports and spotter reports.",
+            "background_color": "#0b0f16",
+        },
+        "features": {"bot_user": {"display_name": APP_NAME, "always_online": True}},
+        "oauth_config": {"scopes": {"bot": scopes}},
+        "settings": {
+            "org_deploy_enabled": False,
+            "socket_mode_enabled": False,
+            "token_rotation_enabled": False,
+        },
+    }

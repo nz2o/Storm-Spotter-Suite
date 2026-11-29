@@ -1,9 +1,11 @@
 import logging
+import re
+from pathlib import Path
 
 import redis
 from django.conf import settings
 from django.db import connection
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
@@ -49,3 +51,19 @@ def healthz(request):
         {"status": "ok" if healthy else "error", "service": settings.SERVICE_ROLE, **checks},
         status=200 if healthy else 503,
     )
+
+
+_MAP_NAME = re.compile(r"^[0-9a-f]{32}\.png$")
+
+
+@require_GET
+def relay_map(request, name):
+    """Map images for webhook-mode Slack posts (Slack fetches them by URL)."""
+    if not _MAP_NAME.match(name):
+        raise Http404
+    path = Path(settings.MEDIA_ROOT) / "relay-maps" / name
+    if not path.is_file():
+        raise Http404
+    response = FileResponse(path.open("rb"), content_type="image/png")
+    response["Cache-Control"] = "public, max-age=86400"
+    return response

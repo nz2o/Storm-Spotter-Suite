@@ -1,0 +1,388 @@
+"""Ingest (real api.weather.gov fixtures, mocked HTTP) -> relay (fake Slack transports)."""
+
+import copy
+from datetime import timedelta
+
+import httpx
+import pytest
+import respx
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from apps.alerts import ingest, lsr, tasks
+from apps.alerts.models import (
+    Alert,
+    AlertVersion,
+    EventType,
+    LocalStormReport,
+    Office,
+    TextProduct,
+)
+from apps.alerts.nws import NWSClient
+from apps.core import status
+from apps.core.crypto import encrypt
+from apps.slack import maps, relay
+from apps.slack.decide import Action
+from apps.slack.delivery import Posted
+from apps.slack.models import RelayStream, SlackConfig, SlackPost, SlackThread
+from tests.conftest import load_fixture
+
+pytestmark = pytest.mark.django_db
+
+API = "https://api.weather.gov"
+SQUARE = {
+    "type": "Polygon",
+    "coordinates": [[[-90, 32], [-89, 32], [-89, 33], [-90, 33], [-90, 32]]],
+}
+
+
+class FakeBot:
+    def __init__(self):
+        self.calls, self.n = [], 0
+
+    def upload_png(self, png, title):
+        self.calls.append(("upload", title))
+        return "F0001"
+
+    def post(self, channel, text, blocks, thread_ts=None, reply_broadcast=False):
+        self.n += 1
+        self.calls.append(("post", channel, text, thread_ts, reply_broadcast))
+        return Posted(channel_id=channel, ts=f"1764400000.{self.n:06d}")
+
+    def update(self, channel, ts, text, blocks):
+        self.calls.append(("update", channel, ts, text))
+
+    def auth_test(self):
+        return {"team": "Test WS", "team_id": "T1", "user": "spotterbot", "user_id": "U1"}
+
+    def kinds(self):
+        return [c[0] for c in self.calls]
+
+
+class FakeWebhook:
+    def __init__(self):
+        self.posts = []
+
+    def post(self, text, blocks):
+        self.posts.append(text)
+
+
+@pytest.fixture
+def offices():
+    # The fixture alerts come from MLB (FL), JAN (MS), MFR (OR), PSR (AZ); MFR isn't selected.
+    for code, state in [("MLB", "FL"), ("JAN", "MS"), ("PSR", "AZ")]:
+        Office.objects.create(code=code, name=f"NWS {code}", states=[state], is_selected=True)
+    Office.objects.create(code="MFR", name="NWS MFR", states=["OR"])
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    fake = FakeBot()
+    monkeypatch.setattr(relay, "make_bot", lambda token: fake)
+    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name: b"png" if geom else None)
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    config = SlackConfig.objects.get(id=1)
+    config.delivery_method = "bot"
+    config.bot_token_encrypted = encrypt("xoxb-test")
+    config.save()
+    RelayStream.objects.filter(code__in=["alerts", "lsr"]).update(
+        is_enabled=True, channel_id="C0ALERTS"
+    )
+    return fake
+
+
+@pytest.fixture
+def api():
+    with respx.mock(base_url=API, assert_all_called=False) as mock:
+        mock.get(url__regex=r"/zones/\w+/\w+$").mock(
+            side_effect=lambda request: httpx.Response(
+                200,
+                json={
+                    "properties": {
+                        "name": "Zone",
+                        "type": "forecast",
+                        "state": "MS",
+                        "cwa": ["JAN"],
+                    },
+                    "geometry": SQUARE,
+                },
+            )
+        )
+        yield mock
+
+
+def features():
+    return load_fixture("nws/alerts_active_sample.json")
+
+
+def serve(api, payload, etag='W/"1"'):
+    api.get("/alerts/active").respond(200, json=payload, headers={"etag": etag})
+
+
+def poll(now=None):
+    return ingest.ingest_alerts(NWSClient(), now=now or timezone.now())
+
+
+def mlb_feature(payload):
+    return next(
+        f for f in payload["features"] if f["properties"]["senderName"].endswith("Melbourne FL")
+    )
+
+
+def follow_up(feature, minutes, message_type="Update", action=None, headline=None):
+    new = copy.deepcopy(feature)
+    props = new["properties"]
+    sent = parse_datetime(props["sent"]) + timedelta(minutes=minutes)
+    props["id"] = props["id"] + f".{minutes}"
+    props["sent"] = sent.isoformat()
+    props["messageType"] = message_type
+    if action:
+        props["parameters"]["VTEC"] = [
+            v.replace(".CON.", f".{action}.") for v in props["parameters"]["VTEC"]
+        ]
+    if headline:
+        props["parameters"]["NWSheadline"] = [headline]
+    return new
+
+
+# --- ingest ------------------------------------------------------------------------------
+
+
+def test_ingest_keeps_selected_offices_and_fills_zone_geometry(offices, api):
+    serve(api, features())
+    changes = poll()
+    alerts = {a.office_id: a for a in Alert.objects.all()}
+    assert set(alerts) == {"MLB", "JAN", "PSR"}  # MFR not selected
+    assert len(changes) == 3
+    assert alerts["MLB"].event_key.startswith("KMLB.FL.W.0009.")
+    assert alerts["JAN"].geom is not None  # zone-based alert: union of zone shapes
+    assert alerts["PSR"].event_key.startswith("urn:oid:")  # no VTEC: keyed by CAP id
+    assert all(a.latest_version_id for a in alerts.values())
+    feed = status.feeds()["alerts"]
+    assert feed["ok"] is True
+    # 4 features in the queried states, 3 from selected CWAs (MFR isn't selected).
+    assert feed["detail"] == (
+        "4 active in AZ,FL,MS (all offices); 3 from your CWAs (JAN,MLB,PSR); 3 changed"
+    )
+
+
+def test_repoll_is_idempotent_and_etag_304_skips(offices, api):
+    serve(api, features())
+    poll()
+    assert poll() == []  # same CAP ids: nothing new
+    route = api.get("/alerts/active").respond(304)
+    assert poll() == []
+    assert route.calls.last.request.headers["If-None-Match"] == 'W/"1"'
+    assert AlertVersion.objects.count() == 3
+
+
+def test_missing_user_agent_pauses_ingest_without_http(settings, offices, api):
+    settings.NWS_USER_AGENT = ""
+    route = api.get("/alerts/active").respond(200, json=features())
+    assert tasks.ingest_alerts() == 0
+    assert not route.called
+    assert "NWS_USER_AGENT not set" in status.feeds()["alerts"]["detail"]
+
+
+def test_downtime_rebaselines_enabled_streams(offices, api, bot):
+    serve(api, features())
+    now = timezone.now()
+    status.set_alerts_last_ok(now - timedelta(hours=2))
+    poll(now)
+    assert RelayStream.objects.get(code="alerts").baseline_at == now
+    assert "re-baselined" in status.events()[0]["message"]
+
+
+# --- relay: bot mode ---------------------------------------------------------------------
+
+
+def test_new_update_cancel_lifecycle_in_bot_mode(offices, api, bot):
+    payload = features()
+    serve(api, payload)
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+
+    assert relay.relay_alert(mlb.id) == Action.NEW
+    assert bot.kinds() == ["upload", "post"]
+    thread = SlackThread.objects.get(alert=mlb)
+    assert relay.relay_alert(mlb.id) == Action.SKIP  # unchanged
+
+    serve(
+        api,
+        {"features": [follow_up(mlb_feature(payload), 10, headline="Flooding continues")]},
+        'W/"2"',
+    )
+    poll()
+    bot.calls.clear()
+    assert relay.relay_alert(mlb.id) == Action.UPDATED
+    assert bot.kinds() == ["upload", "update", "post"]
+    assert bot.calls[1][2] == thread.ts  # edited the original
+    assert bot.calls[2][3] == thread.ts  # replied in its thread
+
+    cancel = follow_up(mlb_feature(payload), 20, message_type="Cancel", action="CAN")
+    serve(api, {"features": [cancel]}, 'W/"3"')
+    poll()
+    mlb.refresh_from_db()
+    assert mlb.status == Alert.Status.CANCELLED
+    bot.calls.clear()
+    assert relay.relay_alert(mlb.id) == Action.CANCELLED
+    assert bot.calls[-1][4] is True  # thread reply broadcast to channel
+    assert relay.relay_alert(mlb.id) == Action.SKIP  # closed
+
+    actions = list(
+        SlackPost.objects.filter(alert=mlb).order_by("posted_at").values_list("action", flat=True)
+    )
+    assert actions == ["new", "updated", "cancelled"]
+
+
+def test_baselined_alerts_are_not_posted_until_forced(offices, api, bot):
+    serve(api, features())
+    poll()
+    RelayStream.objects.filter(code="alerts").update(baseline_at=timezone.now())
+    mlb = Alert.objects.get(office_id="MLB")
+    assert relay.relay_alert(mlb.id) == Action.SKIP
+    results = relay.post_all_active()
+    assert results[mlb.id] == Action.MANUAL
+    assert SlackThread.objects.filter(alert=mlb).exists()
+
+
+def test_expiry_sweep_posts_expired(offices, api, bot):
+    serve(api, features())
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    Alert.objects.filter(id=mlb.id).update(ends_at=timezone.now() - timedelta(minutes=1))
+    changes = ingest.expire_alerts()
+    assert [c.alert_id for c in changes if c.alert_id == mlb.id]
+    assert relay.relay_alert(mlb.id, expiring=True) == Action.EXPIRED
+
+
+def test_event_type_filter(offices, api, bot):
+    serve(api, features())
+    poll()
+    stream = RelayStream.objects.get(code="alerts")
+    stream.event_types.set(EventType.objects.filter(name="Tornado Warning"))
+    assert relay.relay_alert(Alert.objects.get(office_id="MLB").id) == Action.SKIP
+
+
+def test_missing_configuration_is_logged_not_raised(offices, api, bot):
+    SlackConfig.objects.filter(id=1).update(bot_token_encrypted="")
+    serve(api, features())
+    poll()
+    relay.relay_alert(Alert.objects.get(office_id="MLB").id)
+    post = SlackPost.objects.get()
+    assert not post.succeeded and "bot token" in post.error
+
+
+# --- relay: webhook mode -----------------------------------------------------------------
+
+
+def test_webhook_mode_posts_follow_ups(offices, api, monkeypatch):
+    hook = FakeWebhook()
+    monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
+    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name: b"png")
+    monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
+    SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
+    RelayStream.objects.filter(code="alerts").update(
+        is_enabled=True, webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x")
+    )
+    payload = features()
+    serve(api, payload)
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    serve(api, {"features": [follow_up(mlb_feature(payload), 10, headline="New info")]}, 'W/"2"')
+    poll()
+    assert relay.relay_alert(mlb.id) == Action.UPDATED
+    assert len(hook.posts) == 2 and hook.posts[1].startswith("UPDATED:")
+    assert not SlackThread.objects.exists()
+
+
+# --- LSR and HWO -------------------------------------------------------------------------
+
+
+def lsr_product(text, product_id):
+    office = Office.objects.get_or_create(
+        code="OUN", defaults={"name": "NWS Norman", "states": ["OK"]}
+    )[0]
+    return TextProduct.objects.create(
+        product_id=product_id,
+        product_type="LSR",
+        office=office,
+        issued_at=timezone.now(),
+        product_text=text,
+        received_at=timezone.now(),
+    )
+
+
+def test_lsr_corrections_update_in_place_and_relay(bot):
+    text = load_fixture("nws/lsr_OUN.json")["productText"]
+    first = lsr.store_lsr_product(lsr_product(text, "p1"), timezone.now())
+    assert len(first) == 5 and not any(c.corrected for c in first)
+    assert lsr.store_lsr_product(lsr_product(text, "p2"), timezone.now()) == []  # summary repeat
+
+    report_id = first[0].report_id
+    assert relay.relay_storm_report(report_id) == Action.NEW
+
+    corrected_text = text.replace("M61 MPH          Tillman", "M66 MPH          Tillman")
+    (change,) = lsr.store_lsr_product(lsr_product(corrected_text, "p3"), timezone.now())
+    report = LocalStormReport.objects.get(id=change.report_id)
+    assert change.corrected and report.revision == 2 and report.corrected_at
+    assert report.first_text_product.product_id == "p1"
+    assert report.text_product.product_id == "p3"
+
+    bot.calls.clear()
+    assert relay.relay_storm_report(report.id, corrected=True) == Action.UPDATED
+    assert bot.kinds() == ["upload", "update", "post"]
+
+
+def test_hwo_relayed_when_selected_product_type(bot):
+    office = Office.objects.create(
+        code="BMX", name="NWS Birmingham", states=["AL"], is_selected=True
+    )
+    product = TextProduct.objects.create(
+        product_id="h1",
+        product_type="HWO",
+        office=office,
+        issued_at=timezone.now(),
+        product_text="HAZARDOUS WEATHER OUTLOOK ...",
+        received_at=timezone.now(),
+    )
+    RelayStream.objects.filter(code="alerts").update(product_types=[])
+    assert relay.relay_text_product(product.id) == Action.SKIP
+    RelayStream.objects.filter(code="alerts").update(product_types=["HWO"])
+    assert relay.relay_text_product(product.id) == Action.NEW
+    assert SlackPost.objects.get(text_product=product).succeeded
+    assert relay.relay_text_product(product.id) == Action.SKIP  # once only
+
+
+def test_send_test_logs_a_test_post(bot):
+    stream = RelayStream.objects.get(code="alerts")
+    ok, detail = relay.send_test(stream)
+    assert ok and SlackPost.objects.get(action="test").succeeded
+
+
+def test_hwo_ingest_uses_listing_and_tolerates_none(api):
+    from apps.alerts.lsr import ingest_hwo
+
+    Office.objects.create(code="BMX", name="NWS Birmingham", states=["AL"], is_selected=True)
+    Office.objects.create(code="FFC", name="NWS Peachtree City", states=["GA"], is_selected=True)
+    api.get("/products/types/HWO/locations/BMX").respond(200, json={"@graph": []})
+    api.get("/products/types/HWO/locations/FFC").respond(
+        200,
+        json={
+            "@graph": [
+                {"id": "old", "issuanceTime": "2026-11-28T09:00:00+00:00"},
+                {"id": "new", "issuanceTime": "2026-11-29T09:00:00+00:00"},
+            ]
+        },
+    )
+    api.get("/products/new").respond(
+        200,
+        json={"id": "new", "issuanceTime": "2026-11-29T09:00:00+00:00", "productText": "HWO text"},
+    )
+    (product_id,) = ingest_hwo(NWSClient())
+    assert TextProduct.objects.get(id=product_id).product_id == "new"
+    feeds = status.feeds()
+    assert feeds["hwo:BMX"] == {**feeds["hwo:BMX"], "ok": True, "detail": "No HWO issued recently"}
+    assert ingest_hwo(NWSClient()) == []  # already stored

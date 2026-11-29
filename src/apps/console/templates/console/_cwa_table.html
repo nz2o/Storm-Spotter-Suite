@@ -1,0 +1,21 @@
+<section class="panel" id="cwas">
+  <h2>Offices</h2>
+  <form class="row" hx-post="{% url 'console:cwa-add' %}" hx-target="#cwas" hx-swap="outerHTML">
+    <label>{{ form.code.label }} {{ form.code }}</label>
+    <button type="submit" class="btn primary">Add office</button>
+    {{ form.code.errors }}
+  </form>
+  {% if result %}{% include "console/_result.html" with ok=result.ok detail=result.detail %}{% endif %}
+  <table class="data">
+    <tr><th>Office</th><th>States</th><th>Zones</th><th>Selected</th><th>Primary</th></tr>
+    {% for o in offices %}
+    <tr>
+      <td><b class="mono">{{ o.code }}</b> {{ o.name }}</td>
+      <td class="mono">{{ o.states|join:", " }}</td>
+      <td>{{ o.zone_count }}</td>
+      <td><button class="btn small{% if o.is_selected %} on{% endif %}" hx-post="{% url 'console:cwa-toggle' o.code %}" hx-target="#cwas" hx-swap="outerHTML">{% if o.is_selected %}Selected{% else %}Select{% endif %}</button></td>
+      <td>{% if o.is_primary %}<span class="chip primary">Primary</span>{% else %}<button class="btn small" hx-post="{% url 'console:cwa-primary' o.code %}" hx-target="#cwas" hx-swap="outerHTML">Make primary</button>{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="5" class="muted">No offices yet. Add one by its 3-letter code.</td></tr>{% endfor %}
+  </table>
+</section>

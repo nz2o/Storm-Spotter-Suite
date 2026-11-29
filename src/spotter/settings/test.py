@@ -13,3 +13,8 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 CELERY_TASK_ALWAYS_EAGER = True
 # Static files aren't collected in the test run; WhiteNoise isn't needed there.
 MIDDLEWARE = [m for m in MIDDLEWARE if m != "whitenoise.middleware.WhiteNoiseMiddleware"]  # noqa: F405
+
+# Ingest/relay: a fixed test-only key and a generic UA (no network is used in tests).
+FIELD_ENCRYPTION_KEY = "yMk9tq6a4QpQ0m3hDqk0r8cE1o2Jx2c3q0x6aYp2r1Q="  # noqa: S105
+NWS_USER_AGENT = "storm-spotter-suite-tests"
+DEV_SEED_CWA = ""

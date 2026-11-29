@@ -54,6 +54,27 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `DJANGO_ALLOW_HTTP_FROM_LOCAL` / `DJANGO_LOCAL_NETWORKS` | With the proxy flag on, cookies are HTTPS-only, so logging in directly over `http://<server-ip>:<port>` fails. Set `true` to allow plain HTTP from the listed networks (default: private + loopback ranges) while proxied HTTPS stays HTTPS-only. That traffic is unencrypted, so use it on trusted dev/lab networks, not production. |
 | `PUBLIC_BASE_URL` | Public URL of the app, used for links in Slack posts. In Slack **webhook** mode it must also be reachable from the internet, because Slack fetches map images from it. The preferred bot-token mode uploads images directly. |
 | `ADMIN_BIND` | Leave as `127.0.0.1` unless you deliberately expose the admin panel through a VPN or internal proxy |
+| `NWS_USER_AGENT` | **Required for ingest.** api.weather.gov wants the app name and a contact for whoever runs the deployment, e.g. `storm-spotter-suite (ops@example.org)`. Until it's set, ingest is paused and the admin Status page says so |
+| `FIELD_ENCRYPTION_KEY` | **Required to save Slack credentials** (they're encrypted with it). Generate with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it stable: changing it makes stored Slack secrets unreadable, so you'd re-enter them |
+| `DEV_SEED_CWA` | Dev only: an office code (e.g. `BMX`) to select as primary on deploy, if none is selected yet |
+
+## NWS alerts and Slack relay
+
+Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams** and **CWAs**.
+
+1. **CWAs:** add each NWS office by its 3-letter code. The app checks the code against api.weather.gov and loads its counties and zones. Select the offices to poll, and make one primary.
+2. **Slack:** choose the delivery method:
+   - **Bot token (recommended):** posts are edited in place when alerts are updated, cancelled or expire, with a threaded reply. Map images are uploaded to Slack.
+   - **Incoming webhooks (fallback):** for workspaces that can't install an app. Updates become new posts. Map images only appear if `PUBLIC_BASE_URL` is reachable from the internet.
+
+   Download the app manifest from the Slack page, create the app at `api.slack.com/apps` → **Create New App → From a manifest**, and install it. Then paste the `xoxb-` token and press **Verify**.
+3. **Streams:** there are three, which can share a channel or use separate ones.
+   - **NWS alerts** (plus HWO if ticked), **Local Storm Reports**, and **unconfirmed spotter reports** (arrives with the report form).
+   - For each stream, set the channel ID (bot mode) or webhook URL (webhook mode), and optionally which alert types to include.
+   - **Send test** checks the connection.
+4. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
+
+The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120) and HWOs every `HWO_POLL_SECONDS` (900). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 
 ### Reverse proxy
 

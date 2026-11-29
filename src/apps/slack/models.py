@@ -46,6 +46,9 @@ class RelayStream(AuditModel):
 
     code = models.CharField(max_length=10, choices=Code.choices, unique=True)
     is_enabled = models.BooleanField(default=False)
+    # Alerts whose latest version was sent at or before this are never auto-posted
+    # (set when the stream is enabled, and after relay downtime).
+    baseline_at = models.DateTimeField(null=True, blank=True)
     channel_id = models.CharField(max_length=20, blank=True, default="", help_text="Bot mode")
     webhook_url_encrypted = models.TextField(blank=True, default="", help_text="Webhook mode")
     # FR-35 axis 1: which NWS text product types this stream carries (e.g. HWO on "alerts").
@@ -106,7 +109,8 @@ class SlackThread(models.Model):
 
 class SlackPost(models.Model):
     """Append-only log of every relay attempt (FR-39–42; feeds FR-74). Partitioned monthly
-    on posted_at. Exactly one of alert / storm report / spotter report is the subject.
+    on posted_at. Exactly one of alert / storm report / spotter report / text product is
+    the subject.
 
     The real table is created by hand-written DDL in the migration (PARTITION BY RANGE,
     PRIMARY KEY (id, posted_at)); Django treats `id` as the primary key for lookups.
@@ -137,6 +141,9 @@ class SlackPost(models.Model):
     )
     spotter_report = models.ForeignKey(
         "reports.SpotterReport", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    text_product = models.ForeignKey(
+        "alerts.TextProduct", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
 
     channel_id = models.CharField(max_length=20, blank=True, default="")

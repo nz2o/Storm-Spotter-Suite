@@ -17,7 +17,8 @@ case "$role" in
       --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}"
     ;;
   worker)
-    exec celery -A spotter worker --loglevel "${LOG_LEVEL:-INFO}"
+    exec celery -A spotter worker --loglevel "${LOG_LEVEL:-INFO}" \
+      --queues "${CELERY_QUEUES:-default,ingest,relay}"
     ;;
   beat)
     exec celery -A spotter beat --loglevel "${LOG_LEVEL:-INFO}" \
@@ -26,6 +27,8 @@ case "$role" in
   migrate)
     python manage.py migrate --noinput
     python manage.py ensure_partitions
+    # Dev only: select DEV_SEED_CWA as primary if no office is selected yet (no-op if unset).
+    python manage.py seed_dev_cwa || echo "seed_dev_cwa failed; continuing" >&2
     # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.
     exec python manage.py bootstrap_admin
     ;;

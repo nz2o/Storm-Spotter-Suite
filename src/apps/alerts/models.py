@@ -16,7 +16,12 @@ class Office(models.Model):
 
     code = models.CharField(max_length=4, primary_key=True, help_text='e.g. "BMX"')
     name = models.CharField(max_length=100)
-    state = models.CharField(max_length=2, blank=True, default="")
+    states = ArrayField(
+        models.CharField(max_length=2),
+        default=list,
+        blank=True,
+        help_text="States the CWA covers; drives the alerts area= query",
+    )
     timezone = models.CharField(max_length=40, blank=True, default="")
     boundary = gis.MultiPolygonField(srid=4326, spatial_index=False, null=True, blank=True)
     is_selected = models.BooleanField(default=False, help_text="Poll and relay this CWA.")
@@ -39,6 +44,44 @@ class Office(models.Model):
 
     def __str__(self):
         return self.code
+
+
+class Zone(models.Model):
+    """Cache of NWS zones (UGC codes) and their shapes.
+
+    Zone-based alerts arrive without geometry, only UGC codes; their map polygon is the
+    union of these shapes. Geometry is fetched lazily from /zones/{type}/{id}.
+    """
+
+    class ZoneType(models.TextChoices):
+        COUNTY = "county"
+        FORECAST = "forecast"
+        FIRE = "fire"
+        MARINE = "marine"
+
+    ugc = models.CharField(max_length=6, primary_key=True, help_text='e.g. "ALC073", "ALZ024"')
+    name = models.CharField(max_length=100, blank=True, default="")
+    zone_type = models.CharField(max_length=10, choices=ZoneType.choices)
+    state = models.CharField(max_length=2, blank=True, default="")
+    cwa = models.CharField(max_length=4, blank=True, default="", help_text="Responsible office")
+    geom = gis.MultiPolygonField(srid=4326, spatial_index=False, null=True, blank=True)
+    fetched_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "alerts_zone"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(zone_type__in=["county", "forecast", "fire", "marine"]),
+                name="alerts_zone_type",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["cwa"], name="alerts_zone_cwa_idx"),
+            GistIndex(fields=["geom"], name="alerts_zone_geom_gist"),
+        ]
+
+    def __str__(self):
+        return self.ugc
 
 
 class EventType(models.Model):
