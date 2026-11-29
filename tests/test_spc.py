@@ -313,3 +313,20 @@ def test_status_page_lists_current_spc_products(bmx, admin_client):
     content = admin_client.get("/config/status/").content.decode()
     assert "Current SPC outlooks" in content and "Day 1 Convective Outlook" in content
     assert "MRGL" in content and "SPC stream is turned off" in content
+
+
+def test_advisory_lock_accepts_keys_beyond_int4():
+    # zlib.crc32 values above 2**31 and big ids used to fail with
+    # "function pg_advisory_xact_lock(integer, bigint) does not exist".
+    with transaction.atomic():
+        for key in (0, 2**31 - 1, 2**31, 3_606_566_942, 2**32 - 1, 2**40 + 5):
+            relay.advisory_lock(relay.LOCK_SPC_SERIES, key)
+    assert relay._int4(2**31) == -(2**31) and relay._int4(5) == 5
+
+
+def test_spc_series_with_large_crc_relays(bmx, bot, monkeypatch):
+    import zlib
+
+    monkeypatch.setattr(zlib, "crc32", lambda data: 3_606_566_942)  # the key from the dev error
+    (pid,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    assert relay.relay_spc_product(pid) == Action.NEW

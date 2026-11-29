@@ -29,6 +29,31 @@ class NotConfigured(DeliveryError):
     pass
 
 
+LOCK_ALERT, LOCK_SPC_SERIES = 7301, 7302
+
+
+def _int4(value):
+    """Fold any integer into Postgres int4 range (two's complement of the low 32 bits)."""
+    value &= 0xFFFFFFFF
+    return value - 0x1_0000_0000 if value >= 0x8000_0000 else value
+
+
+def advisory_lock(namespace, key):
+    """Transaction-scoped advisory lock on (namespace, key).
+
+    pg_advisory_xact_lock has (int4, int4) and (int8) forms only. Unsigned 32-bit keys such
+    as zlib.crc32 values (up to 4.29e9) or large ids would be sent as bigint and match
+    neither, so the key is folded into int4 and both arguments are cast explicitly.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            # CAST(), not ::int4 — with client-side binding "-2147483648::int4" parses as
+            # -(2147483648::int4), which overflows.
+            "SELECT pg_advisory_xact_lock(CAST(%s AS int4), CAST(%s AS int4))",
+            [_int4(namespace), _int4(key)],
+        )
+
+
 # Indirection so tests can substitute fakes.
 def make_bot(token):
     return SlackBot(token)
@@ -121,8 +146,7 @@ def relay_alert(alert_id, expiring=False, force=False, now=None):
     now = now or timezone.now()
     stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
     with transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [7301, alert_id])
+        advisory_lock(LOCK_ALERT, alert_id)
         alert = Alert.objects.select_related("event_type", "latest_version").get(id=alert_id)
         version = alert.latest_version
         if version is None:
@@ -363,9 +387,7 @@ def relay_spc_product(product_id, force=False, now=None):
         return Action.SKIP
 
     with transaction.atomic():
-        with connection.cursor() as cursor:
-            lock = zlib.crc32(f"{product.kind}:{product.series_key}".encode())
-            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [7302, lock])
+        advisory_lock(LOCK_SPC_SERIES, zlib.crc32(f"{product.kind}:{product.series_key}".encode()))
         series = SlackPost.objects.filter(
             stream=stream,
             spc_product__kind=product.kind,
