@@ -8,7 +8,7 @@ _Integrated storm spotter suite._
 
 ## Goals
 
-- _Relay storm alerts and storm reports from NWS data to a Slack channel via an app/bot. Maybe support other chats like Discord, etc later on, but not now._
+- _Relay storm alerts and storm reports from NWS data to Slack — official watches/warnings/advisories/outlooks, Local Storm Reports, and unconfirmed spotter reports — via a Slack app (bot token), with incoming webhooks as a simpler fallback. Maybe support other chats like Discord, etc later on, but not now._
 - _Provide an easy way for storm spotters, net control to make storm reports, documenting it to a database and rebroadcasting them_
 - _Provide a filterable map dashboard for net control operators to see a radar, with storm alerts overlayed, APRS and/or spotter network locations of spotters, home locations registered in the FCC ULS for amateur radio operators, repeater locations, put storm reports from spotters on that map too._
 - _Provide a dashboard view for net control operators to include storm reports received, mark where assets/key points (FEMA ICS locations) are, track who is checked in and out of the net, make notes with timestamps during the net, and assists with creating after-action reporting as time passes._
@@ -21,10 +21,13 @@ _Integrated storm spotter suite._
 
 ## Technology Stack
 
-- **Language/runtime:** Python
-- **Database:** PostgreSQL with the PostGIS extension (spatial queries for map data, ULS locations, repeater/report positions, etc.)
-- **Migrations:** Alembic
-- **Packaging/deployment:** Docker / Docker Compose, built and deployed via GitLab CI/CD
+- **Language/runtime:** Python 3.13
+- **Web framework:** Django 5.2 LTS (GeoDjango), with htmx for interactivity and Leaflet for maps — server-rendered, no JavaScript build step. Chosen over FastAPI because the feature set is mostly forms, records, roles, and history, which Django's auth, permissions, and admin cover out of the box.
+- **Background jobs:** Celery (worker + beat) with Redis as the broker — NWS polling, alert-expiry sweeps, and later the ULS refresh job
+- **Database:** PostgreSQL 17 with the PostGIS extension (spatial queries for map data, ULS locations, repeater/report positions, etc.)
+- **Migrations:** Django migrations (replaces the earlier Alembic choice — running two migration systems over one schema would conflict). The DBA reviews the exact DDL via `manage.py sqlmigrate`; partitioning, custom indexes, and anything else the ORM can't express are hand-written `RunSQL` migrations.
+- **Packaging/deployment:** Docker / Docker Compose, built and deployed via GitLab CI/CD — to a dev server first
+- **Reverse proxy / TLS:** external to this stack (the deployment operator's existing reverse proxy). The Compose stack only publishes ports: the public app on a configurable bind address/port, and the admin service bound to `127.0.0.1` by default (FR-111).
 - **Target platforms:** anywhere Docker runs — Linux, Windows, macOS
 - **Service topology:** the admin control panel (FR-111) is a separate service/port from the public-facing map app, not a route namespace within it — two services in the Docker stack, not one
 - **Secrets:** no secrets (Slack tokens, OAuth client secrets, DB credentials, geocoding/API keys, etc.) are ever committed to the git repo. Docker config is supplied via `.env` files, git-ignored by default, with a checked-in `.env.example` documenting the expected variables without real values.
@@ -39,26 +42,29 @@ The primary reason this project exists: pull alerts/LSRs from `api.weather.gov` 
 
 | ID | Requirement | Priority | Status | Iteration |
 |---|---|---|---|---|
-| FR-1 | Relay NWS storm alerts and storm reports to a Slack channel via bot | Must | Not Started | MVP1 |
+| FR-1 | Relay NWS storm alerts and storm reports to Slack, using the delivery method the operator chooses (FR-134): a Slack app bot token (preferred) or incoming webhooks (fallback). See FR-133 for the three relay streams. | Must | Not Started | MVP1 |
 | FR-2 | Support additional chat platforms (e.g. Discord) for alert relay | Could (later) | Not Started | Backlog |
-| FR-4 | Submitted storm reports are rebroadcast (e.g. to Slack). The rebroadcast includes who submitted it, the date/time of the event, a "user submitted" tag distinguishing it from an official NWS/LSR product, and a map image of the reported location (from the cross-street/location description, per FR-115) | Must | Not Started | MVP1 |
-| FR-32 | Admin control panel to configure the Slack integration (no manual file/config editing required) | Must | Not Started | MVP1 |
-| FR-33 | Control panel generates a Slack app manifest, so the user can create the Slack app from it directly rather than configuring one by hand | Must | Not Started | MVP1 |
-| FR-34 | Control panel accepts and stores the Slack app credentials (tokens/secrets) needed once the app is created | Must | Not Started | MVP1 |
+| FR-4 | Submitted storm reports are rebroadcast (e.g. to Slack). The rebroadcast includes who submitted it, the date/time of the event, a conspicuous **"UNCONFIRMED — spotter report"** tag distinguishing it from an official NWS/LSR product, and a map image of the reported location (from the cross-street/location description, per FR-115) | Must | Not Started | MVP1 |
+| FR-32 | Admin control panel to configure the Slack integration (no manual file/config editing required), including a per-stream "send test message" action | Must | Not Started | MVP1 |
+| FR-33 | Control panel generates a Slack app manifest (bot scopes `chat:write`, `chat:write.public`, `files:write`), so the user can create and install the Slack app from it directly rather than configuring one by hand. Not needed in webhook mode. | Must | Not Started | MVP1 |
+| FR-34 | Control panel accepts and stores Slack credentials for the chosen delivery method — the bot token in bot mode, or one incoming-webhook URL per relay stream (FR-133) in webhook mode — encrypted at rest (both are bearer credentials) | Must | Not Started | MVP1 |
 | FR-35 | Control panel lets the user filter what gets pushed to Slack on two axes: which product/document types (alerts, LSRs, MCDs, etc.) and, within alerts, which specific alert/event types (e.g. Tornado Warning, Severe Thunderstorm Warning, Flash Flood Warning) — `api.weather.gov` returns everything by default, and both axes must be filterable | Must | Not Started | MVP1 |
 | FR-36 | Control panel lets the user select which NWS office(s)/CWA(s) to push alerts for and to poll `api.weather.gov` against — more than one CWA can be selected, but exactly one must be designated the primary CWA. Scoping to selected CWAs, rather than pulling everything, is what keeps the app from hammering the API. | Must | Not Started | MVP1 |
 | FR-37 | Relay Local Storm Reports (LSRs) to Slack, sourced from `api.weather.gov`'s text products endpoint (product type `LSR`, per office) | Must | Not Started | MVP1 |
 | FR-38 | Store alert history in Postgres/PostGIS, including the alert's geometry/polygon, so each version of an alert can be compared to the last | Must | Not Started | MVP1 |
 | FR-39 | Do not repost an alert to Slack unless it is new, updated, cancelled, or expired — no duplicate posts for unchanged alerts | Must | Not Started | MVP1 |
-| FR-40 | When a previously-posted alert is updated, conspicuously mark the Slack post as **UPDATED** | Must | Not Started | MVP1 |
-| FR-41 | When a previously-posted alert is cancelled, conspicuously mark the Slack post as **CANCELLED** | Must | Not Started | MVP1 |
-| FR-42 | When a previously-posted alert expires, conspicuously mark the Slack post as **EXPIRED** | Must | Not Started | MVP1 |
-| FR-43 | Slack alert post includes a rendered map image showing the alert's polygon/warning shape | Must | Not Started | MVP1 |
+| FR-40 | When a previously-posted alert is updated: **bot mode** — edit the original Slack post to carry a conspicuous **UPDATED** banner and post the details as a threaded reply under it; **webhook mode** — post a new follow-up message tagged **UPDATED** that identifies the original alert | Must | Not Started | MVP1 |
+| FR-41 | When a previously-posted alert is cancelled: **bot mode** — edit the original post to a conspicuous **CANCELLED** state (e.g. struck-through title) and post a threaded reply that is also broadcast to the channel (`reply_broadcast`), so a cancellation isn't buried in a thread; **webhook mode** — post a new follow-up message tagged **CANCELLED** identifying the original alert | Must | Not Started | MVP1 |
+| FR-42 | When a previously-posted alert expires: **bot mode** — edit the original post to a conspicuous **EXPIRED** state and add a threaded reply (not broadcast); **webhook mode** — post a new follow-up message tagged **EXPIRED** identifying the original alert | Must | Not Started | MVP1 |
+| FR-43 | Slack alert post includes a rendered map image showing the alert's polygon/warning shape, rendered by the app as a PNG. **Bot mode** uploads the image to Slack directly. **Webhook mode** can't upload files, so the image is served from a publicly reachable URL under `PUBLIC_BASE_URL`; if no public URL is configured, webhook posts omit the image and link to the alert instead. | Must | Not Started | MVP1 |
 | FR-44 | Slack alert post title includes a short description of the alert and its location | Must | Not Started | MVP1 |
 | FR-45 | Slack alert post includes a link to a UI for submitting a storm report tied to that specific alert | Must | Not Started | MVP1 |
 | FR-110 | Admin control panel lets an admin manually pick an alert — from the live `api.weather.gov` feed or from stored alert history (FR-38) in the database — and manually trigger its (re)transmission to Slack, outside the normal automatic relay pipeline | Must | Not Started | MVP2 |
 | FR-112 | Slack alert posts include unicode emoji indicating the weather phenomenon and severity/urgency level (e.g. 🌪️🔭 Tornado Watch, 🌪️⚠️ Tornado Warning, 🌪️🚨 Tornado Emergency), for at-a-glance visibility alongside the title (FR-44). The phenomenon × severity → emoji mapping is admin-editable through the control panel (FR-32), not hardcoded, and ships pre-seeded with a best-effort default set covering the common alert types. | Must | Not Started | MVP2 |
 | FR-113 | Slack alert post includes links to: the NWS full-text product for the alert, the equivalent Iowa Environmental Mesonet (IEM) VTEC event page, and IEM's storm-based warning verification tool ("IEM Cow"), where applicable to that alert type | Must | Not Started | MVP2 |
+| FR-133 | Slack relay is organized into three independently configurable streams, each with its own destination (a channel in bot mode, a webhook URL in webhook mode — same or different channels) and its own filters (FR-35): (1) NWS watches/warnings/advisories/outlooks (including HWO, FR-121), (2) Local Storm Reports (FR-37), and (3) unconfirmed spotter reports (FR-4) | Must | Not Started | MVP1 |
+| FR-134 | Admin chooses the Slack delivery method in the control panel: **bot token** (preferred — supports editing and threading earlier posts and direct image upload) or **incoming webhooks** (fallback — for groups that can't get a Slack app approved/installed in their workspace). Switching methods requires no reinstall or file editing. The control panel shows which capabilities the chosen method lacks. | Must | Not Started | MVP1 |
+| FR-135 | In bot mode, store a reference to every Slack post (channel ID + message `ts`) against the alert/report it represents, so later updates, cancellations, and expirations can edit or thread under the correct original post | Must | Not Started | MVP1 |
 | FR-114 | Support iNWWS (NWS's XMPP-based real-time alert feed) as a lower-latency alternative to polling `api.weather.gov`, with the `api.weather.gov` pipeline remaining as the fallback for instances that don't have iNWWS access. Not started first because iNWWS access must be individually requested from NWS and isn't guaranteed. | Should (later) | Not Started | Backlog |
 
 ### 2. User Profile & Accounts
@@ -117,6 +123,8 @@ Report submission, its lifecycle (edit window, disposition, quality/conduct flag
 | FR-116 | The storm report submission screen (and the report UI generally) is usable on a mobile device, not just a desktop browser | Must | Not Started | MVP1 |
 | FR-117 | Provide a share link/icon on a storm report so it can be shared with an unauthenticated viewer, without requiring them to log in. The link grants access to that specific report only (including its photos, per FR-105) — not general access to other reports. | Must | Not Started | MVP2 |
 | FR-118 | A report's own submitter has no ability to delete it, at any time — not before, and not after, the net event concludes (FR-66). Only an administrator can delete a storm report outright; moderators can flag (FR-68) or hide (FR-107) but not delete. | Must | Not Started | MVP1 |
+| FR-131 | Mobile report screen (see UI Layout): callsign, a "Use my location" button, a map pin the user can tap to move, large hazard buttons (Hail / Wind damage / Flooding / Tornado-funnel), hazard-specific fields revealed per hazard (e.g. hail size in inches), time observed (UTC), free-text notes, and a single prominent Send button | Must | Not Started | MVP1 |
+| FR-132 | Offline-resilient report submission: if a report can't be delivered (no signal, server unreachable), it is kept on the device and retried automatically until the server accepts it, with a visible "Not sent yet — saved on this screen until it goes through" status. A report is never silently lost. | Must | Not Started | MVP1 |
 
 ### 4. Net Control
 
@@ -137,6 +145,12 @@ Net events, their logs, rosters, repeaters, and the district/coordinator structu
 | FR-76 | Maintain a generic coordination-districts table (not named/modeled after one specific org like ARES) covering a geography of counties, each district belonging to a sponsoring organization | Must | Not Started | MVP3 |
 | FR-77 | Multiple organizations can each define their own district structure over the same geography — e.g. two orgs can carve up the same counties differently | Must | Not Started | MVP3 |
 | FR-78 | Each district can have one or more coordinators, and a coordinator can be either a linked user account or a standalone contact entry (name/phone/email) not tied to a user account | Must | Not Started | MVP3 |
+| FR-125 | Net control view header: net name, ACTIVE status badge, net control station (NCS) callsign, count of active warnings for the net's area, elapsed net time, and a *Close net* action (closing the net triggers FR-66's report lockout) | Must | Not Started | MVP2 |
+| FR-126 | Station roster panel: quick check-in by typing a callsign and pressing Enter; per-station status (Mobile / Fixed / Standby); one-click *Out* to check a station out; recently checked-out stations listed with their check-out time. Every check-in/out is written to the net log (FR-53). Refines FR-15. | Must | Not Started | MVP2 |
+| FR-127 | Report queue panel: incoming storm reports for the net listed newest first with NEW / verified state and a *Verify* action; a verified report can then be dispositioned relayed/not relayed (FR-67). Refines FR-14. | Must | Not Started | MVP2 |
+| FR-128 | Activation checklist panel: a per-net checklist (e.g. announce net open, assign backup NCS, read active warnings, confirm liaison to the weather office, 10-minute station ID, closing announcement) instantiated from a template configurable per sponsoring organization, with completion progress (e.g. "3 of 6") and each completion timestamped in the net log | Should | Not Started | MVP2 |
+| FR-129 | Net log panel with quick entry: station callsign + free text, submitted with Enter, timestamped in UTC and shown newest first with check-ins/outs, notes, and report events interleaved. Refines FR-16/FR-53. | Must | Not Started | MVP2 |
+| FR-130 | Net control map panel has quick layer tabs — Warnings / Reports / Stations — distinguishing reports (circles) from stations (squares), with warning polygons drawn per FR-88. Builds on FR-12. | Must | Not Started | MVP2 |
 
 ### 5. Mapping / Live Map View
 
@@ -220,6 +234,41 @@ Requirements that apply across every module rather than belonging to one.
 | FR-48 | App terminology follows FEMA ICS common terminology where applicable (net control, roles, incident-related language) | Must | Not Started | MVP1 |
 | FR-65 | Key records (storm reports, net events, net log entries, user accounts, etc.) capture created-by/created-at and last-modified-by/modified-at | Must | Not Started | MVP1 |
 
+## UI Layout
+
+The visual model is a live-operations "situation room" layout in the style of [worldmonitor.app](https://worldmonitor.app): a dark, map-centric screen surrounded by dense information panels. We borrow the *layout*, not the scale — a handful of Leaflet layers, not a WebGL globe with dozens of layer types.
+
+- **Dark by default** (FR-83), high-contrast accent colors reserved for meaning: warning/report severity, status badges (ACTIVE, NEW, Verified), primary actions.
+- **Panels on a CSS grid** around a central map. Each panel is an independently refreshing htmx fragment, refreshed at the user's configured interval (FR-5), so one slow panel never blocks the rest.
+- **Monospace for clocks, timers, and UTC timestamps.** All operational times are shown in UTC with a `Z` suffix.
+- **Net name is data, not branding.** Screens show the configured net's name; "SKYWARN" or any other organization's mark is never hardcoded into the UI (see [trademarks.md](trademarks.md)).
+
+### Net control view (MVP2)
+
+```
++--------------------------------------------------------------+
+| Net: <name>  ACTIVE   NCS: <call>   Warnings: 2   00:42:10   |   FR-125
++-------------+----------------------------+-------------------+
+| STATIONS    |                            | REPORTS (queue)   |   FR-126 / FR-127
+| check in    |          MAP               | new / verified    |
+| check out   |  warnings, reports,        +-------------------+
+| status      |  station locations         | TASKS / CHECKLIST |   FR-130 / FR-128
++-------------+----------------------------+-------------------+
+| NET LOG: time | station | entry               [quick entry]  |   FR-129
++--------------------------------------------------------------+
+```
+
+- **Header:** net name, ACTIVE badge, NCS callsign, active-warning count, elapsed timer, *Close net*.
+- **Stations (left):** callsign + Enter to check in; status per station (Mobile / Fixed / Standby, standby highlighted); *Out* button per row; recent check-outs beneath.
+- **Map (center):** tabs for Warnings / Reports / Stations; warning polygons tinted by type; reports as labeled circles colored by hazard; stations as squares.
+- **Report queue (upper right):** newest first, hazard + magnitude, reporter callsign, time seen, state (NEW / Verified, relayed), *Verify* button.
+- **Activation checklist (lower right):** template-driven steps with progress count.
+- **Net log (bottom):** UTC time / station / entry table, with a station + text quick-entry row.
+
+### Mobile report screen (MVP1)
+
+A single-column, thumb-friendly form (FR-116, FR-131): title and active-net context at top; callsign; **Use my location** button; small map with a draggable/tappable pin ("Tap to move the pin"); 2×2 grid of large hazard buttons; hazard-specific fields (e.g. hail size in inches); time observed (UTC, defaulting to now); notes; a full-width **Send report** button; and an unsent-status line when offline (FR-132).
+
 ## User Profile Data
 
 Fields explicitly requested, plus candidates worth considering — final field list to be confirmed by the project owner (DBA) before schema is cut.
@@ -294,7 +343,7 @@ Login/logout history itself lives in its own event table (FR-63), not as columns
 - Map base layers (FR-93): roads via OpenStreetMap tiles is the easy/free baseline (already used for other map data — see docs/trademarks.md's OSM/ODbL attribution note, which applies here too). Satellite and topo layers typically come from other providers (e.g. Esri World Imagery, USGS topo) with their own usage terms/attribution requirements — treated as "Should," not "Must," until a specific free-to-use source is picked for each.
 - Avatar crop strategy (FR-95): assumed to be a center crop when the source image isn't in the target aspect ratio, since that's the common default — flag if a different crop anchor (e.g. face-detection-based) is wanted.
 - Always-shared profile fields (FR-97): phone number is confirmed. Unclear whether other fields (e.g. full name, callsign, email) should also always be visible to the government-user role, or if phone number is the only carve-out — needs confirmation.
-- Database engine (evaluated per the project owner's request): PostgreSQL + PostGIS remains the right choice over MongoDB or other options, holistically — on the technical merits, not on staffing (the project owner is a SQL Server DBA by trade who's also certified in MongoDB and has used Postgres, so this isn't a skills-limitation call either way). The deciding factors are the app's own shape: the core workload is polygon-heavy geospatial querying (alert/CWA/district/NWR boundaries) where PostGIS is the most mature option available, the data model is relational with real many-to-many relationships and RBAC/audit needs that benefit from enforced foreign keys and constraints, monthly partitioning (already an NFR) is a native Postgres feature rather than what Mongo's sharding is built for, and Alembic (already chosen) is built for a relational schema. Where a document store's flexible-schema pitch would normally apply, Postgres's `JSONB` columns cover that without giving up relational integrity elsewhere. No architecture change from what's already in the Technology Stack section.
+- Database engine (evaluated per the project owner's request): PostgreSQL + PostGIS remains the right choice over MongoDB or other options, holistically — on the technical merits, not on staffing (the project owner is a SQL Server DBA by trade who's also certified in MongoDB and has used Postgres, so this isn't a skills-limitation call either way). The deciding factors are the app's own shape: the core workload is polygon-heavy geospatial querying (alert/CWA/district/NWR boundaries) where PostGIS is the most mature option available, the data model is relational with real many-to-many relationships and RBAC/audit needs that benefit from enforced foreign keys and constraints, monthly partitioning (already an NFR) is a native Postgres feature rather than what Mongo's sharding is built for, and the migration tooling (Django migrations, which replaced the original Alembic choice) is built for a relational schema. Where a document store's flexible-schema pitch would normally apply, Postgres's `JSONB` columns cover that without giving up relational integrity elsewhere. No architecture change from what's already in the Technology Stack section.
 - Alert relay latency: "as fast as possible" isn't quantified yet — no target number (e.g. under N seconds from NWS issuance to Slack post) has been set. FR-74's operational report already measures this latency, so a target could be set once real numbers exist, or set now as a goal — not yet decided which.
 - Report rebroadcast (FR-4): "user submitted" tag and the map-image are new since FR-43 already does something similar for official alerts (a rendered polygon map) — FR-4's map image is simpler (a point/pin from FR-115's geocoded or click-overridden location), not a polygon.
 - Report location capture (FR-115): the geocoded pin needs the same free/local geocoding approach as FR-25 (ULS addresses) — worth reusing the same geocoding service/pipeline rather than standing up a second one, though cross-street geocoding (as opposed to structured mailing addresses) may need a different free source or fallback than what works for ULS addresses.
@@ -308,6 +357,10 @@ Login/logout history itself lives in its own event table (FR-63), not as columns
 - A repo-root `.gitignore` now exists, covering secrets/`.env` files, Python artifacts, Docker overrides, local database files, editor/OS noise, and logs. A checked-in `.env.example` (documenting expected variable names with no real values) should be added once actual implementation starts and there are real config variables (Slack tokens, DB connection string, geocoding key if any, etc.) to document — premature to write now with no code behind it.
 - Deletion policy resolved: neither storm reports nor user accounts are ever user-deletable. A submitter can't delete their own report (FR-118, admin-only); a user can't delete their own account (FR-119, deactivation only, with the selective purge in FR-120). This replaces the earlier open question about deletion scope — what's still open is *export* (a data-portability request), which wasn't addressed and remains a separate, unresolved question.
 - Policy re-agreement resolved: only new users are gated by FR-103/104's agreement requirement. An existing user does **not** need to re-agree when the Privacy Policy, Disclaimer, Trademarks policy, or Code of Conduct materially changes. These documents may change with or without notice — see each document's own "Changes" language, which now states this explicitly (docs/privacy-policy.md).
+- Slack delivery supports two methods, chosen by the admin (FR-134). **Bot token (preferred):** a Slack app posts through the Web API (`chat.postMessage`), which returns the message's `ts`; storing that (FR-135) is what makes editing (`chat.update`), threading (`thread_ts`, optionally `reply_broadcast`), and direct image upload possible. A bot can only edit messages it posted itself, and installing the app may need a Slack workspace admin's approval. **Incoming webhooks (fallback):** simpler to set up — no app install — but a webhook post returns only `ok`, not the message `ts`, so it can't edit, delete, or thread under an earlier post, and it can't upload files. In webhook mode, UPDATED/CANCELLED/EXPIRED are new follow-up posts, and map images need a publicly reachable `PUBLIC_BASE_URL` (or are omitted). The relay logic decides *what* happened to an alert once; a per-method delivery adapter decides *how* to show it in Slack, so the two methods don't fork the pipeline.
+- Three relay streams (FR-133) — official alerts/outlooks, LSRs, and unconfirmed spotter reports — are separate on purpose, so an instance can route unconfirmed spotter traffic to a different channel from official NWS products, or turn it off, without touching the others.
+- Migration tooling changed from Alembic to Django migrations along with the move to Django (see Technology Stack). DBA review works from `sqlmigrate` output; monthly partitioning is implemented in hand-written `RunSQL` migrations (optionally with pg_partman), since the ORM doesn't model partitioned tables.
+- `api.weather.gov`'s alerts endpoint can't be filtered by CWA/office directly. Ingest queries by the state(s) covering the configured CWAs (FR-36) and filters to the selected offices by VTEC office code / sender before storing or relaying.
 
 ## Open Questions
 
