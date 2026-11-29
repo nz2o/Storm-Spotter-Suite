@@ -231,15 +231,24 @@ def ingest_alerts(client, now=None):
         return []
 
     changes = []
-    for feature in data.get("features", []):
+    features = data.get("features", [])
+    mine = 0
+    for feature in features:
+        props = feature.get("properties", {})
+        vtecs = vtec_mod.parse_all(props.get("parameters", {}).get("VTEC"))
+        if _office_of(props, vtecs) in selected:
+            mine += 1
         try:
             changes.extend(process_feature(feature, selected, client, now))
         except Exception:
             logger.exception("Failed to ingest alert %s", feature.get("id"))
+    # The API can only filter by state, so the first count includes neighbouring offices'
+    # alerts for the same states; only the selected CWAs' alerts are kept.
     status.set_feed(
         "alerts",
         True,
-        f"{len(data.get('features', []))} active in {','.join(states)}; {len(changes)} changed",
+        f"{len(features)} active in {','.join(states)} (all offices); {mine} from your CWAs "
+        f"({','.join(sorted(selected))}); {len(changes)} changed",
         now=now,
     )
     return changes

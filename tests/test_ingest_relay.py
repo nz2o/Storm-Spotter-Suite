@@ -158,7 +158,12 @@ def test_ingest_keeps_selected_offices_and_fills_zone_geometry(offices, api):
     assert alerts["JAN"].geom is not None  # zone-based alert: union of zone shapes
     assert alerts["PSR"].event_key.startswith("urn:oid:")  # no VTEC: keyed by CAP id
     assert all(a.latest_version_id for a in alerts.values())
-    assert status.feeds()["alerts"]["ok"] is True
+    feed = status.feeds()["alerts"]
+    assert feed["ok"] is True
+    # 4 features in the queried states, 3 from selected CWAs (MFR isn't selected).
+    assert feed["detail"] == (
+        "4 active in AZ,FL,MS (all offices); 3 from your CWAs (JAN,MLB,PSR); 3 changed"
+    )
 
 
 def test_repoll_is_idempotent_and_etag_304_skips(offices, api):
