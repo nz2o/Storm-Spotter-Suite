@@ -139,3 +139,15 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1p
 .errorlist { color: var(--danger); margin: 0; padding-left: 16px; }
 ol.steps { padding-left: 20px; }
 ol.steps li { margin: 6px 0; }
+
+/* Event types page */
+table.events td { vertical-align: middle; }
+table.events input.emoji { width: 5em; text-align: center; font-size: 16px; }
+table.events input[type=color] {
+  width: 44px; height: 28px; padding: 0; border: 1px solid var(--panel-border);
+  background: none; vertical-align: middle; cursor: pointer;
+}
+.swatch {
+  display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px;
+  vertical-align: middle; border: 1px solid rgba(255, 255, 255, .35);
+}

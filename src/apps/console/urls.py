@@ -14,6 +14,11 @@ urlpatterns = [
     path("streams/post-all-active/", views.post_all_active, name="post-all-active"),
     path("streams/<str:code>/", views.stream_save, name="stream-save"),
     path("streams/<str:code>/test/", views.stream_test, name="stream-test"),
+    path("event-types/", views.event_types_page, name="event-types"),
+    path("event-types/<int:pk>/", views.event_type_save, name="event-type-save"),
+    path(
+        "event-types/<int:pk>/reset-color/", views.event_type_reset_color, name="event-type-reset"
+    ),
     path("cwas/", views.cwas_page, name="cwas"),
     path("cwas/add/", views.cwa_add, name="cwa-add"),
     path("cwas/<str:code>/toggle/", views.cwa_toggle, name="cwa-toggle"),

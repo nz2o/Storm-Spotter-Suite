@@ -42,15 +42,21 @@ def hazard_colors():
     return {h["event"].lower(): h for h in data["hazards"]}
 
 
-def hazard_style(event_name, storm_based):
+def nws_default_color(event_name):
+    """NWS's published colour for an event type (reset target in Config), or None."""
+    entry = hazard_colors().get((event_name or "").lower())
+    return entry["hex"] if entry else None
+
+
+def hazard_style(event_name, storm_based, color=None):
     """Map styling for an alert (FR-88). Colours are NWS's official hazard colours; line and
     shading follow common warning-display practice:
       - storm-based warnings (the alert has its own polygon): thick outline, light fill
       - watches: dashed outline, medium fill
       - county/zone-based products: shaded area, thin outline
     """
-    entry = hazard_colors().get((event_name or "").lower())
-    color = entry["hex"] if entry else DEFAULT_HAZARD_HEX
+    # The configured colour (alerts_event_type.color_hex, editable in Config) wins.
+    color = (color or nws_default_color(event_name) or DEFAULT_HAZARD_HEX).upper()
     if storm_based:
         return HazardStyle(fill=color + "33", outline=color, width=5, dashed=False)
     if (event_name or "").lower().endswith("watch"):
@@ -72,11 +78,11 @@ def _png(static_map):
     return buffer.getvalue()
 
 
-def render_alert_png(geom, event_name, storm_based=False):
+def render_alert_png(geom, event_name, storm_based=False, color=None):
     """Alert area in the official NWS hazard colour, styled by kind of product (FR-88)."""
     if geom is None:
         return None
-    style = hazard_style(event_name, storm_based)
+    style = hazard_style(event_name, storm_based, color)
     try:
         static_map = _map()
         for polygon in geom:

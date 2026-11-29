@@ -198,6 +198,17 @@ Approved as part of the SPC feature plan (FR-57).
 | **`slack_post.spc_product_id`** (+ partial index), and `slack_post_one_subject` now counts five subjects; same column + CHECK on `slack_post_archive` (no FK) | SPC posts in the relay log. Hand-written migration `slack/0007`, because the table is partitioned |
 | `alerts_office.boundary` (existing column) is now populated | The union of the office's county zone shapes, filled lazily. Used for the overlap test and the map outline |
 
+## 10. Round 5: editable event-type colours and emoji (2026-11-29)
+
+Requested by the owner: hazard colours and per-event emoji editable in Config → Event types.
+
+| Change | Why |
+|---|---|
+| **`alerts_event_type.color_hex varchar(7) NOT NULL DEFAULT ''`** with CHECK `'' or ^#[0-9A-F]{6}$` | Map colour per event type (FR-88). Blank = generic grey |
+| **`alerts_event_type.priority smallint NULL`** | NWS display priority (1 = highest), from the NWS table |
+| **Audit columns on `alerts_event_type`** (`created_at/by`, `modified_at/by`, FKs indexed) | It's now user-editable (FR-65) |
+| **Seed:** colour and priority for all 111 NWS hazards from `src/apps/alerts/data/nws_hazard_colors.json`; missing event types created; existing emoji kept | That JSON stays in the repo as the "NWS colour" reset target |
+
 ## Regenerating the DDL
 
 ```

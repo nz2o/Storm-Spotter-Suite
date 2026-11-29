@@ -369,7 +369,15 @@ CREATE TABLE public.alerts_event_type (
     phenomenon character varying(2) NOT NULL,
     significance character varying(1) NOT NULL,
     emoji character varying(32) NOT NULL,
-    is_active boolean NOT NULL
+    is_active boolean NOT NULL,
+    color_hex character varying(7) NOT NULL,
+    priority smallint,
+    created_at timestamp with time zone NOT NULL,
+    modified_at timestamp with time zone NOT NULL,
+    created_by_id bigint,
+    modified_by_id bigint,
+    CONSTRAINT alerts_event_type_color_hex CHECK ((((color_hex)::text = ''::text) OR ((color_hex)::text ~ '^#[0-9A-F]{6}$'::text))),
+    CONSTRAINT alerts_event_type_priority_check CHECK ((priority >= 0))
 );
 
 -- Name: alerts_event_type_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1265,6 +1273,14 @@ CREATE INDEX alerts_alert_version_geom_gist ON public.alerts_alert_version USING
 
 CREATE INDEX alerts_alert_version_zones_gin ON public.alerts_alert_version USING gin (affected_zones);
 
+-- Name: alerts_event_type_created_by_id_5c82bc59; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX alerts_event_type_created_by_id_5c82bc59 ON public.alerts_event_type USING btree (created_by_id);
+
+-- Name: alerts_event_type_modified_by_id_ae75ec55; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX alerts_event_type_modified_by_id_ae75ec55 ON public.alerts_event_type USING btree (modified_by_id);
+
 -- Name: alerts_event_type_name_5ceec59c_like; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX alerts_event_type_name_5ceec59c_like ON public.alerts_event_type USING btree (name varchar_pattern_ops);
@@ -1577,6 +1593,16 @@ ALTER TABLE ONLY public.alerts_alert
 
 ALTER TABLE ONLY public.alerts_alert_version
     ADD CONSTRAINT alerts_alert_version_alert_id_c3434112_fk_alerts_alert_id FOREIGN KEY (alert_id) REFERENCES public.alerts_alert(id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Name: alerts_event_type alerts_event_type_created_by_id_5c82bc59_fk_accounts_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.alerts_event_type
+    ADD CONSTRAINT alerts_event_type_created_by_id_5c82bc59_fk_accounts_user_id FOREIGN KEY (created_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Name: alerts_event_type alerts_event_type_modified_by_id_ae75ec55_fk_accounts_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.alerts_event_type
+    ADD CONSTRAINT alerts_event_type_modified_by_id_ae75ec55_fk_accounts_user_id FOREIGN KEY (modified_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
 
 -- Name: alerts_local_storm_report alerts_local_storm_r_first_text_product_i_b246ffb3_fk_alerts_te; Type: FK CONSTRAINT; Schema: public; Owner: -
 

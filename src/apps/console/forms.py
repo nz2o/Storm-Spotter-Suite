@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 
 from apps.alerts.models import EventType, SpcProduct
@@ -120,3 +122,29 @@ class AddOfficeForm(forms.Form):
         widget=forms.TextInput(attrs={"placeholder": "BMX", "maxlength": 3, "size": 5}),
         error_messages={"invalid": "Use the 3-letter NWS office code, e.g. BMX."},
     )
+
+
+class EventTypeForm(forms.ModelForm):
+    """Per-event-type emoji (FR-112) and map colour (FR-88)."""
+
+    class Meta:
+        model = EventType
+        fields = ["emoji", "color_hex", "is_active"]
+        widgets = {
+            "emoji": forms.TextInput(attrs={"size": 6, "maxlength": 32, "class": "emoji"}),
+            "color_hex": forms.TextInput(attrs={"type": "color"}),
+        }
+        labels = {"color_hex": "Map colour", "is_active": "In filters"}
+
+    def clean_color_hex(self):
+        value = (self.cleaned_data.get("color_hex") or "").strip().upper()
+        if value and not re.fullmatch(r"#[0-9A-F]{6}", value):
+            raise forms.ValidationError("Use a colour like #FF0000.")
+        return value
+
+    def save(self, user, commit=True):
+        event = super().save(commit=False)
+        event.modified_by = user
+        if commit:
+            event.save()
+        return event

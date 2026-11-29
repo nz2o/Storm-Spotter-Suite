@@ -1,0 +1,15 @@
+{% extends "console/page.html" %}
+{% block page_title %}Event types{% endblock %}
+{% block page %}
+<section class="panel">
+  <h2>Event types: emoji and map colour</h2>
+  <p class="muted">Used in Slack posts: the emoji before each alert's title, and the colour of its area on the map. Colours start as NWS's official hazard colours (weather.gov/help-map); “NWS colour” resets one. Line and shading style is automatic: storm-based warnings get a bold outline, watches a dashed outline, county/zone products a shaded area. New event types seen in the feed appear here automatically.</p>
+  <input type="search" name="q" value="{{ query }}" placeholder="Search event types…"
+         hx-get="{% url 'console:event-types' %}" hx-trigger="input changed delay:250ms, search"
+         hx-target="#event-rows" hx-swap="innerHTML">
+  <table class="data events">
+    <thead><tr><th>Event type</th><th>Emoji</th><th>Map colour</th><th>In filters</th><th></th></tr></thead>
+    <tbody id="event-rows">{% include "console/_event_type_rows.html" %}</tbody>
+  </table>
+</section>
+{% endblock %}

@@ -10,6 +10,8 @@ from django.contrib.postgres.indexes import GinIndex, GistIndex
 from django.db import models
 from django.db.models import Q
 
+from apps.core.models import AuditModel
+
 
 class Office(models.Model):
     """An NWS Weather Forecast Office / County Warning Area (FR-36)."""
@@ -84,9 +86,12 @@ class Zone(models.Model):
         return self.ugc
 
 
-class EventType(models.Model):
-    """NWS alert event type, e.g. "Tornado Warning" (FR-35 filter axis, FR-112 emoji).
+class EventType(AuditModel):
+    """NWS alert event type, e.g. "Tornado Warning" (FR-35 filter axis).
 
+    emoji (FR-112) and color_hex (FR-88) are admin-editable in Config → Event types.
+    color_hex is seeded from NWS's hazard map colours (data/nws_hazard_colors.json, which
+    stays the "NWS default" to reset to); blank means the generic default grey.
     New types seen in the feed are inserted automatically, so filters can reference them.
     """
 
@@ -96,10 +101,22 @@ class EventType(models.Model):
         max_length=1, blank=True, default="", help_text="VTEC: W, A, Y, S, ..."
     )
     emoji = models.CharField(max_length=32, blank=True, default="")
+    color_hex = models.CharField(
+        max_length=7, blank=True, default="", help_text="Map colour, #RRGGBB"
+    )
+    priority = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="NWS display priority (1 = highest)"
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
         db_table = "alerts_event_type"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(color_hex="") | Q(color_hex__regex=r"^#[0-9A-F]{6}$"),
+                name="alerts_event_type_color_hex",
+            ),
+        ]
 
     def __str__(self):
         return self.name

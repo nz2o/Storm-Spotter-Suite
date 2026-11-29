@@ -80,7 +80,9 @@ def bot(monkeypatch):
     fake = FakeBot()
     monkeypatch.setattr(relay, "make_bot", lambda token: fake)
     monkeypatch.setattr(
-        maps, "render_alert_png", lambda geom, name, storm_based=False: b"png" if geom else None
+        maps,
+        "render_alert_png",
+        lambda geom, name, storm_based=False, color=None: b"png" if geom else None,
     )
     monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
     config = SlackConfig.objects.get(id=1)
@@ -282,7 +284,9 @@ def test_missing_configuration_is_logged_not_raised(offices, api, bot):
 def test_webhook_mode_posts_follow_ups(offices, api, monkeypatch):
     hook = FakeWebhook()
     monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
-    monkeypatch.setattr(maps, "render_alert_png", lambda geom, name, storm_based=False: b"png")
+    monkeypatch.setattr(
+        maps, "render_alert_png", lambda geom, name, storm_based=False, color=None: b"png"
+    )
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
     RelayStream.objects.filter(code="alerts").update(
@@ -388,3 +392,20 @@ def test_hwo_ingest_uses_listing_and_tolerates_none(api):
     feeds = status.feeds()
     assert feeds["hwo:BMX"] == {**feeds["hwo:BMX"], "ok": True, "detail": "No HWO issued recently"}
     assert ingest_hwo(NWSClient()) == []  # already stored
+
+
+def test_relay_map_uses_configured_event_colour(offices, api, bot, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        maps,
+        "render_alert_png",
+        lambda geom, name, storm_based=False, color=None: (
+            seen.setdefault("color", color) and b"png"
+        ),
+    )
+    serve(api, features())
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    EventType.objects.filter(id=mlb.event_type_id).update(color_hex="#123ABC")
+    relay.relay_alert(mlb.id)
+    assert seen["color"] == "#123ABC"
