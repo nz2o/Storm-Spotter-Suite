@@ -273,6 +273,8 @@ RADAR_TILE_BASE = env(
 RADAR_INFO_BASE = env("RADAR_INFO_BASE", "https://mesonet.agron.iastate.edu").rstrip("/")
 RADAR_OPACITY = float(env("RADAR_OPACITY", "0.8"))
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+# Credit line shown on the interactive maps; match it to MAP_TILE_URL's provider.
+MAP_TILE_ATTRIBUTION = env("MAP_TILE_ATTRIBUTION", "") or "© OpenStreetMap contributors"
 # Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")
 # Dev convenience: on deploy, add and select this office as primary if none is selected.

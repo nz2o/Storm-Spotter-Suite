@@ -85,6 +85,7 @@ def report_page(request):
         "alertId": alert.pk if alert else None,
         "center": [lat, lon],
         "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
         "submitUrl": reverse("report-submit"),
         "callsign": request.user.callsign or "",
         "userId": request.user.pk,

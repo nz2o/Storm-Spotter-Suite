@@ -112,7 +112,14 @@
 
   // --- map -----------------------------------------------------------------------------------
   var map = L.map("report-map", { zoomControl: true }).setView(cfg.center, 9);
-  L.tileLayer(cfg.tileUrl, { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  // The site's Referrer-Policy is same-origin, which strips the Referer from cross-site tile
+  // requests; OSM's tile policy blocks browser requests without one (403 "Blocked" tiles).
+  // Send just our origin (no path) with tile requests.
+  L.tileLayer(cfg.tileUrl, {
+    maxZoom: 18,
+    attribution: cfg.tileAttribution,
+    referrerPolicy: "strict-origin-when-cross-origin",
+  }).addTo(map);
   var marker = null, ring = null;
 
   function setPin(lat, lon, source, accuracy) {
