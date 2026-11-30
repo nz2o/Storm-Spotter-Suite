@@ -3,7 +3,9 @@
 APP_NAME = "Storm Spotter Suite"
 
 
-def app_manifest(delivery_method):
+def app_manifest(delivery_method, redirect_urls=None):
+    """Bot scopes for the relay, plus the OpenID scopes and callback URLs for "Sign in with
+    Slack" so one app does both (Config -> Sign-in uses its client ID/secret)."""
     if delivery_method == "webhook":
         scopes = ["incoming-webhook"]
     else:
@@ -15,7 +17,10 @@ def app_manifest(delivery_method):
             "background_color": "#0b0f16",
         },
         "features": {"bot_user": {"display_name": APP_NAME, "always_online": True}},
-        "oauth_config": {"scopes": {"bot": scopes}},
+        "oauth_config": {
+            "scopes": {"bot": scopes, "user": ["openid", "email", "profile"]},
+            **({"redirect_urls": list(redirect_urls)} if redirect_urls else {}),
+        },
         "settings": {
             "org_deploy_enabled": False,
             "socket_mode_enabled": False,

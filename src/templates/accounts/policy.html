@@ -1,0 +1,8 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}{{ doc.title|default:slug }}{% endblock %}
+{% block content %}
+<article class="panel policy">
+  {{ html|safe }}
+  {% if doc %}<p class="muted small">Version {{ doc.version }}, effective {{ doc.effective_at|date:"Y-m-d" }}.</p>{% endif %}
+</article>
+{% endblock %}

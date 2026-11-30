@@ -1,0 +1,312 @@
+"""Signup, policy agreement and profile forms.
+
+allauth imports this module while building its signup forms (ACCOUNT_SIGNUP_FORM_CLASS),
+so nothing here may import allauth.account.forms.
+"""
+
+import re
+
+from django import forms
+from django.contrib.auth.models import Group
+from django.db import transaction
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
+
+from apps.alerts.models import Office
+
+from . import policies
+from .models import CALLSIGN_RE, E164_RE, User, UserOffice, UserPhone
+
+STANDARD_ROLE = "standard"
+_CALLSIGN = re.compile(CALLSIGN_RE)
+_E164 = re.compile(E164_RE)
+
+
+def normalize_phone(value):
+    """Accept common US formats and +international; return E.164 or raise ValidationError."""
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    digits = re.sub(r"\D", "", raw)
+    if raw.startswith("+"):
+        number = "+" + digits
+    elif len(digits) == 10:
+        number = "+1" + digits
+    elif len(digits) == 11 and digits.startswith("1"):
+        number = "+" + digits
+    else:
+        number = "+" + digits
+    if not _E164.match(number):
+        raise forms.ValidationError(
+            "Enter a phone number like 205-555-1234, or +44… for numbers outside the US."
+        )
+    return number
+
+
+def clean_callsign(value, *, user=None, field="callsign"):
+    callsign = (value or "").strip().upper()
+    if not callsign:
+        return None
+    if not _CALLSIGN.match(callsign):
+        raise forms.ValidationError("3–10 letters, digits or /, e.g. KD4ABC.")
+    others = User.objects.filter(**{f"{field}__iexact": callsign})
+    if user is not None and user.pk:
+        others = others.exclude(pk=user.pk)
+    if field == "callsign" and others.exists():
+        raise forms.ValidationError("That callsign is already registered to another account.")
+    return callsign
+
+
+def _policy_label(doc):
+    url = reverse("policy", args=[doc.slug])
+    return format_html(
+        'I have read and agree to the <a href="{}" target="_blank" rel="noopener">{}</a>',
+        url,
+        doc.title,
+    )
+
+
+class PolicyFieldsMixin:
+    """Adds one required checkbox per current policy document (FR-103)."""
+
+    def add_policy_fields(self):
+        self.policy_documents = policies.current_documents()
+        for doc in self.policy_documents:
+            self.fields[f"policy_{doc.slug}"] = forms.BooleanField(
+                required=True,
+                label=_policy_label(doc),
+                error_messages={"required": "You must agree to continue."},
+            )
+
+    def policy_field_names(self):
+        return [f"policy_{doc.slug}" for doc in self.policy_documents]
+
+
+AGE_LABEL = "I am 13 years of age or older."
+
+
+class SignupExtraForm(PolicyFieldsMixin, forms.Form):
+    """Extra fields on both signup forms: email signup and "finish signing up" after a
+    first Slack/Google/Microsoft sign-in."""
+
+    first_name = forms.CharField(max_length=150, label="First name")
+    last_name = forms.CharField(max_length=150, label="Last name")
+    callsign = forms.CharField(
+        max_length=10,
+        required=False,
+        label="Amateur radio callsign",
+        widget=forms.TextInput(attrs={"style": "text-transform:uppercase"}),
+    )
+    age_attested = forms.BooleanField(
+        required=True,
+        label=AGE_LABEL,
+        error_messages={"required": "You must be 13 or older to use this site."},
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.add_policy_fields()
+
+    def clean_callsign(self):
+        return clean_callsign(self.cleaned_data.get("callsign"))
+
+    def signup(self, request, user):
+        """Called by allauth after the user row is created."""
+        user.first_name = self.cleaned_data["first_name"].strip()
+        user.last_name = self.cleaned_data["last_name"].strip()
+        user.callsign = self.cleaned_data.get("callsign") or None
+        user.age_attested_at = timezone.now()
+        user.save()
+        group = Group.objects.filter(name=STANDARD_ROLE).first()
+        if group:
+            user.groups.add(group)
+        policies.record_acceptances(user, self.policy_documents, request)
+        if request is not None and hasattr(request, "session"):
+            request.session["policies_ok"] = True
+
+
+class AgreeForm(PolicyFieldsMixin, forms.Form):
+    """For accounts created before signup asked (e.g. the bootstrap admin)."""
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        if user.age_attested_at is None:
+            self.fields["age_attested"] = forms.BooleanField(required=True, label=AGE_LABEL)
+        self.add_policy_fields()
+
+    def save(self, request):
+        if "age_attested" in self.fields:
+            self.user.age_attested_at = timezone.now()
+            self.user.save(update_fields=["age_attested_at", "modified_at"])
+        policies.record_acceptances(self.user, self.policy_documents, request)
+
+
+class DateInput(forms.DateInput):
+    input_type = "date"
+
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = [
+            "first_name",
+            "last_name",
+            "callsign",
+            "gmrs_callsign",
+            "emergency_contact_name",
+            "emergency_contact_phone",
+            "spotter_training_first",
+            "spotter_training_latest",
+        ]
+        labels = {
+            "callsign": "Amateur radio callsign",
+            "gmrs_callsign": "GMRS callsign",
+            "emergency_contact_name": "Emergency contact name",
+            "emergency_contact_phone": "Emergency contact phone",
+            "spotter_training_first": "First SKYWARN spotter training",
+            "spotter_training_latest": "Most recent spotter training",
+        }
+        widgets = {
+            "spotter_training_first": DateInput(),
+            "spotter_training_latest": DateInput(),
+            "callsign": forms.TextInput(attrs={"style": "text-transform:uppercase"}),
+            "gmrs_callsign": forms.TextInput(attrs={"style": "text-transform:uppercase"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["first_name"].required = True
+        self.fields["last_name"].required = True
+        needed = "Needed before submitting spotter reports or using net control."
+        for name in ("emergency_contact_name", "emergency_contact_phone"):
+            self.fields[name].hide_optional = True
+            self.fields[name].help_text = needed
+
+    def clean_callsign(self):
+        return clean_callsign(self.cleaned_data.get("callsign"), user=self.instance)
+
+    def clean_gmrs_callsign(self):
+        return clean_callsign(
+            self.cleaned_data.get("gmrs_callsign"), user=self.instance, field="gmrs_callsign"
+        )
+
+    def clean_emergency_contact_phone(self):
+        return normalize_phone(self.cleaned_data.get("emergency_contact_phone"))
+
+    def clean(self):
+        cleaned = super().clean()
+        first, latest = (
+            cleaned.get("spotter_training_first"),
+            cleaned.get("spotter_training_latest"),
+        )
+        if first and latest and latest < first:
+            self.add_error("spotter_training_latest", "Can't be before the first training.")
+        return cleaned
+
+
+class PhoneForm(forms.ModelForm):
+    number = forms.CharField(max_length=24, label="Phone")
+
+    class Meta:
+        model = UserPhone
+        fields = ["number", "kind", "is_primary"]
+        labels = {"is_primary": "Primary"}
+
+    def clean_number(self):
+        return normalize_phone(self.cleaned_data.get("number"))
+
+
+class BasePhoneFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        kept = [
+            f
+            for f in self.forms
+            if f.cleaned_data and not f.cleaned_data.get("DELETE") and f.cleaned_data.get("number")
+        ]
+        numbers = [f.cleaned_data["number"] for f in kept]
+        if len(numbers) != len(set(numbers)):
+            raise forms.ValidationError("The same number is listed twice.")
+        if sum(1 for f in kept if f.cleaned_data.get("is_primary")) > 1:
+            raise forms.ValidationError("Mark only one phone as primary.")
+
+    def save(self, commit=True):
+        """Save, then make sure exactly one remaining phone is primary."""
+        with transaction.atomic():
+            # Clear primaries first so moving "primary" between rows doesn't trip the
+            # one-primary constraint mid-save.
+            if any(f.cleaned_data.get("is_primary") for f in self.forms if f.cleaned_data):
+                UserPhone.objects.filter(user=self.instance).update(is_primary=False)
+            saved = super().save(commit=commit)
+            phones = UserPhone.objects.filter(user=self.instance)
+            if phones.exists() and not phones.filter(is_primary=True).exists():
+                first = phones.order_by("created_at").first()
+                first.is_primary = True
+                first.save(update_fields=["is_primary", "modified_at"])
+        return saved
+
+
+PhoneFormSet = forms.inlineformset_factory(
+    User,
+    UserPhone,
+    form=PhoneForm,
+    formset=BasePhoneFormSet,
+    extra=1,
+    can_delete=True,
+    fk_name="user",
+)
+
+
+class OfficesForm(forms.Form):
+    offices = forms.ModelMultipleChoiceField(
+        queryset=Office.objects.order_by("code"),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label="Your NWS offices (CWAs)",
+    )
+    primary = forms.ModelChoiceField(
+        queryset=Office.objects.order_by("code"),
+        required=False,
+        label="Primary CWA",
+        empty_label="—",
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
+        rows = UserOffice.objects.filter(user=user)
+        kwargs.setdefault(
+            "initial",
+            {
+                "offices": [r.office_id for r in rows],
+                "primary": next((r.office_id for r in rows if r.is_primary), None),
+            },
+        )
+        super().__init__(*args, **kwargs)
+        self.fields["offices"].label_from_instance = lambda o: f"{o.code} — {o.name}"
+        self.fields["primary"].label_from_instance = lambda o: f"{o.code} — {o.name}"
+
+    def clean(self):
+        cleaned = super().clean()
+        offices, primary = list(cleaned.get("offices") or []), cleaned.get("primary")
+        if primary and primary not in offices:
+            offices.append(primary)
+        if offices and not primary:
+            primary = offices[0] if len(offices) == 1 else None
+            if primary is None:
+                self.add_error("primary", "Pick which of your CWAs is primary.")
+        cleaned["offices"], cleaned["primary"] = offices, primary
+        return cleaned
+
+    def save(self):
+        offices, primary = self.cleaned_data["offices"], self.cleaned_data["primary"]
+        with transaction.atomic():
+            UserOffice.objects.filter(user=self.user).exclude(office__in=offices).delete()
+            UserOffice.objects.filter(user=self.user).update(is_primary=False)
+            for office in offices:
+                UserOffice.objects.update_or_create(
+                    user=self.user,
+                    office=office,
+                    defaults={"is_primary": primary is not None and office.pk == primary.pk},
+                )

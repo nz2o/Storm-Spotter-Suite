@@ -1,0 +1,80 @@
+{% extends "console/page.html" %}
+{% block page_title %}Sign-in{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel wide">
+    <h2>Sign-in options</h2>
+    <p class="muted">Turn on the ways people can sign in. Enabled options appear side by side on the sign-in page of both the main site and this admin panel; Slack and Google are shown first and largest. Two-factor (authenticator app, recovery codes) and passkeys are always available and optional for everyone, from each person's <em>Two-factor &amp; passkeys</em> page.</p>
+    {% if not email_configured %}
+    <p class="result warn">Email isn't configured (<span class="mono">EMAIL_HOST</span> is unset), so password-reset and email-verification messages are only written to the log. People who sign in with Slack/Google/Microsoft or a passkey aren't affected. Until email is set up, two-factor can be turned on without a verified email address; afterwards, verification is required first.</p>
+    {% endif %}
+  </section>
+
+  {% for card in cards %}
+  <section class="panel">
+    <h2>{{ card.provider.label }}
+      {% if card.config.ready %}<span class="chip ok">on</span>{% elif card.config.enabled %}<span class="chip primary">incomplete</span>{% else %}<span class="chip">off</span>{% endif %}
+    </h2>
+    <form method="post" action="{% url 'console:signin-provider' card.provider.id %}" class="stack">{% csrf_token %}
+      {% with f=card.form %}
+      {% if f.non_field_errors %}<div class="result err">{{ f.non_field_errors }}</div>{% endif %}
+      <label class="check">{{ f.enabled }} {{ f.enabled.label }}</label>
+      <label>{{ f.client_id.label }} {{ f.client_id }}{{ f.client_id.errors }}</label>
+      <label><span>{{ f.client_secret.label }} {% if card.config.has_secret %}<span class="chip">saved</span>{% endif %}</span>{{ f.client_secret }}{{ f.client_secret.errors }}</label>
+      <small class="muted">{{ f.client_secret.help_text }}</small>
+      {% if f.tenant %}<label>{{ f.tenant.label }} {{ f.tenant }}{{ f.tenant.errors }}</label><small class="muted">{{ f.tenant.help_text }}</small>{% endif %}
+      {% endwith %}
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+    <details>
+      <summary class="muted">Setup</summary>
+      {% if card.provider.id == "slack" %}
+      <p>Use the relay's Slack app (its <a href="{% url 'console:slack-manifest' %}">manifest</a> includes the sign-in scopes and callback URLs). Copy <b>Client ID</b> and <b>Client Secret</b> from the app's Basic Information page.</p>
+      {% elif card.provider.id == "google" %}
+      <p>In Google Cloud → APIs &amp; Services → Credentials, create an <b>OAuth client ID</b> (Web application) and add the redirect URIs below. Configure the consent screen with the <span class="mono">email</span> and <span class="mono">profile</span> scopes.</p>
+      {% else %}
+      <p>In Microsoft Entra → App registrations, register an app (Web platform) with the redirect URIs below, then create a client secret under Certificates &amp; secrets.</p>
+      {% endif %}
+      <p>Console: <a href="{{ card.provider.console_url }}" target="_blank" rel="noopener">{{ card.provider.console_url }}</a></p>
+      <p>Redirect / callback URLs to register:</p>
+      <ul class="links">{% for url in card.callbacks %}<li class="mono">{{ url }}</li>{% endfor %}</ul>
+    </details>
+  </section>
+  {% endfor %}
+
+  <section class="panel">
+    <h2>Email + password {% if password_enabled %}<span class="chip ok">on</span>{% else %}<span class="chip">off</span>{% endif %}</h2>
+    <form method="post" action="{% url 'console:signin-password' %}" class="stack">{% csrf_token %}
+      <label class="check"><input type="checkbox" name="enabled" value="1" {% if password_enabled %}checked{% endif %}> Let people create accounts and sign in with an email and password</label>
+      <small class="muted">When off, staff can still sign in with a password, so this panel can't lock you out.</small>
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Slack workspaces allowed to sign in</h2>
+    <p class="muted">Sign in with Slack only accepts people from these workspaces.</p>
+    <table class="data">
+      <tr><th>Workspace</th><th>ID</th><th></th></tr>
+      <tr>
+        <td>{% if our_team.0 %}{{ our_team.1|default:"This site's workspace" }} <span class="chip ok">relay bot</span>{% else %}<span class="muted">This site's workspace (verify the bot token on the Slack tab to fill this in)</span>{% endif %}</td>
+        <td class="mono">{{ our_team.0|default:"—" }}</td><td class="muted">always allowed</td>
+      </tr>
+      {% for w in workspaces %}
+      <tr>
+        <td>{{ w.label|default:"—" }}</td><td class="mono">{{ w.team_id }}</td>
+        <td><form method="post" action="{% url 'console:signin-workspace-remove' w.team_id %}">{% csrf_token %}<button class="btn small" type="submit">Remove</button></form></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <form method="post" action="{% url 'console:signin-workspace-add' %}" class="stack" style="margin-top:10px">{% csrf_token %}
+      <h2>Add a trusted workspace</h2>
+      <label>{{ workspace_form.team_id.label }} {{ workspace_form.team_id }}{{ workspace_form.team_id.errors }}</label>
+      <small class="muted">{{ workspace_form.team_id.help_text }}</small>
+      <label>{{ workspace_form.label.label }} <span class="muted">(optional)</span> {{ workspace_form.label }}</label>
+      <button type="submit" class="btn">Add workspace</button>
+    </form>
+    <p class="muted small">Other workspaces must be allowed to install your Slack app: in the app settings turn on <b>Manage Distribution</b>, or people there will see an install error.</p>
+  </section>
+</div>
+{% endblock %}

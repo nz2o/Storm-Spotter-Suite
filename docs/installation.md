@@ -57,6 +57,24 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `NWS_USER_AGENT` | **Required for ingest.** api.weather.gov wants the app name and a contact for whoever runs the deployment, e.g. `storm-spotter-suite (ops@example.org)`. Until it's set, ingest is paused and the admin Status page says so |
 | `FIELD_ENCRYPTION_KEY` | **Required to save Slack credentials** (they're encrypted with it). Generate with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it stable: changing it makes stored Slack secrets unreadable, so you'd re-enter them |
 | `DEV_SEED_CWA` | Dev only: an office code (e.g. `BMX`) to select as primary on deploy, if none is selected yet |
+| `ADMIN_BASE_URL` | The admin panel's URL, only used to show the sign-in callback URLs to register (Config → Sign-in). Blank = the URL you view that page at |
+| `WEBAUTHN_RP_ID` | Optional. A parent domain shared by the public and admin hosts (e.g. `example.org`), so one passkey works on both. Blank = passkeys are per host. Changing it later invalidates existing passkeys |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` | Outgoing mail for password reset and email verification. Without `EMAIL_HOST`, messages are only written to the log, and two-factor can be turned on without a verified email |
+
+## Sign-in
+
+People can sign in with **Slack**, **Google**, **Microsoft**, an **email + password**, or a **passkey**, shown side by side on the sign-in page (Slack and Google first). Two-factor (authenticator app plus recovery codes) and passkeys are optional for everyone, from *Two-factor & passkeys* in the user menu. There are no emailed sign-in links.
+
+Turn each option on in the admin panel: **Config → Sign-in**. Client secrets are encrypted with `FIELD_ENCRYPTION_KEY`. The page lists the exact callback URLs to register for both the public and admin hosts:
+
+- **Slack:** reuse the relay's Slack app. Download a fresh manifest from Config → Slack (it adds the `openid email profile` user scopes and the callback URLs) and update the app with it, then copy *Client ID* and *Client Secret* from the app's Basic Information page. Sign in with Slack only accepts people from the relay bot's workspace plus any **trusted workspaces** you add on the Sign-in page. For other workspaces, turn on *Manage Distribution* in the Slack app.
+- **Google:** Google Cloud → APIs & Services → Credentials → *OAuth client ID* (Web application), with the redirect URIs from the Sign-in page.
+- **Microsoft:** Microsoft Entra → App registrations (Web platform), with the redirect URIs from the Sign-in page and a client secret. Set *Tenant* to `common` (any Microsoft account), `organizations` (work/school only) or your tenant ID.
+- **Email + password:** on by default. If you turn it off, staff can still sign in with a password, so the admin panel can't lock you out.
+
+New accounts give their name, an optional callsign, confirm they are 13 or older, and agree to the Privacy Policy, Disclaimer, Trademarks policy and Code of Conduct (from `docs/`, recorded with version, time and IP). Phone numbers and an emergency contact are added on the profile page and are required before submitting reports or using net control.
+
+The admin panel uses the same sign-in page and options, with its own session (signing in on the public site doesn't sign you in to the admin). Only administrators get in. Make someone an administrator from the admin panel's Users list (*Set role* action), where you can also suspend and reinstate accounts.
 
 ## NWS alerts and Slack relay
 

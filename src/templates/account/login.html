@@ -1,0 +1,51 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth socialaccount accounts_tags %}
+{% block head_title %}Sign in{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Sign in</h1>
+  {% signin_providers as providers %}
+  {% password_signin_enabled as password_on %}
+  {% if providers %}
+  <div class="provider-buttons">
+    {% for provider in providers %}
+    <form method="post" action="{% provider_login_url provider process='login' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn provider provider-{{ provider.id }}{% if provider|is_prominent %} prominent{% endif %}">
+        <span class="provider-mark" aria-hidden="true"></span>Sign in with {{ provider.name }}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if PASSKEY_LOGIN_ENABLED %}
+  <button type="submit" form="mfa_login" id="passkey_login" class="btn passkey">Sign in with a passkey</button>
+  {% endif %}
+
+  {% if providers or PASSKEY_LOGIN_ENABLED %}<div class="divider"><span>or with email and password</span></div>{% endif %}
+
+  {% url 'account_login' as login_url %}
+  <form class="stack auth-form" method="post" action="{{ login_url }}">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="result err">{{ form.non_field_errors }}</div>{% endif %}
+    <label>Email or username {{ form.login }}{{ form.login.errors }}</label>
+    <label>Password {{ form.password }}{{ form.password.errors }}</label>
+    <label class="check">{{ form.remember }} Keep me signed in</label>
+    {{ redirect_field }}
+    <div class="row">
+      <button class="btn primary" type="submit">Sign in</button>
+      <a href="{% url 'account_reset_password' %}">Forgot password?</a>
+    </div>
+  </form>
+  {% if password_on and service_role != "admin" %}
+  <p class="muted">New here? <a href="{{ signup_url }}">Create an account with email</a>{% if providers %}, or use a button above, which also creates your account the first time{% endif %}.</p>
+  {% elif service_role == "admin" %}
+  <p class="muted">Admin panel: sign in with the same account you use on the main site. Accounts are created on the main site.</p>
+  {% endif %}
+</section>
+{% endblock %}
+{% block extra_body %}
+  {{ block.super }}
+  {% if PASSKEY_LOGIN_ENABLED %}{% include "mfa/webauthn/snippets/login_script.html" with button_id="passkey_login" %}{% endif %}
+{% endblock %}

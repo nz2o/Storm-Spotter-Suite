@@ -82,6 +82,26 @@ class User(AbstractUser):
             models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
         ]
 
+    def missing_profile_items(self):
+        """What's still needed before submitting reports or using net control (FR-51)."""
+        missing = []
+        if not (self.first_name and self.last_name):
+            missing.append("full name")
+        if not self.pk or not self.phones.exists():
+            missing.append("a phone number")
+        if not (self.emergency_contact_name and self.emergency_contact_phone):
+            missing.append("an emergency contact")
+        return missing
+
+    @property
+    def profile_complete(self):
+        return not self.missing_profile_items()
+
+    @property
+    def display_name(self):
+        name = self.get_full_name() or self.username
+        return f"{name} ({self.callsign})" if self.callsign else name
+
 
 class UserOffice(models.Model):
     """A user's NWS offices/CWAs (FR-50 context): several allowed, at most one primary."""

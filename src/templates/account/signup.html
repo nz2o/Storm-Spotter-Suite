@@ -1,0 +1,31 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth socialaccount accounts_tags %}
+{% block head_title %}Create account{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Create your account</h1>
+  {% signin_providers as providers %}
+  {% if providers %}
+  <p class="muted">Quickest: use one of these. You'll confirm your name and agree to the policies next.</p>
+  <div class="provider-buttons">
+    {% for provider in providers %}
+    <form method="post" action="{% provider_login_url provider process='login' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn provider provider-{{ provider.id }}{% if provider|is_prominent %} prominent{% endif %}">
+        <span class="provider-mark" aria-hidden="true"></span>Continue with {{ provider.name }}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  <div class="divider"><span>or with email and password</span></div>
+  {% endif %}
+  {% url 'account_signup' as action_url %}
+  <form class="stack auth-form" method="post" action="{{ action_url }}">
+    {% csrf_token %}
+    {% include "accounts/_form_fields.html" %}
+    {{ redirect_field }}
+    <div class="row"><button class="btn primary" type="submit">Create account</button></div>
+  </form>
+  <p class="muted">Already have an account? <a href="{{ login_url }}">Sign in</a>.</p>
+</section>
+{% endblock %}

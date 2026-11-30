@@ -27,6 +27,8 @@ case "$role" in
   migrate)
     python manage.py migrate --noinput
     python manage.py ensure_partitions
+    # Policy documents users agree to (FR-103): new version when the text changed.
+    python manage.py sync_policies
     # Dev only: select DEV_SEED_CWA as primary if no office is selected yet (no-op if unset).
     python manage.py seed_dev_cwa || echo "seed_dev_cwa failed; continuing" >&2
     # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.

@@ -13,6 +13,10 @@ pgdata
 media
 staticfiles
 docs
+!docs/privacy-policy.md
+!docs/disclaimer.md
+!docs/trademarks.md
+!docs/code-of-conduct.md
 tests
 .vscode
 .idea

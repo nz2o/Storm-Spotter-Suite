@@ -46,6 +46,7 @@ if env_bool("DJANGO_BEHIND_TLS_PROXY", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"
 
 # Optionally let plain-HTTP requests from local networks keep working (cookies without the
 # Secure flag) while proxied HTTPS traffic stays HTTPS-only. Off by default; see
@@ -68,7 +69,10 @@ INSTALLED_APPS = [
     "allauth",
     "allauth.account",
     "allauth.socialaccount",
+    "apps.accounts.apps.AllauthSlackProviderConfig",  # allauth Slack provider (relabelled)
     "allauth.socialaccount.providers.google",
+    "allauth.socialaccount.providers.microsoft",
+    "allauth.mfa",
     "apps.core",
     "apps.accounts",
     "apps.alerts",
@@ -94,6 +98,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    # FR-103: signed-in users who never agreed to the policies are sent to agree once.
+    "apps.accounts.middleware.PolicyGateMiddleware",
+    # FR-64: last seen, written at most every few minutes per user.
+    "apps.accounts.middleware.LastSeenMiddleware",
 ]
 
 TEMPLATES = [
@@ -127,8 +135,74 @@ DATABASES = {
     }
 }
 
-# Custom user model from day one (FR-19/51); profile fields are added after DBA review.
+# Custom user model from day one (FR-19/51).
 AUTH_USER_MODEL = "accounts.User"
+
+# --- Sign-in (django-allauth) ------------------------------------------------------------
+# Methods offered side by side: Slack, Google, Microsoft, email + password, passkeys.
+# Provider credentials and on/off switches live in Config -> Sign-in (encrypted in
+# core_site_setting), not here; see apps.accounts.adapters / apps.accounts.signin.
+LOGIN_URL = "account_login"
+LOGIN_REDIRECT_URL = "/"
+ACCOUNT_LOGOUT_REDIRECT_URL = "/"
+ACCOUNT_ADAPTER = "apps.accounts.adapters.AccountAdapter"
+SOCIALACCOUNT_ADAPTER = "apps.accounts.adapters.SocialAccountAdapter"
+# Username too, so the bootstrap admin (which may have no email) can still sign in.
+ACCOUNT_LOGIN_METHODS = {"email", "username"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+# Name, callsign, 13+ attestation and policy agreements (FR-101/103), on both the email
+# signup form and the "finish signing up" form after a first social sign-in.
+ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupExtraForm"
+ACCOUNT_FORMS = {"login": "apps.accounts.login_form.LoginForm"}
+# Verification is offered but never blocks sign-in (email may not be configured yet).
+ACCOUNT_EMAIL_VERIFICATION = "optional"
+ACCOUNT_EMAIL_SUBJECT_PREFIX = "[Storm Spotter Suite] "
+ACCOUNT_LOGIN_BY_CODE_ENABLED = False  # no magic links / emailed sign-in codes
+SOCIALACCOUNT_AUTO_SIGNUP = False  # always show the signup form (age + policies)
+SOCIALACCOUNT_LOGIN_ON_GET = False
+SOCIALACCOUNT_STORE_TOKENS = False
+# Don't attach a social login to an existing account just because the email matches;
+# people link providers themselves from Linked accounts.
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_PROVIDERS = {
+    "google": {"SCOPE": ["profile", "email"]},
+    "microsoft": {"SCOPE": ["User.Read"]},
+}
+# Optional for everyone: authenticator app, recovery codes, passkeys (also as sign-in).
+MFA_SUPPORTED_TYPES = ["totp", "recovery_codes", "webauthn"]
+MFA_PASSKEY_LOGIN_ENABLED = True
+MFA_TOTP_ISSUER = "Storm Spotter Suite"
+MFA_ADAPTER = "apps.accounts.adapters.MFAAdapter"
+# Passkeys belong to one domain. By default that's the host they were created on, so a
+# passkey made on the public site doesn't work on the admin host. Set a parent domain both
+# share (e.g. example.org for spotter.example.org + spotter-admin.example.org) to use one
+# passkey on both. Changing it later invalidates existing passkeys.
+WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", "").strip().lower()
+
+# Admin service URL, only used to show the sign-in callback URLs to register with
+# Slack/Google/Microsoft (Config -> Sign-in). Falls back to the URL the page is viewed at.
+ADMIN_BASE_URL = env("ADMIN_BASE_URL", "").rstrip("/")
+
+# Policy documents users agree to (FR-103); synced into accounts_policy_document on deploy.
+POLICY_DIR = Path(env("POLICY_DIR", str(BASE_DIR.parent / "docs")))
+
+# Email (verification, password reset). Without EMAIL_HOST, mail is only logged.
+EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "") or "storm-spotter-suite@localhost"
+EMAIL_BACKEND = (
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST
+    else "django.core.mail.backends.console.EmailBackend"
+)
+# allauth only lets people turn on 2FA/passkeys after verifying their email. Without
+# outgoing mail nobody could verify, so 2FA would be unusable for email+password accounts:
+# require verification only once email is configured.
+MFA_ALLOW_UNVERIFIED_EMAIL = not EMAIL_HOST
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

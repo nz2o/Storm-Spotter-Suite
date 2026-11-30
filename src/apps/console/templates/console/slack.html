@@ -24,6 +24,7 @@
       <li>At <span class="mono">api.slack.com/apps</span> → Create New App → From a manifest → paste it.</li>
       <li>Install to your workspace (an admin may need to approve).</li>
       <li><b>Bot:</b> copy the <span class="mono">xoxb-</span> Bot User OAuth Token here, then set a channel per stream.<br><b>Webhooks:</b> add one incoming webhook per channel and paste each URL on Streams.</li>
+      <li><b>Sign in with Slack</b> uses the same app: the manifest already includes its scopes and callback URLs. Copy the app's Client ID and Client Secret (Basic Information) into <a href="{% url 'console:signin' %}">Sign-in</a>.</li>
     </ol>
     <h2>What each method can do</h2>
     <table class="data">

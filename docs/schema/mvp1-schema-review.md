@@ -236,13 +236,24 @@ Requested by the owner after a reissued Day 1 outlook (01Z) edited the earlier (
 | `slack_relay_stream.spc_reissue_mode` was added in this round and then **removed again** (migrations `slack/0010`, `0011`) | Superseded by the Valid-period rule. The net schema change is nil |
 | **Poll intervals** stored as `core_site_setting` rows `poll.<feed>` (integer seconds); no new table | Config → Polling changes intervals live. One beat task dispatches feeds when due |
 
+## 14. Round 9: sign-in and accounts (2026-11-30)
+
+MVP1 user accounts. No new tables of ours: the accounts tables from round 1 cover it.
+
+| Change | Why |
+|---|---|
+| **Third-party: `mfa_authenticator`** (django-allauth `allauth.mfa`) | Authenticator-app secrets, recovery codes and passkeys. The TOTP secret is **encrypted by the app** (Fernet, `FIELD_ENCRYPTION_KEY`) before it is stored |
+| **Sign-in configuration** in `core_site_setting`: `signin.<provider>` (`is_secret`, client secret Fernet-encrypted), `signin.password`, `signin.slack_workspaces` | Admin-editable in Config → Sign-in. allauth's own `socialaccount_socialapp` table stays empty, so provider secrets are never stored in plain text |
+| `accounts_policy_document` rows are created by `manage.py sync_policies` on each deploy (new version when a document's sha256 changes; version = `<date>-<sha8>`) | FR-103/104. The text itself stays in the repo (`docs/*.md`); git history keeps earlier versions |
+| `accounts_login_event.ip_address` = the last `X-Forwarded-For` entry (the one our proxy appended) | Earlier entries are client-supplied and can be spoofed |
+
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
   -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' \
-  -t 'account_*' -t 'socialaccount_*' -T '*_p2*'
+  -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
 ```
 
 Or per migration: `docker compose exec admin entrypoint manage sqlmigrate <app> <migration>`. For the hand-written `*_partitioned` migrations, the SQL is in the file itself.

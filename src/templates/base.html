@@ -20,14 +20,17 @@
       {% url "console:cwas" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>CWAs</a>
       {% url "console:polling" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Polling</a>
       {% url "console:event-types" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Event types</a>
+      {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
       {% url "console:test-messages" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Test messages</a>
       <a href="/">Data admin</a>
     </nav>
     {% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-utc-clock>--:--:--Z</span>
+    {% include "accounts/_usermenu.html" %}
   </header>
   <main class="{% block main_class %}{% endblock %}">
+    {% if messages %}<div class="flash">{% for m in messages %}<p class="result {% if m.level_tag == 'error' %}err{% else %}ok{% endif %}">{{ m }}</p>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">
