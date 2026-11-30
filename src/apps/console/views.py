@@ -26,7 +26,7 @@ from apps.slack.tasks import refire_alerts as refire_alerts_task
 from apps.slack.tasks import refire_everything as refire_everything_task
 from apps.slack.tasks import refire_spc as refire_spc_task
 
-from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm
+from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm, TestMessageForm
 
 
 def _config():
@@ -388,3 +388,49 @@ def refire_everything(request):
         "your CWAs as new Slack messages. Results appear under Status → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+# --- Test messages ---------------------------------------------------------------------------
+
+
+@staff_member_required
+def test_messages_page(request):
+    from apps.slack.testing import CATEGORIES
+
+    streams = {s.code: s for s in RelayStream.objects.all()}
+    destinations = {
+        key: (
+            streams[code].get_code_display(),
+            streams[code].channel_id
+            or ("webhook" if streams[code].webhook_url_encrypted else "not set"),
+        )
+        for key, (_, code) in CATEGORIES.items()
+        if code in streams
+    }
+    recent = (
+        SlackPost.objects.filter(action="test").select_related("stream").order_by("-posted_at")[:10]
+    )
+    return render(
+        request,
+        "console/test_messages.html",
+        {"form": TestMessageForm(initial={"category": "alert", "variant": "new"}),
+         "destinations": destinations, "recent": recent},
+    )  # fmt: skip
+
+
+@staff_member_required
+@require_POST
+def test_messages_send(request):
+    from apps.slack.testing import send_test_message
+
+    form = TestMessageForm(request.POST)
+    if not form.is_valid():
+        errors = "; ".join(f"{k}: {' '.join(v)}" for k, v in form.errors.items())
+        return render(request, "console/_result.html", {"ok": False, "detail": errors})
+    ok, detail = send_test_message(
+        form.cleaned_data["category"],
+        form.options(),
+        sent_by=request.user.get_username(),
+        stream_code=form.cleaned_data.get("stream") or None,
+    )
+    return render(request, "console/_result.html", {"ok": ok, "detail": detail})

@@ -219,3 +219,60 @@ def test_temperature_labels_drawn(offline_base):
 )
 def test_city_name_from_station_name(name, city):
     assert temps.city_name(name) == city
+
+
+def test_temperature_labels_do_not_overlap(offline_base, monkeypatch):
+    drawn = []
+    real_text = __import__("PIL.ImageDraw", fromlist=["ImageDraw"]).ImageDraw.text
+
+    def record(self, xy, text, *args, **kwargs):
+        if "°F" in str(text):
+            drawn.append((xy, text))
+        return real_text(self, xy, text, *args, **kwargs)
+
+    monkeypatch.setattr("PIL.ImageDraw.ImageDraw.text", record)
+
+    def city(name, lon, lat, now_f, low):
+        return {"city": name, "lon": lon, "lat": lat, "now_f": now_f, "index_f": None,
+                "forecast_f": low, "kind": "cold"}  # fmt: skip
+
+    rows = [  # two cities almost on top of each other, plus one apart
+        city("Birmingham", -86.75, 33.56, 9, 2),
+        city("Homewood", -86.76, 33.55, 9, 2),
+        city("Tuscaloosa", -87.6, 33.2, 11, 4),
+    ]
+    maps.render_alert_png(area(size=0.9), "Extreme Cold Warning", False, None, temps=rows)
+    assert len(drawn) == 3  # all placed (the close pair on opposite sides)
+    xs = sorted(xy[0] for xy, _ in drawn)
+    assert len(set(xs)) == 3
+
+
+# --- per-event-type map mode (Config -> Event types) ---------------------------------------
+
+
+@pytest.mark.django_db
+def test_freeze_warning_gets_temperatures_not_radar(iem):
+    from apps.alerts.models import EventType
+
+    freeze = EventType.objects.get(name="Freeze Warning")
+    assert temps.kind(freeze) == "cold"
+    assert radar.radar_layer(freeze, False, area()) is None
+
+
+@pytest.mark.django_db
+def test_map_mode_setting_overrides_defaults(iem):
+    from apps.alerts.models import EventType
+
+    advisory = EventType.objects.get(name="Wind Advisory")
+    assert radar.radar_layer(advisory, False, area()) is not None  # auto -> mosaic
+    advisory.map_mode = "plain"
+    assert radar.radar_layer(advisory, False, area()) is None and temps.kind(advisory) is None
+    advisory.map_mode = "heat"
+    assert temps.kind(advisory) == "heat" and radar.radar_layer(advisory, False, area()) is None
+    freeze = EventType.objects.get(name="Freeze Warning")
+    freeze.map_mode = "auto"  # admin chose radar for freezes
+    assert temps.kind(freeze) is None and radar.radar_layer(freeze, False, area()) is not None
+
+
+def test_name_only_fallback_still_knows_freeze():
+    assert temps.kind("Freeze Warning") == "cold" and temps.kind("Frost Advisory") == "cold"

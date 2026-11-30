@@ -22,6 +22,8 @@ urlpatterns = [
     path(
         "event-types/<int:pk>/reset-color/", views.event_type_reset_color, name="event-type-reset"
     ),
+    path("test-messages/", views.test_messages_page, name="test-messages"),
+    path("test-messages/send/", views.test_messages_send, name="test-messages-send"),
     path("cwas/", views.cwas_page, name="cwas"),
     path("cwas/add/", views.cwa_add, name="cwa-add"),
     path("cwas/<str:code>/toggle/", views.cwa_toggle, name="cwa-toggle"),

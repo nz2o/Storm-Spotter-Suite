@@ -36,18 +36,29 @@ class TestConsolePage:
         prefix = f"e{event.id}"
         response = admin_client.post(
             f"/config/event-types/{event.id}/",
-            {f"{prefix}-emoji": "🌬️", f"{prefix}-color_hex": "#a0b0c0", f"{prefix}-is_active": "on"},
+            {
+                f"{prefix}-emoji": "🌬️",
+                f"{prefix}-color_hex": "#a0b0c0",
+                f"{prefix}-map_mode": "plain",
+                f"{prefix}-is_active": "on",
+            },
         )
         assert b"Saved" in response.content
         event.refresh_from_db()
         assert (event.emoji, event.color_hex, event.modified_by) == ("🌬️", "#A0B0C0", admin_user)
+        assert event.map_mode == "plain"
 
     def test_invalid_colour_rejected(self, admin_client):
         event = EventType.objects.get(name="Wind Advisory")
         prefix = f"e{event.id}"
         response = admin_client.post(
             f"/config/event-types/{event.id}/",
-            {f"{prefix}-emoji": "x", f"{prefix}-color_hex": "red", f"{prefix}-is_active": "on"},
+            {
+                f"{prefix}-emoji": "x",
+                f"{prefix}-color_hex": "red",
+                f"{prefix}-map_mode": "auto",
+                f"{prefix}-is_active": "on",
+            },
         )
         assert b"Use a colour like" in response.content
         event.refresh_from_db()
@@ -65,3 +76,11 @@ class TestConsolePage:
         page = admin_client.get("/config/event-types/?q=brand", HTTP_HX_REQUEST="true").content
         assert f'value="{maps.DEFAULT_HAZARD_HEX}"'.encode() in page
         assert event.color_hex == ""
+
+
+def test_map_modes_seeded_including_freeze_and_frost():
+    modes = dict(EventType.objects.values_list("name", "map_mode"))
+    assert modes["Freeze Warning"] == "cold" and modes["Freeze Watch"] == "cold"
+    assert modes["Frost Advisory"] == "cold" and modes["Extreme Cold Warning"] == "cold"
+    assert modes["Heat Advisory"] == "heat" and modes["Extreme Heat Warning"] == "heat"
+    assert modes["Tornado Warning"] == "auto" and modes["Wind Advisory"] == "auto"

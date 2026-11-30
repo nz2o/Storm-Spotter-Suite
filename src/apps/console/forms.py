@@ -33,7 +33,11 @@ class SlackConfigForm(forms.Form):
 
 
 PRODUCT_TYPE_CHOICES = {
-    RelayStream.Code.ALERTS: [("HWO", "Hazardous Weather Outlook (HWO)")],
+    RelayStream.Code.ALERTS: [
+        ("HWO", "Hazardous Weather Outlook (HWO)"),
+        ("FTM", "Free Text Messages (FTM), e.g. radar outages / returns to service"),
+        ("PNS", "Public Information Statements (PNS), e.g. damage surveys, outages"),
+    ],
     RelayStream.Code.LSR: [("LSR", "Local Storm Reports (LSR)")],
     RelayStream.Code.SPOTTER: [],
     RelayStream.Code.SPC: SpcProduct.Kind.choices,
@@ -129,12 +133,12 @@ class EventTypeForm(forms.ModelForm):
 
     class Meta:
         model = EventType
-        fields = ["emoji", "color_hex", "is_active"]
+        fields = ["emoji", "color_hex", "map_mode", "is_active"]
         widgets = {
             "emoji": forms.TextInput(attrs={"size": 6, "maxlength": 32, "class": "emoji"}),
             "color_hex": forms.TextInput(attrs={"type": "color"}),
         }
-        labels = {"color_hex": "Map colour", "is_active": "In filters"}
+        labels = {"color_hex": "Map colour", "map_mode": "Map shows", "is_active": "In filters"}
 
     def clean_color_hex(self):
         value = (self.cleaned_data.get("color_hex") or "").strip().upper()
@@ -148,3 +152,62 @@ class EventTypeForm(forms.ModelForm):
         if commit:
             event.save()
         return event
+
+
+class TestMessageForm(forms.Form):
+    """Config → Test messages: pick any Slack message type and send a marked test."""
+
+    category = forms.ChoiceField(widget=forms.RadioSelect, label="Message type")
+    event_type = forms.ModelChoiceField(
+        queryset=EventType.objects.order_by("name"),
+        required=False,
+        label="NWS event type",
+        widget=forms.Select(attrs={"size": 8, "class": "event-types"}),
+    )
+    variant = forms.ChoiceField(
+        choices=[
+            ("new", "New"),
+            ("updated", "Updated"),
+            ("cancelled", "Cancelled"),
+            ("expired", "Expired"),
+        ],
+        required=False,
+        initial="new",
+        label="Show it as",
+    )
+    product_type = forms.ChoiceField(required=False, label="Text product")
+    corrected = forms.BooleanField(required=False, label="Show as a correction")
+    spc_kind = forms.ChoiceField(
+        choices=SpcProduct.Kind.choices, required=False, label="SPC product"
+    )
+    stream = forms.ChoiceField(
+        choices=[("", "The stream this type normally uses"), *RelayStream.Code.choices],
+        required=False,
+        label="Send to",
+    )
+
+    def __init__(self, *args, **kwargs):
+        from apps.alerts.lsr import TEXT_PRODUCT_TYPES
+        from apps.slack.testing import CATEGORIES
+
+        super().__init__(*args, **kwargs)
+        self.fields["category"].choices = [(k, v[0]) for k, v in CATEGORIES.items()]
+        self.fields["product_type"].choices = [
+            (k, f"{v} ({k})") for k, v in TEXT_PRODUCT_TYPES.items()
+        ]
+
+    def clean(self):
+        data = super().clean()
+        if data.get("category") == "alert" and not data.get("event_type"):
+            self.add_error("event_type", "Choose an event type.")
+        return data
+
+    def options(self):
+        data = self.cleaned_data
+        return {
+            "event_type": data["event_type"].id if data.get("event_type") else None,
+            "variant": data.get("variant") or "new",
+            "product_type": data.get("product_type") or "HWO",
+            "corrected": data.get("corrected"),
+            "spc_kind": data.get("spc_kind") or "D1",
+        }

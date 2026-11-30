@@ -3,6 +3,7 @@
 - Tornado-related alerts (event name contains "tornado"): storm-relative velocity (Level III
   N0S) from the nearest NEXRAD.
 - Heat/cold alerts: no radar (city temperatures instead, see temps.py).
+- Which applies is the event type's map_mode (Config → Event types); "auto" = these rules.
 - Storm-based warnings (their own small polygon): super-resolution base reflectivity (N0B)
   from the nearest NEXRAD.
 - Everything else (watches, county/zone products, large areas): the national base
@@ -104,10 +105,12 @@ def _hhmmz(iso):
         return ""
 
 
-def radar_layer(event_name, storm_based, geom, now=None):
-    """RadarLayer for an alert's map, or None (heat/cold, or nothing to show)."""
-    if geom is None or temps.kind(event_name):
+def radar_layer(event, storm_based, geom, now=None):
+    """RadarLayer for an alert's map, or None (temperatures / plain map, or nothing to show).
+    event: EventType (uses its admin-editable map_mode) or an event name."""
+    if geom is None or temps.map_mode(event) != "auto":
         return None
+    event_name = getattr(event, "name", event)
     now = now or datetime.now(UTC)
     base = settings.RADAR_TILE_BASE
     tornado = "tornado" in (event_name or "").lower()

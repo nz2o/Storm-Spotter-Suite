@@ -217,6 +217,15 @@ Requested by the owner (FR-110): re-post selected or all active alerts as new Sl
 |---|---|
 | **`slack_thread`**: drop `slack_thread_stream_alert_uniq (stream_id, alert_id)`; add unique `(channel_id, ts)` and index `(stream_id, alert_id, created_at DESC)` | An alert can now have several Slack copies (first post plus re-posts). Updates edit all of them and reply on the newest; `(channel_id, ts)` still identifies one Slack message |
 
+## 12. Round 7: per-event-type map mode (2026-11-30)
+
+Requested by the owner after a Freeze Warning map showed radar instead of temperatures.
+
+| Change | Why |
+|---|---|
+| **`alerts_event_type.map_mode varchar(5) NOT NULL DEFAULT 'auto'`** with CHECK `auto / heat / cold / plain` | What the Slack map shows for that event type, editable in Config → Event types: radar (auto rules), city temperatures for heat or cold, or a plain map |
+| **Seed:** heat for Extreme Heat Warning/Watch, Heat Advisory (+ legacy Excessive Heat); cold for Extreme Cold Warning/Watch, Cold Weather Advisory, **Freeze Warning/Watch, Hard Freeze Warning/Watch, Frost Advisory** (+ legacy Wind Chill); everything else auto | Matches the previous hard-coded behaviour, plus freeze/frost |
+
 ## Regenerating the DDL
 
 ```

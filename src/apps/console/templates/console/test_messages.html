@@ -1,0 +1,50 @@
+{% extends "console/page.html" %}
+{% block page_title %}Test messages{% endblock %}
+{% block page %}
+<div class="console-grid">
+<section class="panel">
+  <h2>Send a test message</h2>
+  <p class="muted">Sends a sample of the chosen message type, built exactly like the real thing (map, radar, temperatures, links), and marked <b>TEST MESSAGE ONLY</b> in a large header, a bold footer, the notification text, and a red banner on the map. Nothing is stored except the post log.</p>
+  <form class="stack" id="test-form" hx-post="{% url 'console:test-messages-send' %}" hx-target="#test-result"
+        hx-confirm="Send a TEST message to Slack?">
+    <fieldset id="categories"><legend>{{ form.category.label }}</legend>{{ form.category }}</fieldset>
+
+    <div class="opt" data-for="alert">
+      <label>{{ form.event_type.label }}
+        <input type="search" placeholder="Filter event types…" oninput="for(const o of this.parentElement.querySelector('select').options){o.hidden=!o.text.toLowerCase().includes(this.value.toLowerCase())}">
+        {{ form.event_type }}</label>
+      <label>{{ form.variant.label }} {{ form.variant }}</label>
+    </div>
+    <div class="opt" data-for="text"><label>{{ form.product_type.label }} {{ form.product_type }}</label>
+      <small class="muted">Uses the latest real product from your primary CWA if there is one, otherwise a sample.</small></div>
+    <div class="opt" data-for="lsr"><label class="check">{{ form.corrected }} {{ form.corrected.label }}</label></div>
+    <div class="opt" data-for="spc"><label>{{ form.spc_kind.label }} {{ form.spc_kind }}</label>
+      <small class="muted">Uses the latest product SPC has issued, even if it doesn't touch your CWAs.</small></div>
+    <div class="opt" data-for="spotter"><small class="muted">A sample unconfirmed spotter report near the centre of your primary CWA.</small></div>
+
+    <label>{{ form.stream.label }} {{ form.stream }}</label>
+    <small class="muted">Default destinations: {% for key, d in destinations.items %}{{ d.0 }} → {{ d.1 }}{% if not forloop.last %} · {% endif %}{% endfor %}</small>
+    <div class="row"><button type="submit" class="btn primary">Send test</button></div>
+  </form>
+  <div id="test-result"></div>
+</section>
+<section class="panel">
+  <h2>Recent tests</h2>
+  <table class="data">
+    <tr><th>Time (UTC)</th><th>Stream</th><th>Result</th></tr>
+    {% for p in recent %}<tr><td class="mono">{{ p.posted_at|date:"Y-m-d H:i:s" }}</td><td>{{ p.stream.code }}</td><td>{% if p.succeeded %}<span class="ok">sent</span>{% else %}<span class="err">{{ p.error|truncatechars:120 }}</span>{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="3" class="muted">None yet.</td></tr>{% endfor %}
+  </table>
+</section>
+</div>
+<script>
+  (function () {
+    const form = document.getElementById("test-form");
+    function sync() {
+      const chosen = form.querySelector("input[name=category]:checked");
+      for (const el of form.querySelectorAll(".opt")) el.hidden = !chosen || el.dataset.for !== chosen.value;
+    }
+    form.addEventListener("change", sync); sync();
+  })();
+</script>
+{% endblock %}

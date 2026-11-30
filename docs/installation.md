@@ -84,13 +84,24 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
 6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
+**Test messages:** **Config → Test messages** sends a sample of any message type to its stream (or another you choose), for checking layout, maps, radar and destinations without waiting for real weather:
+- any NWS event type, shown as new, updated, cancelled or expired;
+- HWO/FTM/PNS text products;
+- an LSR, including a correction;
+- an unconfirmed spotter report;
+- any SPC outlook or Mesoscale Discussion.
+
+Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the notification text, and a red banner on the map.
+
+**Radar status (FTM) and Public Information Statements (PNS):** tick them on the alerts stream to relay NWS radar outage/return-to-service notices and PNS products for your CWAs. Both are off by default.
+
 **Alert maps:**
 - Tornado-related alerts show storm-relative velocity from the nearest radar under the polygon.
 - Other alerts show base reflectivity: the nearest radar's for storm-based warnings, the national mosaic for watches and county/zone products.
 - Extreme heat/cold alerts show no radar; instead, major cities are labelled with current and forecast temperatures (°F).
 - Radar imagery comes from the Iowa Environmental Mesonet (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`), so the worker needs outbound access to it. If radar can't be fetched, the map goes out without it.
 
-The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWOs every `HWO_POLL_SECONDS` (900), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
+The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWO/FTM/PNS text products every `TEXT_PRODUCT_POLL_SECONDS` (900, ticked types only), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 
 ### Reverse proxy
 
