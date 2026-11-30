@@ -26,7 +26,15 @@ from apps.slack.tasks import refire_alerts as refire_alerts_task
 from apps.slack.tasks import refire_everything as refire_everything_task
 from apps.slack.tasks import refire_spc as refire_spc_task
 
-from .forms import AddOfficeForm, EventTypeForm, SlackConfigForm, StreamForm, TestMessageForm
+from .forms import (
+    AddOfficeForm,
+    EventTypeForm,
+    SigninProviderForm,
+    SlackConfigForm,
+    StreamForm,
+    TestMessageForm,
+    TrustedWorkspaceForm,
+)
 
 
 def _config():
@@ -129,10 +137,20 @@ def slack_verify(request):
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
 
+def _base_urls(request):
+    """(public, admin) base URLs, for OAuth callback URLs to register with providers."""
+    from django.conf import settings
+
+    here = request.build_absolute_uri("/").rstrip("/")
+    return settings.PUBLIC_BASE_URL, settings.ADMIN_BASE_URL or here
+
+
 @staff_member_required
 def slack_manifest(request):
     method = request.GET.get("method") or _config().delivery_method
-    body = json.dumps(app_manifest(method), indent=2)
+    public, admin_url = _base_urls(request)
+    redirect_urls = [f"{base}/accounts/slack/login/callback/" for base in (public, admin_url)]
+    body = json.dumps(app_manifest(method, redirect_urls=redirect_urls), indent=2)
     response = HttpResponse(body, content_type="application/json")
     response["Content-Disposition"] = (
         'attachment; filename="storm-spotter-suite-slack-manifest.json"'
@@ -491,3 +509,109 @@ def polling_save(request, key):
             " (adjusted to the allowed range)." if applied != seconds else "."
         )
     return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})
+
+
+# --- Sign-in ---------------------------------------------------------------------------------
+
+
+def _signin_context(request, forms_by_provider=None, workspace_form=None):
+    from django.conf import settings
+
+    from apps.accounts import signin
+
+    public, admin_url = _base_urls(request)
+    cards = []
+    for provider in signin.PROVIDERS:
+        config = signin.provider_config(provider.id)
+        form = (forms_by_provider or {}).get(provider.id) or SigninProviderForm(
+            config=config, prefix=provider.id
+        )
+        cards.append(
+            {
+                "provider": provider,
+                "config": config,
+                "form": form,
+                "callbacks": [
+                    f"{base}/accounts/{provider.id}/login/callback/" for base in (public, admin_url)
+                ],
+            }
+        )
+    ours = signin.our_slack_team()
+    return {
+        "cards": cards,
+        "password_enabled": signin.password_enabled(),
+        "our_team": ours,
+        "workspaces": signin.trusted_workspaces(),
+        "workspace_form": workspace_form or TrustedWorkspaceForm(),
+        "email_configured": bool(settings.EMAIL_HOST),
+        "public_base": public,
+        "admin_base": admin_url,
+    }
+
+
+@staff_member_required
+def signin_page(request):
+    return render(request, "console/signin.html", _signin_context(request))
+
+
+@staff_member_required
+@require_POST
+def signin_provider_save(request, provider_id):
+    from apps.accounts import signin
+
+    if provider_id not in signin.PROVIDERS_BY_ID:
+        return HttpResponse(status=404)
+    config = signin.provider_config(provider_id)
+    form = SigninProviderForm(request.POST, config=config, prefix=provider_id)
+    if not form.is_valid():
+        return render(request, "console/signin.html", _signin_context(request, {provider_id: form}))
+    signin.save_provider(
+        provider_id,
+        enabled=form.cleaned_data["enabled"],
+        client_id=form.cleaned_data["client_id"],
+        secret=form.cleaned_data["client_secret"],
+        tenant=form.cleaned_data.get("tenant", ""),
+        user=request.user,
+    )
+    label = signin.PROVIDERS_BY_ID[provider_id].label
+    state = "on" if form.cleaned_data["enabled"] else "off"
+    messages.success(request, f"{label} sign-in saved ({state}).")
+    return redirect("console:signin")
+
+
+@staff_member_required
+@require_POST
+def signin_password_save(request):
+    from apps.accounts import signin
+
+    enabled = bool(request.POST.get("enabled"))
+    signin.set_password_enabled(enabled, request.user)
+    messages.success(
+        request, "Email + password sign-in " + ("turned on." if enabled else "turned off.")
+    )
+    return redirect("console:signin")
+
+
+@staff_member_required
+@require_POST
+def signin_workspace_add(request):
+    from apps.accounts import signin
+
+    form = TrustedWorkspaceForm(request.POST)
+    if not form.is_valid():
+        return render(request, "console/signin.html", _signin_context(request, workspace_form=form))
+    signin.add_trusted_workspace(
+        form.cleaned_data["team_id"], form.cleaned_data["label"], request.user
+    )
+    messages.success(request, f"Trusted Slack workspace {form.cleaned_data['team_id']} added.")
+    return redirect("console:signin")
+
+
+@staff_member_required
+@require_POST
+def signin_workspace_remove(request, team_id):
+    from apps.accounts import signin
+
+    signin.remove_trusted_workspace(team_id, request.user)
+    messages.success(request, f"Removed {team_id} from the trusted workspaces.")
+    return redirect("console:signin")

@@ -1,0 +1,18 @@
+"""Account pages. Ours come before allauth's include so their paths win."""
+
+from django.urls import include, path, re_path
+
+from . import views
+
+urlpatterns = [
+    path("accounts/profile/", views.profile, name="account_profile"),
+    path("accounts/agree/", views.agree, name="account_agree"),
+    # Guards allauth's own provider login views (same URLs, so reverse() is unchanged).
+    re_path(
+        r"^accounts/(?P<provider>slack|google|microsoft)/login/$",
+        views.provider_login,
+        name="provider_login_guard",
+    ),
+    path("accounts/", include("allauth.urls")),
+    path("policies/<slug:slug>/", views.policy, name="policy"),
+]

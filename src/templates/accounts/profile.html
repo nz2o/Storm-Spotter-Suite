@@ -1,0 +1,62 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Profile{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<form method="post" class="profile">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  {% if missing %}
+  <p class="result warn">To submit spotter reports or use net control, add {{ missing|join:", " }}.</p>
+  {% endif %}
+  <div class="console-grid">
+    <section class="panel">
+      <h2>About you</h2>
+      <div class="stack">
+        {% with form=form %}{% include "accounts/_form_fields.html" %}{% endwith %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Phone numbers</h2>
+      <p class="muted">Used by net control to reach you. US numbers can be typed as 205-555-1234.</p>
+      {{ phones.management_form }}
+      {% if phones.non_form_errors %}<div class="result err">{{ phones.non_form_errors }}</div>{% endif %}
+      <table class="data phones">
+        <thead><tr><th>Number</th><th>Type</th><th>Primary</th><th>Remove</th></tr></thead>
+        <tbody>
+        {% for f in phones %}
+          <tr>
+            <td>{{ f.id }}{{ f.number }}{{ f.number.errors }}</td>
+            <td>{{ f.kind }}</td>
+            <td>{{ f.is_primary }}</td>
+            <td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted small">Save to get another empty row.</p>
+
+      <h2 style="margin-top:16px">Your CWAs</h2>
+      {% if offices.non_field_errors %}<div class="result err">{{ offices.non_field_errors }}</div>{% endif %}
+      {% if offices.fields.offices.queryset.exists %}
+      <fieldset><legend>{{ offices.offices.label }}</legend>{{ offices.offices }}</fieldset>
+      <label>{{ offices.primary.label }} {{ offices.primary }}{{ offices.primary.errors }}</label>
+      {% else %}
+      <p class="muted">No NWS offices are set up on this site yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2>Account &amp; security</h2>
+      <ul class="links">
+        <li><a href="{% url 'account_email' %}">Email addresses</a></li>
+        <li><a href="{% url 'account_change_password' %}">Password</a></li>
+        <li><a href="{% url 'socialaccount_connections' %}">Linked accounts</a> (Slack, Google, Microsoft)</li>
+        <li><a href="{% url 'mfa_index' %}">Two-factor &amp; passkeys</a> (optional)</li>
+      </ul>
+      {% if request.user.slack_user_id %}<p class="muted small">Linked to Slack user {{ request.user.slack_user_id }} in this site's workspace.</p>{% endif %}
+    </section>
+  </div>
+  <div class="row"><button class="btn primary" type="submit">Save profile</button></div>
+</form>
+{% endblock %}

@@ -20,12 +20,12 @@ def behind_proxy(settings):
 
 
 def csrf_cookie(response, settings):
-    # The admin login page renders a form with {% csrf_token %}, which sets the CSRF cookie.
+    # The sign-in page renders a form with {% csrf_token %}, which sets the CSRF cookie.
     return response.cookies[settings.CSRF_COOKIE_NAME]
 
 
 def get_login(remote_addr, **extra):
-    return Client().get("/login/", REMOTE_ADDR=remote_addr, **extra)
+    return Client().get("/accounts/login/", REMOTE_ADDR=remote_addr, **extra)
 
 
 def test_local_http_gets_non_secure_cookie(behind_proxy):

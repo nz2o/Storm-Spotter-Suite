@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<form method="post">
+  {% csrf_token %}
+  <p>Suspend these accounts? They are signed out at their next request and can't sign in until reinstated.</p>
+  <ul>{% for u in users %}<li>{{ u.display_name }} ({{ u.email|default:u.username }})<input type="hidden" name="_selected_action" value="{{ u.pk }}"></li>{% empty %}<li>No one (you can't suspend yourself).</li>{% endfor %}</ul>
+  <p><label for="reason">Reason (kept in the suspension history):</label><br>
+  <textarea id="reason" name="reason" rows="3" cols="60" required></textarea></p>
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="confirm" value="1">
+  <input type="submit" value="Suspend">
+  <a href="." class="button cancel-link">Cancel</a>
+</form>
+{% endblock %}

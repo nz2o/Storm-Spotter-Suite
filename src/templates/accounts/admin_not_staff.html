@@ -1,0 +1,9 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Not authorized{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Not an administrator</h1>
+  <p>You're signed in as {{ request.user.display_name }}, but this account doesn't have access to the admin panel. Ask an administrator to give you the administrator role.</p>
+  <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn" type="submit">Sign out</button></form>
+</section>
+{% endblock %}

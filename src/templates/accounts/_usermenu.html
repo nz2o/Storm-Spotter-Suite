@@ -1,0 +1,15 @@
+{% if request.user.is_authenticated %}
+<details class="usermenu">
+  <summary>{{ request.user.display_name }}</summary>
+  <div class="menu">
+    {% if service_role != "admin" %}<a href="{% url 'account_profile' %}">Profile</a>{% endif %}
+    <a href="{% url 'mfa_index' %}">Two-factor &amp; passkeys</a>
+    <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>
+    <a href="{% url 'account_email' %}">Email</a>
+    <a href="{% url 'account_change_password' %}">Password</a>
+    <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button type="submit">Sign out</button></form>
+  </div>
+</details>
+{% elif request.resolver_match.url_name != "account_login" %}
+<a class="btn small primary" href="{% url 'account_login' %}{% if request.path != '/' %}?next={{ request.path|urlencode }}{% endif %}">Sign in</a>
+{% endif %}

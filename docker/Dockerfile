@@ -23,6 +23,8 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --no-install-project
 
 COPY src/ /app/src/
+# Policy documents users agree to at signup (synced by `manage.py sync_policies`).
+COPY docs/privacy-policy.md docs/disclaimer.md docs/trademarks.md docs/code-of-conduct.md /app/docs/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 WORKDIR /app/src
 

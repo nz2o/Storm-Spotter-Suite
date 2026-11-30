@@ -211,3 +211,64 @@ class TestMessageForm(forms.Form):
             "corrected": data.get("corrected"),
             "spc_kind": data.get("spc_kind") or "D1",
         }
+
+
+# --- Sign-in -------------------------------------------------------------------------------
+
+
+class SigninProviderForm(forms.Form):
+    enabled = forms.BooleanField(required=False, label="Offer this sign-in option")
+    client_id = forms.CharField(required=False, max_length=200, label="Client ID")
+    client_secret = forms.CharField(
+        required=False,
+        label="Client secret",
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+        help_text=SECRET_HELP,
+    )
+    tenant = forms.CharField(
+        required=False,
+        max_length=100,
+        label="Tenant",
+        help_text=(
+            "common = any Microsoft account; organizations = work/school only; or your tenant ID."
+        ),
+    )
+
+    def __init__(self, *args, config, **kwargs):
+        self.config = config
+        kwargs.setdefault(
+            "initial",
+            {"enabled": config.enabled, "client_id": config.client_id, "tenant": config.tenant},
+        )
+        super().__init__(*args, **kwargs)
+        if config.provider.id != "microsoft":
+            del self.fields["tenant"]
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("enabled"):
+            if not cleaned.get("client_id"):
+                self.add_error("client_id", "Needed to turn this on.")
+            if not cleaned.get("client_secret") and not self.config.has_secret:
+                self.add_error("client_secret", "Needed to turn this on.")
+        return cleaned
+
+
+class TrustedWorkspaceForm(forms.Form):
+    team_id = forms.CharField(
+        max_length=20,
+        label="Workspace ID",
+        help_text=(
+            "Starts with T, e.g. T0123ABCD (in Slack: workspace menu → Settings → About, "
+            "or the browser URL)."
+        ),
+    )
+    label = forms.CharField(max_length=100, required=False, label="Name")
+
+    def clean_team_id(self):
+        from apps.accounts.signin import TEAM_ID_RE
+
+        value = self.cleaned_data["team_id"].strip().upper()
+        if not TEAM_ID_RE.match(value):
+            raise forms.ValidationError("A Slack workspace ID looks like T0123ABCD.")
+        return value

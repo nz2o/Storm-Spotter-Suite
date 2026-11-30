@@ -1,0 +1,15 @@
+{% extends "socialaccount/base_entrance.html" %}
+{% block head_title %}Finish signing up{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Finish signing up</h1>
+  <p class="muted">You signed in with {{ account.get_provider.name }}. Check your details and agree to the site policies to finish creating your account.</p>
+  {% url 'socialaccount_signup' as action_url %}
+  <form class="stack auth-form" method="post" action="{{ action_url }}">
+    {% csrf_token %}
+    {% include "accounts/_form_fields.html" %}
+    {{ redirect_field }}
+    <div class="row"><button class="btn primary" type="submit">Create account</button></div>
+  </form>
+</section>
+{% endblock %}

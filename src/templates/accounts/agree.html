@@ -1,0 +1,17 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Site policies{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Before you continue</h1>
+  <p class="muted">Please confirm the following. You'll only be asked once.</p>
+  <form class="stack auth-form" method="post">
+    {% csrf_token %}
+    {% include "accounts/_form_fields.html" %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="row">
+      <button class="btn primary" type="submit">Agree and continue</button>
+    </div>
+  </form>
+  <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn small" type="submit">Sign out instead</button></form>
+</section>
+{% endblock %}
