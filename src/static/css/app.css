@@ -49,17 +49,17 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
 .ops-grid {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(220px, 1fr) 2.4fr minmax(240px, 1fr);
-  grid-template-rows: 1fr minmax(140px, 28vh);
+  grid-template-rows: 1fr minmax(110px, 18vh);
   grid-template-areas: "left map right" "bottom bottom bottom";
 }
 .panel-left { grid-area: left; }
 .panel-map { grid-area: map; display: flex; flex-direction: column; }
 .panel-right { grid-area: right; }
 .panel-bottom { grid-area: bottom; }
-.map-placeholder {
-  flex: 1; min-height: 240px; display: grid; place-items: center;
-  background: #0e1520; border-radius: 6px;
-}
+.panel-map { padding: 8px; overflow: hidden; }
+.map-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.map-head h2 { margin: 0; }
+.live-map { flex: 1; min-height: 360px; border-radius: 6px; border: 1px solid var(--panel-border); background: #0e1520; }
 
 /* Phones: stack the panels, map first. */
 @media (max-width: 800px) {
@@ -67,7 +67,11 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
     grid-template-columns: 1fr;
     grid-template-rows: auto;
     grid-template-areas: "map" "left" "right" "bottom";
+    overflow-y: auto; align-content: start;
   }
+  .ops-grid > .panel { overflow: visible; min-height: auto; }
+  .panel-map { display: block; }
+  .live-map { height: 62vh; min-height: 320px; }
 }
 
 .footer { padding: 4px 14px 8px; font-size: 12px; color: var(--muted); }
@@ -278,3 +282,41 @@ main.report-main { align-items: flex-start; }
   .report-card { padding: 12px; }
   .usermenu summary { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* --- Live map (home) --------------------------------------------------------------------- */
+.alert-row {
+  display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+  background: #0e1520; border: 1px solid var(--panel-border); border-left: 4px solid var(--alert-color, var(--muted));
+  border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;
+}
+.alert-row:hover:not([disabled]) { background: #18202e; }
+.alert-row[disabled] { cursor: default; opacity: 0.8; }
+.alert-row .alert-title { display: block; }
+.recent-report[data-report-id] { cursor: pointer; }
+.recent-report[data-report-id]:hover { background: #18202e; }
+.warn-text { color: var(--warn); }
+.leaflet-container { font: inherit; background: #0e1520; }
+.leaflet-container .leaflet-popup-content-wrapper, .leaflet-container .leaflet-popup-tip { background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); }
+.leaflet-container .leaflet-popup-content { margin: 10px 12px; }
+.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+.leaflet-container .leaflet-tooltip { background: var(--panel); color: var(--text); border-color: var(--panel-border); }
+.leaflet-control-attribution { background: rgba(17, 23, 35, 0.8) !important; color: var(--muted); }
+.leaflet-control-attribution a { color: var(--accent); }
+.leaflet-container .leaflet-bar a { background: var(--panel); color: var(--text); border-color: var(--panel-border); }
+.leaflet-container .leaflet-bar a:hover { background: #18202e; }
+.map-popup { display: grid; gap: 4px; }
+.map-popup .btn { margin-top: 4px; justify-self: start; text-decoration: none; }
+.map-control, .map-legend {
+  background: rgba(17, 23, 35, 0.92); color: var(--text); border: 1px solid var(--panel-border);
+  border-radius: 6px; padding: 6px 8px; font-size: 13px;
+}
+.map-control summary, .map-legend summary { cursor: pointer; font-weight: 600; }
+.map-control label { flex-direction: row; align-items: center; gap: 6px; margin: 4px 0; white-space: nowrap; }
+.map-control select { background: #0e1520; color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 2px 4px; }
+.map-legend { max-height: 40vh; overflow: auto; max-width: 240px; }
+.map-legend .legend-rows > div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.map-legend .legend-sub { color: var(--muted); margin-top: 6px; }
+.map-legend .sw { display: inline-block; flex: none; }
+.map-legend .sw-area { width: 16px; height: 10px; border: 2px solid; border-radius: 2px; }
+.map-legend .sw-area[data-dashed] { border-style: dashed; }
+.map-legend .sw-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #0b0f17; }

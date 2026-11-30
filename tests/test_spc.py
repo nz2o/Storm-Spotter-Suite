@@ -288,6 +288,7 @@ def test_post_all_reports_spc_reasons_and_isolates_failures(bmx, bot, monkeypatc
     from apps.core import status
 
     (d1,) = ingest_day1(day1_layers(), {"BMX": bmx.boundary})
+    SpcProduct.objects.update(valid_to=timezone.now() + timedelta(hours=6))  # fixture is dated
     RelayStream.objects.filter(code="spc").update(baseline_at=timezone.now())
     # An alert that blows up must not stop the SPC part.
     monkeypatch.setattr(relay, "relay_alert", lambda *a, **k: 1 / 0)

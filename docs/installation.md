@@ -86,6 +86,19 @@ If there's no signal, the report is kept on the phone and shown as *Not sent yet
 
 Reports publish immediately to the **Unconfirmed spotter reports** stream (Config → Streams), marked *UNCONFIRMED — spotter report*, with a map pin. Nobody can delete their own report; only administrators can, in the data admin.
 
+## Live map
+
+The home page shows a live map between the **Active alerts** and **Recent reports** panels. It draws:
+
+- active alerts in the NWS colours and styles used on the Slack maps (Config → Event types);
+- spotter reports from the last 24 hours (1–48 h selectable), coloured by hazard;
+- the selected CWA outlines;
+- optional radar (base reflectivity), off by default.
+
+Clicking an alert or report in a side panel zooms to it. Each viewer's layer choices, report window and refresh interval (30 s to 5 min) are remembered in their browser.
+
+The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`) and radar tiles from `RADAR_TILE_BASE`, the Iowa Environmental Mesonet by default. If you put a Content Security Policy in front of the site, allow images from both hosts.
+
 ## NWS alerts and Slack relay
 
 Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams** and **CWAs**.

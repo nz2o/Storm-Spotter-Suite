@@ -1,0 +1,8 @@
+{% for row in rows %}
+<button type="button" class="alert-row" {% if row.on_map %}data-alert-id="{{ row.alert.pk }}"{% else %}disabled{% endif %} style="--alert-color: {{ row.color }}">
+  <span class="alert-title">{{ row.title }}</span>
+  <span class="muted small mono">{% if row.expires %}until {{ row.expires|date:"H:i" }}Z{% else %}no end time{% endif %}{% if not row.on_map %} · no map shape{% endif %}</span>
+</button>
+{% empty %}
+<p class="muted">No active alerts for this area.</p>
+{% endfor %}
