@@ -564,8 +564,10 @@ def _spc_image(transport, method, product, boundaries):
 
 
 def relay_spc_product(product_id, force=False, refire=False, now=None):
-    """Relay one SPC issuance. A series (e.g. today's Day 1 outlook) is one post; later
-    issuances edit it, with a thread reply only when the risk over the CWAs changes.
+    """Relay one SPC issuance. Each Valid period (series) is its own Slack post; a new
+    Valid period never edits an older one. A re-sent/corrected product for a Valid period
+    already posted edits that post and always replies in its thread ("Updated"), shown in
+    the channel too when the risk over the CWAs changed.
 
     refire=True ("Re-post as new"): post a fresh copy even if the series was posted. Later
     issuances then edit every copy and reply on the newest.
@@ -609,6 +611,14 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
                 return Action.SKIP
             action = Action.UPDATED
 
+        last = series.order_by("-posted_at").select_related("spc_product").first()
+        previous = (
+            msg.spc_state(last.spc_product, _spc_relevant(stream, last.spc_product))
+            if last
+            else None
+        )
+        changed = previous is not None and msg.spc_state(product, relevant) != previous
+
         config = _config()
         subject = {"spc_product": product, "source_issued_at": product.issued_at}
         try:
@@ -629,9 +639,6 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
                 _log(stream, method, action, True, now, posted=posted, **subject)
                 return action
 
-            last = series.order_by("-posted_at").select_related("spc_product").first()
-            previous = msg.spc_state(last.spc_product, _spc_relevant(stream, last.spc_product))
-            changed = msg.spc_state(product, relevant) != previous
             if method == DeliveryMethod.BOT and copies:
                 image = _spc_image(transport, method, product, boundaries)
                 text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
@@ -640,18 +647,18 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
                     _log(stream, method, action, False, now, error=stale, **subject)
                     return action
                 newest = copies[0]
-                posted, thread_ts = None, ""
-                if changed:
-                    reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
-                    posted = transport.post(newest.channel_id, reply_text, reply_blocks, newest.ts)
-                    thread_ts = newest.ts
+                # Every update gets a reply on that post (broadcast when the risk changed).
+                reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
+                posted = transport.post(
+                    newest.channel_id, reply_text, reply_blocks, newest.ts,
+                    reply_broadcast=changed,
+                )  # fmt: skip
+                thread_ts = newest.ts
                 _log(
                     stream, method, action, True, now, posted=posted, thread_ts=thread_ts,
                     error=stale, **subject,
                 )  # fmt: skip
                 return action
-            if not changed:
-                return Action.SKIP  # webhook mode can't edit; only post real changes
             reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
             text, blocks_ = msg.spc_outlook_message(product, relevant, offices, None)
             posted = _send(stream, method, transport, reply_text, reply_blocks + blocks_)

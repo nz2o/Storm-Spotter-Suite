@@ -232,14 +232,18 @@ def spc_headline(product, relevant, offices):
     kind = product.get_kind_display()
     where = ", ".join(product.overlap_offices) or offices
     if not relevant:
-        return f"✅ SPC {kind}: not in the outlook for {offices}"
+        return f"✅ SPC {kind}: not in the outlook for {offices} (issued {_z(product.issued_at)})"
     if product.kind in ("D1", "D2", "D3"):
         cat = product.max_category
         emoji = SPC_CATEGORY_EMOJI.get(cat, "⛈️")
-        return f"{emoji} SPC {kind}: {CATEGORY_NAMES.get(cat, cat)} over {where}"
+        return (
+            f"{emoji} SPC {kind}: {CATEGORY_NAMES.get(cat, cat)} over {where} "
+            f"(issued {_z(product.issued_at)})"
+        )
     label = product.max_category
     shown = _pct(label) if label.startswith("0.") else label
-    return f"{SPC_KIND_EMOJI.get(product.kind, '📄')} SPC {kind}: {shown} area over {where}"
+    emoji = SPC_KIND_EMOJI.get(product.kind, "📄")
+    return f"{emoji} SPC {kind}: {shown} area over {where} (issued {_z(product.issued_at)})"
 
 
 def spc_outlook_message(product, relevant, offices, image=None):
@@ -284,10 +288,18 @@ def spc_outlook_message(product, relevant, offices, image=None):
 def spc_reply(product, relevant, offices, previous_state):
     from apps.alerts.spc import CATEGORY_NAMES
 
+    previous_state = previous_state or (False, "", ())
     was_relevant, was_cat, _ = previous_state
-    if not relevant:
+    unchanged = spc_state(product, relevant) == tuple(previous_state)
+    if unchanged and relevant:
+        name = CATEGORY_NAMES.get(product.max_category, product.max_category or "risk area")
+        where = ", ".join(product.overlap_offices)
+        text = f"🔄 Updated by SPC (issued {_z(product.issued_at)}): still {name} over {where}."
+    elif unchanged:
+        text = f"🔄 Updated by SPC (issued {_z(product.issued_at)}): still not over {offices}."
+    elif not relevant:
         text = (
-            f"✅ {offices} is no longer in the {product.get_kind_display()} "
+            f"🔄 Updated by SPC: {offices} is no longer in the {product.get_kind_display()} "
             f"(issued {_z(product.issued_at)})."
         )
     elif not was_relevant:
@@ -298,10 +310,12 @@ def spc_reply(product, relevant, offices, previous_state):
         old = CATEGORY_NAMES.get(was_cat, was_cat or "none")
         new = CATEGORY_NAMES.get(product.max_category, product.max_category)
         where = ", ".join(product.overlap_offices)
-        text = f"🔄 Risk over {where}: {old} → {new} (issued {_z(product.issued_at)})."
+        text = (
+            f"🔄 Updated by SPC: risk over {where} {old} → {new} (issued {_z(product.issued_at)})."
+        )
     else:
         where = ", ".join(product.overlap_offices)
-        text = f"🔄 Area changed: now over {where} (issued {_z(product.issued_at)})."
+        text = f"🔄 Updated by SPC: area now over {where} (issued {_z(product.issued_at)})."
     return text, [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
 
 

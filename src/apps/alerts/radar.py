@@ -42,11 +42,22 @@ class RadarLayer:
 
 
 def _get_json(path, params=None):
-    response = httpx.get(
-        f"{settings.RADAR_INFO_BASE}{path}",
-        params=params,
-        headers={"User-Agent": USER_AGENT},
-        timeout=10,
+    from apps.core import upstream
+
+    url = f"{settings.RADAR_INFO_BASE}{path}"
+    host = httpx.URL(url).host
+    if upstream.cooldown_remaining(host):
+        raise httpx.HTTPError(f"{host} is cooling down after a rate limit")
+    try:
+        response = httpx.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=10)
+    except httpx.TransportError:
+        upstream.record(host, "timeout", detail=f"GET {path}")
+        raise
+    upstream.record(
+        host,
+        upstream.outcome_for_status(response.status_code),
+        retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
+        detail=f"GET {path}",
     )
     response.raise_for_status()
     return response.json()

@@ -27,6 +27,19 @@ class NWSError(Exception):
         self.status_code = status_code
 
 
+class NWSRateLimited(NWSError):
+    """The host answered 429 (or is cooling down after one). Not retried right away."""
+
+    def __init__(self, message, retry_after=None):
+        super().__init__(message, status_code=429)
+        self.retry_after = retry_after
+
+
+# A short Retry-After is waited out in place; anything longer ends the call and the host
+# cools down (see apps.core.upstream), so a whole poll doesn't stall.
+MAX_INLINE_RETRY_AFTER = 10
+
+
 class _NoaaClient:
     accept = "*/*"
 
@@ -47,8 +60,24 @@ class _NoaaClient:
     def _etags(self):
         return redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3, decode_responses=True)
 
+    @property
+    def host(self):
+        return httpx.URL(self.base_url).host
+
     def _get(self, path, params=None, use_etag=False, attempts=3):
-        """The 200 response, or None for 304 Not Modified (only with use_etag)."""
+        """The 200 response, or None for 304 Not Modified (only with use_etag).
+
+        Every attempt is recorded in the upstream monitor. HTTP 429 honours Retry-After;
+        while the host is cooling down after a 429, no request is made at all.
+        """
+        from apps.core import upstream
+
+        remaining = upstream.cooldown_remaining(self.host)
+        if remaining:
+            raise NWSRateLimited(
+                f"{self.host} is cooling down after a rate limit ({remaining}s left)",
+                retry_after=remaining,
+            )
         cache_key = f"{self.base_url}{path}?{httpx.QueryParams(params or {})}"
         headers = {}
         etags = self._etags() if use_etag else None
@@ -62,14 +91,29 @@ class _NoaaClient:
             try:
                 response = self._http.get(path, params=params, headers=headers)
             except httpx.TransportError as exc:
+                upstream.record(self.host, "timeout", detail=f"GET {path}")
                 last_error = NWSError(f"GET {path}: {exc}")
             else:
+                upstream.record(
+                    self.host,
+                    upstream.outcome_for_status(response.status_code),
+                    retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
+                    detail=f"GET {path}",
+                )
                 if response.status_code == 304:
                     return None
                 if response.status_code == 200:
                     if etags is not None and response.headers.get("etag"):
                         etags.hset(_ETAGS, cache_key, response.headers["etag"])
                     return response
+                if response.status_code == 429:
+                    wait = upstream.parse_retry_after(response.headers.get("retry-after"))
+                    if wait is None or wait > MAX_INLINE_RETRY_AFTER or attempt == attempts - 1:
+                        raise NWSRateLimited(
+                            f"GET {path} -> HTTP 429 (Retry-After {wait})", retry_after=wait
+                        )
+                    self._sleep(wait)
+                    continue
                 error = NWSError(
                     f"GET {path} -> HTTP {response.status_code}: {response.text[:200]}",
                     status_code=response.status_code,

@@ -1,0 +1,22 @@
+  <div id="poll-rows">
+    {% if note %}<p class="result ok">{{ note }}</p>{% endif %}
+    <table class="data">
+      <tr><th>Feed</th><th>API</th><th>Every</th><th>Default</th><th>Minimum</th><th>Last started (UTC)</th></tr>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.feed.label }}{% if r.custom %} <span class="chip">custom</span>{% endif %}</td>
+        <td class="mono">{{ r.feed.host|default:"—" }}{% if r.cooldown %} <span class="err">rate-limited, paused {{ r.cooldown }}s</span>{% endif %}</td>
+        <td>
+          <form class="row" hx-post="{% url 'console:polling-save' r.feed.key %}" hx-target="#poll-rows" hx-swap="outerHTML" style="margin:0">
+            <input type="number" name="seconds" value="{{ r.seconds }}" min="{{ r.feed.minimum }}" max="3600" style="width:6em"> s
+            <button class="btn small" type="submit">Save</button>
+            {% if r.custom %}<button class="btn small" type="submit" name="reset" value="1">Reset</button>{% endif %}
+          </form>
+        </td>
+        <td class="mono">{{ r.feed.default }} s</td>
+        <td class="mono">{{ r.feed.minimum }} s</td>
+        <td class="mono">{{ r.last|date:"H:i:s" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>

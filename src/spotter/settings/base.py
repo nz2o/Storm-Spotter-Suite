@@ -171,7 +171,6 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=47),
     },
 }
-# Ingest schedules are added below, once their intervals are known.
 
 # --- NWS ingest and Slack relay ------------------------------------------------------
 # api.weather.gov requires a User-Agent identifying the app and a contact for its operator,
@@ -186,7 +185,7 @@ TEXT_PRODUCT_POLL_SECONDS = int(env("TEXT_PRODUCT_POLL_SECONDS", env("HWO_POLL_S
 # before processing (changes from the outage are not auto-posted; see the status page).
 RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
 SPC_BASE_URL = env("SPC_BASE_URL", "https://www.spc.noaa.gov").rstrip("/")
-SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "300"))
+SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "120"))
 SPC_MD_POLL_SECONDS = int(env("SPC_MD_POLL_SECONDS", "120"))
 # Radar under alert polygons on Slack maps (IEM NEXRAD tiles; NWS RIDGE2 has no storm-
 # relative velocity product). RADAR_OPACITY 0-1.
@@ -206,24 +205,10 @@ CELERY_TASK_ROUTES = {
     "apps.slack.tasks.*": {"queue": "relay"},
 }
 CELERY_TASK_DEFAULT_QUEUE = "default"
+# Ingest feeds are started by one dispatcher, so their intervals can be changed in
+# Config -> Polling without a redeploy (the *_POLL_SECONDS values above are the defaults).
 CELERY_BEAT_SCHEDULE.update(
-    {
-        "ingest-alerts": {"task": "apps.alerts.tasks.ingest_alerts", "schedule": NWS_POLL_SECONDS},
-        "expire-alerts": {"task": "apps.alerts.tasks.expire_alerts", "schedule": 60},
-        "ingest-lsr": {"task": "apps.alerts.tasks.ingest_lsr", "schedule": LSR_POLL_SECONDS},
-        "ingest-text-products": {
-            "task": "apps.alerts.tasks.ingest_text_products",
-            "schedule": TEXT_PRODUCT_POLL_SECONDS,
-        },
-        "ingest-spc-outlooks": {
-            "task": "apps.alerts.tasks.ingest_spc_outlooks",
-            "schedule": SPC_OUTLOOK_POLL_SECONDS,
-        },
-        "ingest-spc-mds": {
-            "task": "apps.alerts.tasks.ingest_spc_mds",
-            "schedule": SPC_MD_POLL_SECONDS,
-        },
-    }
+    {"dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5}}
 )
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.

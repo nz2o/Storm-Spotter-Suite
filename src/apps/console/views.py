@@ -75,7 +75,10 @@ def status_page(request):
         )
         reason = relay.explain_spc(spc_stream, product) if spc_stream else "No SPC stream"
         spc_rows.append((product, last, reason))
+    from apps.core import upstream
+
     context = {
+        "upstream": upstream.snapshot(),
         "spc_rows": spc_rows,
         "feeds": feeds,
         "events": events,
@@ -434,3 +437,57 @@ def test_messages_send(request):
         stream_code=form.cleaned_data.get("stream") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+# --- Polling intervals ----------------------------------------------------------------------
+
+
+def _polling_rows():
+    from apps.core import polling
+
+    effective, custom = polling.intervals(), polling.overrides()
+    try:
+        last = polling.last_runs()
+    except Exception:
+        last = {}
+    from apps.core import upstream
+
+    return [
+        {
+            "feed": feed,
+            "seconds": effective[feed.key],
+            "custom": feed.key in custom,
+            "last": last.get(feed.key),
+            "cooldown": upstream.cooldown_remaining(feed.host) if feed.host else 0,
+        }
+        for feed in polling.FEEDS
+    ]
+
+
+@staff_member_required
+def polling_page(request):
+    return render(request, "console/polling.html", {"rows": _polling_rows()})
+
+
+@staff_member_required
+@require_POST
+def polling_save(request, key):
+    from apps.core import polling
+
+    if key not in polling.FEEDS_BY_KEY:
+        return HttpResponse(status=404)
+    if request.POST.get("reset"):
+        polling.reset_interval(key)
+        note = "Reset to default."
+    else:
+        try:
+            seconds = int(request.POST.get("seconds", ""))
+        except ValueError:
+            return render(
+                request, "console/_result.html", {"ok": False, "detail": "Enter whole seconds."}
+            )
+        applied = polling.set_interval(key, seconds, request.user)
+        note = f"Saved: every {applied} s" + (
+            " (adjusted to the allowed range)." if applied != seconds else "."
+        )
+    return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})

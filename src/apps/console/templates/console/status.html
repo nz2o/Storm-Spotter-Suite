@@ -21,6 +21,27 @@
   </section>
   </div>
   <section class="panel wide">
+    <h2>Upstream APIs (last 60 min)</h2>
+    <table class="data">
+      <tr><th>API</th><th>Calls</th><th>OK</th><th>Not modified</th><th>Rate-limited (429)</th><th>Server errors</th><th>Other errors</th><th>Timeouts</th><th>Last rate limit (UTC)</th><th>Cooldown</th></tr>
+      {% for u in upstream %}
+      <tr>
+        <td>{{ u.label }} <span class="muted mono">{{ u.host }}</span></td>
+        <td class="mono">{{ u.total }}</td>
+        <td class="mono">{{ u.counts.ok }}</td>
+        <td class="mono">{{ u.counts.not_modified }}</td>
+        <td class="mono">{% if u.counts.rate_limited %}<span class="err"><b>{{ u.counts.rate_limited }}</b></span>{% else %}0{% endif %}</td>
+        <td class="mono">{% if u.counts.server_error %}<span class="err">{{ u.counts.server_error }}</span>{% else %}0{% endif %}</td>
+        <td class="mono">{{ u.counts.client_error }}</td>
+        <td class="mono">{{ u.counts.timeout }}</td>
+        <td class="mono">{{ u.last_rate_limited|default:"never"|slice:":19" }}</td>
+        <td>{% if u.cooldown %}<span class="err">paused {{ u.cooldown }}s</span>{% else %}<span class="ok">—</span>{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="10" class="muted">Monitoring unavailable (Redis).</td></tr>{% endfor %}
+    </table>
+    <p class="muted">A 429 pauses calls to that API for its Retry-After (60 s if not given) and is logged under Events. Not-modified responses are cheap repeat polls.</p>
+  </section>
+  <section class="panel wide">
     <h2>Active NWS alerts ({{ active|length }})</h2>
     <form id="refire" hx-post="{% url 'console:alerts-refire' %}" hx-target="#refire-result">
     <table class="data">

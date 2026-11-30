@@ -112,14 +112,16 @@ def bot(monkeypatch):
     return fake
 
 
-def day1_layers(issue=None, relabel=None):
+def day1_layers(issue=None, relabel=None, valid=None):
     layers = {n: load_fixture(f"spc/day1otlk_{n}.geojson") for n in ("cat", "torn", "hail", "wind")}
-    if issue or relabel:
+    if issue or relabel or valid:
         layers = copy.deepcopy(layers)
         for layer in layers.values():
             for feature in layer["features"]:
                 if issue:
                     feature["properties"]["ISSUE_ISO"] = issue
+                if valid:
+                    feature["properties"]["VALID_ISO"] = valid
                 if relabel and feature["properties"].get("LABEL") in relabel:
                     feature["properties"]["LABEL"], feature["properties"]["DN"] = relabel[
                         feature["properties"]["LABEL"]
@@ -138,45 +140,53 @@ def ingest_day1(layers, boundaries):
         return spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"])
 
 
-def test_day1_series_post_edit_and_reply_on_change(bmx, bot):
+def test_each_valid_period_is_a_new_post_and_never_edits_older_ones(bmx, bot):
     boundaries = {"BMX": bmx.boundary}
     (first,) = ingest_day1(day1_layers(), boundaries)
     product = SpcProduct.objects.get(id=first)
-    assert (
-        product.kind == "D1"
-        and product.overlap_offices == ["BMX"]
-        and product.max_category == "MRGL"
-    )
+    assert (product.kind, product.overlap_offices, product.max_category) == ("D1", ["BMX"], "MRGL")
+    assert product.series_key == f"D1-{product.valid_from:%Y-%m-%dT%H:%M}"
     assert ingest_day1(day1_layers(), boundaries) == []  # same issuance: nothing new
-
     assert relay.relay_spc_product(first) == Action.NEW
-    assert bot.kinds() == ["upload", "post"]
-    root_ts = bot.calls[-1]
-    assert "Marginal Risk over BMX" in root_ts[2]
+    assert "Marginal Risk over BMX" in bot.calls[-1][2]
 
-    # Reissue, nothing changed over BMX: edit only, no thread reply.
-    (second,) = ingest_day1(day1_layers(issue="2026-11-30T01:00:00+00:00"), boundaries)
-    bot.calls.clear()
-    assert relay.relay_spc_product(second) == Action.UPDATED
-    assert bot.kinds() == ["upload", "update"]
-
-    # Reissue upgraded to Slight over BMX: edit + reply.
-    (third,) = ingest_day1(
-        day1_layers(issue="2026-11-30T06:00:00+00:00", relabel={"MRGL": ("SLGT", 4)}), boundaries
+    # The 01Z issuance has its own Valid time: a new post; the 20Z post is not touched.
+    (next_period,) = ingest_day1(
+        day1_layers(issue="2026-11-30T01:00:00+00:00", valid="2026-11-30T01:00:00+00:00"),
+        boundaries,
     )
     bot.calls.clear()
-    assert relay.relay_spc_product(third) == Action.UPDATED
+    assert relay.relay_spc_product(next_period) == Action.NEW
+    assert bot.kinds() == ["upload", "post"]  # no "update" of the older post
+    assert "issued 01:00Z" in bot.calls[-1][2]
+
+
+def test_update_to_same_valid_period_edits_and_always_replies(bmx, bot):
+    boundaries = {"BMX": bmx.boundary}
+    (first,) = ingest_day1(day1_layers(), boundaries)
+    relay.relay_spc_product(first)
+    root_ts = [c for c in bot.calls if c[0] == "post"][0]
+
+    # Re-sent for the same Valid period, nothing changed: edit + "Updated" reply (quiet).
+    (resent,) = ingest_day1(day1_layers(issue="2026-11-29T20:12:00+00:00"), boundaries)
+    bot.calls.clear()
+    assert relay.relay_spc_product(resent) == Action.UPDATED
     assert bot.kinds() == ["upload", "update", "post"]
-    assert "Marginal Risk → Slight Risk" in bot.calls[-1][2]
+    reply = bot.calls[-1]
+    assert reply[2].startswith(
+        "🔄 Updated by SPC (issued 20:12Z Nov 29): still Marginal Risk over BMX"
+    )
+    assert reply[4] is False  # not broadcast: nothing changed
 
-    # Reissue no longer touching BMX: edit + "no longer" reply.
-    (fourth,) = ingest_day1(
-        day1_layers(issue="2026-11-30T12:00:00+00:00"), {"BMX": MultiPolygon(NOWHERE, srid=4326)}
+    # Corrected to Slight: edit + reply, broadcast to the channel.
+    (corrected,) = ingest_day1(
+        day1_layers(issue="2026-11-29T20:30:00+00:00", relabel={"MRGL": ("SLGT", 4)}), boundaries
     )
     bot.calls.clear()
-    assert relay.relay_spc_product(fourth) == Action.UPDATED
-    assert "no longer" in bot.calls[-1][2]
-    assert relay.relay_spc_product(fourth) == Action.SKIP  # each issuance once
+    assert relay.relay_spc_product(corrected) == Action.UPDATED
+    assert "Marginal Risk → Slight Risk" in bot.calls[-1][2] and bot.calls[-1][4] is True
+    assert relay.relay_spc_product(corrected) == Action.SKIP  # each issuance once
+    assert root_ts[1] == "C0SPC"
 
 
 def test_outlook_outside_cwa_or_below_threshold_is_not_posted(bmx, bot):
@@ -233,27 +243,29 @@ def test_md_elsewhere_is_skipped(bmx, bot):
     assert relay.relay_spc_product(pid) == Action.SKIP
 
 
-def test_webhook_mode_posts_only_on_change(bmx, monkeypatch):
+def test_webhook_mode_new_period_posts_and_updates_follow_up(bmx, monkeypatch):
     hook = FakeWebhook()
     monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
     monkeypatch.setattr(maps, "render_outlook_png", lambda product, boundaries: b"png")
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
     RelayStream.objects.filter(code="spc").update(
-        is_enabled=True, webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x")
+        is_enabled=True,
+        webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x"),
     )
     boundaries = {"BMX": bmx.boundary}
     (a,) = ingest_day1(day1_layers(), boundaries)
-    (b,) = ingest_day1(day1_layers(issue="2026-11-30T01:00:00+00:00"), boundaries)
+    (b,) = ingest_day1(day1_layers(issue="2026-11-29T20:12:00+00:00"), boundaries)  # update
     (c,) = ingest_day1(
-        day1_layers(issue="2026-11-30T06:00:00+00:00", relabel={"MRGL": ("SLGT", 4)}), boundaries
-    )
+        day1_layers(issue="2026-11-30T01:00:00+00:00", valid="2026-11-30T01:00:00+00:00"),
+        boundaries,
+    )  # new Valid period
     assert [relay.relay_spc_product(x) for x in (a, b, c)] == [
         Action.NEW,
-        Action.SKIP,
         Action.UPDATED,
+        Action.NEW,
     ]
-    assert len(hook.posts) == 2
+    assert len(hook.posts) == 3 and hook.posts[1].startswith("🔄 Updated by SPC")
 
 
 def test_slack_post_allows_exactly_one_subject_including_spc(bmx):

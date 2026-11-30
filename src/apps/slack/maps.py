@@ -149,8 +149,14 @@ def _overlay_tiles(static_map, url_template):
     x_max = math.ceil(static_map.x_center + (0.5 * static_map.width / tile))
     y_min = math.floor(static_map.y_center - (0.5 * static_map.height / tile))
     y_max = math.ceil(static_map.y_center + (0.5 * static_map.height / tile))
+    from apps.core import upstream
+
     limit = 2**static_map.zoom
     fetched = 0
+    host = httpx.URL(url_template.format(z=0, x=0, y=0)).host
+    if upstream.cooldown_remaining(host):
+        logger.info("Radar tiles skipped: %s is cooling down after a rate limit", host)
+        return None
     with httpx.Client(headers=TILE_HEADERS, timeout=10, follow_redirects=True) as client:
         for tx in range(x_min, x_max):
             for ty in range(y_min, y_max):
@@ -159,6 +165,19 @@ def _overlay_tiles(static_map, url_template):
                 url = url_template.format(z=static_map.zoom, x=tx % limit, y=ty)
                 try:
                     response = client.get(url)
+                except httpx.TransportError as exc:
+                    upstream.record(host, "timeout", detail="radar tile")
+                    logger.info("Radar tile %s unavailable: %s", url, exc)
+                    continue
+                upstream.record(
+                    host,
+                    upstream.outcome_for_status(response.status_code),
+                    retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
+                    detail="radar tile",
+                )
+                if response.status_code == 429:
+                    break  # stop hammering; the map goes out with what we have
+                try:
                     response.raise_for_status()
                     piece = Image.open(io.BytesIO(response.content)).convert("RGBA")
                 except Exception as exc:

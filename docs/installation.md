@@ -101,15 +101,17 @@ Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the n
 - Extreme heat/cold alerts show no radar; instead, major cities are labelled with current and forecast temperatures (°F).
 - Radar imagery comes from the Iowa Environmental Mesonet (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`), so the worker needs outbound access to it. If radar can't be fetched, the map goes out without it.
 
-The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWO/FTM/PNS text products every `TEXT_PRODUCT_POLL_SECONDS` (900, ticked types only), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
+**Poll intervals:** **Config → Polling** shows how often each feed is checked (NWS alerts 30 s, LSRs and SPC MDs 120 s, SPC outlooks 120 s, HWO/FTM/PNS 900 s, expiry check 60 s by default) and lets you change them live, within per-feed minimums. The `*_POLL_SECONDS` env values are only the defaults. Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 
-### Reverse proxy
+**Rate limiting / upstream health:**
+- **Status → Upstream APIs** shows, per API (NWS, SPC, IEM radar, Slack), the last hour's calls, OK and not-modified responses, **429 rate limits**, server errors, other errors and timeouts.
+- A 429 pauses calls to that API for its `Retry-After` (60 s if none is given, at most 15 minutes), and the scheduler skips the feeds that use it until the pause ends.
+- Each pause is written to Status → Events and the worker log.
+- The expiry check calls no outside API.
 
-Point your proxy at `HOST_PORT` for the public app. Keep the admin panel (`ADMIN_HOST_PORT`) off the public internet. Reach it over SSH tunnel, VPN or an internal-only proxy route.
-
-## CI/CD (GitLab)
-
-[.gitlab-ci.yml](../.gitlab-ci.yml) follows the same model as example and the `pipeline templates` snippets.
+**SPC outlooks in Slack:**
+- **One post per Valid period:** an issuance with a new Valid time (e.g. the 01Z Day 1 after the 20Z) is a new post, and older posts are left as they were.
+- **Updates:** if SPC re-sends or corrects a product for the same Valid period, that post is edited and gets a "🔄 Updated by SPC" thread reply. The reply is also shown in the channel when the risk over your CWAs changed.
 
 **When pipelines run:** only for **merge request** pipelines (→ dev) and **`vX.Y.Z` tag** pushes (→ production). A plain push to a branch, including `main`, creates no pipeline.
 

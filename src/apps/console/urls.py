@@ -24,6 +24,8 @@ urlpatterns = [
     ),
     path("test-messages/", views.test_messages_page, name="test-messages"),
     path("test-messages/send/", views.test_messages_send, name="test-messages-send"),
+    path("polling/", views.polling_page, name="polling"),
+    path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("cwas/", views.cwas_page, name="cwas"),
     path("cwas/add/", views.cwa_add, name="cwa-add"),
     path("cwas/<str:code>/toggle/", views.cwa_toggle, name="cwa-toggle"),

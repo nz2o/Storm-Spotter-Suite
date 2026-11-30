@@ -336,9 +336,9 @@ class SpcProduct(models.Model):
     """One issuance of an SPC product (FR-57): a Day 1–3 convective outlook, Day 4–8
     outlook, fire weather outlook, or a Mesoscale Discussion.
 
-    Outlook issuances that cover the same forecast period share a series_key, e.g. the five
-    daily Day 1 issuances valid until 12Z tomorrow; a series is one Slack post that later
-    issuances edit. MDs are a series of one ("MD-2475").
+    series_key identifies one Valid period (e.g. "D1-2026-11-30T01:00" for the 01Z Day 1);
+    each Valid period is one Slack post, and a re-sent/corrected product for the same Valid
+    period updates it. MDs are a series of one ("MD-2475").
     overlap_offices / max_category / details are computed at ingest against the CWAs that
     were selected then.
     """
