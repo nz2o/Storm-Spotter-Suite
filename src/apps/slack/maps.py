@@ -1,4 +1,5 @@
-"""Map images for Slack posts (FR-43, FR-4): OpenStreetMap tiles + the alert polygon/point.
+"""Map images for Slack posts (FR-43, FR-4): OpenStreetMap tiles, optional radar, and the
+alert polygon/point.
 
 Rendering needs outbound access to the tile server (MAP_TILE_URL). Any failure returns
 None and the post goes out without an image rather than not at all.
@@ -13,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
+from PIL import Image, ImageDraw, ImageFont
 from staticmap import CircleMarker, Polygon, StaticMap
 
 logger = logging.getLogger(__name__)
@@ -78,22 +80,149 @@ def _png(static_map):
     return buffer.getvalue()
 
 
-def render_alert_png(geom, event_name, storm_based=False, color=None):
-    """Alert area in the official NWS hazard colour, styled by kind of product (FR-88)."""
+def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None, temps=None):
+    """Alert map: OSM base, optional radar under the polygon, the polygon in its hazard style
+    (FR-88), and for heat/cold alerts city temperature labels.
+
+    radar: apps.alerts.radar.RadarLayer or None. temps: list from temps.city_temperatures.
+    Radar or label problems degrade to a plain map; only a base-map failure returns None.
+    """
     if geom is None:
         return None
     style = hazard_style(event_name, storm_based, color)
     try:
         static_map = _map()
-        for polygon in geom:
-            static_map.add_polygon(Polygon(list(polygon.exterior_ring.coords), style.fill, None))
-        image = static_map.render()
+        frame = _frame(geom, temps)
+        static_map.add_polygon(Polygon(list(frame.exterior_ring.coords), None, None))
+        zoom = static_map._calculate_zoom()
+        center = ((frame.extent[0] + frame.extent[2]) / 2, (frame.extent[1] + frame.extent[3]) / 2)
+        image = static_map.render(zoom=zoom, center=center).convert("RGBA")
+
+        caption = None
+        if radar is not None:
+            overlay = _overlay_tiles(static_map, radar.tile_url)
+            if overlay is not None:
+                image = Image.alpha_composite(image, _fade(overlay, settings.RADAR_OPACITY))
+                caption = f"{radar.caption} · Radar: IEM / NWS NEXRAD"
+
+        # With radar underneath, keep the fill light so the radar stays readable.
+        fill = style.fill if caption is None else style.outline + "26"
+        image = _fill_polygons(static_map, image, geom, fill)
         rings = [polygon.exterior_ring.coords for polygon in geom]
         _draw_rings(static_map, image, rings, style.outline, style.width, dashed=style.dashed)
-        return _png_image(image)
+        if temps:
+            _draw_temperature_labels(static_map, image, temps)
+        if caption:
+            _draw_caption(image, caption)
+        return _png_image(image.convert("RGB"))
     except Exception:
         logger.exception("Alert map render failed")
         return None
+
+
+def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.25):
+    """Map frame: the alert area (plus temperature-label points), padded."""
+    from django.contrib.gis.geos import MultiPoint
+    from django.contrib.gis.geos import Point as GeosPoint
+    from django.contrib.gis.geos import Polygon as GeosPolygon
+
+    xmin, ymin, xmax, ymax = geom.extent
+    if temps:
+        points = MultiPoint(*[GeosPoint(t["lon"], t["lat"]) for t in temps])
+        px0, py0, px1, py1 = points.extent
+        xmin, ymin, xmax, ymax = min(xmin, px0), min(ymin, py0), max(xmax, px1), max(ymax, py1)
+    pad_x = max((xmax - xmin) * pad_fraction, min_pad)
+    pad_y = max((ymax - ymin) * pad_fraction, min_pad)
+    return GeosPolygon.from_bbox((xmin - pad_x, ymin - pad_y, xmax + pad_x, ymax + pad_y))
+
+
+def _overlay_tiles(static_map, url_template):
+    """Fetch XYZ tiles covering the rendered map and assemble them into an RGBA layer
+    aligned with it. None if no tile could be fetched."""
+    import math
+
+    import httpx
+
+    tile = static_map.tile_size
+    layer = Image.new("RGBA", (static_map.width, static_map.height), (0, 0, 0, 0))
+    x_min = math.floor(static_map.x_center - (0.5 * static_map.width / tile))
+    x_max = math.ceil(static_map.x_center + (0.5 * static_map.width / tile))
+    y_min = math.floor(static_map.y_center - (0.5 * static_map.height / tile))
+    y_max = math.ceil(static_map.y_center + (0.5 * static_map.height / tile))
+    limit = 2**static_map.zoom
+    fetched = 0
+    with httpx.Client(headers=TILE_HEADERS, timeout=10, follow_redirects=True) as client:
+        for tx in range(x_min, x_max):
+            for ty in range(y_min, y_max):
+                if not 0 <= ty < limit:
+                    continue
+                url = url_template.format(z=static_map.zoom, x=tx % limit, y=ty)
+                try:
+                    response = client.get(url)
+                    response.raise_for_status()
+                    piece = Image.open(io.BytesIO(response.content)).convert("RGBA")
+                except Exception as exc:
+                    logger.info("Radar tile %s unavailable: %s", url, exc)
+                    continue
+                position = (round(static_map._x_to_px(tx)), round(static_map._y_to_px(ty)))
+                layer.paste(piece, position, piece)
+                fetched += 1
+    return layer if fetched else None
+
+
+def _fade(layer, opacity):
+    alpha = layer.getchannel("A").point(lambda value: round(value * max(0.0, min(opacity, 1.0))))
+    layer.putalpha(alpha)
+    return layer
+
+
+def _fill_polygons(static_map, image, geom, fill):
+    """Blend polygon fills onto the image (staticmap's own fill doesn't blend)."""
+    if not fill:
+        return image
+    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    for polygon in geom:
+        points = [_px(static_map, lon, lat) for lon, lat in polygon.exterior_ring.coords]
+        draw.polygon(points, fill=fill)
+        for hole in polygon[1:]:
+            draw.polygon([_px(static_map, lon, lat) for lon, lat in hole.coords], fill=(0, 0, 0, 0))
+    return Image.alpha_composite(image, layer)
+
+
+def _font(size):
+    return ImageFont.load_default(size=size)
+
+
+def _draw_caption(image, text):
+    draw = ImageDraw.Draw(image)
+    font = _font(14)
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    pad = 6
+    box = (
+        8,
+        image.height - (bottom - top) - 2 * pad - 8,
+        8 + (right - left) + 2 * pad,
+        image.height - 8,
+    )
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    ImageDraw.Draw(overlay).rounded_rectangle(box, radius=4, fill=(15, 20, 30, 200))
+    image.alpha_composite(overlay)
+    ImageDraw.Draw(image).text((box[0] + pad, box[1] + pad - top), text, font=font, fill="#FFFFFF")
+
+
+def _draw_temperature_labels(static_map, image, temps):
+    from apps.alerts.temps import label
+
+    draw = ImageDraw.Draw(image)
+    font = _font(15)
+    for entry in temps:
+        x, y = _px(static_map, entry["lon"], entry["lat"])
+        draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill="#FFFFFF", outline="#202020", width=2)
+        draw.text(
+            (x + 9, y - 9), label(entry), font=font, fill="#FFFFFF",
+            stroke_width=3, stroke_fill="#202020",
+        )  # fmt: skip
 
 
 def render_point_png(point, color="#FF00FF"):
@@ -163,8 +292,6 @@ def _draw_rings(static_map, image, rings, color, width, dashed=False, halo="#202
     thin dark halo keeps pale hazard colours (e.g. Tornado Watch yellow) visible on light
     map tiles. Relies on staticmap 0.5.x projection helpers.
     """
-    from PIL import ImageDraw
-
     draw = ImageDraw.Draw(image)
     for ring in rings:
         points = [_px(static_map, lon, lat) for lon, lat in ring]

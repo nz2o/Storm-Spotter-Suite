@@ -1,0 +1,337 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "s": "https://schema.org/",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#",
+            "geometry": {
+                "@id": "s:GeoCoordinates",
+                "@type": "geo:wktLiteral"
+            },
+            "city": "s:addressLocality",
+            "state": "s:addressRegion",
+            "distance": {
+                "@id": "s:Distance",
+                "@type": "s:QuantitativeValue"
+            },
+            "bearing": {
+                "@type": "s:QuantitativeValue"
+            },
+            "value": {
+                "@id": "s:value"
+            },
+            "unitCode": {
+                "@id": "s:unitCode",
+                "@type": "@id"
+            },
+            "forecastOffice": {
+                "@type": "@id"
+            },
+            "forecastGridData": {
+                "@type": "@id"
+            },
+            "publicZone": {
+                "@type": "@id"
+            },
+            "county": {
+                "@type": "@id"
+            },
+            "observationStations": {
+                "@container": "@list",
+                "@type": "@id"
+            }
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/stations/KANB",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -85.84789,
+                    33.59045
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KANB",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 181.0512
+                },
+                "stationIdentifier": "KANB",
+                "name": "Anniston Metro Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ019",
+                "county": "https://api.weather.gov/zones/county/ALC015",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ019"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KATL",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -84.42694,
+                    33.64028
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KATL",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 313.0296
+                },
+                "stationIdentifier": "KATL",
+                "name": "Atlanta, Hartsfield - Jackson Atlanta International Airport",
+                "timeZone": "America/New_York",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/GAZ055",
+                "county": "https://api.weather.gov/zones/county/GAC063",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/GAZ055"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KBHM",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -86.745,
+                    33.56556
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KBHM",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 195.9864
+                },
+                "stationIdentifier": "KBHM",
+                "name": "Birmingham, Birmingham International Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ024",
+                "county": "https://api.weather.gov/zones/county/ALC073",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ024"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KBNA",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -86.68917,
+                    36.11889
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KBNA",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 181.9656
+                },
+                "stationIdentifier": "KBNA",
+                "name": "Nashville, Nashville International Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/TNZ027",
+                "county": "https://api.weather.gov/zones/county/TNC037",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TNZ027"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KEET",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -86.78167,
+                    33.17833
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KEET",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 178.0032
+                },
+                "stationIdentifier": "KEET",
+                "name": "Alabaster, Shelby County Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ025",
+                "county": "https://api.weather.gov/zones/county/ALC117",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ025"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KHSV",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -86.78556,
+                    34.64361
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KHSV",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 192.024
+                },
+                "stationIdentifier": "KHSV",
+                "name": "Huntsville, Huntsville International / Jones Field",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ006",
+                "county": "https://api.weather.gov/zones/county/ALC089",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ006"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KJAN",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -90.0775,
+                    32.31972
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KJAN",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 104.8512
+                },
+                "stationIdentifier": "KJAN",
+                "name": "Jackson, Jackson International Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/MSZ049",
+                "county": "https://api.weather.gov/zones/county/MSC121",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/MSZ049"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KMEM",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -89.98634,
+                    35.05644
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KMEM",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 77.1144
+                },
+                "stationIdentifier": "KMEM",
+                "name": "Memphis International Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/TNZ088",
+                "county": "https://api.weather.gov/zones/county/TNC157",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TNZ088"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KMGM",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -86.40611,
+                    32.30028
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KMGM",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 67.056
+                },
+                "stationIdentifier": "KMGM",
+                "name": "Montgomery, Dannelly Field",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ044",
+                "county": "https://api.weather.gov/zones/county/ALC101",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ044"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KTCL",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -87.61554,
+                    33.21215
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KTCL",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 46.9392
+                },
+                "stationIdentifier": "KTCL",
+                "name": "Tuscaloosa Regional Airport",
+                "timeZone": "America/Chicago",
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "forecast": "https://api.weather.gov/zones/forecast/ALZ023",
+                "county": "https://api.weather.gov/zones/county/ALC125",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/ALZ023"
+            }
+        }
+    ],
+    "observationStations": [
+        "https://api.weather.gov/stations/KANB",
+        "https://api.weather.gov/stations/KATL",
+        "https://api.weather.gov/stations/KBHM",
+        "https://api.weather.gov/stations/KBNA",
+        "https://api.weather.gov/stations/KEET",
+        "https://api.weather.gov/stations/KHSV",
+        "https://api.weather.gov/stations/KJAN",
+        "https://api.weather.gov/stations/KMEM",
+        "https://api.weather.gov/stations/KMGM",
+        "https://api.weather.gov/stations/KTCL"
+    ],
+    "pagination": {
+        "next": "https://api.weather.gov/stations?id%5B0%5D=KBHM&id%5B1%5D=KANB&id%5B2%5D=KATL&id%5B3%5D=KBNA&id%5B4%5D=KEET&id%5B5%5D=KHSV&id%5B6%5D=KJAN&id%5B7%5D=KMEM&id%5B8%5D=KMGM&id%5B9%5D=KTCL&cursor=eyJzIjo1MDB9"
+    }
+}
