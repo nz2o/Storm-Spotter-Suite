@@ -133,12 +133,12 @@ class EventTypeForm(forms.ModelForm):
 
     class Meta:
         model = EventType
-        fields = ["emoji", "color_hex", "is_active"]
+        fields = ["emoji", "color_hex", "map_mode", "is_active"]
         widgets = {
             "emoji": forms.TextInput(attrs={"size": 6, "maxlength": 32, "class": "emoji"}),
             "color_hex": forms.TextInput(attrs={"type": "color"}),
         }
-        labels = {"color_hex": "Map colour", "is_active": "In filters"}
+        labels = {"color_hex": "Map colour", "map_mode": "Map shows", "is_active": "In filters"}
 
     def clean_color_hex(self):
         value = (self.cleaned_data.get("color_hex") or "").strip().upper()

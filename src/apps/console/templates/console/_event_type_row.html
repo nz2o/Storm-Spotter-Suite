@@ -6,6 +6,7 @@
   </td>
   <td>{{ form.emoji }}</td>
   <td>{{ form.color_hex }} <span class="mono muted">{{ event.color_hex|default:"default" }}</span></td>
+  <td>{{ form.map_mode }}</td>
   <td>{{ form.is_active }}</td>
   <td class="row">
     <button class="btn small" hx-post="{% url 'console:event-type-save' event.id %}" hx-include="#event-{{ event.id }}" hx-target="#event-{{ event.id }}" hx-swap="outerHTML">Save</button>
@@ -13,6 +14,6 @@
       <button class="btn small" hx-post="{% url 'console:event-type-reset' event.id %}" hx-target="#event-{{ event.id }}" hx-swap="outerHTML" title="Reset to {{ nws_color }}">NWS colour</button>
     {% endif %}
     {% if saved %}<span class="ok">Saved</span>{% endif %}
-    {{ form.emoji.errors }}{{ form.color_hex.errors }}
+    {{ form.emoji.errors }}{{ form.color_hex.errors }}{{ form.map_mode.errors }}
   </td>
 </tr>

@@ -134,7 +134,7 @@ def _radar_layer(alert, storm_based):
     from apps.alerts.radar import radar_layer
 
     try:
-        return radar_layer(alert.event_type.name, storm_based, alert.geom)
+        return radar_layer(alert.event_type, storm_based, alert.geom)
     except Exception:
         logger.info("Radar unavailable for alert %s", alert.id, exc_info=True)
         return None
@@ -145,11 +145,11 @@ def _city_temperatures(alert, version):
     from apps.alerts import temps
     from apps.alerts.nws import NWSClient
 
-    if not temps.kind(alert.event_type.name):
+    if not temps.kind(alert.event_type):
         return []
     try:
         return temps.city_temperatures(
-            alert.event_type.name, alert.geom, version.affected_zones, NWSClient()
+            alert.event_type, alert.geom, version.affected_zones, NWSClient()
         )
     except Exception:
         logger.info("City temperatures unavailable for alert %s", alert.id, exc_info=True)

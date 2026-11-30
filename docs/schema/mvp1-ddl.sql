@@ -376,7 +376,9 @@ CREATE TABLE public.alerts_event_type (
     modified_at timestamp with time zone NOT NULL,
     created_by_id bigint,
     modified_by_id bigint,
+    map_mode character varying(5) NOT NULL,
     CONSTRAINT alerts_event_type_color_hex CHECK ((((color_hex)::text = ''::text) OR ((color_hex)::text ~ '^#[0-9A-F]{6}$'::text))),
+    CONSTRAINT alerts_event_type_map_mode CHECK (((map_mode)::text = ANY ((ARRAY['auto'::character varying, 'heat'::character varying, 'cold'::character varying, 'plain'::character varying])::text[]))),
     CONSTRAINT alerts_event_type_priority_check CHECK ((priority >= 0))
 );
 

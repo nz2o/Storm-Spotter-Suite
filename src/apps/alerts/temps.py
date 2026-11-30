@@ -24,6 +24,8 @@ HEAT_EVENTS = {
 COLD_EVENTS = {
     "extreme cold warning", "extreme cold watch", "cold weather advisory",
     "wind chill warning", "wind chill watch", "wind chill advisory",
+    "freeze warning", "freeze watch", "hard freeze warning", "hard freeze watch",
+    "frost advisory",
 }  # fmt: skip
 MAX_CITIES = 6
 MAX_ZONES = 12
@@ -32,13 +34,24 @@ STALE_AFTER = timedelta(hours=2)
 _AIRPORT = re.compile(r"^K[A-Z0-9]{3}$")
 
 
-def kind(event_name):
-    name = (event_name or "").lower()
+def map_mode(event):
+    """'auto' | 'heat' | 'cold' | 'plain' for an EventType (its admin-editable map_mode), or
+    for a bare event name (fallback: the built-in heat/cold lists, else 'auto')."""
+    mode = getattr(event, "map_mode", None)
+    if mode:
+        return mode
+    name = (getattr(event, "name", event) or "").lower()
     if name in HEAT_EVENTS:
         return "heat"
     if name in COLD_EVENTS:
         return "cold"
-    return None
+    return "auto"
+
+
+def kind(event):
+    """'heat' / 'cold' if the event's map shows city temperatures, else None."""
+    mode = map_mode(event)
+    return mode if mode in ("heat", "cold") else None
 
 
 def c_to_f(celsius):
@@ -149,9 +162,10 @@ def forecast_extreme(periods, heat):
     return None
 
 
-def city_temperatures(event_name, geom, zones, client, now=None):
-    """[{city, lon, lat, now_f, index_f, forecast_f, observed_at}] for heat/cold alerts."""
-    heat_or_cold = kind(event_name)
+def city_temperatures(event, geom, zones, client, now=None):
+    """[{city, lon, lat, now_f, index_f, forecast_f, observed_at}] for heat/cold alerts.
+    event: EventType (uses its map_mode) or an event name."""
+    heat_or_cold = kind(event)
     if not heat_or_cold or geom is None:
         return []
     heat = heat_or_cold == "heat"

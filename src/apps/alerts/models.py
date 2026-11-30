@@ -107,11 +107,26 @@ class EventType(AuditModel):
     priority = models.PositiveSmallIntegerField(
         null=True, blank=True, help_text="NWS display priority (1 = highest)"
     )
+
+    class MapMode(models.TextChoices):
+        AUTO = "auto", "Radar (auto: velocity for tornado types, else reflectivity)"
+        HEAT = "heat", "City temperatures: heat (heat index, forecast high)"
+        COLD = "cold", "City temperatures: cold (wind chill, forecast low)"
+        PLAIN = "plain", "Plain map (no radar, no temperatures)"
+
+    map_mode = models.CharField(
+        max_length=5, choices=MapMode.choices, default=MapMode.AUTO,
+        help_text="What the Slack map shows under/around the alert area",
+    )  # fmt: skip
     is_active = models.BooleanField(default=True)
 
     class Meta:
         db_table = "alerts_event_type"
         constraints = [
+            models.CheckConstraint(
+                condition=Q(map_mode__in=["auto", "heat", "cold", "plain"]),
+                name="alerts_event_type_map_mode",
+            ),
             models.CheckConstraint(
                 condition=Q(color_hex="") | Q(color_hex__regex=r"^#[0-9A-F]{6}$"),
                 name="alerts_event_type_color_hex",
