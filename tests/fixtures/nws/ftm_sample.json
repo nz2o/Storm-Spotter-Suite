@@ -1,0 +1,14 @@
+{
+    "@context": {
+        "@version": "1.1",
+        "@vocab": "https://api.weather.gov/ontology#"
+    },
+    "@id": "https://api.weather.gov/products/81a5f753-a4bc-4034-bba0-fa8c6cbea19f",
+    "id": "81a5f753-a4bc-4034-bba0-fa8c6cbea19f",
+    "wmoCollectiveId": "NOUS61",
+    "issuingOffice": "KLWX",
+    "issuanceTime": "2026-11-28T16:58:00+00:00",
+    "productCode": "FTM",
+    "productName": "WSR-88D Radar Outage Notification / Free Text Message",
+    "productText": "\n000\nNOUS61 KLWX 281658\nFTMLWX\nMessage Date:  Nov 28 2026 16:58:51\n\nKLWX HAS RETURNED TO SERVICE, BUT INTERMITTENT DISRUPTIONS REMAIN POSSIBLE.     \n\n"
+}

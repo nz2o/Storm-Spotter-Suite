@@ -87,17 +87,27 @@ def ingest_lsr():
 
 
 @shared_task
-def ingest_hwo():
+def ingest_text_products():
+    """HWO / FTM / PNS for the selected offices: only the types ticked on the alerts stream."""
+    from apps.slack.models import RelayStream
     from apps.slack.tasks import relay_text_product
 
-    with _single_run("ingest_hwo") as go:
-        client = go and _client("hwo")
+    stream = RelayStream.objects.filter(code=RelayStream.Code.ALERTS).first()
+    wanted = set(stream.product_types if stream else []) & set(lsr.TEXT_PRODUCT_TYPES)
+    if not wanted:
+        return 0
+    with _single_run("ingest_text_products") as go:
+        client = go and _client("text-products")
         if not client:
             return 0
-        new_ids = lsr.ingest_hwo(client)
+        new_ids = lsr.ingest_text_products(client, wanted)
         for product_id in new_ids:
             relay_text_product.delay(product_id)
         return len(new_ids)
+
+
+# Old beat entry name kept so a stale scheduler doesn't error during a rolling deploy.
+ingest_hwo = ingest_text_products
 
 
 def _spc_setup(feed):

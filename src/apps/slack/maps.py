@@ -212,17 +212,39 @@ def _draw_caption(image, text):
 
 
 def _draw_temperature_labels(static_map, image, temps):
+    """City dots with temperature labels, placed to avoid overlapping each other or running
+    off the image: try right, left, above, below; skip the text if none fits."""
     from apps.alerts.temps import label
 
     draw = ImageDraw.Draw(image)
     font = _font(15)
+    taken = []
+    width, height = image.size
+
+    def fits(box):
+        x0, y0, x1, y1 = box
+        if x0 < 2 or y0 < 2 or x1 > width - 2 or y1 > height - 2:
+            return False
+        return all(x1 < a0 or x0 > a1 or y1 < b0 or y0 > b1 for a0, b0, a1, b1 in taken)
+
     for entry in temps:
         x, y = _px(static_map, entry["lon"], entry["lat"])
         draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill="#FFFFFF", outline="#202020", width=2)
-        draw.text(
-            (x + 9, y - 9), label(entry), font=font, fill="#FFFFFF",
-            stroke_width=3, stroke_fill="#202020",
-        )  # fmt: skip
+        taken.append((x - 6, y - 6, x + 6, y + 6))
+    for entry in temps:
+        x, y = _px(static_map, entry["lon"], entry["lat"])
+        text = label(entry)
+        left, top, right, bottom = draw.textbbox((0, 0), text, font=font, stroke_width=3)
+        w, h = right - left, bottom - top
+        for ox, oy in ((10, -h // 2), (-10 - w, -h // 2), (-w // 2, -12 - h), (-w // 2, 12)):
+            box = (x + ox, y + oy, x + ox + w, y + oy + h)
+            if fits(box):
+                draw.text(
+                    (box[0] - left, box[1] - top), text, font=font, fill="#FFFFFF",
+                    stroke_width=3, stroke_fill="#202020",
+                )  # fmt: skip
+                taken.append(box)
+                break
 
 
 def render_point_png(point, color="#FF00FF"):
@@ -369,3 +391,23 @@ def render_outlook_png(product, boundaries, margin_degrees=1.5):
     except Exception:
         logger.exception("Outlook map render failed")
         return None
+
+
+def stamp_test(png):
+    """Stamp a red TEST MESSAGE ONLY banner across the top of a map image."""
+    if not png:
+        return png
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    banner_h = 54
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    draw.rectangle((0, 0, image.width, banner_h), fill=(200, 16, 16, 235))
+    image.alpha_composite(overlay)
+    draw = ImageDraw.Draw(image)
+    font = _font(34)
+    text = "TEST MESSAGE ONLY"
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    x = (image.width - (right - left)) // 2
+    y = (banner_h - (bottom - top)) // 2 - top
+    draw.text((x, y), text, font=font, fill="#FFFFFF", stroke_width=1, stroke_fill="#7A0000")
+    return _png_image(image.convert("RGB"))

@@ -180,7 +180,8 @@ NWS_USER_AGENT = env("NWS_USER_AGENT", "").strip()
 NWS_API_BASE = env("NWS_API_BASE", "https://api.weather.gov").rstrip("/")
 NWS_POLL_SECONDS = int(env("NWS_POLL_SECONDS", "30"))
 LSR_POLL_SECONDS = int(env("LSR_POLL_SECONDS", "120"))
-HWO_POLL_SECONDS = int(env("HWO_POLL_SECONDS", "900"))
+# HWO / FTM / PNS text products (HWO_POLL_SECONDS is the old name, still honoured).
+TEXT_PRODUCT_POLL_SECONDS = int(env("TEXT_PRODUCT_POLL_SECONDS", env("HWO_POLL_SECONDS", "900")))
 # If the last successful alert poll is older than this, enabled streams are re-baselined
 # before processing (changes from the outage are not auto-posted; see the status page).
 RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
@@ -210,7 +211,10 @@ CELERY_BEAT_SCHEDULE.update(
         "ingest-alerts": {"task": "apps.alerts.tasks.ingest_alerts", "schedule": NWS_POLL_SECONDS},
         "expire-alerts": {"task": "apps.alerts.tasks.expire_alerts", "schedule": 60},
         "ingest-lsr": {"task": "apps.alerts.tasks.ingest_lsr", "schedule": LSR_POLL_SECONDS},
-        "ingest-hwo": {"task": "apps.alerts.tasks.ingest_hwo", "schedule": HWO_POLL_SECONDS},
+        "ingest-text-products": {
+            "task": "apps.alerts.tasks.ingest_text_products",
+            "schedule": TEXT_PRODUCT_POLL_SECONDS,
+        },
         "ingest-spc-outlooks": {
             "task": "apps.alerts.tasks.ingest_spc_outlooks",
             "schedule": SPC_OUTLOOK_POLL_SECONDS,

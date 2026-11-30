@@ -169,9 +169,17 @@ def lsr_message(report, corrected=False, image=None):
     return ("CORRECTED: " if corrected else "") + title, blocks
 
 
+TEXT_PRODUCT_TITLES = {
+    "HWO": ("📄", "Hazardous Weather Outlook"),
+    "FTM": ("📡", "Radar status message"),
+    "PNS": ("📢", "Public Information Statement"),
+}
+
+
 def text_product_message(product):
     office = product.office.name or product.office_id
-    title = f"📄 {product.product_type} — {office} ({_z(product.issued_at)})"
+    emoji, name = TEXT_PRODUCT_TITLES.get(product.product_type, ("📄", product.product_type))
+    title = f"{emoji} {name} ({product.product_type}) — {office} ({_z(product.issued_at)})"
     body = _truncate(product.product_text, 2800)
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}},
@@ -325,3 +333,62 @@ def spc_md_message(product, image=None):
     )
     blocks.extend(_image_block(image, f"SPC MD {product.md_number}"))
     return title, blocks
+
+
+# --- spotter reports (FR-4) -----------------------------------------------------------------
+
+
+def spotter_report_message(report, image=None):
+    """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4)."""
+    hazard = report.hazard
+    magnitude = ""
+    if report.magnitude is not None:
+        magnitude = f" {report.magnitude.normalize():f} {hazard.magnitude_unit}".rstrip()
+    where = report.location_text or f"{report.location.y:.3f}, {report.location.x:.3f}"
+    title = f"🔭 {hazard.label.upper()}{magnitude} — {where}"
+    who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "anonymous"
+    blocks = [
+        {"type": "section", "text": {"type": "mrkdwn", "text": "⚠️ *UNCONFIRMED — spotter report*"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}},
+    ]
+    if report.notes:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "plain_text", "text": _truncate(report.notes, 2900)},
+            }
+        )
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"Observed {_z(report.observed_at)} · Reported by {who} · "
+                    "User-submitted, not an official NWS product",
+                }
+            ],
+        }
+    )
+    blocks.extend(_image_block(image, f"Map of {hazard.label} report"))
+    return f"UNCONFIRMED spotter report: {title}", blocks
+
+
+# --- test messages --------------------------------------------------------------------------
+
+TEST_HEADER = "🧪 TEST MESSAGE ONLY 🧪"
+
+
+def mark_test(text, blocks, what, sent_by):
+    """Wrap any message as a test: big bold header on top (Slack header block), a bold
+    disclaimer at the bottom, and the notification text prefixed."""
+    header = {"type": "header", "text": {"type": "plain_text", "text": TEST_HEADER, "emoji": True}}
+    footer = {
+        "type": "section",
+        "text": {
+            "type": "mrkdwn",
+            "text": f"*TEST MESSAGE ONLY — this is not a real {what}. "
+            f"Sent from Storm Spotter Suite by {sent_by}.*",
+        },
+    }
+    return f"TEST MESSAGE ONLY — {text}", [header, *blocks, footer]

@@ -233,32 +233,61 @@ def ingest_lsr(client, now=None, lookback_hours=24, max_products=20):
     return changes
 
 
-def ingest_hwo(client, now=None):
-    """Newest Hazardous Weather Outlook per selected office -> new product ids.
+TEXT_PRODUCT_TYPES = {
+    "HWO": "Hazardous Weather Outlook",
+    "FTM": "Free Text Message (radar status)",
+    "PNS": "Public Information Statement",
+}
+# HWO: only the newest matters. FTM/PNS: every new product counts (several a day).
+_NEWEST_ONLY = {"HWO"}
+
+
+def ingest_text_products(client, product_types, now=None, lookback_hours=24, max_products=10):
+    """New text products (HWO / FTM / PNS) per selected office -> new TextProduct ids.
 
     Uses the product listing, not .../latest: the API answers /latest with HTTP 500 when an
-    office has issued no HWO recently (observed 2026-11-29), while the listing is just empty.
-    Not every office issues HWOs routinely.
+    office has issued none recently (observed 2026-11-29), while the listing is just empty.
     """
     now = now or timezone.now()
     new_ids = []
-    for office in Office.objects.filter(is_selected=True):
-        feed = f"hwo:{office.code}"
-        try:
-            listing = client.get_json(f"/products/types/HWO/locations/{office.code}", use_etag=True)
-            if listing is None:
-                status.set_feed(feed, True, "Unchanged (ETag)", now=now)
-                continue
-            items = listing.get("@graph", [])
-            if not items:
-                status.set_feed(feed, True, "No HWO issued recently", now=now)
-                continue
-            newest = max(items, key=lambda i: i["issuanceTime"])
-            if not TextProduct.objects.filter(product_id=newest["id"]).exists():
-                data = client.get_json(f"/products/{newest['id']}")
-                new_ids.append(_store_product(data, "HWO", office, now).id)
-            status.set_feed(feed, True, f"Latest {newest['issuanceTime'][:16]}Z", now=now)
-        except Exception as exc:
-            logger.exception("HWO ingest failed for %s", office.code)
-            status.set_feed(feed, False, str(exc)[:200], now=now)
+    for product_type in sorted(set(product_types) & set(TEXT_PRODUCT_TYPES)):
+        for office in Office.objects.filter(is_selected=True):
+            feed = f"{product_type.lower()}:{office.code}"
+            try:
+                listing = client.get_json(
+                    f"/products/types/{product_type}/locations/{office.code}", use_etag=True
+                )
+                if listing is None:
+                    status.set_feed(feed, True, "Unchanged (ETag)", now=now)
+                    continue
+                items = listing.get("@graph", [])
+                if not items:
+                    status.set_feed(feed, True, f"No {product_type} issued recently", now=now)
+                    continue
+                if product_type in _NEWEST_ONLY:
+                    wanted = [max(items, key=lambda i: i["issuanceTime"])]
+                else:
+                    cutoff = now - timedelta(hours=lookback_hours)
+                    recent = [i for i in items if parse_datetime(i["issuanceTime"]) >= cutoff]
+                    wanted = sorted(recent, key=lambda i: i["issuanceTime"])[-max_products:]
+                known = set(
+                    TextProduct.objects.filter(
+                        product_id__in=[i["id"] for i in wanted]
+                    ).values_list("product_id", flat=True)
+                )
+                for item in wanted:
+                    if item["id"] in known:
+                        continue
+                    data = client.get_json(f"/products/{item['id']}")
+                    new_ids.append(_store_product(data, product_type, office, now).id)
+                newest = max(items, key=lambda i: i["issuanceTime"])["issuanceTime"]
+                status.set_feed(feed, True, f"Latest {newest[:16]}Z", now=now)
+            except Exception as exc:
+                logger.exception("%s ingest failed for %s", product_type, office.code)
+                status.set_feed(feed, False, str(exc)[:200], now=now)
     return new_ids
+
+
+def ingest_hwo(client, now=None):
+    """Newest Hazardous Weather Outlook per selected office (see ingest_text_products)."""
+    return ingest_text_products(client, ["HWO"], now=now)
