@@ -10,6 +10,18 @@ from django.db.models import Q
 
 from apps.core.models import AuditModel
 
+# Pin colours by hazard code: Slack report maps (FR-4) and the live map (FR-8).
+HAZARD_PIN_COLORS = {
+    "hail": "#00C000",
+    "wind_damage": "#1E90FF",
+    "flooding": "#00A0A0",
+    "tornado_funnel": "#FF0000",
+}
+
+
+def hazard_color(code):
+    return HAZARD_PIN_COLORS.get(code, "#FF00FF")
+
 
 class HazardType(models.Model):
     """Admin-editable list of reportable hazards (the mobile form's hazard buttons)."""

@@ -7,16 +7,74 @@ from django.conf import settings
 from django.db import connection
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from apps.alerts.models import Office
+
+from . import mapdata
 from .partitions import missing_partitions
 
 logger = logging.getLogger(__name__)
 
 
 def home(request):
-    return render(request, "core/home.html")
+    config = {
+        "dataUrl": reverse("map-data"),
+        "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "radarUrl": f"{settings.RADAR_TILE_BASE}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png",
+        "radarOpacity": settings.RADAR_OPACITY,
+        "center": list(_home_center()),
+        "reportHours": list(mapdata.REPORT_HOURS),
+        "defaultReportHours": mapdata.DEFAULT_REPORT_HOURS,
+        "refreshSeconds": MAP_REFRESH_SECONDS,
+    }
+    return render(request, "core/home.html", {"map_config": config})
+
+
+MAP_REFRESH_SECONDS = (30, 60, 120, 300)
+
+
+def _home_center():
+    office = Office.objects.filter(is_primary=True).exclude(boundary__isnull=True).first()
+    if office is None:
+        return (33.5, -86.8)
+    c = office.boundary.centroid
+    return (round(c.y, 4), round(c.x, 4))
+
+
+@never_cache
+@require_GET
+def map_data(request):
+    """Everything the live map draws, as GeoJSON (FR-7, 8, 55)."""
+    try:
+        hours = int(request.GET.get("hours", mapdata.DEFAULT_REPORT_HOURS))
+    except ValueError:
+        hours = mapdata.DEFAULT_REPORT_HOURS
+    if hours not in mapdata.REPORT_HOURS:
+        hours = mapdata.DEFAULT_REPORT_HOURS
+    return JsonResponse(mapdata.map_payload(hours))
+
+
+@require_GET
+def alerts_panel(request):
+    """Home page "Active alerts" panel (htmx partial)."""
+    from apps.slack.blocks import alert_title
+
+    alerts = list(mapdata.active_alerts().select_related("latest_version"))
+    rows = [
+        {
+            "alert": a,
+            "title": alert_title(a, a.latest_version) if a.latest_version_id else a.event_type.name,
+            "color": mapdata.alert_style(a)["color"],
+            "on_map": a.geom is not None,
+            "expires": a.ends_at or a.expires_at,
+        }
+        for a in alerts
+    ]
+    return render(request, "core/_alerts.html", {"rows": rows})
 
 
 @never_cache

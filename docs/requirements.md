@@ -165,20 +165,20 @@ The map itself — layers, overlays, base maps, playback, and the personalizatio
 
 | ID | Requirement | Priority | Status | Iteration |
 |---|---|---|---|---|
-| FR-5 | Map dashboard: refresh interval is user-configurable, in seconds | Must | Not Started | MVP2 |
-| FR-6 | Map dashboard: radar overlay | Must | Not Started | MVP2 |
-| FR-7 | Map dashboard: active storm alerts overlay | Must | Not Started | MVP2 |
-| FR-8 | Map dashboard: submitted storm reports plotted | Must | Not Started | MVP2 |
+| FR-5 | Map dashboard: refresh interval is user-configurable, in seconds. Done on the home page map: 30 s / 1 / 2 / 5 min, default 1 min, remembered per browser; refreshes pause while the tab is hidden. | Must | Implemented | MVP1 |
+| FR-6 | Map dashboard: radar overlay. Done: national base reflectivity mosaic (IEM NEXRAD N0Q tiles), refreshed every 5 minutes. | Must | Implemented | MVP1 |
+| FR-7 | Map dashboard: active storm alerts overlay | Must | Implemented | MVP1 |
+| FR-8 | Map dashboard: submitted storm reports plotted. Done: last 1–48 h (default 24 h), coloured by hazard, labelled unconfirmed; same public fields as the Recent reports panel (no notes, names or contact details). | Must | Implemented | MVP1 |
 | FR-9 | Map dashboard: APRS and/or spotter network operator locations | Should | Not Started | MVP3 |
 | FR-10 | Map dashboard: amateur radio operator home locations from FCC ULS | Should | Not Started | MVP3 |
-| FR-12 | Map dashboard: filterable layers | Should | Not Started | MVP3 |
-| FR-27 | Radar layer: user can opt in to display radar on the map | Must | Not Started | MVP2 |
+| FR-12 | Map dashboard: filterable layers. Started: layer on/off and report time window; more filters come with later layers. | Should | In Progress | MVP3 |
+| FR-27 | Radar layer: user can opt in to display radar on the map. Done: off by default, a Layers checkbox, remembered per browser. | Must | Implemented | MVP1 |
 | FR-28 | Radar layer: user selects a single radar site to view (one site at a time) | Must | Not Started | MVP2 |
 | FR-29 | Radar layer: reflectivity (Level 3) product | Must | Not Started | MVP2 |
 | FR-30 | Radar layer: velocity (Level 3) product | Must | Not Started | MVP2 |
 | FR-31 | Radar layer: correlation coefficient (Level 3) product | Must | Not Started | MVP2 |
 | FR-54 | Map dashboard: optional overlay showing NOAA Weather Radio (NWR) transmitter coverage by county | Must | Not Started | MVP3 |
-| FR-55 | Map dashboard: overlay outlining CWA (County Warning Area) boundaries | Should | Not Started | MVP3 |
+| FR-55 | Map dashboard: overlay outlining CWA (County Warning Area) boundaries. Done for the selected CWAs. | Should | Implemented | MVP1 |
 | FR-57 | Map/dashboard: SPC Convective Outlooks and Mesoscale Discussions. **Not** sourced from `api.weather.gov` — confirmed against the live API that SPC only issues "Alert Administrative Message" and "Watch Status Report" through that endpoint, not outlooks/discussions. Must be pulled from SPC's own feed (`spc.noaa.gov`) instead, a separate data source from the rest of this app's `api.weather.gov` pipeline. Implemented as a fourth Slack stream: any Day 1–3 / Day 4–8 / fire weather outlook or Mesoscale Discussion overlapping a selected CWA is posted, with a configurable minimum Day 1–3 risk (default: any). SPC watches already arrive through the local office's alerts. | Should | Implemented | MVP1 |
 | FR-121 | Map/dashboard: Hazardous Weather Outlook (HWO), sourced from `api.weather.gov` products (product type `HWO`, per office — same mechanism as LSR, FR-37) | Should | Not Started | MVP3 |
 | FR-122 | Map/dashboard: Area Hydrologic Discussion (AHD) — hydrology/flooding discussion — sourced from `api.weather.gov` products (product type `AHD`, per office — same mechanism as LSR, FR-37) | Should | Not Started | MVP3 |
@@ -188,11 +188,11 @@ The map itself — layers, overlays, base maps, playback, and the personalizatio
 | FR-61 | Map: community lightning strike overlay from a free source (e.g. Blitzortung.org), clearly labeled as non-official/crowd-sourced data, not an NWS product | Could | Not Started | Backlog |
 | FR-79 | Generate GR2Analyst/GRLevel3-compatible placefiles (served via URL) for map data — e.g. storm reports, spotter/operator locations, repeaters, district boundaries — for direct use in that desktop radar software | Should | Not Started | Backlog |
 | FR-87 | User's location (FR-85/86) is used to show distance, in nautical miles, from the user to items on the map | Must | Not Started | MVP2 |
-| FR-88 | Alert/warning/watch polygons use standard NWS color coding, as practicable. Source: NWS hazard map colours (weather.gov/help-map, 111 hazards with display priority), kept in `src/apps/alerts/data/nws_hazard_colors.json`. Styling: storm-based warnings = bold outline + light fill; watches = dashed outline + medium fill; county/zone-based products = shaded area + thin outline. Colours are editable per event type in Config → Event types (seeded from NWS, resettable). Done for Slack map images; the web map (MVP2) reuses the same settings. | Should | In Progress | MVP3 |
+| FR-88 | Alert/warning/watch polygons use standard NWS color coding, as practicable. Source: NWS hazard map colours (weather.gov/help-map, 111 hazards with display priority), kept in `src/apps/alerts/data/nws_hazard_colors.json`. Styling: storm-based warnings = bold outline + light fill; watches = dashed outline + medium fill; county/zone-based products = shaded area + thin outline. Colours are editable per event type in Config → Event types (seeded from NWS, resettable). Done for Slack map images and the home page map (same colours and styling). | Should | Implemented | MVP3 |
 | FR-89 | Radar layer supports standard NWS/NEXRAD color tables for reflectivity/velocity/correlation coefficient, where practicable — optional/toggleable | Should | Not Started | MVP3 |
 | FR-90 | Users can create custom, private map overlays of named locations (e.g. addresses of loved ones), visible only to themselves and tied to their own profile | Must | Not Started | MVP3 |
 | FR-91 | Both the overlay itself and each location within it are user-nameable | Must | Not Started | MVP3 |
-| FR-93 | Map base layer selector: roads at minimum; satellite and topographic layers where practicable (e.g. via OpenStreetMap tile sources) | Must (roads) / Should (satellite, topo) | Not Started | MVP2 |
+| FR-93 | Map base layer selector: roads at minimum; satellite and topographic layers where practicable (e.g. via OpenStreetMap tile sources). Roads (MAP_TILE_URL) done; satellite/topo not yet. | Must (roads) / Should (satellite, topo) | In Progress | MVP2 |
 | FR-98 | Map provides an animated time slider to play back historical radar, alerts, and events over a selected time window | Must | Not Started | MVP3 |
 | FR-99 | During playback, alert/warning polygons shown reflect what was actually active at the displayed time (using the alert history from FR-38–42) | Must | Not Started | MVP3 |
 | FR-100 | During playback, point-in-time events (storm reports/LSRs recorded as a single instant rather than a start/end period) render as icons that stay visible for a minimum of 5 seconds of playback time, even though the underlying data has no duration | Must | Not Started | MVP3 |

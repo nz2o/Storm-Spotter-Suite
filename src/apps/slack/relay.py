@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from apps.alerts.models import Alert, LocalStormReport, Office, SpcProduct, TextProduct
 from apps.core.crypto import SecretUnavailable, decrypt
+from apps.reports.models import hazard_color
 
 from . import blocks as msg
 from . import maps
@@ -479,15 +480,8 @@ def relay_storm_report(report_id, corrected=False, now=None):
 
 # --- spotter reports (FR-4) ------------------------------------------------------------------
 
+
 # Pin colours by hazard (roughly the NWS LSR map palette).
-HAZARD_PIN_COLORS = {
-    "hail": "#00C000",
-    "wind_damage": "#1E90FF",
-    "flooding": "#00A0A0",
-    "tornado_funnel": "#FF0000",
-}
-
-
 def relay_spotter_report(report_id, now=None):
     """Post a spotter report to the spotter stream, once."""
     from apps.reports.models import SpotterReport
@@ -508,9 +502,7 @@ def relay_spotter_report(report_id, now=None):
         _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
         return action
     try:
-        png = maps.render_point_png(
-            report.location, color=HAZARD_PIN_COLORS.get(report.hazard_id, "#FF00FF")
-        )
+        png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
         image = _image(transport, method, png, f"{report.hazard.label} report")
         text, blocks_ = msg.spotter_report_message(report, image=image)
         posted = _send(stream, method, transport, text, blocks_)
