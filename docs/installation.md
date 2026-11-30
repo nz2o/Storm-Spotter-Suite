@@ -103,6 +103,12 @@ Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the n
 
 **Poll intervals:** **Config → Polling** shows how often each feed is checked (NWS alerts 30 s, LSRs and SPC MDs 120 s, SPC outlooks 120 s, HWO/FTM/PNS 900 s, expiry check 60 s by default) and lets you change them live, within per-feed minimums. The `*_POLL_SECONDS` env values are only the defaults. Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 
+**Rate limiting / upstream health:**
+- **Status → Upstream APIs** shows, per API (NWS, SPC, IEM radar, Slack), the last hour's calls, OK and not-modified responses, **429 rate limits**, server errors, other errors and timeouts.
+- A 429 pauses calls to that API for its `Retry-After` (60 s if none is given, at most 15 minutes), and the scheduler skips the feeds that use it until the pause ends.
+- Each pause is written to Status → Events and the worker log.
+- The expiry check calls no outside API.
+
 **SPC reissues:** the SPC stream's **When SPC reissues an outlook already posted** setting has three options:
 - **New post for each issuance** (default): older posts are edited to say they're superseded.
 - **Edit and always reply** in the thread.

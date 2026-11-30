@@ -27,6 +27,7 @@ class Feed:
     default_setting: str | None  # settings attribute holding the env default
     fixed_default: int
     minimum: int
+    host: str | None = None  # upstream API it calls (None: internal only)
 
     @property
     def default(self):
@@ -35,12 +36,28 @@ class Feed:
         return self.fixed_default
 
 
+NWS, SPC = "api.weather.gov", "www.spc.noaa.gov"
 FEEDS = [
-    Feed("alerts", "NWS alerts", "apps.alerts.tasks.ingest_alerts", "NWS_POLL_SECONDS", 30, 15),
     Feed(
-        "expire", "Expiry check / closing retries", "apps.alerts.tasks.expire_alerts", None, 60, 30
-    ),
-    Feed("lsr", "Local Storm Reports", "apps.alerts.tasks.ingest_lsr", "LSR_POLL_SECONDS", 120, 60),
+        "alerts", "NWS alerts", "apps.alerts.tasks.ingest_alerts", "NWS_POLL_SECONDS", 30, 15, NWS
+    ),  # fmt: skip
+    Feed(
+        "expire",
+        "Expiry check / closing retries (no outside API)",
+        "apps.alerts.tasks.expire_alerts",
+        None,
+        60,
+        30,
+    ),  # fmt: skip
+    Feed(
+        "lsr",
+        "Local Storm Reports",
+        "apps.alerts.tasks.ingest_lsr",
+        "LSR_POLL_SECONDS",
+        120,
+        60,
+        NWS,
+    ),  # fmt: skip
     Feed(
         "spc_outlooks",
         "SPC outlooks",
@@ -48,6 +65,7 @@ FEEDS = [
         "SPC_OUTLOOK_POLL_SECONDS",
         120,
         60,
+        SPC,
     ),  # fmt: skip
     Feed(
         "spc_mds",
@@ -56,6 +74,7 @@ FEEDS = [
         "SPC_MD_POLL_SECONDS",
         120,
         60,
+        SPC,
     ),  # fmt: skip
     Feed(
         "text_products",
@@ -64,6 +83,7 @@ FEEDS = [
         "TEXT_PRODUCT_POLL_SECONDS",
         900,
         300,
+        NWS,
     ),  # fmt: skip
 ]
 FEEDS_BY_KEY = {feed.key: feed for feed in FEEDS}
@@ -119,7 +139,12 @@ def dispatch(now=None, send=None):
     now = now or timezone.now()
     client = _redis()
     started = []
+    from apps.core import upstream
+
     for key, seconds in intervals().items():
+        host = FEEDS_BY_KEY[key].host
+        if host and upstream.cooldown_remaining(host):
+            continue  # rate-limited: wait out the cooldown (it runs as soon as it ends)
         last = client.hget("sss:poll:last", key)
         if last is not None and now.timestamp() - float(last) < seconds:
             continue

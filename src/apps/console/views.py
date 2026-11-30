@@ -75,7 +75,10 @@ def status_page(request):
         )
         reason = relay.explain_spc(spc_stream, product) if spc_stream else "No SPC stream"
         spc_rows.append((product, last, reason))
+    from apps.core import upstream
+
     context = {
+        "upstream": upstream.snapshot(),
         "spc_rows": spc_rows,
         "feeds": feeds,
         "events": events,
@@ -448,12 +451,15 @@ def _polling_rows():
         last = polling.last_runs()
     except Exception:
         last = {}
+    from apps.core import upstream
+
     return [
         {
             "feed": feed,
             "seconds": effective[feed.key],
             "custom": feed.key in custom,
             "last": last.get(feed.key),
+            "cooldown": upstream.cooldown_remaining(feed.host) if feed.host else 0,
         }
         for feed in polling.FEEDS
     ]

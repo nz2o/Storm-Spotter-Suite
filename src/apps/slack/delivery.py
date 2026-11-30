@@ -23,11 +23,24 @@ class Posted:
     ts: str
 
 
+SLACK_HOST = "slack.com"
+
+
+def _record(outcome, retry_after=None, detail=""):
+    from apps.core import upstream
+
+    upstream.record(SLACK_HOST, outcome, retry_after=retry_after, detail=detail)
+
+
 def _raise(exc):
     response = getattr(exc, "response", None)
     if response is not None and response.status_code == 429:
         retry = int(response.headers.get("Retry-After", "5"))
+        _record("rate_limited", retry_after=retry, detail="Slack Web API")
         raise DeliveryError("Slack rate limited", retry_after=retry) from exc
+    _record(
+        "client_error" if response is not None and response.status_code < 500 else "server_error"
+    )
     error = response.get("error") if response is not None else str(exc)
     raise DeliveryError(f"Slack API error: {error}") from exc
 
@@ -87,6 +100,7 @@ class SlackBot:
         if thread_ts:
             kwargs.update(thread_ts=thread_ts, reply_broadcast=reply_broadcast)
         response = self._send_blocks(self.client.chat_postMessage, kwargs)
+        _record("ok")
         return Posted(channel_id=response["channel"], ts=response["ts"])
 
     def update(self, channel, ts, text, blocks):
@@ -94,6 +108,7 @@ class SlackBot:
         if blocks:
             kwargs["blocks"] = blocks
         self._send_blocks(self.client.chat_update, kwargs)
+        _record("ok")
 
 
 class Webhook:
@@ -103,8 +118,11 @@ class Webhook:
     def post(self, text, blocks):
         response = self.client.send(text=text, blocks=blocks, unfurl_links=False)
         if response.status_code == 429:
-            raise DeliveryError(
-                "Slack rate limited", retry_after=int(response.headers.get("Retry-After", "5"))
-            )
+            retry = int(response.headers.get("Retry-After", "5"))
+            _record("rate_limited", retry_after=retry, detail="Slack webhook")
+            raise DeliveryError("Slack rate limited", retry_after=retry)
+        from apps.core import upstream
+
+        _record(upstream.outcome_for_status(response.status_code))
         if response.status_code != 200:
             raise DeliveryError(f"Webhook HTTP {response.status_code}: {response.body}")
