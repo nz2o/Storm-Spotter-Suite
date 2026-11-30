@@ -37,10 +37,13 @@ def load_fixture(name):
 
 @pytest.fixture(autouse=True)
 def no_live_nws_hazard_links(request, monkeypatch):
-    """Relay looks up an NWS hazard-page link via /points; keep tests offline by default.
+    """Relay looks up an NWS hazard-page link, radar and city temperatures over the network;
+    keep tests offline by default.
     Tests that exercise the lookup itself mark themselves with @pytest.mark.live_links."""
     if request.node.get_closest_marker("live_links"):
         return
     from apps.slack import relay
 
     monkeypatch.setattr(relay, "_nws_hazards_url", lambda alert: None)
+    monkeypatch.setattr(relay, "_radar_layer", lambda alert, storm_based: None)
+    monkeypatch.setattr(relay, "_city_temperatures", lambda alert, version: [])

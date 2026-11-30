@@ -129,6 +129,33 @@ def _nws_hazards_url(alert):
         return None
 
 
+def _radar_layer(alert, storm_based):
+    """Best effort: radar for the alert's map, or None."""
+    from apps.alerts.radar import radar_layer
+
+    try:
+        return radar_layer(alert.event_type.name, storm_based, alert.geom)
+    except Exception:
+        logger.info("Radar unavailable for alert %s", alert.id, exc_info=True)
+        return None
+
+
+def _city_temperatures(alert, version):
+    """Best effort: city temperatures for heat/cold alerts, else []."""
+    from apps.alerts import temps
+    from apps.alerts.nws import NWSClient
+
+    if not temps.kind(alert.event_type.name):
+        return []
+    try:
+        return temps.city_temperatures(
+            alert.event_type.name, alert.geom, version.affected_zones, NWSClient()
+        )
+    except Exception:
+        logger.info("City temperatures unavailable for alert %s", alert.id, exc_info=True)
+        return []
+
+
 def _alert_context(stream, alert, version, expiring, force):
     posts = SlackPost.objects.filter(stream=stream, alert=alert, succeeded=True)
     last = posts.exclude(action="test").order_by("-posted_at").first()
@@ -186,13 +213,17 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
 
         try:
             storm_based = bool((version.raw or {}).get("geometry"))
+            radar = _radar_layer(alert, storm_based)
+            temperatures = _city_temperatures(alert, version)
             png = maps.render_alert_png(
-                alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex
-            )
+                alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
+                radar=radar, temps=temperatures,
+            )  # fmt: skip
             image = _image(transport, method, png, alert.event_type.name)
             text, blocks_ = msg.alert_message(
-                alert, version, action, image, nws_url=_nws_hazards_url(alert)
-            )
+                alert, version, action, image, nws_url=_nws_hazards_url(alert),
+                temperatures=temperatures,
+            )  # fmt: skip
             threads = list(
                 SlackThread.objects.filter(stream=stream, alert=alert).order_by("-created_at")
             )

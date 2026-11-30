@@ -49,7 +49,22 @@ def alert_title(alert, version):
     return f"{emoji} {event} — {area} ({alert.office_id})"
 
 
-def alert_message(alert, version, action, image=None, nws_url=None):
+def temperatures_text(temperatures):
+    """'*Current conditions:* Birmingham 98°F (heat index 107°F, forecast high 101°F) · …'"""
+    parts = []
+    for t in temperatures or []:
+        heat = t["kind"] == "heat"
+        details = []
+        if t["index_f"] is not None and t["index_f"] != t["now_f"]:
+            details.append(f"{'heat index' if heat else 'wind chill'} {t['index_f']}°F")
+        if t["forecast_f"] is not None:
+            details.append(f"forecast {'high' if heat else 'low'} {t['forecast_f']}°F")
+        now = f"{t['now_f']}°F" if t["now_f"] is not None else "n/a now"
+        parts.append(f"{t['city']} {now}" + (f" ({', '.join(details)})" if details else ""))
+    return "*Current conditions:* " + " · ".join(parts) if parts else ""
+
+
+def alert_message(alert, version, action, image=None, nws_url=None, temperatures=None):
     """(fallback text, blocks) for an alert post or root-message edit."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
@@ -78,6 +93,9 @@ def alert_message(alert, version, action, image=None, nws_url=None):
             ],
         }
     )
+    conditions = temperatures_text(temperatures)
+    if conditions:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     from apps.alerts.links import iem_product_url
 

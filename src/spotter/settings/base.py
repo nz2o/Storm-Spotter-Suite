@@ -187,6 +187,13 @@ RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
 SPC_BASE_URL = env("SPC_BASE_URL", "https://www.spc.noaa.gov").rstrip("/")
 SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "300"))
 SPC_MD_POLL_SECONDS = int(env("SPC_MD_POLL_SECONDS", "120"))
+# Radar under alert polygons on Slack maps (IEM NEXRAD tiles; NWS RIDGE2 has no storm-
+# relative velocity product). RADAR_OPACITY 0-1.
+RADAR_TILE_BASE = env(
+    "RADAR_TILE_BASE", "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0"
+).rstrip("/")
+RADAR_INFO_BASE = env("RADAR_INFO_BASE", "https://mesonet.agron.iastate.edu").rstrip("/")
+RADAR_OPACITY = float(env("RADAR_OPACITY", "0.8"))
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 # Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")

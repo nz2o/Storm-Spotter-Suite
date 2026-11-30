@@ -82,7 +82,7 @@ def bot(monkeypatch):
     monkeypatch.setattr(
         maps,
         "render_alert_png",
-        lambda geom, name, storm_based=False, color=None: b"png" if geom else None,
+        lambda geom, name, storm_based=False, color=None, **kwargs: b"png" if geom else None,
     )
     monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
     config = SlackConfig.objects.get(id=1)
@@ -285,7 +285,7 @@ def test_webhook_mode_posts_follow_ups(offices, api, monkeypatch):
     hook = FakeWebhook()
     monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
     monkeypatch.setattr(
-        maps, "render_alert_png", lambda geom, name, storm_based=False, color=None: b"png"
+        maps, "render_alert_png", lambda geom, name, storm_based=False, color=None, **kwargs: b"png"
     )
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
@@ -399,7 +399,7 @@ def test_relay_map_uses_configured_event_colour(offices, api, bot, monkeypatch):
     monkeypatch.setattr(
         maps,
         "render_alert_png",
-        lambda geom, name, storm_based=False, color=None: (
+        lambda geom, name, storm_based=False, color=None, **kwargs: (
             seen.setdefault("color", color) and b"png"
         ),
     )
