@@ -1,0 +1,298 @@
+"""Spotter reports: who can report, the submit endpoint, Slack relay, admin delete rules."""
+
+import json
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+from django.contrib.auth.models import Group
+from django.test import override_settings
+from django.utils import timezone
+
+from apps.accounts import policies
+from apps.accounts.models import User, UserPhone
+from apps.core.crypto import encrypt
+from apps.reports import views as report_views
+from apps.reports.models import SpotterReport
+from apps.slack import blocks as msg
+from apps.slack import maps, relay
+from apps.slack.models import RelayStream, SlackConfig, SlackPost
+
+from .test_ingest_relay import FakeBot
+
+pytestmark = pytest.mark.django_db
+PASSWORD = "a-Long-test-passphrase-42"  # noqa: S105
+
+
+@pytest.fixture(autouse=True)
+def no_celery(monkeypatch):
+    calls = []
+    monkeypatch.setattr(report_views, "_relay", lambda pk: calls.append(pk))
+    return calls
+
+
+@pytest.fixture
+def spotter():
+    policies.sync_policies()
+    user = User.objects.create_user(
+        "pat",
+        "pat@example.org",
+        PASSWORD,
+        first_name="Pat",
+        last_name="Spotter",
+        callsign="KD4PAT",
+        emergency_contact_name="Lee",
+        emergency_contact_phone="+12055550000",
+    )
+    UserPhone.objects.create(user=user, number="+12055551234", is_primary=True)
+    policies.record_acceptances(user, policies.current_documents(), None)
+    return user
+
+
+def payload(**overrides):
+    data = {
+        "client_id": str(uuid.uuid4()),
+        "hazard": "hail",
+        "magnitude": "1.75",
+        "lat": 33.52,
+        "lon": -86.81,
+        "location_source": "device",
+        "accuracy_m": 12.5,
+        "observed_at": (timezone.now() - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:00Z"),
+        "callsign": "kd4pat",
+        "location_text": "Hwy 31 & Main",
+        "notes": "Golf ball hail, lasted 5 min",
+        "alert_id": None,
+    }
+    data.update(overrides)
+    return data
+
+
+def post(client, data):
+    return client.post("/report/submit/", json.dumps(data), content_type="application/json")
+
+
+# --- Who can report ----------------------------------------------------------------------------
+
+
+def test_anonymous_sent_to_sign_in(client):
+    response = client.get("/report/?alert=5")
+    assert response.status_code == 302
+    assert response["Location"].startswith("/accounts/login/?next=/report/")
+    assert post(client, payload()).status_code == 403
+
+
+def test_pending_user_sent_to_pending(client, spotter):
+    User.objects.filter(pk=spotter.pk).update(approval_status="pending")
+    client.force_login(spotter)
+    assert client.get("/report/")["Location"] == "/accounts/pending/"
+
+
+def test_incomplete_profile_sent_to_profile(client, spotter):
+    User.objects.filter(pk=spotter.pk).update(emergency_contact_name="")
+    client.force_login(spotter)
+    response = client.get("/report/")
+    assert response["Location"].startswith("/accounts/profile/?next=/report/")
+    response = post(client, payload())
+    assert response.status_code == 403 and response.json()["code"] == "profile"
+
+
+def test_report_page_renders(client, spotter):
+    client.force_login(spotter)
+    body = client.get("/report/?alert=999999").content.decode()
+    assert "Use my location" in body and "Send report" in body
+    for label in ["Hail", "Wind damage", "Flooding", "Tornado / funnel"]:
+        assert label in body
+    config = json.loads(
+        body.split('id="report-config" type="application/json">')[1].split("</script>")[0]
+    )
+    assert config["callsign"] == "KD4PAT" and config["alertId"] is None
+    assert config["submitUrl"] == "/report/submit/"
+
+
+# --- Submitting ---------------------------------------------------------------------------------
+
+
+def test_submit_publishes_and_queues_relay(
+    client, spotter, no_celery, django_capture_on_commit_callbacks
+):
+    client.force_login(spotter)
+    data = payload()
+    with django_capture_on_commit_callbacks(execute=True):
+        response = post(client, data)
+    assert response.status_code == 201, response.content
+    report = SpotterReport.objects.get()
+    assert report.moderation_status == "published"
+    assert report.submitted_by == spotter and report.created_by == spotter
+    assert str(report.magnitude) == "1.75"
+    assert report.reporter_callsign == "KD4PAT"
+    assert report.reporter_contact == ""  # never stored for account holders
+    assert (round(report.location.y, 2), round(report.location.x, 2)) == (33.52, -86.81)
+    assert report.location_source == "device" and report.location_accuracy_m == 12
+    assert no_celery == [report.pk]
+
+
+def test_resend_is_idempotent(client, spotter, no_celery, django_capture_on_commit_callbacks):
+    client.force_login(spotter)
+    data = payload()
+    with django_capture_on_commit_callbacks(execute=True):
+        assert post(client, data).status_code == 201
+        again = post(client, data)
+    assert again.status_code == 200 and again.json()["client_id"] == data["client_id"]
+    assert SpotterReport.objects.count() == 1
+    assert len(no_celery) == 1
+
+
+@pytest.mark.parametrize(
+    ("override", "field"),
+    [
+        ({"hazard": "volcano"}, "hazard"),
+        ({"magnitude": "40"}, "magnitude"),
+        ({"magnitude": "abc"}, "magnitude"),
+        ({"lat": None}, "location"),
+        ({"lat": 123}, "location"),
+        ({"observed_at": "2020-01-01T00:00:00Z"}, "observed_at"),
+        ({"observed_at": (timezone.now() + timedelta(hours=2)).isoformat()}, "observed_at"),
+        ({"client_id": "nope"}, "__all__"),
+    ],
+)
+def test_validation(client, spotter, override, field):
+    client.force_login(spotter)
+    response = post(client, payload(**override))
+    assert response.status_code == 400
+    assert field in response.json()["errors"]
+    assert not SpotterReport.objects.exists()
+
+
+def test_magnitude_ignored_for_hazards_without_one(client, spotter):
+    client.force_login(spotter)
+    assert post(client, payload(hazard="flooding", magnitude="3")).status_code == 201
+    assert SpotterReport.objects.get().magnitude is None
+
+
+def test_rate_limit(client, spotter, monkeypatch):
+    monkeypatch.setattr(report_views, "RATE_LIMIT_PER_HOUR", 2)
+    client.force_login(spotter)
+    assert post(client, payload()).status_code == 201
+    assert post(client, payload()).status_code == 201
+    response = post(client, payload())
+    assert response.status_code == 429
+
+
+def test_csrf_enforced():
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    response = client.post("/report/submit/", "{}", content_type="application/json")
+    assert response.status_code == 403
+
+
+def test_recent_and_mine(client, spotter):
+    client.force_login(spotter)
+    post(client, payload(location_text="Pelham"))
+    assert "Pelham" in client.get("/reports/recent/").content.decode()
+    assert "Pelham" in client.get("/reports/mine/").content.decode()
+    assert "Send a report" in client.get("/").content.decode()
+
+
+def test_service_worker_served_in_report_scope(client):
+    response = client.get("/report/sw.js")
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "__ASSETS__" not in body and '"/report/"' in body
+
+
+# --- Slack -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    fake = FakeBot()
+    monkeypatch.setattr(relay, "make_bot", lambda token: fake)
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    config = SlackConfig.objects.get(id=1)
+    config.delivery_method = "bot"
+    config.bot_token_encrypted = encrypt("xoxb-test")
+    config.save()
+    RelayStream.objects.filter(code="spotter").update(is_enabled=True, channel_id="C0SPOT")
+    return fake
+
+
+def test_relay_posts_once_unconfirmed(client, spotter, bot):
+    client.force_login(spotter)
+    post(client, payload())
+    report = SpotterReport.objects.get()
+    assert relay.relay_spotter_report(report.pk) == "new"
+    assert relay.relay_spotter_report(report.pk) == "skip"
+    posts = [c for c in bot.calls if c[0] == "post"]
+    assert len(posts) == 1
+    _, channel, text, *_ = posts[0]
+    assert channel == "C0SPOT" and text.startswith("UNCONFIRMED spotter report")
+    assert "555" not in text and "pat@example.org" not in text
+    assert SlackPost.objects.get(spotter_report=report).succeeded
+
+
+def test_relay_skips_when_stream_off(client, spotter, bot):
+    RelayStream.objects.filter(code="spotter").update(is_enabled=False)
+    client.force_login(spotter)
+    post(client, payload())
+    assert relay.relay_spotter_report(SpotterReport.objects.get().pk) == "skip"
+
+
+def test_spotter_message_blocks():
+    alert = SimpleNamespace(
+        event_type=SimpleNamespace(emoji="⛈️", name="Severe Thunderstorm Warning"),
+        area_desc="Jefferson, AL",
+        office_id="BMX",
+        latest_version_id=1,
+        latest_version=SimpleNamespace(raw={}),
+    )
+    report = SimpleNamespace(
+        hazard=SimpleNamespace(label="Hail", magnitude_unit="in"),
+        magnitude=__import__("decimal").Decimal("1.75"),
+        location=SimpleNamespace(x=-86.8, y=33.5),
+        location_text="Hwy 31 & Main",
+        reporter_callsign="KD4PAT",
+        reporter_name="Pat Spotter",
+        notes="",
+        observed_at=timezone.now(),
+        alert=alert,
+    )
+    text, blocks = msg.spotter_report_message(report)
+    flat = json.dumps(blocks, ensure_ascii=False)
+    assert "UNCONFIRMED — spotter report" in flat
+    assert "HAIL 1.75 in — Hwy 31 & Main" in flat
+    assert "Re: ⛈️ Severe Thunderstorm Warning — Jefferson, AL (BMX)" in flat
+    assert "KD4PAT Pat Spotter" in flat
+
+
+@override_settings(PUBLIC_BASE_URL="https://spotter.example.org")
+def test_alert_report_link_toggle():
+    stream = RelayStream.objects.get(code="alerts")
+    alert = SimpleNamespace(pk=42)
+    assert relay._report_url(stream, alert) == "https://spotter.example.org/report/?alert=42"
+    stream.include_report_link = False
+    assert relay._report_url(stream, alert) is None
+
+
+# --- Deleting (FR-118) ---------------------------------------------------------------------------
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_only_administrators_delete_reports(client, spotter):
+    from apps.reports.admin import SpotterReportAdmin
+    from apps.reports.models import SpotterReport as SR
+
+    request = SimpleNamespace(user=None)
+    admin_obj = SpotterReportAdmin(SR, None)
+    moderator = User.objects.create_user("mod", "mod@example.org", PASSWORD, is_staff=True)
+    moderator.groups.add(Group.objects.get(name="moderator"))
+    from django.contrib.auth.models import Permission
+
+    moderator.user_permissions.add(Permission.objects.get(codename="delete_spotterreport"))
+    request.user = User.objects.get(pk=moderator.pk)
+    assert not admin_obj.has_delete_permission(request)
+    boss = User.objects.create_superuser("boss", "boss@example.org", PASSWORD)
+    request.user = boss
+    assert admin_obj.has_delete_permission(request)

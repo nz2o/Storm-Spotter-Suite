@@ -76,12 +76,19 @@ class StreamForm(forms.Form):
         label="Only these alert types (none selected = all)",
     )
 
+    include_report_link = forms.BooleanField(
+        required=False,
+        label="Add a “📝 Report what you see” link to each alert post",
+        help_text="Opens the spotter report form tied to that alert (signed-in, approved users).",
+    )
+
     def __init__(self, *args, stream, **kwargs):
         super().__init__(*args, **kwargs)
         self.stream = stream
         self.fields["product_types"].choices = PRODUCT_TYPE_CHOICES[stream.code]
         if stream.code != RelayStream.Code.ALERTS:
             del self.fields["event_types"]
+            del self.fields["include_report_link"]
         if stream.code != RelayStream.Code.SPC:
             del self.fields["spc_min_category"]
         if not PRODUCT_TYPE_CHOICES[stream.code]:
@@ -112,6 +119,8 @@ class StreamForm(forms.Form):
             stream.product_types = self.cleaned_data["product_types"]
         if "spc_min_category" in self.fields:
             stream.spc_min_category = self.cleaned_data["spc_min_category"] or "TSTM"
+        if "include_report_link" in self.fields:
+            stream.include_report_link = self.cleaned_data["include_report_link"]
         stream.modified_by = user
         stream.save()
         if "event_types" in self.fields:
@@ -272,3 +281,30 @@ class TrustedWorkspaceForm(forms.Form):
         if not TEAM_ID_RE.match(value):
             raise forms.ValidationError("A Slack workspace ID looks like T0123ABCD.")
         return value
+
+
+# --- Accounts ------------------------------------------------------------------------------
+
+
+class AccountNotifyForm(forms.Form):
+    channel_id = forms.CharField(
+        required=False,
+        max_length=20,
+        label="Channel ID (bot mode)",
+        help_text="Invite the bot to that channel first. Blank = no Slack notice in bot mode.",
+    )
+    webhook_url = forms.CharField(
+        required=False,
+        label="Webhook URL (webhook mode)",
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "off", "placeholder": "https://hooks.slack.com/…"}
+        ),
+        help_text=SECRET_HELP,
+    )
+    clear_webhook = forms.BooleanField(required=False, label="Remove the saved webhook URL")
+
+    def clean_webhook_url(self):
+        url = self.cleaned_data["webhook_url"].strip()
+        if url and not url.startswith("https://hooks.slack.com/"):
+            raise forms.ValidationError("A Slack webhook URL starts with https://hooks.slack.com/")
+        return url

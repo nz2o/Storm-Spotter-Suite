@@ -18,7 +18,16 @@ E164_RE = r"^\+[1-9][0-9]{6,14}$"
 
 
 class User(AbstractUser):
-    """Person account. first_name/last_name hold the required full name (FR-51)."""
+    """Person account. first_name/last_name hold the required full name (FR-51).
+
+    Every account needs a human's approval: self-service signups start "pending" until an
+    administrator approves them; accounts an administrator creates are approved.
+    """
+
+    class Approval(models.TextChoices):
+        PENDING = "pending", "Waiting for approval"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
 
     # Amateur radio / GMRS identity (FR-51). Stored upper-case; unique when present.
     callsign = models.CharField(max_length=10, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
@@ -43,6 +52,17 @@ class User(AbstractUser):
     age_attested_at = models.DateTimeField(null=True, blank=True)
     # FR-64: presence, updated by throttled middleware.
     last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    # Account approval (human in the loop). Signup sets "pending" explicitly; the default
+    # covers accounts made by administrators, the bootstrap admin and existing rows.
+    approval_status = models.CharField(
+        max_length=10, choices=Approval.choices, default=Approval.APPROVED
+    )
+    approval_decided_by = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    approval_decided_at = models.DateTimeField(null=True, blank=True)
+    approval_note = models.TextField(blank=True, default="")
 
     modified_at = models.DateTimeField(auto_now=True)
 
@@ -72,6 +92,10 @@ class User(AbstractUser):
                 name="accounts_user_emergency_phone_e164",
             ),
             models.CheckConstraint(
+                condition=Q(approval_status__in=["pending", "approved", "rejected"]),
+                name="accounts_user_approval_status",
+            ),
+            models.CheckConstraint(
                 condition=Q(spotter_training_first__isnull=True)
                 | Q(spotter_training_latest__isnull=True)
                 | Q(spotter_training_latest__gte=models.F("spotter_training_first")),
@@ -80,7 +104,16 @@ class User(AbstractUser):
         ]
         indexes = [
             models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
+            models.Index(
+                fields=["date_joined"],
+                condition=Q(approval_status="pending"),
+                name="accounts_user_pending_idx",
+            ),
         ]
+
+    @property
+    def is_approved(self):
+        return self.approval_status == self.Approval.APPROVED
 
     def missing_profile_items(self):
         """What's still needed before submitting reports or using net control (FR-51)."""

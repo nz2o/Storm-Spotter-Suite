@@ -74,7 +74,17 @@ Turn each option on in the admin panel: **Config → Sign-in**. Client secrets a
 
 New accounts give their name, an optional callsign, confirm they are 13 or older, and agree to the Privacy Policy, Disclaimer, Trademarks policy and Code of Conduct (from `docs/`, recorded with version, time and IP). Phone numbers and an emergency contact are added on the profile page and are required before submitting reports or using net control.
 
+**Every account needs an administrator's approval.** Signing up (with email or Slack/Google/Microsoft) creates a *request* with the person's name, phone and email. Approve or reject it in **Config → Accounts** (the tab shows a count of waiting requests), or create the account yourself there with *Add a person*: they then sign in with Slack/Google/Microsoft using that email (matched only when the provider has verified it) or set a password with *Forgot password*. Optionally, Config → Accounts can post a short notice to a Slack channel for each new request (name and a link, never contact details), and can auto-approve people who sign in with Slack from your own workspace (off by default).
+
 The admin panel uses the same sign-in page and options, with its own session (signing in on the public site doesn't sign you in to the admin). Only administrators get in. Make someone an administrator from the admin panel's Users list (*Set role* action), where you can also suspend and reinstate accounts.
+
+## Spotter reports
+
+Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes.
+
+If there's no signal, the report is kept on the phone and shown as *Not sent yet*; it's retried every 15 seconds and when the connection returns, and sent exactly once. The page itself also opens without signal once it has been visited.
+
+Reports publish immediately to the **Unconfirmed spotter reports** stream (Config → Streams), marked *UNCONFIRMED — spotter report*, with a map pin. Nobody can delete their own report; only administrators can, in the data admin.
 
 ## NWS alerts and Slack relay
 

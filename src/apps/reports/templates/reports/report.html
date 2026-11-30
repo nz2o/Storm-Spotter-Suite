@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Send a storm report · Storm Spotter Suite{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block main_class %}report-main{% endblock %}
+{% block content %}
+<section class="panel report-card">
+  <h1>Storm report</h1>
+  {% if alert_title %}<p class="report-alert">Reporting for: <b>{{ alert_title }}</b></p>{% endif %}
+  <p class="muted small">Unconfirmed spotter reports go to the spotter channel marked as such. In an emergency call 911.</p>
+
+  <div id="queue-status" class="queue-status" aria-live="polite"></div>
+
+  <form id="report-form" class="stack" novalidate>
+    <div id="form-error" class="result err" hidden></div>
+
+    <label><span>Callsign</span>
+      <input type="text" id="callsign" maxlength="10" autocomplete="off" style="text-transform:uppercase">
+    </label>
+
+    <div class="stack">
+      <button type="button" id="use-location" class="btn primary big">📍 Use my location</button>
+      <div id="report-map" class="report-map" role="application" aria-label="Map: tap to move the pin"></div>
+      <small class="muted" id="location-note">Tap the map to place the pin, or drag it.</small>
+      <span class="field-error" data-for="location"></span>
+    </div>
+
+    <fieldset class="hazards">
+      <legend>What did you see?</legend>
+      <div class="hazard-grid">
+        {% for h in hazards %}<button type="button" class="btn hazard hazard-{{ h.code }}" data-code="{{ h.code }}" aria-pressed="false">{{ h.label }}</button>{% endfor %}
+      </div>
+      <span class="field-error" data-for="hazard"></span>
+    </fieldset>
+
+    <label id="magnitude-row" hidden><span id="magnitude-label">Size</span>
+      <input type="number" id="magnitude" inputmode="decimal" step="0.25" min="0">
+      <span class="field-error" data-for="magnitude"></span>
+    </label>
+
+    <label><span>Time observed (UTC)</span>
+      <span class="row" style="margin:0"><input type="datetime-local" id="observed-at" step="60"><button type="button" class="btn small" id="time-now">Now</button></span>
+      <span class="field-error" data-for="observed_at"></span>
+    </label>
+
+    <label><span>Where <span class="muted">(cross streets or landmark, optional)</span></span>
+      <input type="text" id="location-text" maxlength="200" placeholder="e.g. Hwy 31 &amp; Main St, Pelham">
+    </label>
+
+    <label><span>Notes <span class="muted">(optional)</span></span>
+      <textarea id="notes" rows="3" maxlength="4000" placeholder="What, how big, how long, damage…"></textarea>
+    </label>
+
+    <button type="submit" class="btn primary big send">Send report</button>
+  </form>
+  <p class="muted small"><a href="{% url 'reports-mine' %}">My reports</a></p>
+</section>
+{{ config|json_script:"report-config" }}
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script src="{% static 'js/report.js' %}"></script>
+{% endblock %}

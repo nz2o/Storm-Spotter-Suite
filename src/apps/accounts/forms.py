@@ -92,6 +92,13 @@ class SignupExtraForm(PolicyFieldsMixin, forms.Form):
 
     first_name = forms.CharField(max_length=150, label="First name")
     last_name = forms.CharField(max_length=150, label="Last name")
+    # Not "phone": allauth reserves that name for its own phone-login feature.
+    phone_number = forms.CharField(
+        max_length=24,
+        label="Phone",
+        help_text="An administrator may call to confirm your request.",
+        widget=forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"}),
+    )
     callsign = forms.CharField(
         max_length=10,
         required=False,
@@ -111,6 +118,9 @@ class SignupExtraForm(PolicyFieldsMixin, forms.Form):
     def clean_callsign(self):
         return clean_callsign(self.cleaned_data.get("callsign"))
 
+    def clean_phone_number(self):
+        return normalize_phone(self.cleaned_data.get("phone_number"))
+
     def signup(self, request, user):
         """Called by allauth after the user row is created."""
         user.first_name = self.cleaned_data["first_name"].strip()
@@ -118,12 +128,18 @@ class SignupExtraForm(PolicyFieldsMixin, forms.Form):
         user.callsign = self.cleaned_data.get("callsign") or None
         user.age_attested_at = timezone.now()
         user.save()
-        group = Group.objects.filter(name=STANDARD_ROLE).first()
-        if group:
-            user.groups.add(group)
+        UserPhone.objects.get_or_create(
+            user=user,
+            number=self.cleaned_data["phone_number"],
+            defaults={"is_primary": True, "created_by": user, "modified_by": user},
+        )
         policies.record_acceptances(user, self.policy_documents, request)
         if request is not None and hasattr(request, "session"):
             request.session["policies_ok"] = True
+        if user.approval_status == User.Approval.PENDING:
+            from .approval import notify_new_request
+
+            transaction.on_commit(lambda: notify_new_request(user))
 
 
 class AgreeForm(PolicyFieldsMixin, forms.Form):
@@ -310,3 +326,72 @@ class OfficesForm(forms.Form):
                     office=office,
                     defaults={"is_primary": primary is not None and office.pk == primary.pk},
                 )
+
+
+class AddPersonForm(forms.Form):
+    """Config -> Accounts: an administrator creates an (approved) account directly."""
+
+    first_name = forms.CharField(max_length=150)
+    last_name = forms.CharField(max_length=150)
+    email = forms.EmailField()
+    phone_number = forms.CharField(max_length=24, label="Phone")
+    callsign = forms.CharField(max_length=10, required=False, label="Amateur radio callsign")
+
+    def clean_email(self):
+        from allauth.account.models import EmailAddress
+
+        email = self.cleaned_data["email"].strip().lower()
+        if (
+            User.objects.filter(email__iexact=email).exists()
+            or EmailAddress.objects.filter(email__iexact=email).exists()
+        ):
+            raise forms.ValidationError("An account with this email already exists.")
+        return email
+
+    def clean_phone_number(self):
+        return normalize_phone(self.cleaned_data.get("phone_number"))
+
+    def clean_callsign(self):
+        return clean_callsign(self.cleaned_data.get("callsign"))
+
+    def save(self, by):
+        """Approved account with no password: the person signs in with Slack/Google/
+        Microsoft using this email (matched only when the provider has verified it), or
+        sets a password via "Forgot password"."""
+        from allauth.account.adapter import get_adapter as get_account_adapter
+        from allauth.account.models import EmailAddress
+
+        data = self.cleaned_data
+        with transaction.atomic():
+            user = User(
+                first_name=data["first_name"].strip(),
+                last_name=data["last_name"].strip(),
+                email=data["email"],
+                callsign=data.get("callsign") or None,
+                approval_status=User.Approval.APPROVED,
+                approval_decided_by=by,
+                approval_decided_at=timezone.now(),
+                approval_note="Created by an administrator",
+            )
+            user.set_unusable_password()
+            get_account_adapter().populate_username(None, user)
+            user.save()
+            EmailAddress.objects.create(user=user, email=data["email"], verified=True, primary=True)
+            UserPhone.objects.create(
+                user=user,
+                number=data["phone_number"],
+                is_primary=True,
+                created_by=by,
+                modified_by=by,
+            )
+            group = Group.objects.filter(name=STANDARD_ROLE).first()
+            if group:
+                user.groups.add(group)
+        return user
+
+
+class RejectForm(forms.Form):
+    reason = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text="Kept with the account; not sent to the person.",
+    )

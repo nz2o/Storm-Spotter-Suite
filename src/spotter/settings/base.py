@@ -115,6 +115,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.service",
+                "apps.core.context_processors.pending_accounts",
             ],
         },
     },
@@ -161,9 +162,12 @@ ACCOUNT_LOGIN_BY_CODE_ENABLED = False  # no magic links / emailed sign-in codes
 SOCIALACCOUNT_AUTO_SIGNUP = False  # always show the signup form (age + policies)
 SOCIALACCOUNT_LOGIN_ON_GET = False
 SOCIALACCOUNT_STORE_TOKENS = False
-# Don't attach a social login to an existing account just because the email matches;
-# people link providers themselves from Linked accounts.
-SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+# A Slack/Google/Microsoft sign-in whose email the PROVIDER has verified signs in to the
+# existing account with that email and links it (how people get into an account an
+# administrator created for them). allauth wipes any password on a match whose email we
+# never verified, so a squatted signup can't be taken over.
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
 SOCIALACCOUNT_PROVIDERS = {
     "google": {"SCOPE": ["profile", "email"]},
     "microsoft": {"SCOPE": ["User.Read"]},

@@ -10,8 +10,10 @@
     <div class="map-placeholder"><span class="muted">The Leaflet map arrives in MVP1.</span></div>
   </section>
   <section class="panel panel-right">
-    <h2>Recent reports</h2>
-    <p class="muted">Spotter reports arrive in MVP1.</p>
+    <h2>Recent reports <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
+    <div hx-get="{% url 'reports-recent' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
+      <p class="muted">Loading…</p>
+    </div>
   </section>
   <section class="panel panel-bottom">
     <h2>Log</h2>

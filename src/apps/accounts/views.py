@@ -53,6 +53,13 @@ def profile(request):
 
 
 @login_required
+def pending(request):
+    if request.user.is_approved:
+        return redirect("/")
+    return render(request, "accounts/pending.html")
+
+
+@login_required
 def agree(request):
     if request.method == "POST":
         form = AgreeForm(request.POST, user=request.user)
