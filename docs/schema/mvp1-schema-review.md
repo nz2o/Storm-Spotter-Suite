@@ -226,6 +226,15 @@ Requested by the owner after a Freeze Warning map showed radar instead of temper
 | **`alerts_event_type.map_mode varchar(5) NOT NULL DEFAULT 'auto'`** with CHECK `auto / heat / cold / plain` | What the Slack map shows for that event type, editable in Config → Event types: radar (auto rules), city temperatures for heat or cold, or a plain map |
 | **Seed:** heat for Extreme Heat Warning/Watch, Heat Advisory (+ legacy Excessive Heat); cold for Extreme Cold Warning/Watch, Cold Weather Advisory, **Freeze Warning/Watch, Hard Freeze Warning/Watch, Frost Advisory** (+ legacy Wind Chill); everything else auto | Matches the previous hard-coded behaviour, plus freeze/frost |
 
+## 13. Round 8: SPC reissue behaviour and live poll intervals (2026-11-30)
+
+Requested by the owner after a reissued Day 1 outlook (01Z) edited the earlier post silently.
+
+| Change | Why |
+|---|---|
+| **`slack_relay_stream.spc_reissue_mode varchar(11) NOT NULL DEFAULT 'new_post'`** with CHECK `new_post / edit_reply / edit_change` | What a reissue of an already-posted SPC outlook does: a new post per issuance (older posts edited to "superseded"); edit + always reply; or edit + reply only on change (the previous behaviour) |
+| **Poll intervals** stored as `core_site_setting` rows `poll.<feed>` (integer seconds); no new table | Config → Polling changes intervals live. One beat task dispatches feeds when due |
+
 ## Regenerating the DDL
 
 ```

@@ -1,0 +1,129 @@
+"""Admin-editable poll intervals for the ingest feeds, applied without a redeploy.
+
+Celery beat runs dispatch() every few seconds; it starts each feed's task when that feed's
+interval has elapsed. An interval set in Config -> Polling (stored in core_site_setting as
+"poll.<feed>") wins; otherwise the env default applies. Intervals are clamped to a per-feed
+minimum (courtesy to NWS/SPC) and a maximum.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import redis
+from django.conf import settings
+from django.utils import timezone
+
+from .models import SiteSetting
+
+MAX_SECONDS = 3600
+DISPATCH_EVERY_SECONDS = 5
+
+
+@dataclass(frozen=True)
+class Feed:
+    key: str
+    label: str
+    task: str
+    default_setting: str | None  # settings attribute holding the env default
+    fixed_default: int
+    minimum: int
+
+    @property
+    def default(self):
+        if self.default_setting:
+            return int(getattr(settings, self.default_setting, self.fixed_default))
+        return self.fixed_default
+
+
+FEEDS = [
+    Feed("alerts", "NWS alerts", "apps.alerts.tasks.ingest_alerts", "NWS_POLL_SECONDS", 30, 15),
+    Feed(
+        "expire", "Expiry check / closing retries", "apps.alerts.tasks.expire_alerts", None, 60, 30
+    ),
+    Feed("lsr", "Local Storm Reports", "apps.alerts.tasks.ingest_lsr", "LSR_POLL_SECONDS", 120, 60),
+    Feed(
+        "spc_outlooks",
+        "SPC outlooks",
+        "apps.alerts.tasks.ingest_spc_outlooks",
+        "SPC_OUTLOOK_POLL_SECONDS",
+        120,
+        60,
+    ),  # fmt: skip
+    Feed(
+        "spc_mds",
+        "SPC Mesoscale Discussions",
+        "apps.alerts.tasks.ingest_spc_mds",
+        "SPC_MD_POLL_SECONDS",
+        120,
+        60,
+    ),  # fmt: skip
+    Feed(
+        "text_products",
+        "HWO / FTM / PNS text products",
+        "apps.alerts.tasks.ingest_text_products",
+        "TEXT_PRODUCT_POLL_SECONDS",
+        900,
+        300,
+    ),  # fmt: skip
+]
+FEEDS_BY_KEY = {feed.key: feed for feed in FEEDS}
+
+
+def _clamp(feed, seconds):
+    return max(feed.minimum, min(int(seconds), MAX_SECONDS))
+
+
+def _setting_key(feed_key):
+    return f"poll.{feed_key}"
+
+
+def overrides():
+    """{feed key: seconds} set in the admin panel."""
+    rows = SiteSetting.objects.filter(key__startswith="poll.").values_list("key", "value")
+    return {key.removeprefix("poll."): value for key, value in rows if isinstance(value, int)}
+
+
+def intervals():
+    """{feed key: effective seconds}."""
+    custom = overrides()
+    return {f.key: _clamp(f, custom.get(f.key, f.default)) for f in FEEDS}
+
+
+def set_interval(feed_key, seconds, user=None):
+    feed = FEEDS_BY_KEY[feed_key]
+    value = _clamp(feed, seconds)
+    SiteSetting.objects.update_or_create(
+        key=_setting_key(feed_key), defaults={"value": value, "updated_by": user}
+    )
+    return value
+
+
+def reset_interval(feed_key):
+    SiteSetting.objects.filter(key=_setting_key(feed_key)).delete()
+
+
+def _redis():
+    return redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3, decode_responses=True)
+
+
+def last_runs():
+    raw = _redis().hgetall("sss:poll:last")
+    return {key: datetime.fromtimestamp(float(value), UTC) for key, value in raw.items()}
+
+
+def dispatch(now=None, send=None):
+    """Start every feed whose interval has elapsed. Returns the feed keys started."""
+    from spotter.celery import app
+
+    send = send or (lambda task: app.send_task(task))
+    now = now or timezone.now()
+    client = _redis()
+    started = []
+    for key, seconds in intervals().items():
+        last = client.hget("sss:poll:last", key)
+        if last is not None and now.timestamp() - float(last) < seconds:
+            continue
+        client.hset("sss:poll:last", key, now.timestamp())
+        send(FEEDS_BY_KEY[key].task)
+        started.append(key)
+    return started

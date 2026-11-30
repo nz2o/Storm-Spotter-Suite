@@ -69,6 +69,11 @@ class StreamForm(forms.Form):
         label="Minimum Day 1–3 risk over your CWAs",
         help_text="General thunderstorms = post any convective outlook that touches your CWAs.",
     )
+    spc_reissue_mode = forms.ChoiceField(
+        choices=RelayStream.SpcReissue.choices,
+        required=False,
+        label="When SPC reissues an outlook already posted",
+    )
     event_types = forms.ModelMultipleChoiceField(
         queryset=EventType.objects.filter(is_active=True).order_by("name"),
         required=False,
@@ -84,6 +89,7 @@ class StreamForm(forms.Form):
             del self.fields["event_types"]
         if stream.code != RelayStream.Code.SPC:
             del self.fields["spc_min_category"]
+            del self.fields["spc_reissue_mode"]
         if not PRODUCT_TYPE_CHOICES[stream.code]:
             del self.fields["product_types"]
 
@@ -112,6 +118,10 @@ class StreamForm(forms.Form):
             stream.product_types = self.cleaned_data["product_types"]
         if "spc_min_category" in self.fields:
             stream.spc_min_category = self.cleaned_data["spc_min_category"] or "TSTM"
+        if "spc_reissue_mode" in self.fields:
+            stream.spc_reissue_mode = (
+                self.cleaned_data["spc_reissue_mode"] or RelayStream.SpcReissue.NEW_POST
+            )
         stream.modified_by = user
         stream.save()
         if "event_types" in self.fields:

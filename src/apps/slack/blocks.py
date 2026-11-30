@@ -232,14 +232,18 @@ def spc_headline(product, relevant, offices):
     kind = product.get_kind_display()
     where = ", ".join(product.overlap_offices) or offices
     if not relevant:
-        return f"✅ SPC {kind}: not in the outlook for {offices}"
+        return f"✅ SPC {kind}: not in the outlook for {offices} (issued {_z(product.issued_at)})"
     if product.kind in ("D1", "D2", "D3"):
         cat = product.max_category
         emoji = SPC_CATEGORY_EMOJI.get(cat, "⛈️")
-        return f"{emoji} SPC {kind}: {CATEGORY_NAMES.get(cat, cat)} over {where}"
+        return (
+            f"{emoji} SPC {kind}: {CATEGORY_NAMES.get(cat, cat)} over {where} "
+            f"(issued {_z(product.issued_at)})"
+        )
     label = product.max_category
     shown = _pct(label) if label.startswith("0.") else label
-    return f"{SPC_KIND_EMOJI.get(product.kind, '📄')} SPC {kind}: {shown} area over {where}"
+    emoji = SPC_KIND_EMOJI.get(product.kind, "📄")
+    return f"{emoji} SPC {kind}: {shown} area over {where} (issued {_z(product.issued_at)})"
 
 
 def spc_outlook_message(product, relevant, offices, image=None):

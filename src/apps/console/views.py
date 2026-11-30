@@ -148,6 +148,7 @@ def _stream_card(request, stream, form=None, result=None):
             "channel_id": stream.channel_id,
             "product_types": stream.product_types,
             "spc_min_category": stream.spc_min_category,
+            "spc_reissue_mode": stream.spc_reissue_mode,
             "event_types": stream.event_types.all(),
         },
     )
@@ -434,3 +435,54 @@ def test_messages_send(request):
         stream_code=form.cleaned_data.get("stream") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+# --- Polling intervals ----------------------------------------------------------------------
+
+
+def _polling_rows():
+    from apps.core import polling
+
+    effective, custom = polling.intervals(), polling.overrides()
+    try:
+        last = polling.last_runs()
+    except Exception:
+        last = {}
+    return [
+        {
+            "feed": feed,
+            "seconds": effective[feed.key],
+            "custom": feed.key in custom,
+            "last": last.get(feed.key),
+        }
+        for feed in polling.FEEDS
+    ]
+
+
+@staff_member_required
+def polling_page(request):
+    return render(request, "console/polling.html", {"rows": _polling_rows()})
+
+
+@staff_member_required
+@require_POST
+def polling_save(request, key):
+    from apps.core import polling
+
+    if key not in polling.FEEDS_BY_KEY:
+        return HttpResponse(status=404)
+    if request.POST.get("reset"):
+        polling.reset_interval(key)
+        note = "Reset to default."
+    else:
+        try:
+            seconds = int(request.POST.get("seconds", ""))
+        except ValueError:
+            return render(
+                request, "console/_result.html", {"ok": False, "detail": "Enter whole seconds."}
+            )
+        applied = polling.set_interval(key, seconds, request.user)
+        note = f"Saved: every {applied} s" + (
+            " (adjusted to the allowed range)." if applied != seconds else "."
+        )
+    return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})

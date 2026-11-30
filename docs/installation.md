@@ -101,7 +101,12 @@ Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the n
 - Extreme heat/cold alerts show no radar; instead, major cities are labelled with current and forecast temperatures (°F).
 - Radar imagery comes from the Iowa Environmental Mesonet (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`), so the worker needs outbound access to it. If radar can't be fetched, the map goes out without it.
 
-The worker polls alerts every `NWS_POLL_SECONDS` (default 30, with ETag caching), LSRs every `LSR_POLL_SECONDS` (120), HWO/FTM/PNS text products every `TEXT_PRODUCT_POLL_SECONDS` (900, ticked types only), SPC outlooks every `SPC_OUTLOOK_POLL_SECONDS` (300) and SPC MDs every `SPC_MD_POLL_SECONDS` (120). Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
+**Poll intervals:** **Config → Polling** shows how often each feed is checked (NWS alerts 30 s, LSRs and SPC MDs 120 s, SPC outlooks 120 s, HWO/FTM/PNS 900 s, expiry check 60 s by default) and lets you change them live, within per-feed minimums. The `*_POLL_SECONDS` env values are only the defaults. Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
+
+**SPC reissues:** the SPC stream's **When SPC reissues an outlook already posted** setting has three options:
+- **New post for each issuance** (default): older posts are edited to say they're superseded.
+- **Edit and always reply** in the thread.
+- **Edit, replying only when the risk over your CWAs changes.**
 
 ### Reverse proxy
 

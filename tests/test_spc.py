@@ -139,6 +139,7 @@ def ingest_day1(layers, boundaries):
 
 
 def test_day1_series_post_edit_and_reply_on_change(bmx, bot):
+    RelayStream.objects.filter(code="spc").update(spc_reissue_mode="edit_change")
     boundaries = {"BMX": bmx.boundary}
     (first,) = ingest_day1(day1_layers(), boundaries)
     product = SpcProduct.objects.get(id=first)
@@ -240,7 +241,9 @@ def test_webhook_mode_posts_only_on_change(bmx, monkeypatch):
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
     RelayStream.objects.filter(code="spc").update(
-        is_enabled=True, webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x")
+        is_enabled=True,
+        webhook_url_encrypted=encrypt("https://hooks.slack.com/services/T/B/x"),
+        spc_reissue_mode="edit_change",
     )
     boundaries = {"BMX": bmx.boundary}
     (a,) = ingest_day1(day1_layers(), boundaries)
@@ -333,6 +336,7 @@ def test_spc_series_with_large_crc_relays(bmx, bot, monkeypatch):
 
 
 def test_spc_refire_adds_copy_and_reissues_edit_every_copy(bmx, bot):
+    RelayStream.objects.filter(code="spc").update(spc_reissue_mode="edit_change")
     boundaries = {"BMX": bmx.boundary}
     (first,) = ingest_day1(day1_layers(), boundaries)
     assert relay.relay_spc_product(first) == Action.NEW
@@ -373,3 +377,58 @@ def test_spc_and_everything_refire_buttons(bmx, bot, admin_client):
     admin_client.post("/config/refire-everything/")
     assert "Re-post SPC as new: 1 of 1 posted" in status.events()[0]["message"]
     assert SlackPost.objects.filter(spc_product_id=pid, action="manual").count() == 2
+
+
+# --- reissue modes ---------------------------------------------------------------------------
+
+
+def test_new_post_mode_posts_each_issuance_and_marks_older_superseded(bmx, bot):
+    boundaries = {"BMX": bmx.boundary}
+    assert RelayStream.objects.get(code="spc").spc_reissue_mode == "new_post"  # default
+    (first,) = ingest_day1(day1_layers(), boundaries)
+    assert relay.relay_spc_product(first) == Action.NEW
+    (second,) = ingest_day1(day1_layers(issue="2026-11-30T01:00:00+00:00"), boundaries)
+    bot.calls.clear()
+    assert relay.relay_spc_product(second) == Action.NEW  # same risk, still a new post
+    kinds = bot.kinds()
+    assert kinds == ["upload", "post", "update"]
+    assert "issued 01:00Z" in bot.calls[1][2]
+    assert bot.calls[2][3].startswith("SUPERSEDED:")  # the 20Z post edited
+
+    # No longer over BMX: one "not in the outlook" post, then nothing further.
+    nowhere = {"BMX": MultiPolygon(NOWHERE, srid=4326)}
+    (third,) = ingest_day1(day1_layers(issue="2026-11-30T06:00:00+00:00"), nowhere)
+    bot.calls.clear()
+    assert relay.relay_spc_product(third) == Action.NEW
+    assert "not in the outlook" in [c for c in bot.calls if c[0] == "post"][0][2]
+    (fourth,) = ingest_day1(day1_layers(issue="2026-11-30T13:00:00+00:00"), nowhere)
+    assert relay.relay_spc_product(fourth) == Action.SKIP
+
+
+def test_edit_reply_mode_replies_every_issuance(bmx, bot):
+    RelayStream.objects.filter(code="spc").update(spc_reissue_mode="edit_reply")
+    boundaries = {"BMX": bmx.boundary}
+    (first,) = ingest_day1(day1_layers(), boundaries)
+    relay.relay_spc_product(first)
+    (second,) = ingest_day1(day1_layers(issue="2026-11-30T01:00:00+00:00"), boundaries)
+    bot.calls.clear()
+    assert relay.relay_spc_product(second) == Action.UPDATED
+    assert bot.kinds() == ["upload", "update", "post"]  # replied although unchanged
+    assert bot.calls[-1][4] is False  # not broadcast: nothing changed
+    (third,) = ingest_day1(
+        day1_layers(issue="2026-11-30T06:00:00+00:00", relabel={"MRGL": ("SLGT", 4)}), boundaries
+    )
+    bot.calls.clear()
+    relay.relay_spc_product(third)
+    assert bot.calls[-1][4] is True  # risk changed: broadcast
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_spc_card_has_reissue_setting(bmx, admin_client):
+    page = admin_client.get("/config/streams/").content.decode()
+    assert "When SPC reissues an outlook already posted" in page
+    admin_client.post(
+        "/config/streams/spc/",
+        {"channel_id": "C0SPC", "spc_min_category": "TSTM", "spc_reissue_mode": "edit_reply"},
+    )
+    assert RelayStream.objects.get(code="spc").spc_reissue_mode == "edit_reply"

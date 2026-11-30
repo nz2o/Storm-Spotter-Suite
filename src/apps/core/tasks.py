@@ -12,3 +12,11 @@ def ensure_partitions():
 @shared_task
 def apply_retention():
     return {table: result.summary() for table, result in run_retention().items()}
+
+
+@shared_task
+def dispatch_polls():
+    """Start ingest feeds whose (admin-editable) poll interval has elapsed."""
+    from apps.core.polling import dispatch
+
+    return dispatch()
