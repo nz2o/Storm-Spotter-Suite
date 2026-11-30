@@ -247,6 +247,19 @@ MVP1 user accounts. No new tables of ours: the accounts tables from round 1 cove
 | `accounts_policy_document` rows are created by `manage.py sync_policies` on each deploy (new version when a document's sha256 changes; version = `<date>-<sha8>`) | FR-103/104. The text itself stays in the repo (`docs/*.md`); git history keeps earlier versions |
 | `accounts_login_event.ip_address` = the last `X-Forwarded-For` entry (the one our proxy appended) | Earlier entries are client-supplied and can be spoofed |
 
+## 15. Round 10: account approval, spotter reports (2026-11-30)
+
+Owner decision: no anonymous reports; every account is approved by an administrator.
+
+| Change | Why |
+|---|---|
+| **`accounts_user.approval_status varchar(10) NOT NULL`**, CHECK `pending / approved / rejected` | Signups are created `pending` by the application. The application default is `approved` (administrator-made accounts, the bootstrap admin); the migration filled `approved` into every existing row. Like all Django defaults it is not kept as a database `DEFAULT` |
+| `accounts_user.approval_decided_by` (FK user, PROTECT, NULL), `approval_decided_at`, `approval_note text` | Who decided, when, and the rejection reason |
+| **Partial index `accounts_user_pending_idx` on `(date_joined) WHERE approval_status = 'pending'`** | The approval queue and the tab badge count |
+| **`slack_relay_stream.include_report_link boolean NOT NULL`** (existing rows filled `true`) | Per-stream switch for the "Report what you see" link on alert posts (FR-45) |
+| `core_site_setting` keys `accounts.notify` (Slack channel / encrypted webhook) and `accounts.auto_approve_our_slack` | Config → Accounts |
+| `reports_spotter_report`: unchanged. Rows from account holders are always `published`; the anonymous `pending/approved/rejected` path stays in the schema but is unused | The existing CHECK still holds; `client_submission_id` (unique) makes the offline resend idempotent |
+
 ## Regenerating the DDL
 
 ```

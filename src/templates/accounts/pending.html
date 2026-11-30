@@ -1,0 +1,13 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Waiting for approval{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Your account is waiting for approval</h1>
+  <p>Thanks, {{ request.user.first_name|default:request.user.username }}. Every account on this site is checked by an administrator before it can be used. You'll be able to send storm reports once your request is approved{% if request.user.email %}; we'll email <b>{{ request.user.email }}</b> if email is set up here{% endif %}.</p>
+  <p class="muted">While you wait, you can fill in your profile. An emergency contact is needed before you can send reports.</p>
+  <div class="row">
+    <a class="btn primary" href="{% url 'account_profile' %}">Fill in my profile</a>
+    <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn" type="submit">Sign out</button></form>
+  </div>
+</section>
+{% endblock %}

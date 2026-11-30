@@ -159,6 +159,11 @@ CREATE TABLE public.accounts_user (
     slack_user_id character varying(20),
     spotter_training_first date,
     spotter_training_latest date,
+    approval_decided_at timestamp with time zone,
+    approval_decided_by_id bigint,
+    approval_note text NOT NULL,
+    approval_status character varying(10) NOT NULL,
+    CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_emergency_phone_e164 CHECK ((((emergency_contact_phone)::text = ''::text) OR ((emergency_contact_phone)::text ~ '^\+[1-9][0-9]{6,14}$'::text))),
     CONSTRAINT accounts_user_gmrs_callsign_format CHECK (((gmrs_callsign IS NULL) OR ((gmrs_callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
@@ -729,6 +734,7 @@ CREATE TABLE public.slack_relay_stream (
     modified_by_id bigint,
     baseline_at timestamp with time zone,
     spc_min_category character varying(4) NOT NULL,
+    include_report_link boolean NOT NULL,
     CONSTRAINT slack_relay_stream_code CHECK (((code)::text = ANY ((ARRAY['alerts'::character varying, 'lsr'::character varying, 'spotter'::character varying, 'spc'::character varying])::text[]))),
     CONSTRAINT slack_relay_stream_spc_min_category CHECK (((spc_min_category)::text = ANY ((ARRAY['TSTM'::character varying, 'MRGL'::character varying, 'SLGT'::character varying, 'ENH'::character varying, 'MDT'::character varying, 'HIGH'::character varying])::text[])))
 );
@@ -1174,6 +1180,10 @@ CREATE INDEX accounts_policy_acceptance_user_id_a989a761 ON public.accounts_poli
 
 CREATE UNIQUE INDEX accounts_policy_doc_one_current ON public.accounts_policy_document USING btree (slug) WHERE is_current;
 
+-- Name: accounts_user_approval_decided_by_id_949c9760; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX accounts_user_approval_decided_by_id_949c9760 ON public.accounts_user USING btree (approval_decided_by_id);
+
 -- Name: accounts_user_callsign_uniq; Type: INDEX; Schema: public; Owner: -
 
 CREATE UNIQUE INDEX accounts_user_callsign_uniq ON public.accounts_user USING btree (upper((callsign)::text)) WHERE (callsign IS NOT NULL);
@@ -1205,6 +1215,10 @@ CREATE UNIQUE INDEX accounts_user_office_one_primary ON public.accounts_user_off
 -- Name: accounts_user_office_user_id_5699f584; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX accounts_user_office_user_id_5699f584 ON public.accounts_user_office USING btree (user_id);
+
+-- Name: accounts_user_pending_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX accounts_user_pending_idx ON public.accounts_user USING btree (date_joined) WHERE ((approval_status)::text = 'pending'::text);
 
 -- Name: accounts_user_phone_created_by_id_dffafa4d; Type: INDEX; Schema: public; Owner: -
 
@@ -1554,6 +1568,11 @@ ALTER TABLE ONLY public.accounts_policy_acceptance
 
 ALTER TABLE ONLY public.accounts_policy_acceptance
     ADD CONSTRAINT accounts_policy_acceptance_user_id_a989a761_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Name: accounts_user accounts_user_approval_decided_by__949c9760_fk_accounts_; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.accounts_user
+    ADD CONSTRAINT accounts_user_approval_decided_by__949c9760_fk_accounts_ FOREIGN KEY (approval_decided_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
 
 -- Name: accounts_user_groups accounts_user_groups_group_id_bd11a704_fk_auth_group_id; Type: FK CONSTRAINT; Schema: public; Owner: -
 

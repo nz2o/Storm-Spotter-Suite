@@ -64,7 +64,9 @@ def temperatures_text(temperatures):
     return "*Current conditions:* " + " · ".join(parts) if parts else ""
 
 
-def alert_message(alert, version, action, image=None, nws_url=None, temperatures=None):
+def alert_message(
+    alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None
+):
     """(fallback text, blocks) for an alert post or root-message edit."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
@@ -100,6 +102,8 @@ def alert_message(alert, version, action, image=None, nws_url=None, temperatures
     from apps.alerts.links import iem_product_url
 
     links = []
+    if report_url and action not in (Action.CANCELLED, Action.EXPIRED):
+        links.append(f"<{report_url}|📝 Report what you see>")
     if nws_url:
         links.append(f"<{nws_url}|NWS hazard page>")
     product_url = iem_product_url(version)
@@ -108,7 +112,7 @@ def alert_message(alert, version, action, image=None, nws_url=None, temperatures
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
-    if not links:
+    if not links or links[-1].endswith("Report what you see>"):
         links.append(f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert data>")
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]})
     prefix = {
@@ -353,7 +357,8 @@ def spc_md_message(product, image=None):
 
 
 def spotter_report_message(report, image=None):
-    """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4)."""
+    """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4).
+    Never includes the reporter's phone or email."""
     hazard = report.hazard
     magnitude = ""
     if report.magnitude is not None:
@@ -370,6 +375,19 @@ def spotter_report_message(report, image=None):
             {
                 "type": "section",
                 "text": {"type": "plain_text", "text": _truncate(report.notes, 2900)},
+            }
+        )
+    alert = getattr(report, "alert", None)
+    if alert is not None and alert.latest_version_id:
+        blocks.append(
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "plain_text",
+                        "text": "Re: " + alert_title(alert, alert.latest_version),
+                    }
+                ],
             }
         )
     blocks.append(

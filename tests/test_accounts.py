@@ -52,6 +52,7 @@ def signup_data(**overrides):
         "first_name": "Sam",
         "last_name": "Storm",
         "callsign": "kd4abc",
+        "phone_number": "205-555-1234",
         "age_attested": "on",
     }
     for slug in policies.SLUGS:
@@ -118,7 +119,7 @@ def test_signup_requires_age_and_policies(client, synced):
     assert "You must agree to continue." in body
 
 
-def test_signup_records_acceptances_and_role(client, synced):
+def test_signup_records_acceptances_and_waits_for_approval(client, synced):
     response = client.post("/accounts/signup/", signup_data())
     assert response.status_code == 302
     user = User.objects.get(email="new@example.org")
@@ -127,9 +128,14 @@ def test_signup_records_acceptances_and_role(client, synced):
     assert set(
         PolicyAcceptance.objects.filter(user=user).values_list("document__slug", flat=True)
     ) == set(policies.SLUGS)
-    assert user.groups.filter(name="standard").exists()
-    # Signed in, and not sent to the agreement page again.
-    assert client.get("/").status_code == 200
+    phone = UserPhone.objects.get(user=user)
+    assert (phone.number, phone.is_primary) == ("+12055551234", True)
+    # A request, not an account yet: no role, and only account pages until approved.
+    assert user.approval_status == "pending"
+    assert not user.groups.exists()
+    response = client.get("/")
+    assert response.status_code == 302 and response["Location"] == "/accounts/pending/"
+    assert client.get("/accounts/pending/").status_code == 200
 
 
 def test_signup_rejects_taken_callsign(client, synced):

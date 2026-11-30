@@ -7,4 +7,5 @@ urlpatterns = [
     path("healthz", views.healthz, name="healthz"),
     path("relay-maps/<str:name>", views.relay_map, name="relay-map"),
     path("", include("apps.accounts.urls")),
+    path("", include("apps.reports.urls")),
 ]

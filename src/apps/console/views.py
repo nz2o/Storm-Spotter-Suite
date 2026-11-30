@@ -27,6 +27,7 @@ from apps.slack.tasks import refire_everything as refire_everything_task
 from apps.slack.tasks import refire_spc as refire_spc_task
 
 from .forms import (
+    AccountNotifyForm,
     AddOfficeForm,
     EventTypeForm,
     SigninProviderForm,
@@ -169,6 +170,7 @@ def _stream_card(request, stream, form=None, result=None):
             "channel_id": stream.channel_id,
             "product_types": stream.product_types,
             "spc_min_category": stream.spc_min_category,
+            "include_report_link": stream.include_report_link,
             "event_types": stream.event_types.all(),
         },
     )
@@ -615,3 +617,131 @@ def signin_workspace_remove(request, team_id):
     signin.remove_trusted_workspace(team_id, request.user)
     messages.success(request, f"Removed {team_id} from the trusted workspaces.")
     return redirect("console:signin")
+
+
+# --- Accounts (approval) ---------------------------------------------------------------------
+
+
+def _accounts_context(request, add_form=None, notify_form=None, reject_forms=None):
+    from apps.accounts import approval
+    from apps.accounts.forms import AddPersonForm, RejectForm
+    from apps.accounts.models import User
+    from apps.accounts.signin import our_slack_team
+
+    rows = []
+    for user in approval.pending_users().prefetch_related("phones", "emailaddress_set"):
+        rows.append(
+            {
+                "user": user,
+                "emails": [e.email for e in user.emailaddress_set.all()] or [user.email],
+                "phones": [p.number for p in user.phones.all()],
+                "via": approval.request_summary(user),
+                "reject_form": (reject_forms or {}).get(user.pk)
+                or RejectForm(prefix=f"r{user.pk}"),
+            }
+        )
+    decided = (
+        User.objects.exclude(approval_decided_at__isnull=True)
+        .select_related("approval_decided_by")
+        .order_by("-approval_decided_at")[:15]
+    )
+    cfg = approval.notify_settings()
+    return {
+        "rows": rows,
+        "decided": decided,
+        "add_form": add_form or AddPersonForm(),
+        "notify_form": notify_form
+        or AccountNotifyForm(initial={"channel_id": cfg.get("channel_id", "")}),
+        "has_webhook": bool(cfg.get("webhook")),
+        "auto_approve": approval.auto_approve_our_slack(),
+        "our_team": our_slack_team(),
+        "delivery_method": _config().delivery_method,
+    }
+
+
+@staff_member_required
+def accounts_page(request):
+    return render(request, "console/accounts.html", _accounts_context(request))
+
+
+@staff_member_required
+@require_POST
+def account_approve(request, pk):
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.PENDING)
+    approval.approve(user, request.user)
+    messages.success(request, f"Approved {user.get_full_name() or user.username}.")
+    return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_reject(request, pk):
+    from apps.accounts import approval
+    from apps.accounts.forms import RejectForm
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.PENDING)
+    form = RejectForm(request.POST, prefix=f"r{pk}")
+    if not form.is_valid():
+        return render(
+            request, "console/accounts.html", _accounts_context(request, reject_forms={pk: form})
+        )
+    approval.reject(user, request.user, form.cleaned_data["reason"])
+    messages.success(request, f"Rejected the request from {user.get_full_name() or user.username}.")
+    return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_add(request):
+    from apps.accounts.forms import AddPersonForm
+
+    form = AddPersonForm(request.POST)
+    if not form.is_valid():
+        return render(request, "console/accounts.html", _accounts_context(request, add_form=form))
+    user = form.save(request.user)
+    messages.success(
+        request,
+        f"Created an approved account for {user.get_full_name()} ({user.email}). They can sign "
+        "in with Slack, Google or Microsoft using that email, or set a password with "
+        "\u201cForgot password\u201d.",
+    )
+    return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_settings(request):
+    from apps.accounts import approval
+
+    form = AccountNotifyForm(request.POST)
+    if not form.is_valid():
+        return render(
+            request, "console/accounts.html", _accounts_context(request, notify_form=form)
+        )
+    approval.save_notify_settings(
+        form.cleaned_data["channel_id"],
+        form.cleaned_data["webhook_url"],
+        request.user,
+        clear_webhook=form.cleaned_data["clear_webhook"],
+    )
+    approval.set_auto_approve_our_slack(bool(request.POST.get("auto_approve")), request.user)
+    messages.success(request, "Account request settings saved.")
+    return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_notify_test(request):
+    from apps.accounts import approval
+
+    ok = approval.notify_new_request(request.user, test=True)
+    detail = (
+        "Test notice sent."
+        if ok
+        else "Nothing sent: set a channel (bot) or webhook URL first, or check Status → Events."
+    )
+    return render(request, "console/_result.html", {"ok": ok, "detail": detail})

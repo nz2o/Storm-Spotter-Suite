@@ -1,0 +1,81 @@
+{% extends "console/page.html" %}
+{% block page_title %}Accounts{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel wide">
+    <h2>Waiting for approval {% if rows %}<span class="count-badge">{{ rows|length }}</span>{% endif %}</h2>
+    <p class="muted">Every account needs an administrator's OK before it can send reports or use the site. Check that you know the person (call them if unsure) before approving.</p>
+    {% if rows %}
+    <table class="data">
+      <tr><th>Name</th><th>Email</th><th>Phone</th><th>Signed up with</th><th>Requested</th><th></th></tr>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.user.get_full_name|default:row.user.username }}{% if row.user.callsign %} <span class="chip">{{ row.user.callsign }}</span>{% endif %}</td>
+        <td>{% for e in row.emails %}<div>{{ e }}</div>{% endfor %}</td>
+        <td class="mono">{% for p in row.phones %}<div>{{ p }}</div>{% empty %}—{% endfor %}</td>
+        <td>{{ row.via }}</td>
+        <td class="mono">{{ row.user.date_joined|date:"Y-m-d H:i" }}Z</td>
+        <td>
+          <form method="post" action="{% url 'console:account-approve' row.user.pk %}">{% csrf_token %}<button class="btn primary small" type="submit">Approve</button></form>
+          <details><summary class="muted">Reject…</summary>
+            <form method="post" action="{% url 'console:account-reject' row.user.pk %}" class="stack">{% csrf_token %}
+              {{ row.reject_form.reason }}{{ row.reject_form.reason.errors }}
+              <small class="muted">{{ row.reject_form.reason.help_text }}</small>
+              <button class="btn danger small" type="submit">Reject request</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">No requests waiting.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Add a person</h2>
+    <p class="muted">Creates an approved account. They sign in with Slack, Google or Microsoft using this email, or set a password with “Forgot password” (needs email set up).</p>
+    <form method="post" action="{% url 'console:account-add' %}" class="stack">{% csrf_token %}
+      {% with form=add_form %}{% include "accounts/_form_fields.html" %}{% endwith %}
+      <button type="submit" class="btn primary">Create account</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Tell administrators in Slack</h2>
+    <p class="muted">Optional: post a short notice when someone requests an account (their name and a link here, never their phone or email). Uses the {% if delivery_method == "bot" %}bot token{% else %}webhook{% endif %} delivery method set on the Slack tab.</p>
+    <form method="post" action="{% url 'console:account-settings' %}" class="stack">{% csrf_token %}
+      {% with f=notify_form %}
+      <label><span>{{ f.channel_id.label }}</span>{{ f.channel_id }}{{ f.channel_id.errors }}</label>
+      <small class="muted">{{ f.channel_id.help_text }}</small>
+      <label><span>{{ f.webhook_url.label }} {% if has_webhook %}<span class="chip">saved</span>{% endif %}</span>{{ f.webhook_url }}{{ f.webhook_url.errors }}</label>
+      {% if has_webhook %}<label class="check">{{ f.clear_webhook }} {{ f.clear_webhook.label }}</label>{% endif %}
+      {% endwith %}
+      <label class="check"><input type="checkbox" name="auto_approve" value="1" {% if auto_approve %}checked{% endif %}> <span>Auto-approve people who sign in with Slack from this site's own workspace{% if our_team.1 %} ({{ our_team.1 }}){% endif %}</span></label>
+      <small class="muted">Off by default: with it off, every account waits for a person to approve it.</small>
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+    <div class="row"><button class="btn" hx-post="{% url 'console:account-notify-test' %}" hx-target="#notify-test">Send a test notice</button></div>
+    <div id="notify-test"></div>
+  </section>
+
+  {% if decided %}
+  <section class="panel wide">
+    <h2>Recent decisions</h2>
+    <table class="data">
+      <tr><th>Person</th><th>Decision</th><th>By</th><th>When</th><th>Note</th></tr>
+      {% for u in decided %}
+      <tr>
+        <td>{{ u.get_full_name|default:u.username }}</td>
+        <td>{% if u.approval_status == "approved" %}<span class="chip ok">approved</span>{% elif u.approval_status == "rejected" %}<span class="chip err">rejected</span>{% else %}<span class="chip">{{ u.approval_status }}</span>{% endif %}</td>
+        <td>{{ u.approval_decided_by.get_full_name|default:u.approval_decided_by.username|default:"automatic" }}</td>
+        <td class="mono">{{ u.approval_decided_at|date:"Y-m-d H:i" }}Z</td>
+        <td class="muted">{{ u.approval_note }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

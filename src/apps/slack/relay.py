@@ -7,6 +7,7 @@ state (latest version), so out-of-order or rapid updates collapse into the right
 import logging
 import zlib
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
@@ -117,6 +118,13 @@ def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadc
 # --- alerts --------------------------------------------------------------------------------
 
 
+def _report_url(stream, alert):
+    """FR-45: link from an alert post to the spotter report form for that alert."""
+    if not stream.include_report_link:
+        return None
+    return f"{settings.PUBLIC_BASE_URL}/report/?alert={alert.pk}"
+
+
 def _nws_hazards_url(alert):
     """Best effort: a missing User-Agent, API error or Redis hiccup just omits the link."""
     from apps.alerts.links import nws_hazards_url
@@ -222,7 +230,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
             image = _image(transport, method, png, alert.event_type.name)
             text, blocks_ = msg.alert_message(
                 alert, version, action, image, nws_url=_nws_hazards_url(alert),
-                temperatures=temperatures,
+                temperatures=temperatures, report_url=_report_url(stream, alert),
             )  # fmt: skip
             threads = list(
                 SlackThread.objects.filter(stream=stream, alert=alert).order_by("-created_at")
@@ -461,6 +469,52 @@ def relay_storm_report(report_id, corrected=False, now=None):
         else:
             posted = _send(stream, method, transport, text, blocks_)
             _log(stream, method, action, True, now, posted=posted, **subject)
+        return action
+    except DeliveryError as exc:
+        _log(stream, method, action, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return action
+
+
+# --- spotter reports (FR-4) ------------------------------------------------------------------
+
+# Pin colours by hazard (roughly the NWS LSR map palette).
+HAZARD_PIN_COLORS = {
+    "hail": "#00C000",
+    "wind_damage": "#1E90FF",
+    "flooding": "#00A0A0",
+    "tornado_funnel": "#FF0000",
+}
+
+
+def relay_spotter_report(report_id, now=None):
+    """Post a spotter report to the spotter stream, once."""
+    from apps.reports.models import SpotterReport
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    report = SpotterReport.objects.select_related("hazard", "alert").get(id=report_id)
+    if not stream.is_enabled or report.moderation_status not in ("published", "approved"):
+        return Action.SKIP
+    if SlackPost.objects.filter(stream=stream, spotter_report=report, succeeded=True).exists():
+        return Action.SKIP
+    action = Action.NEW
+    config = _config()
+    subject = {"spotter_report": report, "source_issued_at": report.observed_at}
+    try:
+        method, transport = _transport(stream, config)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
+        return action
+    try:
+        png = maps.render_point_png(
+            report.location, color=HAZARD_PIN_COLORS.get(report.hazard_id, "#FF00FF")
+        )
+        image = _image(transport, method, png, f"{report.hazard.label} report")
+        text, blocks_ = msg.spotter_report_message(report, image=image)
+        posted = _send(stream, method, transport, text, blocks_)
+        _log(stream, method, action, True, now, posted=posted, **subject)
         return action
     except DeliveryError as exc:
         _log(stream, method, action, False, now, error=str(exc), **subject)

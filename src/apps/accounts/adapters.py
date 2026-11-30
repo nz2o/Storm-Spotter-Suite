@@ -24,6 +24,12 @@ class AccountAdapter(DefaultAccountAdapter):
         public site only; the admin panel is for signing in."""
         return settings.SERVICE_ROLE != "admin" and signin.password_enabled()
 
+    def save_user(self, request, user, form, commit=True):
+        """Every self-service signup (email or social) is a request an administrator must
+        approve before the account can do anything."""
+        user.approval_status = User.Approval.PENDING
+        return super().save_user(request, user, form, commit=commit)
+
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     def list_apps(self, request, provider=None, client_id=None):
@@ -105,12 +111,23 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         return user
 
     def save_user(self, request, sociallogin, form=None):
+        # Pending even if a signup ever skips the form (auto-signup): no path around approval.
+        sociallogin.user.approval_status = User.Approval.PENDING
         user = super().save_user(request, sociallogin, form)
         if sociallogin.account.provider == "slack":
             team_id, slack_user = signin.slack_ids(
                 sociallogin.account.extra_data or {}, sociallogin.account.uid
             )
             link_slack_user(user, team_id, slack_user)
+            from . import approval
+
+            ours, _ = signin.our_slack_team()
+            if ours and team_id == ours and approval.auto_approve_our_slack():
+                approval.approve(
+                    user,
+                    by=None,
+                    note="Auto-approved: signed in with Slack from this site's workspace",
+                )
         return user
 
 

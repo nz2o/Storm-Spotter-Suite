@@ -148,6 +148,20 @@ def lift_suspension(modeladmin, request, queryset):
     messages.success(request, f"Reinstated {count} user(s).")
 
 
+@admin.action(description="Approve selected account requests")
+def approve_requests(modeladmin, request, queryset):
+    from .approval import approve
+
+    count = 0
+    for user in queryset.filter(approval_status=User.Approval.PENDING):
+        approve(user, request.user)
+        count += 1
+    messages.success(
+        request,
+        f"Approved {count} request(s). To reject one, use Config → Accounts (needs a reason).",
+    )
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     list_display = [
@@ -157,13 +171,21 @@ class UserAdmin(BaseUserAdmin):
         "last_name",
         "callsign",
         "roles",
+        "approval_status",
         "is_active",
         "last_seen_at",
     ]
-    list_filter = [RoleFilter, "is_active", "is_staff", "is_superuser"]
+    list_filter = ["approval_status", RoleFilter, "is_active", "is_staff", "is_superuser"]
     search_fields = ["username", "email", "first_name", "last_name", "callsign", "gmrs_callsign"]
     ordering = ["last_name", "first_name", "username"]
-    actions = [make_administrator, make_moderator, make_standard, suspend_users, lift_suspension]
+    actions = [
+        approve_requests,
+        make_administrator,
+        make_moderator,
+        make_standard,
+        suspend_users,
+        lift_suspension,
+    ]
     inlines = [PhoneInline, OfficeInline, AcceptanceInline, SuspensionInline]
     readonly_fields = [
         "last_login",
@@ -171,9 +193,24 @@ class UserAdmin(BaseUserAdmin):
         "last_seen_at",
         "age_attested_at",
         "slack_user_id",
+        "approval_status",
+        "approval_decided_by",
+        "approval_decided_at",
+        "approval_note",
     ]
     fieldsets = [
         *BaseUserAdmin.fieldsets,
+        (
+            "Account approval",
+            {
+                "fields": [
+                    "approval_status",
+                    "approval_decided_by",
+                    "approval_decided_at",
+                    "approval_note",
+                ]
+            },
+        ),
         (
             "Spotter profile",
             {

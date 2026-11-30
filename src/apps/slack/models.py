@@ -67,6 +67,8 @@ class RelayStream(AuditModel):
     product_types = ArrayField(models.CharField(max_length=3), default=list, blank=True)
     # SPC stream: lowest Day 1–3 categorical risk over the CWAs that gets posted.
     spc_min_category = models.CharField(max_length=4, choices=SPC_CATEGORY_CHOICES, default="TSTM")
+    # FR-45: alert posts carry a "Report what you see" link to the report form.
+    include_report_link = models.BooleanField(default=True)
 
     # FR-35 axis 2: which alert event types (alerts stream). Empty = all.
     event_types = models.ManyToManyField(

@@ -17,7 +17,10 @@ EXEMPT_NAMESPACES = {"admin", "console"}
 
 
 class PolicyGateMiddleware:
-    """A signed-in user who has never agreed to the policies is sent to agree, once.
+    """Signed-in users whose account isn't approved yet only reach their account pages
+    (and are sent to the "waiting for approval" page otherwise).
+
+    A signed-in user who has never agreed to the policies is sent to agree, once.
     Policy updates later don't re-gate anyone (they agreed to the version current then)."""
 
     def __init__(self, get_response):
@@ -30,12 +33,15 @@ class PolicyGateMiddleware:
         user = getattr(request, "user", None)
         if user is None or not user.is_authenticated:
             return None
-        if request.session.get("policies_ok"):
-            return None
         match = request.resolver_match
         if match is not None and EXEMPT_NAMESPACES.intersection(match.namespaces):
             return None
         path = request.path_info
+        # Waiting for an administrator: only account pages, policies and sign-out.
+        if user.approval_status != User.Approval.APPROVED and not path.startswith(EXEMPT_PREFIXES):
+            return redirect("account_pending")
+        if request.session.get("policies_ok"):
+            return None
         if path.startswith(EXEMPT_PREFIXES) and not path.startswith(GATED_UNDER_ACCOUNTS):
             return None
         from .policies import current_documents

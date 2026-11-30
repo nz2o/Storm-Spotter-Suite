@@ -7,6 +7,7 @@ from . import views
 urlpatterns = [
     path("accounts/profile/", views.profile, name="account_profile"),
     path("accounts/agree/", views.agree, name="account_agree"),
+    path("accounts/pending/", views.pending, name="account_pending"),
     # Guards allauth's own provider login views (same URLs, so reverse() is unchanged).
     re_path(
         r"^accounts/(?P<provider>slack|google|microsoft)/login/$",
