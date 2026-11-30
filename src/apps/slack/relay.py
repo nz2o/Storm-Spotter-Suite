@@ -563,38 +563,11 @@ def _spc_image(transport, method, product, boundaries):
     return _image(transport, method, png, f"SPC {product.get_kind_display()}")
 
 
-def _mark_superseded(transport, stream, copies, newer, offices):
-    """New-post-per-issuance mode: edit older Slack copies in the series to say a newer
-    issuance replaced them. Returns a note of copies that couldn't be edited."""
-    failed = []
-    for copy in copies:
-        old = copy.spc_product
-        if old is None or old.id == newer.id:
-            continue
-        text, blocks_ = msg.spc_outlook_message(old, _spc_relevant(stream, old), offices)
-        banner = {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": f"⏭️ *Superseded* by the {msg._z(newer.issued_at)} issuance — see the "
-                "newer post.",
-            },
-        }
-        try:
-            transport.update(copy.channel_id, copy.ts, f"SUPERSEDED: {text}", [banner, *blocks_])
-        except DeliveryError as exc:
-            if exc.retry_after is not None:
-                raise
-            failed.append(f"copy {copy.ts}: {exc}")
-    return "; ".join(failed)
-
-
 def relay_spc_product(product_id, force=False, refire=False, now=None):
-    """Relay one SPC issuance. What a later issuance of an already-posted series (e.g. the
-    01Z Day 1 after the 20Z) does depends on the stream's spc_reissue_mode:
-      new_post    - post it as a new message; older copies are edited to "superseded"
-      edit_reply  - edit the post(s) and always reply in the thread (broadcast on change)
-      edit_change - edit the post(s); reply only when the risk over the CWAs changes
+    """Relay one SPC issuance. Each Valid period (series) is its own Slack post; a new
+    Valid period never edits an older one. A re-sent/corrected product for a Valid period
+    already posted edits that post and always replies in its thread ("Updated"), shown in
+    the channel too when the risk over the CWAs changed.
 
     refire=True ("Re-post as new"): post a fresh copy even if the series was posted. Later
     issuances then edit every copy and reply on the newest.
@@ -645,13 +618,6 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
             else None
         )
         changed = previous is not None and msg.spc_state(product, relevant) != previous
-        mode = stream.spc_reissue_mode
-        if action == Action.UPDATED and mode == RelayStream.SpcReissue.NEW_POST:
-            # Each issuance is its own message. One that no longer touches the CWAs is only
-            # posted if the previous one did (to say so); older copies get marked superseded.
-            if not relevant and not (previous and previous[0]):
-                return Action.SKIP
-            action = Action.NEW
 
         config = _config()
         subject = {"spc_product": product, "source_issued_at": product.issued_at}
@@ -670,13 +636,9 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
                 else:
                     text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
                 posted = _send(stream, method, transport, text, blocks_)
-                stale = ""
-                if posted_before and not refire and method == DeliveryMethod.BOT and copies:
-                    stale = _mark_superseded(transport, stream, copies, product, offices)
-                _log(stream, method, action, True, now, posted=posted, error=stale, **subject)
+                _log(stream, method, action, True, now, posted=posted, **subject)
                 return action
 
-            always_reply = mode == RelayStream.SpcReissue.EDIT_REPLY
             if method == DeliveryMethod.BOT and copies:
                 image = _spc_image(transport, method, product, boundaries)
                 text, blocks_ = msg.spc_outlook_message(product, relevant, offices, image)
@@ -685,21 +647,18 @@ def relay_spc_product(product_id, force=False, refire=False, now=None):
                     _log(stream, method, action, False, now, error=stale, **subject)
                     return action
                 newest = copies[0]
-                posted, thread_ts = None, ""
-                if changed or always_reply:
-                    reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
-                    posted = transport.post(
-                        newest.channel_id, reply_text, reply_blocks, newest.ts,
-                        reply_broadcast=changed,
-                    )  # fmt: skip
-                    thread_ts = newest.ts
+                # Every update gets a reply on that post (broadcast when the risk changed).
+                reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
+                posted = transport.post(
+                    newest.channel_id, reply_text, reply_blocks, newest.ts,
+                    reply_broadcast=changed,
+                )  # fmt: skip
+                thread_ts = newest.ts
                 _log(
                     stream, method, action, True, now, posted=posted, thread_ts=thread_ts,
                     error=stale, **subject,
                 )  # fmt: skip
                 return action
-            if not changed and not always_reply:
-                return Action.SKIP  # webhook mode can't edit; only post real changes
             reply_text, reply_blocks = msg.spc_reply(product, relevant, offices, previous)
             text, blocks_ = msg.spc_outlook_message(product, relevant, offices, None)
             posted = _send(stream, method, transport, reply_text, reply_blocks + blocks_)

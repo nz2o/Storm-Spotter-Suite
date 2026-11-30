@@ -68,15 +68,6 @@ class RelayStream(AuditModel):
     # SPC stream: lowest Day 1–3 categorical risk over the CWAs that gets posted.
     spc_min_category = models.CharField(max_length=4, choices=SPC_CATEGORY_CHOICES, default="TSTM")
 
-    # SPC stream: what a reissue of an already-posted outlook does in Slack.
-    class SpcReissue(models.TextChoices):
-        NEW_POST = "new_post", "New post for each issuance (older posts marked superseded)"
-        EDIT_REPLY = "edit_reply", "Edit the post and always reply in its thread"
-        EDIT_CHANGE = "edit_change", "Edit the post; reply only when the risk changes"
-
-    spc_reissue_mode = models.CharField(
-        max_length=11, choices=SpcReissue.choices, default=SpcReissue.NEW_POST
-    )
     # FR-35 axis 2: which alert event types (alerts stream). Empty = all.
     event_types = models.ManyToManyField(
         "alerts.EventType", through="RelayStreamEventType", related_name="+", blank=True
@@ -92,10 +83,6 @@ class RelayStream(AuditModel):
             models.CheckConstraint(
                 condition=Q(spc_min_category__in=[c for c, _ in SPC_CATEGORY_CHOICES]),
                 name="slack_relay_stream_spc_min_category",
-            ),
-            models.CheckConstraint(
-                condition=Q(spc_reissue_mode__in=["new_post", "edit_reply", "edit_change"]),
-                name="slack_relay_stream_spc_reissue_mode",
             ),
         ]
 

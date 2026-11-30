@@ -109,18 +109,9 @@ Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the n
 - Each pause is written to Status → Events and the worker log.
 - The expiry check calls no outside API.
 
-**SPC reissues:** the SPC stream's **When SPC reissues an outlook already posted** setting has three options:
-- **New post for each issuance** (default): older posts are edited to say they're superseded.
-- **Edit and always reply** in the thread.
-- **Edit, replying only when the risk over your CWAs changes.**
-
-### Reverse proxy
-
-Point your proxy at `HOST_PORT` for the public app. Keep the admin panel (`ADMIN_HOST_PORT`) off the public internet. Reach it over SSH tunnel, VPN or an internal-only proxy route.
-
-## CI/CD (GitLab)
-
-[.gitlab-ci.yml](../.gitlab-ci.yml) follows the same model as example and the `pipeline templates` snippets.
+**SPC outlooks in Slack:**
+- **One post per Valid period:** an issuance with a new Valid time (e.g. the 01Z Day 1 after the 20Z) is a new post, and older posts are left as they were.
+- **Updates:** if SPC re-sends or corrects a product for the same Valid period, that post is edited and gets a "🔄 Updated by SPC" thread reply. The reply is also shown in the channel when the risk over your CWAs changed.
 
 **When pipelines run:** only for **merge request** pipelines (→ dev) and **`vX.Y.Z` tag** pushes (→ production). A plain push to a branch, including `main`, creates no pipeline.
 

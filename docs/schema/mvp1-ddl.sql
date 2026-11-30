@@ -707,10 +707,8 @@ CREATE TABLE public.slack_relay_stream (
     modified_by_id bigint,
     baseline_at timestamp with time zone,
     spc_min_category character varying(4) NOT NULL,
-    spc_reissue_mode character varying(11) NOT NULL,
     CONSTRAINT slack_relay_stream_code CHECK (((code)::text = ANY ((ARRAY['alerts'::character varying, 'lsr'::character varying, 'spotter'::character varying, 'spc'::character varying])::text[]))),
-    CONSTRAINT slack_relay_stream_spc_min_category CHECK (((spc_min_category)::text = ANY ((ARRAY['TSTM'::character varying, 'MRGL'::character varying, 'SLGT'::character varying, 'ENH'::character varying, 'MDT'::character varying, 'HIGH'::character varying])::text[]))),
-    CONSTRAINT slack_relay_stream_spc_reissue_mode CHECK (((spc_reissue_mode)::text = ANY ((ARRAY['new_post'::character varying, 'edit_reply'::character varying, 'edit_change'::character varying])::text[])))
+    CONSTRAINT slack_relay_stream_spc_min_category CHECK (((spc_min_category)::text = ANY ((ARRAY['TSTM'::character varying, 'MRGL'::character varying, 'SLGT'::character varying, 'ENH'::character varying, 'MDT'::character varying, 'HIGH'::character varying])::text[])))
 );
 
 -- Name: slack_relay_stream_event_type; Type: TABLE; Schema: public; Owner: -

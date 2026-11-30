@@ -151,7 +151,6 @@ def _stream_card(request, stream, form=None, result=None):
             "channel_id": stream.channel_id,
             "product_types": stream.product_types,
             "spc_min_category": stream.spc_min_category,
-            "spc_reissue_mode": stream.spc_reissue_mode,
             "event_types": stream.event_types.all(),
         },
     )

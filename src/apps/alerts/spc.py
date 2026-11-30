@@ -168,9 +168,12 @@ def summarize_outlook(kind, layers, boundaries):
 
 
 def _series_key(kind, meta):
+    """One Slack post per Valid period: SPC's VALID time for Day 1-3 and fire weather (each
+    issuance - 06Z, 13Z, 1630Z, 20Z, 01Z - has its own), the issue date for Day 4-8. A
+    re-sent / corrected product for the same Valid period updates that post."""
     if kind == "D48":
         return f"D48-{(meta.get('ISSUE_ISO') or '')[:10]}"
-    return f"{kind}-{(meta.get('EXPIRE_ISO') or '')[:16]}"
+    return f"{kind}-{(meta.get('VALID_ISO') or meta.get('ISSUE_ISO') or '')[:16]}"
 
 
 def _footprint(layers, primary):

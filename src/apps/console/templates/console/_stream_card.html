@@ -12,7 +12,7 @@
     {% if form.spc_min_category %}
       <label>{{ form.spc_min_category.label }}{{ form.spc_min_category }}</label>
       <small class="muted">{{ form.spc_min_category.help_text }} Day 4–8, fire weather and MDs post whenever they overlap.</small>
-      <label>{{ form.spc_reissue_mode.label }}{{ form.spc_reissue_mode }}</label>
+      <small class="muted">Each SPC Valid period is its own post; a corrected/re-sent product for the same period updates that post with a thread reply.</small>
     {% endif %}
     {% if form.event_types %}
       <label>{{ form.event_types.label }}
