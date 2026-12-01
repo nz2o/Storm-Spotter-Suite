@@ -165,6 +165,7 @@ def _anonymize(user):
     user.emergency_contact_name = user.emergency_contact_phone = ""
     user.approval_note = ""
     user.spotter_training_first = user.spotter_training_latest = None
+    user.trained_spotter_at = user.trained_spotter_by = None
     user.is_active = False
     user.set_unusable_password()
     user.save()

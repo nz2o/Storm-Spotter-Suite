@@ -16,7 +16,9 @@
         <td>{{ row.via }}</td>
         <td class="mono">{{ row.user.date_joined|date:"Y-m-d H:i" }}Z</td>
         <td>
-          <form method="post" action="{% url 'console:account-approve' row.user.pk %}">{% csrf_token %}<button class="btn primary small" type="submit">Approve</button></form>
+          <form method="post" action="{% url 'console:account-approve' row.user.pk %}">{% csrf_token %}
+            <label class="check small"><input type="checkbox" name="trained" value="1"> <span>Trained spotter{% if row.user.spotter_training_latest %} <span class="muted">(says trained {{ row.user.spotter_training_latest|date:"Y-m-d" }})</span>{% endif %}</span></label>
+            <button class="btn primary small" type="submit">Approve</button></form>
           <details><summary class="muted">Reject…</summary>
             <form method="post" action="{% url 'console:account-reject' row.user.pk %}" class="stack">{% csrf_token %}
               {{ row.reject_form.reason }}{{ row.reject_form.reason.errors }}
@@ -58,6 +60,35 @@
     </form>
     <div class="row"><button class="btn" hx-post="{% url 'console:account-notify-test' %}" hx-target="#notify-test">Send a test notice</button></div>
     <div id="notify-test"></div>
+  </section>
+
+  <section class="panel wide" id="trained">
+    <h2>Trained spotters <span class="chip">{{ trained_count }} marked</span></h2>
+    <p class="muted">Mark the people you know have completed spotter training (e.g. NWS SKYWARN). Their reports show 🎓 <b>Trained spotter</b> on the site and in Slack, and the public view can filter to them. The training dates are what the person entered on their profile; only an administrator can mark someone. Each report keeps whether its sender was marked when it was sent.</p>
+    <form method="get" action="{% url 'console:accounts' %}#trained" class="row">
+      <input type="search" name="q" value="{{ query }}" placeholder="Name, callsign or email" aria-label="Search people">
+      <button class="btn small" type="submit">Search</button>{% if query %} <a class="btn small" href="{% url 'console:accounts' %}#trained">Clear</a>{% endif %}
+    </form>
+    <table class="data">
+      <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th></tr>
+      {% for p in people %}
+      <tr>
+        <td>{{ p.get_full_name|default:p.username }}{% if p.callsign %} <span class="chip">{{ p.callsign }}</span>{% endif %}</td>
+        <td class="mono small">{% if p.spotter_training_first or p.spotter_training_latest %}first {{ p.spotter_training_first|date:"Y-m-d"|default:"?" }} · latest {{ p.spotter_training_latest|date:"Y-m-d"|default:"?" }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{% if p.is_trained_spotter %}<span class="chip ok">🎓 trained</span> <span class="muted small">by {{ p.trained_spotter_by.get_full_name|default:p.trained_spotter_by.username }}, {{ p.trained_spotter_at|date:"Y-m-d" }}</span>{% else %}<span class="muted">not marked</span>{% endif %}</td>
+        <td>
+          <form method="post" action="{% url 'console:account-trained' p.pk %}">{% csrf_token %}
+            <input type="hidden" name="q" value="{{ query }}">
+            {% if p.is_trained_spotter %}<input type="hidden" name="trained" value="0"><button class="btn small" type="submit">Unmark</button>
+            {% else %}<input type="hidden" name="trained" value="1"><button class="btn primary small" type="submit">Mark trained</button>{% endif %}
+          </form>
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4" class="muted">No one found.</td></tr>
+      {% endfor %}
+    </table>
+    {% if people|length == 50 %}<p class="muted small">Showing 50; search to find someone else.</p>{% endif %}
   </section>
 
   {% if decided %}

@@ -35,7 +35,7 @@ def _add_standard_role(user):
         user.groups.add(group)
 
 
-def approve(user, by, note=""):
+def approve(user, by, note="", trained=False):
     with transaction.atomic():
         user.approval_status = User.Approval.APPROVED
         user.approval_decided_by = by
@@ -55,6 +55,8 @@ def approve(user, by, note=""):
             ]
         )
         _add_standard_role(user)
+        if trained:
+            set_trained_spotter(user, by, True)
     _email(
         user,
         "Your account is approved",
@@ -193,3 +195,15 @@ def notify_new_request(user, test=False):
     except (DeliveryError, SecretUnavailable):
         logger.exception("account request notice to Slack failed")
     return False
+
+
+def set_trained_spotter(user, by, trained):
+    """An administrator marks (or unmarks) someone as a trained spotter."""
+    if trained == user.is_trained_spotter:
+        return
+    user.trained_spotter_at = timezone.now() if trained else None
+    user.trained_spotter_by = by if trained else None
+    user.modified_by = by
+    user.save(
+        update_fields=["trained_spotter_at", "trained_spotter_by", "modified_by", "modified_at"]
+    )

@@ -193,6 +193,13 @@ class Alert(models.Model):
             GistIndex(fields=["geom"], name="alerts_alert_geom_gist"),
         ]
 
+    @property
+    def warning_id(self):
+        """The VTEC event ID without the year, e.g. "KBMX.TO.W.0042" ("" without VTEC)."""
+        if self.vtec_etn is None or not self.vtec_phenomenon:
+            return ""
+        return ".".join(self.event_key.split(".")[:4])
+
 
 class AlertVersion(models.Model):
     """Every CAP message received for an alert (FR-38/39).

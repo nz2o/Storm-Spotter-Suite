@@ -74,7 +74,7 @@ Turn each option on in the admin panel: **Config → Sign-in**. Client secrets a
 
 New accounts give their name, an optional callsign, confirm they are 13 or older, and agree to the Privacy Policy, Disclaimer, Trademarks policy and Code of Conduct (from `docs/`, recorded with version, time and IP). Phone numbers and an emergency contact are added on the profile page and are required before submitting reports or using net control.
 
-**Every account needs an administrator's approval.** Signing up (with email or Slack/Google/Microsoft) creates a *request* with the person's name, phone and email. Approve or reject it in **Config → Accounts** (the tab shows a count of waiting requests), or create the account yourself there with *Add a person*: they then sign in with Slack/Google/Microsoft using that email (matched only when the provider has verified it) or set a password with *Forgot password*. Optionally, Config → Accounts can post a short notice to a Slack channel for each new request (name and a link, never contact details), and can auto-approve people who sign in with Slack from your own workspace (off by default).
+**Every account needs an administrator's approval.** Signing up (with email or Slack/Google/Microsoft) creates a *request* with the person's name, phone and email. Approve or reject it in **Config → Accounts** (the tab shows a count of waiting requests), or create the account yourself there with *Add a person*: they then sign in with Slack/Google/Microsoft using that email (matched only when the provider has verified it) or set a password with *Forgot password*. **Trained spotters:** administrators mark people who've completed spotter training (e.g. NWS SKYWARN) in **Config → Accounts → Trained spotters** (search by name, callsign or email), with the *Trained spotter* tick when approving a request, or with the Django admin's *Mark/Unmark … trained spotters* actions. The training dates on a person's profile are what they entered themselves; only an administrator's mark counts. Their reports then show 🎓 *trained spotter* on the site and in Slack, and the public view can filter to them. Each report keeps whether its sender was marked at the time. Optionally, Config → Accounts can post a short notice to a Slack channel for each new request (name and a link, never contact details), and can auto-approve people who sign in with Slack from your own workspace (off by default).
 
 The admin panel uses the same sign-in page and options, with its own session (signing in on the public site doesn't sign you in to the admin). Only administrators get in. Make someone an administrator from the admin panel's Users list (*Set role* action), where you can also suspend and reinstate accounts.
 
@@ -105,6 +105,8 @@ The generic Django delete for users is turned off; use Remove account instead.
 
 Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes.
 
+In Slack, a report filed from an alert's link shows an **In response to** block: the warning, its **Warning ID** (the VTEC event, e.g. `KBMX.TO.W.0042`, also shown on the alert post itself), whether it's still in effect, and a note that this is the spotter's observation for that warning, not an NWS update. Any other active warnings whose area contains the reported location are listed under it, so reports filed without the link are still tied to the warning they fall in.
+
 If there's no signal, the report is kept on the phone and shown as *Not sent yet*; it's retried every 15 seconds and when the connection returns, and sent exactly once. The page itself also opens without signal once it has been visited.
 
 Reports publish immediately to the **Unconfirmed spotter reports** stream (Config → Streams), marked *UNCONFIRMED — spotter report*, with a map pin. Nobody can delete their own report; only administrators can, in the data admin.
@@ -114,11 +116,13 @@ Reports publish immediately to the **Unconfirmed spotter reports** stream (Confi
 The home page shows a live map between the **Active alerts** and **Recent reports** panels. It draws:
 
 - active alerts in the NWS colours and styles used on the Slack maps (Config → Event types);
-- spotter reports from the last 24 hours (1–48 h selectable), coloured by hazard;
+- storm reports coloured by hazard: spotter reports as dots (unconfirmed; 🎓 for trained spotters) and NWS Local Storm Reports as diamonds (official, never marked unconfirmed);
 - the selected CWA outlines;
 - optional radar (base reflectivity), off by default.
 
-Clicking an alert or report in a side panel zooms to it. Each viewer's layer choices, report window and refresh interval (30 s to 5 min) are remembered in their browser.
+The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
+
+Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices and refresh interval (30 s to 5 min) are remembered in their browser.
 
 The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`) and radar tiles from `RADAR_TILE_BASE`, the Iowa Environmental Mesonet by default. If you put a Content Security Policy in front of the site, allow images from both hosts.
 

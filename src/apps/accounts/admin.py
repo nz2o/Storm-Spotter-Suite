@@ -167,6 +167,44 @@ def approve_requests(modeladmin, request, queryset):
     )
 
 
+@admin.action(description="Mark selected users as trained spotters")
+def mark_trained(modeladmin, request, queryset):
+    from .approval import set_trained_spotter
+
+    users = queryset.filter(approval_status=User.Approval.APPROVED, trained_spotter_at__isnull=True)
+    count = 0
+    for user in users:
+        set_trained_spotter(user, request.user, True)
+        count += 1
+    messages.success(request, f"Marked {count} user(s) as trained spotters.")
+
+
+@admin.action(description="Unmark selected users as trained spotters")
+def unmark_trained(modeladmin, request, queryset):
+    from .approval import set_trained_spotter
+
+    count = 0
+    for user in queryset.filter(trained_spotter_at__isnull=False):
+        set_trained_spotter(user, request.user, False)
+        count += 1
+    messages.success(request, f"Unmarked {count} user(s).")
+
+
+class TrainedFilter(admin.SimpleListFilter):
+    title = "trained spotter"
+    parameter_name = "trained"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "Trained spotter"), ("no", "Not marked")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "yes":
+            return queryset.filter(trained_spotter_at__isnull=False)
+        if self.value() == "no":
+            return queryset.filter(trained_spotter_at__isnull=True)
+        return queryset
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     list_display = [
@@ -177,10 +215,18 @@ class UserAdmin(BaseUserAdmin):
         "callsign",
         "roles",
         "approval_status",
+        "trained",
         "is_active",
         "last_seen_at",
     ]
-    list_filter = ["approval_status", RoleFilter, "is_active", "is_staff", "is_superuser"]
+    list_filter = [
+        "approval_status",
+        TrainedFilter,
+        RoleFilter,
+        "is_active",
+        "is_staff",
+        "is_superuser",
+    ]
     search_fields = ["username", "email", "first_name", "last_name", "callsign", "gmrs_callsign"]
     ordering = ["last_name", "first_name", "username"]
     actions = [
@@ -190,6 +236,8 @@ class UserAdmin(BaseUserAdmin):
         make_standard,
         suspend_users,
         lift_suspension,
+        mark_trained,
+        unmark_trained,
     ]
     inlines = [PhoneInline, OfficeInline, AcceptanceInline, SuspensionInline]
     readonly_fields = [
@@ -202,6 +250,8 @@ class UserAdmin(BaseUserAdmin):
         "approval_decided_by",
         "approval_decided_at",
         "approval_note",
+        "trained_spotter_at",
+        "trained_spotter_by",
         "created_by",
         "modified_by",
         "modified_at",
@@ -230,6 +280,8 @@ class UserAdmin(BaseUserAdmin):
                     "emergency_contact_phone",
                     "spotter_training_first",
                     "spotter_training_latest",
+                    "trained_spotter_at",
+                    "trained_spotter_by",
                     "slack_user_id",
                     "age_attested_at",
                     "last_seen_at",
@@ -238,6 +290,10 @@ class UserAdmin(BaseUserAdmin):
         ),
         ("Record", {"fields": ["created_by", "modified_by", "modified_at", "remove_link"]}),
     ]
+
+    @admin.display(description="Trained", boolean=True)
+    def trained(self, obj):
+        return obj.is_trained_spotter
 
     @admin.display(description="Remove account")
     def remove_link(self, obj):

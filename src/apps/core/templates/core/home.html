@@ -18,7 +18,26 @@
   </section>
   <section class="panel panel-right">
     <h2>Recent reports <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
-    <div hx-get="{% url 'reports-recent' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
+    <details class="report-filter" id="report-filter-box">
+      <summary>Filter: <span id="report-filter-summary">last {{ filter_default_hours }} h · everything</span></summary>
+      <form id="report-filter" autocomplete="off">
+        <input type="hidden" name="f" value="1">
+        <label>Time <select name="hours">{% for h in filter_hours %}<option value="{{ h }}"{% if h == filter_default_hours %} selected{% endif %}>last {{ h }} h</option>{% endfor %}</select></label>
+        <fieldset><legend>Show</legend>
+          <label><input type="checkbox" name="source" value="spotter" checked> Spotter reports</label>
+          <label><input type="checkbox" name="source" value="lsr" checked> NWS storm reports (LSR)</label>
+        </fieldset>
+        <fieldset><legend>Hazards</legend>
+          {% for code, label in filter_hazards %}<label><input type="checkbox" name="hazard" value="{{ code }}" checked> {{ label }}</label>{% endfor %}
+        </fieldset>
+        <fieldset><legend>Spotter reports</legend>
+          <label><input type="checkbox" name="trained" value="1"> 🎓 Trained spotters only</label>
+          <label><input type="checkbox" name="tests" value="1" checked> Include test reports</label>
+        </fieldset>
+        <button type="reset" class="btn small">Reset</button>
+      </form>
+    </details>
+    <div id="recent-list" hx-get="{% url 'reports-recent' %}" hx-include="#report-filter" hx-trigger="sss:filter-ready, every 60s, sss:filter-changed" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
   </section>
@@ -30,5 +49,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script src="{% static 'js/report-filter.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
 {% endblock %}

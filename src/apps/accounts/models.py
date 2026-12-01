@@ -35,6 +35,12 @@ class User(AbstractUser):
 
     spotter_training_first = models.DateField(null=True, blank=True)
     spotter_training_latest = models.DateField(null=True, blank=True)
+    # Marked by an administrator (the training dates above are self-reported). Reports
+    # record whether their sender was marked trained at the time.
+    trained_spotter_at = models.DateTimeField(null=True, blank=True)
+    trained_spotter_by = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
 
     emergency_contact_name = models.CharField(max_length=150, blank=True, default="")
     emergency_contact_phone = models.CharField(max_length=16, blank=True, default="")
@@ -108,6 +114,11 @@ class User(AbstractUser):
                 | Q(spotter_training_latest__gte=models.F("spotter_training_first")),
                 name="accounts_user_training_dates_order",
             ),
+            models.CheckConstraint(
+                condition=Q(trained_spotter_at__isnull=True, trained_spotter_by__isnull=True)
+                | Q(trained_spotter_at__isnull=False, trained_spotter_by__isnull=False),
+                name="accounts_user_trained_spotter_recorded",
+            ),
         ]
         indexes = [
             models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
@@ -117,6 +128,10 @@ class User(AbstractUser):
                 name="accounts_user_pending_idx",
             ),
         ]
+
+    @property
+    def is_trained_spotter(self):
+        return self.trained_spotter_at is not None
 
     @property
     def is_approved(self):

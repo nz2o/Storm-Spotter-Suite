@@ -77,6 +77,9 @@ class SpotterReport(AuditModel):
     )
     reporter_callsign = models.CharField(max_length=10, blank=True, default="")
     reporter_name = models.CharField(max_length=150, blank=True, default="")
+    reporter_trained = models.BooleanField(
+        default=False, help_text="Sender was marked a trained spotter when they sent it"
+    )
     reporter_contact = models.CharField(
         max_length=254, blank=True, default="", help_text="Anonymous submitters only"
     )

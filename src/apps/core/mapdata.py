@@ -1,26 +1,24 @@
 """GeoJSON for the live map on the home page (FR-7, 8, 55, 88).
 
 One endpoint returns everything the map draws, so one refresh is one request:
-active alerts (styled like the Slack maps), spotter reports from the last N hours, and the
-selected CWA outlines. Geometry is simplified and rounded; the map is a situational
-picture, not a survey.
+active alerts (styled like the Slack maps), spotter reports and NWS LSRs from the last
+N hours (filtered, see apps.reports.feed), and the selected CWA outlines. Geometry is
+simplified and rounded; the map is a situational picture, not a survey.
 """
 
 import json
-from datetime import timedelta
 
 from django.db.models import BooleanField, ExpressionWrapper, Q
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.alerts.models import Alert, Office
-from apps.reports.models import SpotterReport, hazard_color
+from apps.reports import feed
 
 from .cache import cached_json
 
-REPORT_HOURS = (1, 3, 6, 12, 24, 48)
-DEFAULT_REPORT_HOURS = 24
-MAX_REPORTS = 500
+REPORT_HOURS = feed.REPORT_HOURS
+DEFAULT_REPORT_HOURS = feed.DEFAULT_HOURS
 SIMPLIFY_DEGREES = 0.002  # ~200 m
 OUTLINE_SIMPLIFY_DEGREES = 0.005
 PRECISION = 4  # ~10 m
@@ -107,45 +105,34 @@ def alert_feature(alert):
     }
 
 
-def recent_reports(hours, now=None):
-    now = now or timezone.now()
-    return (
-        SpotterReport.objects.filter(
-            observed_at__gte=now - timedelta(hours=hours),
-            moderation_status__in=["published", "approved"],
-        )
-        .select_related("hazard")
-        .order_by("-observed_at")[:MAX_REPORTS]
-    )
-
-
-def report_feature(report):
-    hazard = report.hazard
-    magnitude = None
-    if report.magnitude is not None:
-        magnitude = f"{report.magnitude.normalize():f} {hazard.magnitude_unit}".strip()
+def item_feature(item):
+    """A report from the feed (spotter or NWS LSR) as a map point. Public fields only:
+    no notes, names or contacts."""
     return {
         "type": "Feature",
         "geometry": {
             "type": "Point",
-            "coordinates": [
-                round(report.location.x, PRECISION),
-                round(report.location.y, PRECISION),
-            ],
+            "coordinates": [round(item["lon"], PRECISION), round(item["lat"], PRECISION)],
         },
-        # Same fields as the public "Recent reports" panel: no notes, names or contacts.
         "properties": {
-            "id": str(report.public_id),
-            "hazard": hazard.code,
-            "label": hazard.label,
-            "color": hazard_color(hazard.code),
-            "magnitude": magnitude,
-            "place": report.location_text,
-            "callsign": report.reporter_callsign,
-            "observed": _iso(report.observed_at),
-            "test": report.is_test,
+            "id": item["id"],
+            "kind": item["kind"],
+            "hazard": item["hazard"],
+            "label": item["label"],
+            "color": item["color"],
+            "magnitude": item["magnitude"],
+            "place": item["place"],
+            "callsign": item["callsign"],
+            "source": item["source"],
+            "trained": item["trained"],
+            "observed": _iso(item["when"]),
+            "test": item["test"],
         },
     }
+
+
+def report_feature(report):
+    return item_feature(feed.spotter_item(report))
 
 
 def cwa_outlines():
@@ -171,18 +158,19 @@ def cwa_outlines():
     return cached_json(key, 3600, produce) or []
 
 
-def map_payload(hours=DEFAULT_REPORT_HOURS, now=None):
+def map_payload(report_filter=None, now=None):
     now = now or timezone.now()
+    report_filter = report_filter or feed.ReportFilter()
     return {
         "generated": _iso(now),
-        "reportHours": hours,
+        "reportHours": report_filter.hours,
         "alerts": {
             "type": "FeatureCollection",
             "features": [alert_feature(a) for a in active_alerts(now) if a.geom is not None],
         },
         "reports": {
             "type": "FeatureCollection",
-            "features": [report_feature(r) for r in recent_reports(hours, now)],
+            "features": [item_feature(i) for i in feed.items(report_filter, now)],
         },
         "cwas": {"type": "FeatureCollection", "features": cwa_outlines()},
     }

@@ -165,10 +165,13 @@ CREATE TABLE public.accounts_user (
     approval_status character varying(10) NOT NULL,
     created_by_id bigint,
     modified_by_id bigint,
+    trained_spotter_at timestamp with time zone,
+    trained_spotter_by_id bigint,
     CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_emergency_phone_e164 CHECK ((((emergency_contact_phone)::text = ''::text) OR ((emergency_contact_phone)::text ~ '^\+[1-9][0-9]{6,14}$'::text))),
     CONSTRAINT accounts_user_gmrs_callsign_format CHECK (((gmrs_callsign IS NULL) OR ((gmrs_callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
+    CONSTRAINT accounts_user_trained_spotter_recorded CHECK ((((trained_spotter_at IS NULL) AND (trained_spotter_by_id IS NULL)) OR ((trained_spotter_at IS NOT NULL) AND (trained_spotter_by_id IS NOT NULL)))),
     CONSTRAINT accounts_user_training_dates_order CHECK (((spotter_training_first IS NULL) OR (spotter_training_latest IS NULL) OR (spotter_training_latest >= spotter_training_first)))
 );
 
@@ -647,6 +650,7 @@ CREATE TABLE public.reports_spotter_report (
     modified_by_id bigint,
     submitted_by_id bigint,
     is_test boolean NOT NULL,
+    reporter_trained boolean NOT NULL,
     test_of character varying(200) NOT NULL,
     CONSTRAINT reports_spotter_report_location_accuracy_m_check CHECK ((location_accuracy_m >= 0)),
     CONSTRAINT reports_spotter_report_location_source CHECK (((location_source)::text = ANY ((ARRAY['device'::character varying, 'map_tap'::character varying, 'geocoded'::character varying])::text[]))),
@@ -1253,6 +1257,13 @@ CREATE INDEX accounts_user_last_seen_idx ON public.accounts_user USING btree (la
 
 CREATE INDEX accounts_user_modified_by_id_e455a59b ON public.accounts_user USING btree (modified_by_id);
 
+
+--
+-- Name: accounts_user_trained_spotter_by_id_cf9c9403; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX accounts_user_trained_spotter_by_id_cf9c9403 ON public.accounts_user USING btree (trained_spotter_by_id);
+
 -- Name: accounts_user_office_office_id_af110807; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX accounts_user_office_office_id_af110807 ON public.accounts_user_office USING btree (office_id);
@@ -1650,6 +1661,14 @@ ALTER TABLE ONLY public.accounts_user_groups
 
 ALTER TABLE ONLY public.accounts_user
     ADD CONSTRAINT accounts_user_modified_by_id_e455a59b_fk_accounts_user_id FOREIGN KEY (modified_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: accounts_user accounts_user_trained_spotter_by_i_cf9c9403_fk_accounts_; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts_user
+    ADD CONSTRAINT accounts_user_trained_spotter_by_i_cf9c9403_fk_accounts_ FOREIGN KEY (trained_spotter_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
 
 -- Name: accounts_user_office accounts_user_office_office_id_af110807_fk_alerts_office_code; Type: FK CONSTRAINT; Schema: public; Owner: -
 

@@ -1,6 +1,7 @@
 """Slack Block Kit messages for alerts, LSRs, HWOs, and tests."""
 
 from django.conf import settings
+from django.utils import timezone
 
 from apps.alerts import vtec as vtec_mod
 
@@ -82,6 +83,7 @@ def alert_message(
             }
         )
     end = alert.ends_at or alert.expires_at
+    warning_id = getattr(alert, "warning_id", "")
     blocks.append(
         {
             "type": "context",
@@ -90,7 +92,8 @@ def alert_message(
                     "type": "mrkdwn",
                     "text": f"Issued {_z(version.sent_at)} · Until {_z(end)} · "
                     f"{(version.severity or '?')}/{(version.urgency or '?')} · "
-                    "Official NWS product",
+                    + (f"ID `{warning_id}` · " if warning_id else "")
+                    + "Official NWS product",
                 }
             ],
         }
@@ -356,7 +359,7 @@ def spc_md_message(product, image=None):
 # --- spotter reports (FR-4) -----------------------------------------------------------------
 
 
-def spotter_report_message(report, image=None):
+def spotter_report_message(report, image=None, covering=(), now=None):
     """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4).
     Never includes the reporter's phone or email."""
     hazard = report.hazard
@@ -378,39 +381,83 @@ def spotter_report_message(report, image=None):
             }
         )
     alert = getattr(report, "alert", None)
+    regarding = ""
     if getattr(report, "is_test", False):
+        regarding = f"TEST {report.test_of}"
         blocks.append(
-            {
-                "type": "context",
-                "elements": [{"type": "plain_text", "text": "Re: TEST " + report.test_of}],
-            }
+            _mrkdwn(
+                f"📌 *In response to:* TEST {report.test_of}\n"
+                "*Warning ID:* TEST (not a real warning)\n"
+                f"_{_responding_note(report.test_of)}_"
+            )
         )
     elif alert is not None and alert.latest_version_id:
+        regarding = alert.event_type.name + (f" {alert.warning_id}" if alert.warning_id else "")
+        id_line = f"*Warning ID:* `{alert.warning_id}` · " if alert.warning_id else ""
         blocks.append(
-            {
-                "type": "context",
-                "elements": [
-                    {
-                        "type": "plain_text",
-                        "text": "Re: " + alert_title(alert, alert.latest_version),
-                    }
-                ],
-            }
-        )
+            _mrkdwn(
+                "📌 *In response to:* " + alert_title(alert, alert.latest_version) + "\n"
+                + id_line + alert_state(alert, now) + "\n"
+                + f"_{_responding_note(alert.event_type.name)}_"
+            )
+        )  # fmt: skip
+    if covering:
+        lines = [
+            f"• {alert_title(a, a.latest_version)}"
+            + (f" · `{a.warning_id}`" if a.warning_id else "")
+            + f" · {alert_state(a, now)}"
+            for a in covering
+            if a.latest_version_id
+        ]
+        if lines:
+            blocks.append(
+                _mrkdwn("📍 *Reported location is inside active warning(s):*\n" + "\n".join(lines))
+            )
     blocks.append(
         {
             "type": "context",
             "elements": [
                 {
                     "type": "mrkdwn",
-                    "text": f"Observed {_z(report.observed_at)} · Reported by {who} · "
+                    "text": f"Observed {_z(report.observed_at)} · Reported by {who}"
+                    + (
+                        " (🎓 trained spotter)"
+                        if getattr(report, "reporter_trained", False)
+                        else ""
+                    )
+                    + " · "
                     "User-submitted, not an official NWS product",
                 }
             ],
         }
     )
     blocks.extend(_image_block(image, f"Map of {hazard.label} report"))
-    return f"UNCONFIRMED spotter report: {title}", blocks
+    text = f"UNCONFIRMED spotter report: {title}"
+    if regarding:
+        text += f" (re: {regarding})"
+    return text, blocks
+
+
+def _mrkdwn(text):
+    return {"type": "section", "text": {"type": "mrkdwn", "text": _truncate(text, 2900)}}
+
+
+def _responding_note(what):
+    return (
+        f"Filed from the “Report what you see” link on this {what}: the spotter's "
+        "observation for it, not an NWS update."
+    )
+
+
+def alert_state(alert, now=None):
+    """'In effect until 21:45Z', 'Expired 21:45Z' or 'Cancelled', as of now."""
+    now = now or timezone.now()
+    end = alert.ends_at or alert.expires_at
+    if alert.status == "cancelled":
+        return "Cancelled"
+    if alert.status == "expired" or (end is not None and end <= now):
+        return f"Expired {_z(end)}" if end else "Expired"
+    return f"In effect until {_z(end)}" if end else "In effect"
 
 
 # --- test messages --------------------------------------------------------------------------

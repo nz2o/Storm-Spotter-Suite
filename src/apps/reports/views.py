@@ -74,6 +74,8 @@ def report_page(request):
         from apps.slack.blocks import alert_title as title_for
 
         alert_title = title_for(alert, alert.latest_version)
+        if alert.warning_id:
+            alert_title += f" · {alert.warning_id}"
     hazards = [
         {
             "code": h.code,
@@ -150,6 +152,7 @@ def submit(request):
             report = SpotterReport.objects.create(
                 submitted_by=user,
                 reporter_name=user.get_full_name(),
+                reporter_trained=user.is_trained_spotter,
                 moderation_status=SpotterReport.Moderation.PUBLISHED,
                 created_by=user,
                 modified_by=user,
@@ -184,21 +187,18 @@ def _relay(report_id):
     relay_spotter_report.delay(report_id)
 
 
-def recent_queryset(hours=24):
-    since = timezone.now() - timedelta(hours=hours)
-    return (
-        SpotterReport.objects.filter(
-            observed_at__gte=since, moderation_status__in=["published", "approved"]
-        )
-        .select_related("hazard")
-        .order_by("-observed_at")[:50]
-    )
-
-
 @require_GET
 def recent(request):
-    """Home page "Recent reports" panel (htmx partial)."""
-    return render(request, "reports/_recent.html", {"reports": recent_queryset()})
+    """Home page "Recent reports" panel (htmx partial): spotter reports and NWS LSRs,
+    filtered like the map."""
+    from .feed import ReportFilter, items
+
+    report_filter = ReportFilter.from_query(request.GET)
+    return render(
+        request,
+        "reports/_recent.html",
+        {"items": items(report_filter, limit=50), "filter": report_filter},
+    )
 
 
 @login_required

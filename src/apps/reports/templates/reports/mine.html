@@ -13,7 +13,7 @@
       <td class="mono">{{ r.observed_at|date:"Y-m-d H:i" }}Z</td>
       <td>{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }} {{ r.hazard.magnitude_unit }}{% endif %}</td>
       <td>{{ r.location_text|default:"" }} <span class="muted mono small">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}</span></td>
-      <td>{% if r.is_test %}<span class="chip test-chip">TEST</span> {{ r.test_of }}{% elif r.alert %}{{ r.alert.event_type.name }}{% else %}—{% endif %}</td>
+      <td>{% if r.is_test %}<span class="chip test-chip">TEST</span> {{ r.test_of }}{% elif r.alert %}{{ r.alert.event_type.name }}{% if r.alert.warning_id %} <span class="mono small">{{ r.alert.warning_id }}</span>{% endif %}{% else %}—{% endif %}</td>
       <td>{{ r.get_moderation_status_display }}</td>
     </tr>
     {% endfor %}

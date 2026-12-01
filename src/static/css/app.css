@@ -273,6 +273,15 @@ fieldset.hazards { border: 0; padding: 0; margin: 0; }
 .chip.hazard-wind_damage { color: #7cc4fa; border-color: #7cc4fa; }
 .chip.hazard-flooding { color: #2dd4bf; border-color: #2dd4bf; }
 .chip.hazard-tornado_funnel { color: #f87171; border-color: #f87171; }
+.chip.hazard-other { color: #cbd5e1; border-color: #94a3b8; }
+.chip.nws-chip { color: #93c5fd; border-color: #3b82f6; font-weight: 600; }
+.trained-badge { color: #fcd34d; }
+.report-filter { margin: 0 0 6px; font-size: 0.9em; }
+.report-filter summary { cursor: pointer; color: var(--muted, #9aa4b2); }
+.report-filter form { display: grid; gap: 6px; padding: 6px 0; }
+.report-filter fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.report-filter legend { padding: 0; font-size: 0.85em; color: var(--muted, #9aa4b2); width: 100%; }
+.report-filter label { flex-direction: row; align-items: center; gap: 4px; margin: 0; }
 main.report-main { align-items: flex-start; }
 .report-card { flex: none; }
 /* Narrow screens: let the top bar wrap instead of widening the page; drop the clock. */
@@ -322,3 +331,5 @@ main.report-main { align-items: flex-start; }
 .map-legend .sw-area { width: 16px; height: 10px; border: 2px solid; border-radius: 2px; }
 .map-legend .sw-area[data-dashed] { border-style: dashed; }
 .map-legend .sw-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #0b0f17; }
+.map-legend .sw-diamond { width: 9px; height: 9px; transform: rotate(45deg); border: 2px solid #f1f5f9; }
+.lsr-icon span { display: block; width: 10px; height: 10px; margin: 2px; transform: rotate(45deg); border: 2px solid #f1f5f9; box-shadow: 0 0 0 1px #0b0f17; }

@@ -1,14 +1,16 @@
 """Admin-service configuration console (FR-32–36): Slack, streams, CWAs, status."""
 
 import json
+from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -646,7 +648,23 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         .order_by("-approval_decided_at")[:15]
     )
     cfg = approval.notify_settings()
+    query = request.GET.get("q", "").strip()
+    people = User.objects.filter(approval_status=User.Approval.APPROVED, is_active=True)
+    if query:
+        people = people.filter(
+            Q(first_name__icontains=query)
+            | Q(last_name__icontains=query)
+            | Q(username__icontains=query)
+            | Q(callsign__icontains=query)
+            | Q(email__icontains=query)
+        )
+    else:
+        # Without a search: the people already marked, then everyone else most recent first.
+        people = people.order_by(F("trained_spotter_at").desc(nulls_last=True), "-date_joined")
     return {
+        "query": query,
+        "people": people.select_related("trained_spotter_by")[:50],
+        "trained_count": User.objects.filter(trained_spotter_at__isnull=False).count(),
         "rows": rows,
         "decided": decided,
         "add_form": add_form or AddPersonForm(),
@@ -671,9 +689,30 @@ def account_approve(request, pk):
     from apps.accounts.models import User
 
     user = get_object_or_404(User, pk=pk, approval_status=User.Approval.PENDING)
-    approval.approve(user, request.user)
+    approval.approve(user, request.user, trained=bool(request.POST.get("trained")))
     messages.success(request, f"Approved {user.get_full_name() or user.username}.")
     return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_trained(request, pk):
+    """Mark or unmark an approved person as a trained spotter."""
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.APPROVED)
+    trained = request.POST.get("trained") == "1"
+    approval.set_trained_spotter(user, request.user, trained)
+    name = user.get_full_name() or user.username
+    messages.success(
+        request,
+        f"{name} is {'now marked' if trained else 'no longer marked'} as a trained spotter.",
+    )
+    query = request.POST.get("q", "")
+    return redirect(
+        reverse("console:accounts") + (f"?q={quote(query)}" if query else "") + "#trained"
+    )
 
 
 @staff_member_required
