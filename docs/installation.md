@@ -78,6 +78,29 @@ New accounts give their name, an optional callsign, confirm they are 13 or older
 
 The admin panel uses the same sign-in page and options, with its own session (signing in on the public site doesn't sign you in to the admin). Only administrators get in. Make someone an administrator from the admin panel's Users list (*Set role* action), where you can also suspend and reinstate accounts.
 
+### Removing an account
+
+Open the person in the admin panel's Users list and choose **Remove account…**. Only administrators can do this, and you type the username to confirm. Staff accounts must have their admin role taken away first.
+
+- **Under 13 (COPPA):** the account and everything it submitted are deleted:
+  - sign-in links, emails, phones and emergency contact;
+  - passkeys and 2FA;
+  - policy agreements and login history;
+  - spotter reports and the bot's Slack posts of them.
+
+  This follows COPPA: once you know you hold a child's personal information without parental consent, delete it.
+- **Other reason:** you choose either:
+  - **delete everything** (as above), or
+  - **erase personal details**: sign-in is blocked and the account becomes `removed-<id>`, but its reports stay, with no name or callsign.
+
+  A reason is required.
+
+Slack posts sent by webhook, or that Slack refuses to delete, can't be removed automatically. The result message gives the count, and you delete those by hand in the spotter channel.
+
+Every removal is logged under **Accounts → User removals**: who removed the account, when, why, and what was deleted. The log keeps nothing about the person, so don't put their details in the reason.
+
+The generic Django delete for users is turned off; use Remove account instead.
+
 ## Spotter reports
 
 Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes.
@@ -133,6 +156,8 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
 - any SPC outlook or Mesoscale Discussion.
 
 Every test is marked **TEST MESSAGE ONLY**: a large header, a bold footer, the notification text, and a red banner on the map.
+
+Test alert posts carry the *📝 Report what you see* link too (unless it's turned off on the alerts stream). A report filed from that link is a **test report**: the page says so, and the report is saved but labelled **TEST** in the recent-reports list, on the map, in *My reports* and in the admin panel. It is posted to the spotter stream marked TEST MESSAGE ONLY. Filter them in Django admin → Spotter reports with *Is test*.
 
 **Radar status (FTM) and Public Information Statements (PNS):** tick them on the alerts stream to relay NWS radar outage/return-to-service notices and PNS products for your CWAs. Both are off by default.
 

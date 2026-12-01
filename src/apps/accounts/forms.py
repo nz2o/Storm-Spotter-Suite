@@ -372,6 +372,8 @@ class AddPersonForm(forms.Form):
                 approval_decided_by=by,
                 approval_decided_at=timezone.now(),
                 approval_note="Created by an administrator",
+                created_by=by,
+                modified_by=by,
             )
             user.set_unusable_password()
             get_account_adapter().populate_username(None, user)

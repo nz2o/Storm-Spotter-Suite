@@ -110,6 +110,16 @@ class SlackBot:
         self._send_blocks(self.client.chat_update, kwargs)
         _record("ok")
 
+    def delete(self, channel, ts):
+        """chat.delete; a message that's already gone counts as deleted."""
+        try:
+            self.client.chat_delete(channel=channel, ts=ts)
+        except SlackApiError as exc:
+            if exc.response.get("error") == "message_not_found":
+                return
+            _raise(exc)
+        _record("ok")
+
 
 class Webhook:
     def __init__(self, url, client=None):

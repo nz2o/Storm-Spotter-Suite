@@ -234,8 +234,9 @@
       location_text: $("location-text").value.trim(),
       notes: $("notes").value.trim(),
       alert_id: cfg.alertId,
+      test_event: cfg.testEvent,
     };
-    item.summary = h.label + (mag ? " " + mag + " " + (h.magnitude_unit || "") : "") + " at " +
+    item.summary = (cfg.testEvent ? "TEST " : "") + h.label + (mag ? " " + mag + " " + (h.magnitude_unit || "") : "") + " at " +
       when.slice(11, 16) + "Z" + (item.location_text ? " — " + item.location_text : "");
     var q = loadQueue(); q.push(item); saveQueue(q);  // saved BEFORE sending
     lastSent = null;

@@ -251,6 +251,8 @@ main.report-main { overflow: auto; display: flex; justify-content: center; }
   border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 16px;
 }
 .report-alert { margin: 4px 0; padding: 8px 10px; border-left: 3px solid var(--warn); background: #18202e; border-radius: 4px; }
+.report-test { margin: 4px 0; padding: 8px 10px; border: 2px dashed #c792ea; background: #221a2e; border-radius: 4px; color: #e8d8ff; }
+.chip.test-chip { background: #c792ea; color: #14101c; font-weight: 700; }
 .btn.big { width: 100%; padding: 14px; font-size: 17px; }
 .btn.send { margin-top: 6px; }
 .report-map { height: 260px; border-radius: 6px; border: 1px solid var(--panel-border); }

@@ -2,9 +2,12 @@ from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group
 from django.db import transaction
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import path, reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
+from . import removal
 from .models import (
     LoginEvent,
     PolicyAcceptance,
@@ -12,6 +15,7 @@ from .models import (
     User,
     UserOffice,
     UserPhone,
+    UserRemoval,
     UserSuspension,
 )
 
@@ -78,10 +82,9 @@ def _set_role(modeladmin, request, queryset, role):
             user.groups.remove(*groups.values())
             user.groups.add(groups[role])
             # Administrators get the admin panel; others lose it (superusers keep it).
-            staff = role == "administrator" or user.is_superuser
-            if user.is_staff != staff:
-                user.is_staff = staff
-                user.save(update_fields=["is_staff", "modified_at"])
+            user.is_staff = role == "administrator" or user.is_superuser
+            user.modified_by = request.user
+            user.save(update_fields=["is_staff", "modified_by", "modified_at"])
     messages.success(request, f"{queryset.count()} user(s) set to {role}.")
 
 
@@ -117,7 +120,8 @@ def suspend_users(modeladmin, request, queryset):
                         user=user, reason=reason, suspended_at=now, suspended_by=request.user
                     )
                     user.is_active = False
-                    user.save(update_fields=["is_active", "modified_at"])
+                    user.modified_by = request.user
+                    user.save(update_fields=["is_active", "modified_by", "modified_at"])
                     count += 1
             messages.success(request, f"Suspended {count} user(s).")
             return None
@@ -143,7 +147,8 @@ def lift_suspension(modeladmin, request, queryset):
                 lifted_at=now, lifted_by=request.user
             )
             user.is_active = True
-            user.save(update_fields=["is_active", "modified_at"])
+            user.modified_by = request.user
+            user.save(update_fields=["is_active", "modified_by", "modified_at"])
             count += 1
     messages.success(request, f"Reinstated {count} user(s).")
 
@@ -197,6 +202,10 @@ class UserAdmin(BaseUserAdmin):
         "approval_decided_by",
         "approval_decided_at",
         "approval_note",
+        "created_by",
+        "modified_by",
+        "modified_at",
+        "remove_link",
     ]
     fieldsets = [
         *BaseUserAdmin.fieldsets,
@@ -227,7 +236,97 @@ class UserAdmin(BaseUserAdmin):
                 ]
             },
         ),
+        ("Record", {"fields": ["created_by", "modified_by", "modified_at", "remove_link"]}),
     ]
+
+    @admin.display(description="Remove account")
+    def remove_link(self, obj):
+        if obj is None or obj.pk is None:
+            return "—"
+        url = reverse("admin:accounts_user_remove", args=[obj.pk])
+        return format_html('<a class="button" href="{}">Remove account…</a>', url)
+
+    def has_delete_permission(self, request, obj=None):
+        # Accounts are removed with "Remove account…" (FR-102/109), which also handles the
+        # data they own; the generic delete would fail on it or leave it behind.
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        obj.modified_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def get_urls(self):
+        return [
+            path(
+                "<int:user_id>/remove/",
+                self.admin_site.admin_view(self.remove_view),
+                name="accounts_user_remove",
+            ),
+            *super().get_urls(),
+        ]
+
+    def remove_view(self, request, user_id):
+        """FR-102 / FR-109: remove an account. Under 13 always deletes everything."""
+        if not (
+            request.user.is_superuser or request.user.groups.filter(name="administrator").exists()
+        ):
+            messages.error(request, "Only administrators can remove accounts.")
+            return redirect("admin:accounts_user_changelist")
+        user = get_object_or_404(User, pk=user_id)
+        context = {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            "title": "Remove account",
+            "target": user,
+            "summary": removal.summary(user),
+            "reasons": UserRemoval.Reason.choices,
+            "modes": UserRemoval.Mode.choices,
+            "form": request.POST,
+        }
+        try:
+            removal.check(user, request.user)
+        except removal.RemovalBlocked as exc:
+            context["blocked"] = str(exc)
+            return render(request, "admin/accounts/remove.html", context)
+        if request.method == "POST":
+            reason = request.POST.get("reason", "")
+            mode = request.POST.get("mode", "")
+            if reason == UserRemoval.Reason.UNDER_13:
+                mode = UserRemoval.Mode.DELETE
+            error = None
+            if reason not in UserRemoval.Reason.values:
+                error = "Pick a reason."
+            elif mode not in UserRemoval.Mode.values:
+                error = "Choose what happens to their data."
+            elif reason == UserRemoval.Reason.OTHER and not request.POST.get("note", "").strip():
+                error = "Say why (kept in the removal log)."
+            elif request.POST.get("confirm", "").strip() != user.username:
+                error = "Type the username exactly to confirm."
+            if error:
+                context["error"] = error
+            else:
+                try:
+                    done = removal.remove_user(
+                        user, request.user, reason, mode, request.POST.get("note", "")
+                    )
+                except removal.RemovalBlocked as exc:
+                    context["error"] = str(exc)
+                else:
+                    text = f"Removed account #{done.former_user_id}: {done.get_mode_display()}."
+                    if done.slack_deleted:
+                        text += f" Deleted {done.slack_deleted} Slack post(s)."
+                    if done.slack_left:
+                        text += (
+                            f" {done.slack_left} Slack post(s) couldn't be deleted automatically"
+                            " (webhook mode or Slack refused); delete them by hand in the"
+                            " spotter channel."
+                        )
+                    level = messages.WARNING if done.slack_left else messages.SUCCESS
+                    messages.add_message(request, level, text)
+                    return redirect("admin:accounts_user_changelist")
+        return render(request, "admin/accounts/remove.html", context)
 
     @admin.display(description="Roles")
     def roles(self, obj):
@@ -267,6 +366,34 @@ class LoginEventAdmin(admin.ModelAdmin):
 class PolicyDocumentAdmin(admin.ModelAdmin):
     list_display = ["slug", "version", "title", "effective_at", "is_current"]
     list_filter = ["slug", "is_current"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(UserRemoval)
+class UserRemovalAdmin(admin.ModelAdmin):
+    """Read-only log of removed accounts (holds nothing about the person)."""
+
+    list_display = [
+        "removed_at",
+        "former_user_id",
+        "reason",
+        "mode",
+        "removed_by",
+        "reports_deleted",
+        "reports_anonymized",
+        "slack_deleted",
+        "slack_left",
+    ]
+    list_filter = ["reason", "mode"]
+    readonly_fields = [f.name for f in UserRemoval._meta.fields]
 
     def has_add_permission(self, request):
         return False

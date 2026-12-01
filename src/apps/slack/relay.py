@@ -503,8 +503,13 @@ def relay_spotter_report(report_id, now=None):
         return action
     try:
         png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+        if report.is_test:
+            png = maps.stamp_test(png)
         image = _image(transport, method, png, f"{report.hazard.label} report")
         text, blocks_ = msg.spotter_report_message(report, image=image)
+        if report.is_test:
+            who = report.reporter_callsign or report.reporter_name or "a spotter"
+            text, blocks_ = msg.mark_test(text, blocks_, "spotter report", who)
         posted = _send(stream, method, transport, text, blocks_)
         _log(stream, method, action, True, now, posted=posted, **subject)
         return action

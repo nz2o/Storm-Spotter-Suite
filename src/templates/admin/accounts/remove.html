@@ -1,0 +1,55 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h2>Remove {{ target.display_name }} ({{ target.username }})</h2>
+{% if blocked %}
+  <p class="errornote">{{ blocked }}</p>
+  <p><a href="{% url 'admin:accounts_user_change' target.pk %}" class="button">Back</a></p>
+{% else %}
+<p>This account sent <b>{{ summary.reports }}</b> spotter report(s){% if summary.slack_bot or summary.slack_webhook %}, posted to Slack {{ summary.slack_bot|add:summary.slack_webhook }} time(s){% endif %}.</p>
+{% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+<form method="post" id="remove-form">
+  {% csrf_token %}
+  <fieldset class="module aligned">
+    <div class="form-row">
+      <label class="required">Reason</label>
+      {% for value, label in reasons %}
+      <label class="vCheckboxLabel" style="display:block;width:auto"><input type="radio" name="reason" value="{{ value }}" {% if form.reason == value %}checked{% endif %} required> {{ label }}</label>
+      {% endfor %}
+      <div class="help">Under 13: the account and everything it sent are deleted, as COPPA expects once we know we hold a child's information. Nothing about the person is kept.</div>
+    </div>
+    <div class="form-row" id="mode-row">
+      <label class="required">Their data</label>
+      {% for value, label in modes %}
+      <label class="vCheckboxLabel" style="display:block;width:auto"><input type="radio" name="mode" value="{{ value }}" {% if form.mode == value %}checked{% endif %}> {{ label }}</label>
+      {% endfor %}
+      <div class="help">Both erase sign-in links, emails, phones, emergency contact, passkeys and 2FA. "Delete" also removes their reports and the bot's Slack posts of them (webhook posts must be deleted by hand). "Erase" keeps the reports with no name or callsign.</div>
+    </div>
+    <div class="form-row">
+      <label for="note">Why</label>
+      <textarea id="note" name="note" rows="3" cols="60">{{ form.note }}</textarea>
+      <div class="help">Kept in the removal log. Required for "Other". Don't put the person's details here.</div>
+    </div>
+    <div class="form-row">
+      <label for="confirm" class="required">Type <code>{{ target.username }}</code> to confirm</label>
+      <input type="text" id="confirm" name="confirm" autocomplete="off" required>
+    </div>
+  </fieldset>
+  <div class="submit-row">
+    <input type="submit" class="deletelink" value="Remove account" style="background:#ba2121;color:#fff">
+    <a href="{% url 'admin:accounts_user_change' target.pk %}" class="button cancel-link">Cancel</a>
+  </div>
+</form>
+<script>
+  (function () {
+    var form = document.getElementById("remove-form"), row = document.getElementById("mode-row");
+    function sync() {
+      var r = form.querySelector("input[name=reason]:checked");
+      var under = r && r.value === "under_13";
+      row.hidden = under;
+      if (under) form.querySelector("input[name=mode][value=delete]").checked = true;
+    }
+    form.addEventListener("change", sync); sync();
+  })();
+</script>
+{% endif %}
+{% endblock %}

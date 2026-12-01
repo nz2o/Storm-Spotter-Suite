@@ -18,7 +18,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.alerts.models import Alert, Office
 
 from .models import HazardType, SpotterReport
-from .validation import Invalid, clean_report
+from .validation import Invalid, clean_report, test_title
 
 RATE_LIMIT_PER_HOUR = 30
 DEFAULT_CENTER = (33.5, -86.8)  # used only when no CWA is selected
@@ -65,8 +65,12 @@ def report_page(request):
             .filter(pk=int(request.GET["alert"]))
             .first()
         )
-    alert_title = None
-    if alert is not None and alert.latest_version_id:
+    alert_title = test_of = None
+    test_event = request.GET.get("test", "")
+    if test_event.isdigit():
+        alert = None
+        test_of = test_title(test_event)
+    elif alert is not None and alert.latest_version_id:
         from apps.slack.blocks import alert_title as title_for
 
         alert_title = title_for(alert, alert.latest_version)
@@ -83,6 +87,7 @@ def report_page(request):
     config = {
         "hazards": hazards,
         "alertId": alert.pk if alert else None,
+        "testEvent": int(test_event) if test_of else None,
         "center": [lat, lon],
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
@@ -95,7 +100,7 @@ def report_page(request):
     return render(
         request,
         "reports/report.html",
-        {"config": config, "alert_title": alert_title, "hazards": hazards},
+        {"config": config, "alert_title": alert_title, "test_of": test_of, "hazards": hazards},
     )
 
 

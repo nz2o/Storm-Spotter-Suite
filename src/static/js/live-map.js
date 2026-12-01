@@ -94,20 +94,23 @@
   var reports = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
       return L.circleMarker(latlng, {
-        pane: "reportPane", radius: 7, color: "#0b0f17", weight: 2,
+        pane: "reportPane", radius: 7, color: f.properties.test ? "#c792ea" : "#0b0f17", weight: 2,
+        dashArray: f.properties.test ? "3 3" : null,
         fillColor: f.properties.color, fillOpacity: 0.95,
       });
     },
     onEachFeature: function (f, layer) {
       var p = f.properties;
       reportLayers[p.id] = layer;
-      layer.bindTooltip(esc(p.label) + (p.magnitude ? " " + esc(p.magnitude) : ""), { direction: "top" });
+      var testTag = p.test ? "TEST " : "";
+      layer.bindTooltip(testTag + esc(p.label) + (p.magnitude ? " " + esc(p.magnitude) : ""), { direction: "top" });
       layer.bindPopup(
         '<div class="map-popup">' +
+          (p.test ? '<span class="chip test-chip">TEST</span> ' : '') +
           '<b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
           '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
-          '<div class="small warn-text">UNCONFIRMED spotter report</div>' +
+          '<div class="small warn-text">' + (p.test ? 'TEST report (not real)' : 'UNCONFIRMED spotter report') + '</div>' +
         '</div>',
         { maxWidth: 260 }
       );

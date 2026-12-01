@@ -99,6 +99,13 @@ class SpotterReport(AuditModel):
         help_text="Alert the report was filed from (FR-45 link), if any",
     )
 
+    # Filed from the report link on a TEST alert post (Config → Test messages): stored and
+    # shown like any report, but labelled TEST everywhere and posted to Slack as a test.
+    is_test = models.BooleanField(default=False)
+    test_of = models.CharField(
+        max_length=200, blank=True, default="", help_text="The test alert it was filed from"
+    )
+
     moderation_status = models.CharField(max_length=10, choices=Moderation.choices)
     moderated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -133,6 +140,10 @@ class SpotterReport(AuditModel):
                 condition=Q(moderation_status__in=["published", "pending"])
                 | Q(moderated_by__isnull=False, moderated_at__isnull=False),
                 name="reports_spotter_report_moderation_recorded",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_test=True) | Q(test_of=""),
+                name="reports_spotter_report_test_of_only_for_tests",
             ),
             models.CheckConstraint(
                 condition=Q(magnitude__isnull=True) | Q(magnitude__gte=0),

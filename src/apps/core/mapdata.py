@@ -143,6 +143,7 @@ def report_feature(report):
             "place": report.location_text,
             "callsign": report.reporter_callsign,
             "observed": _iso(report.observed_at),
+            "test": report.is_test,
         },
     }
 

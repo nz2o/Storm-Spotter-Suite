@@ -378,7 +378,14 @@ def spotter_report_message(report, image=None):
             }
         )
     alert = getattr(report, "alert", None)
-    if alert is not None and alert.latest_version_id:
+    if getattr(report, "is_test", False):
+        blocks.append(
+            {
+                "type": "context",
+                "elements": [{"type": "plain_text", "text": "Re: TEST " + report.test_of}],
+            }
+        )
+    elif alert is not None and alert.latest_version_id:
         blocks.append(
             {
                 "type": "context",

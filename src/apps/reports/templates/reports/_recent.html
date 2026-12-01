@@ -1,5 +1,6 @@
 {% for r in reports %}
 <div class="recent-report" data-report-id="{{ r.public_id }}" title="Show on map">
+  {% if r.is_test %}<span class="chip test-chip">TEST</span>{% endif %}
   <span class="chip hazard-chip hazard-{{ r.hazard_id }}">{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }}{{ r.hazard.magnitude_unit }}{% endif %}</span>
   <span class="mono small">{{ r.observed_at|date:"H:i" }}Z</span>
   <div>{{ r.location_text|default:"" }}{% if not r.location_text %}<span class="muted mono small">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}</span>{% endif %}</div>

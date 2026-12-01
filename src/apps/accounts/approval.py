@@ -42,6 +42,7 @@ def approve(user, by, note=""):
         user.approval_decided_at = timezone.now()
         user.approval_note = note
         user.is_active = True
+        user.modified_by = by
         user.save(
             update_fields=[
                 "approval_status",
@@ -49,6 +50,7 @@ def approve(user, by, note=""):
                 "approval_decided_at",
                 "approval_note",
                 "is_active",
+                "modified_by",
                 "modified_at",
             ]
         )
@@ -69,6 +71,7 @@ def reject(user, by, reason):
     user.approval_decided_at = timezone.now()
     user.approval_note = reason.strip()
     user.is_active = False
+    user.modified_by = by
     user.save(
         update_fields=[
             "approval_status",
@@ -76,6 +79,7 @@ def reject(user, by, reason):
             "approval_decided_at",
             "approval_note",
             "is_active",
+            "modified_by",
             "modified_at",
         ]
     )

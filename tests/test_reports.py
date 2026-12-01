@@ -296,3 +296,61 @@ def test_only_administrators_delete_reports(client, spotter):
     boss = User.objects.create_superuser("boss", "boss@example.org", PASSWORD)
     request.user = boss
     assert admin_obj.has_delete_permission(request)
+
+
+# --- Test reports (filed from a TEST alert post) -----------------------------------------------
+
+
+def test_test_report_is_stored_and_shown_as_test(client, spotter):
+    from apps.alerts.models import EventType
+    from apps.core.mapdata import report_feature
+
+    tornado = EventType.objects.get(name="Tornado Warning")
+    client.force_login(spotter)
+    page = client.get(f"/report/?test={tornado.pk}").content.decode()
+    assert "TEST — Reporting for: Tornado Warning (test)" in page
+    assert f'"testEvent": {tornado.pk}' in page
+
+    assert post(client, payload(test_event=tornado.pk, alert_id=999)).status_code == 201
+    report = SpotterReport.objects.get()
+    assert report.is_test and report.test_of == "Tornado Warning (test)"
+    assert report.alert is None
+    assert report_feature(report)["properties"]["test"] is True
+    assert "TEST" in client.get("/reports/recent/").content.decode()
+    assert "Tornado Warning (test)" in client.get("/reports/mine/").content.decode()
+
+
+def test_normal_report_is_not_a_test(client, spotter):
+    client.force_login(spotter)
+    post(client, payload())
+    report = SpotterReport.objects.get()
+    assert not report.is_test and report.test_of == ""
+
+
+def test_test_report_posted_as_test(client, spotter, bot, monkeypatch):
+    from apps.alerts.models import EventType
+
+    from .test_test_messages import tiny_png
+
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": tiny_png())
+    stamped = []
+    real_stamp = maps.stamp_test
+    monkeypatch.setattr(maps, "stamp_test", lambda png: stamped.append(1) or real_stamp(png))
+    sent = []
+    real_send = relay._send
+    monkeypatch.setattr(relay, "_send", lambda *a, **k: sent.append(a) or real_send(*a, **k))
+    tornado = EventType.objects.get(name="Tornado Warning")
+    client.force_login(spotter)
+    post(client, payload(test_event=tornado.pk))
+    assert relay.relay_spotter_report(SpotterReport.objects.get().pk) == "new"
+    (stream, _method, _transport, text, blocks) = sent[0][:5]
+    channel = stream.channel_id
+    assert channel == "C0SPOT" and text.startswith("TEST MESSAGE ONLY — UNCONFIRMED spotter report")
+    assert blocks[0]["type"] == "header"
+    assert "this is not a real spotter report" in blocks[-1]["text"]["text"]
+    assert any(
+        e.get("text") == "Re: TEST Tornado Warning (test)"
+        for b in blocks
+        for e in b.get("elements", [])
+    )
+    assert stamped
