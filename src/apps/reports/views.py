@@ -191,7 +191,7 @@ def submit(request):
     messages.success(
         request,
         f"{'TEST ' if report.is_test else ''}Report sent: {title.lower()} at "
-        f"{local:%-I:%M %p %Z}. Thank you!",
+        f"{local:%H:%M %Z}. Thank you!",
     )
     return JsonResponse(_payload(report), status=201)
 
@@ -284,7 +284,7 @@ def mine(request):
         {
             "report": r,
             # Formatted here: the template's date filter would convert back to UTC.
-            "local": f"{r.observed_at.astimezone(ZoneInfo(zone)):%Y-%m-%d %-I:%M %p %Z}",
+            "local": f"{r.observed_at.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M %Z}",
             "category": CATEGORIES.get(r.category, ""),
             "lines": [describe(o) for o in r.observations.all()],
             "source": SOURCE_SHORT.get(r.source, r.source),
