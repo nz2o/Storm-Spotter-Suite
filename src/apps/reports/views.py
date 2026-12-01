@@ -94,6 +94,7 @@ def report_page(request):
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
         "submitUrl": reverse("report-submit"),
+        "homeUrl": reverse("home"),
         "callsign": request.user.callsign or "",
         "userId": request.user.pk,
         "csrfCookie": settings.CSRF_COOKIE_NAME,
@@ -166,6 +167,15 @@ def submit(request):
                 {"ok": False, "code": "conflict", "error": "Duplicate report id."}, status=409
             )
         return JsonResponse(_payload(existing), status=200)
+    # Shown on the home page, where the report page goes once the report is in.
+    what = report.hazard.label.lower()
+    if report.magnitude is not None:
+        what += f" {report.magnitude.normalize():f} {report.hazard.magnitude_unit}".rstrip()
+    messages.success(
+        request,
+        f"{'TEST ' if report.is_test else ''}Report sent: {what} at "
+        f"{report.observed_at:%H:%M}Z. Thank you!",
+    )
     return JsonResponse(_payload(report), status=201)
 
 

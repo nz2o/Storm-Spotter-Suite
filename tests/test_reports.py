@@ -416,3 +416,21 @@ def test_report_snapshots_trained_status(client, spotter, bot, monkeypatch):
     monkeypatch.setattr(relay, "_send", lambda *a, **k: sent.append(a) or real_send(*a, **k))
     relay.relay_spotter_report(report.pk)
     assert "(🎓 trained spotter)" in json.dumps(sent[0][4], ensure_ascii=False)
+
+
+def test_report_page_has_cancel_and_home_url(client, spotter):
+    client.force_login(spotter)
+    page = client.get("/report/").content.decode()
+    assert 'id="cancel-report" href="/"' in page and '"homeUrl": "/"' in page
+
+
+def test_sent_report_shows_a_notice_on_the_home_page(client, spotter):
+    client.force_login(spotter)
+    assert post(client, payload()).status_code == 201
+    home = client.get("/").content.decode()
+    assert "Report sent: hail 1.75 in at" in home
+    data = payload()
+    post(client, data)
+    client.get("/")
+    post(client, data)  # a resend of the same report adds no second notice
+    assert "Report sent" not in client.get("/").content.decode()

@@ -103,7 +103,7 @@ The generic Django delete for users is turned off; use Remove account instead.
 
 ## Spotter reports
 
-Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes.
+Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes. Once the report reaches the server, the page goes back to the home page with a "Report sent" notice. If there's no signal it stays on the report page ("Not sent yet") and keeps retrying, then goes back once it's sent. **Cancel** returns to the home page without sending (it asks first if anything has been filled in).
 
 In Slack, a report filed from an alert's link shows an **In response to** block: the warning, its **Warning ID** (the VTEC event, e.g. `KBMX.TO.W.0042`, also shown on the alert post itself), whether it's still in effect, and a note that this is the spotter's observation for that warning, not an NWS update. Any other active warnings whose area contains the reported location are listed under it, so reports filed without the link are still tied to the warning they fall in.
 

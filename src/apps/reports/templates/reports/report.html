@@ -52,7 +52,10 @@
       <textarea id="notes" rows="3" maxlength="4000" placeholder="What, how big, how long, damage…"></textarea>
     </label>
 
-    <button type="submit" class="btn primary big send">Send report</button>
+    <div class="report-actions">
+      <a class="btn big cancel" id="cancel-report" href="{% url 'home' %}">Cancel</a>
+      <button type="submit" class="btn primary big send">Send report</button>
+    </div>
   </form>
   <p class="muted small"><a href="{% url 'reports-mine' %}">My reports</a></p>
 </section>

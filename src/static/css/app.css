@@ -56,6 +56,11 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
 .panel-map { grid-area: map; display: flex; flex-direction: column; }
 .panel-right { grid-area: right; }
 .panel-bottom { grid-area: bottom; }
+/* Flash messages on the home page float over the grid instead of taking a cell, and fade. */
+.ops-grid > .flash { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(520px, calc(100% - 24px)); box-shadow: 0 6px 24px #000a; animation: flash-out 0.6s ease 8s forwards; }
+.ops-grid > .flash p { margin: 0; background: #0f2a1a; padding: 12px 14px; font-weight: 600; }
+.ops-grid > .flash p.err { background: #2a1214; }
+@keyframes flash-out { to { opacity: 0; visibility: hidden; } }
 .panel-map { padding: 8px; overflow: hidden; }
 .map-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
 .map-head h2 { margin: 0; }
@@ -255,6 +260,8 @@ main.report-main { overflow: auto; display: flex; justify-content: center; }
 .chip.test-chip { background: #c792ea; color: #14101c; font-weight: 700; }
 .btn.big { width: 100%; padding: 14px; font-size: 17px; }
 .btn.send { margin-top: 6px; }
+.report-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 6px; }
+.report-actions .btn { margin: 0; text-align: center; text-decoration: none; box-sizing: border-box; }
 .report-map { height: 260px; border-radius: 6px; border: 1px solid var(--panel-border); }
 .hazard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .btn.hazard { min-height: 64px; font-size: 16px; }
