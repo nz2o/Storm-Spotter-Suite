@@ -112,7 +112,9 @@ def test_home_page_has_map_and_panels(client):
         body.split('id="map-config" type="application/json">')[1].split("</script>")[0]
     )
     assert config["dataUrl"] == "/map/data/"
-    assert "nexrad-n0q-900913/{z}/{x}/{y}.png" in config["radarUrl"]
+    assert config["radarInfoUrl"] == "/map/radar/"
+    assert [p["id"] for p in config["radarProducts"]] == ["mosaic", "N0B", "N0S", "N0C"]
+    assert config["tileUrlDark"] == ""  # no dark tile server: darken the light tiles
     assert 60 in config["refreshSeconds"]
 
 

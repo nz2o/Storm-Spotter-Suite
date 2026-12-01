@@ -1,18 +1,44 @@
 from django.contrib import admin
 
-from .models import HazardType, SpotterReport
+from .models import CasualtyReport, HazardType, Observation, SpotterReport
 
 
 def _is_administrator(user):
     return user.is_superuser or user.groups.filter(name="administrator").exists()
 
 
+class ObservationInline(admin.TabularInline):
+    model = Observation
+    extra = 0
+    fields = ["kind", "value", "value2", "method", "beaufort", "detail", "qualifier", "description"]
+
+
+class CasualtyInline(admin.StackedInline):
+    """Injuries / fatalities: administrators only (never posted or public)."""
+
+    model = CasualtyReport
+    extra = 0
+    can_delete = False
+
+    def has_view_permission(self, request, obj=None):
+        return _is_administrator(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return _is_administrator(request.user)
+
+    def has_add_permission(self, request, obj=None):
+        return _is_administrator(request.user)
+
+
 @admin.register(SpotterReport)
 class SpotterReportAdmin(admin.ModelAdmin):
+    inlines = [ObservationInline, CasualtyInline]
     list_display = [
         "observed_at",
+        "category",
         "hazard",
         "magnitude",
+        "source",
         "reporter_callsign",
         "reporter_trained",
         "submitted_by",
@@ -20,7 +46,15 @@ class SpotterReportAdmin(admin.ModelAdmin):
         "moderation_status",
         "is_test",
     ]
-    list_filter = ["is_test", "reporter_trained", "hazard", "moderation_status"]
+    list_filter = [
+        "category",
+        "source",
+        "is_test",
+        "reporter_trained",
+        "hazard",
+        "geocode_status",
+        "moderation_status",
+    ]
     search_fields = ["reporter_callsign", "reporter_name", "location_text", "notes"]
     date_hierarchy = "observed_at"
     list_select_related = ["hazard", "submitted_by"]
@@ -31,6 +65,9 @@ class SpotterReportAdmin(admin.ModelAdmin):
         "reporter_trained",
         "is_test",
         "test_of",
+        "observed_tz",
+        "geocode_status",
+        "acknowledged_at",
         "created_at",
         "created_by",
         "modified_at",

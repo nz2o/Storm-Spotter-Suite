@@ -1,0 +1,23 @@
+{% extends "console/page.html" %}
+{% block page_title %}Reports{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel">
+    <h2>Storm report settings</h2>
+    <form method="post" class="stack">{% csrf_token %}
+      {% include "accounts/_form_fields.html" %}
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Typed locations, last 7 days</h2>
+    <p class="muted">Reports given as cross streets or a landmark, and whether the lookup put them on the map.</p>
+    <table class="data">
+      <tr><th>Found (on the map, approximate)</th><td class="mono">{{ stats.found }}</td></tr>
+      <tr><th>Not found (Slack and list only)</th><td class="mono">{{ stats.not_found }}</td></tr>
+      <tr><th>Waiting to be looked up</th><td class="mono">{{ stats.pending }}</td></tr>
+    </table>
+    <p class="muted small">Lookups use the geocoder(s) above, in that order. Nominatim requests identify this site by its public URL and are limited to 1 a second.</p>
+  </section>
+</div>
+{% endblock %}

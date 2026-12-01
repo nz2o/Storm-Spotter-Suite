@@ -50,18 +50,31 @@ def spotter():
     return user
 
 
+def local_now(minutes_ago=5, zone="America/Chicago"):
+    from zoneinfo import ZoneInfo
+
+    when = timezone.now() - timedelta(minutes=minutes_ago)
+    return when.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%dT%H:%M")
+
+
 def payload(**overrides):
+    """A complete report in the page's format: golf-ball hail seen from my location."""
     data = {
+        "v": 2,
         "client_id": str(uuid.uuid4()),
-        "hazard": "hail",
-        "magnitude": "1.75",
-        "lat": 33.52,
-        "lon": -86.81,
-        "location_source": "device",
-        "accuracy_m": 12.5,
-        "observed_at": (timezone.now() - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:00Z"),
-        "callsign": "kd4pat",
-        "location_text": "Hwy 31 & Main",
+        "acknowledged": True,
+        "source": {"type": "self"},
+        "location": {
+            "mode": "device",
+            "lat": 33.52,
+            "lon": -86.81,
+            "accuracy_m": 12.5,
+            "comment": "Hwy 31 & Main",
+        },
+        "observed_local": local_now(),
+        "time_zone": "America/Chicago",
+        "category": "severe",
+        "observations": [{"kind": "hail", "method": "chart", "detail": "golf_ball"}],
         "notes": "Golf ball hail, lasted 5 min",
         "alert_id": None,
     }
@@ -102,12 +115,24 @@ def test_report_page_renders(client, spotter):
     client.force_login(spotter)
     body = client.get("/report/?alert=999999").content.decode()
     assert "Use my location" in body and "Send report" in body
-    for label in ["Hail", "Wind damage", "Flooding", "Tornado / funnel"]:
-        assert label in body
+    for label in [
+        "Report source",
+        "Cross streets",
+        "Landmark",
+        "Rotating wall cloud",
+        "Golf ball",
+        "Beaufort",
+        "Non-severe",
+        "Misc",
+        "Call 911 first",
+        "accurate and complete to the best of your knowledge",
+    ]:
+        assert label in body, label
+    assert 'id="callsign"' not in body  # the callsign comes from the profile
     config = json.loads(
         body.split('id="report-config" type="application/json">')[1].split("</script>")[0]
     )
-    assert config["callsign"] == "KD4PAT" and config["alertId"] is None
+    assert config["timeZone"] == "America/Chicago" and config["alertId"] is None
     assert config["submitUrl"] == "/report/submit/"
 
 
@@ -125,8 +150,11 @@ def test_submit_publishes_and_queues_relay(
     report = SpotterReport.objects.get()
     assert report.moderation_status == "published"
     assert report.submitted_by == spotter and report.created_by == spotter
-    assert str(report.magnitude) == "1.75"
-    assert report.reporter_callsign == "KD4PAT"
+    assert str(report.magnitude) == "1.75" and report.hazard_id == "hail"
+    assert report.category == "severe" and report.source == "self"
+    assert report.observations.get().detail == "golf_ball"
+    assert report.observed_tz == "America/Chicago" and report.acknowledged_at
+    assert report.reporter_callsign == "KD4PAT"  # from the profile
     assert report.reporter_contact == ""  # never stored for account holders
     assert (round(report.location.y, 2), round(report.location.x, 2)) == (33.52, -86.81)
     assert report.location_source == "device" and report.location_accuracy_m == 12
@@ -147,28 +175,37 @@ def test_resend_is_idempotent(client, spotter, no_celery, django_capture_on_comm
 @pytest.mark.parametrize(
     ("override", "field"),
     [
-        ({"hazard": "volcano"}, "hazard"),
-        ({"magnitude": "40"}, "magnitude"),
-        ({"magnitude": "abc"}, "magnitude"),
-        ({"lat": None}, "location"),
-        ({"lat": 123}, "location"),
-        ({"observed_at": "2020-01-01T00:00:00Z"}, "observed_at"),
-        ({"observed_at": (timezone.now() + timedelta(hours=2)).isoformat()}, "observed_at"),
+        ({"category": "volcano"}, "category"),
+        ({"observations": []}, "observations"),
+        ({"observations": [{"kind": "hail", "method": "measured", "value": "40"}]}, "obs_hail"),
+        ({"observations": [{"kind": "hail", "method": "measured", "value": "abc"}]}, "obs_hail"),
+        ({"location": {"mode": "device", "lat": None, "lon": 1}}, "location"),
+        ({"location": {"mode": "device", "lat": 123, "lon": 1}}, "location"),
+        ({"location": {"mode": "teleport"}}, "location"),
+        ({"observed_local": "2020-01-01T00:00"}, "observed_at"),
+        ({"observed_local": local_now(minutes_ago=-120)}, "observed_at"),
         ({"client_id": "nope"}, "__all__"),
+        ({"acknowledged": False}, "acknowledged"),
     ],
 )
 def test_validation(client, spotter, override, field):
     client.force_login(spotter)
     response = post(client, payload(**override))
     assert response.status_code == 400
-    assert field in response.json()["errors"]
+    assert field in response.json()["errors"], response.json()
     assert not SpotterReport.objects.exists()
 
 
-def test_magnitude_ignored_for_hazards_without_one(client, spotter):
+def test_observations_from_another_group_are_ignored(client, spotter):
     client.force_login(spotter)
-    assert post(client, payload(hazard="flooding", magnitude="3")).status_code == 201
-    assert SpotterReport.objects.get().magnitude is None
+    obs = [
+        {"kind": "flooding", "detail": "over_road"},
+        {"kind": "rain", "value": "2", "detail": "1h"},  # non-severe: dropped
+    ]
+    assert post(client, payload(observations=obs)).status_code == 201
+    report = SpotterReport.objects.get()
+    assert [o.kind for o in report.observations.all()] == ["flooding"]
+    assert report.magnitude is None and report.hazard_id == "flooding"
 
 
 def test_rate_limit(client, spotter, monkeypatch):
@@ -190,7 +227,10 @@ def test_csrf_enforced():
 
 def test_recent_and_mine(client, spotter):
     client.force_login(spotter)
-    post(client, payload(location_text="Pelham"))
+    post(
+        client,
+        payload(location={"mode": "map_tap", "lat": 33.3, "lon": -86.8, "comment": "Pelham"}),
+    )
     assert "Pelham" in client.get("/reports/recent/").content.decode()
     assert "Pelham" in client.get("/reports/mine/").content.decode()
     assert "Send a report" in client.get("/").content.decode()

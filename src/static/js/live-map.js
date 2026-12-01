@@ -12,11 +12,17 @@
 
   var defaults = {
     alerts: true, reports: true, cwas: true, radar: false,
-    refresh: 60,
+    refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
   };
   var prefs = Object.assign({}, defaults);
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { /* ignore */ }
   if (cfg.refreshSeconds.indexOf(prefs.refresh) < 0) prefs.refresh = 60;
+  if (prefs.theme !== "light") prefs.theme = "dark";
+  function productInfo(id) {
+    for (var i = 0; i < cfg.radarProducts.length; i++) if (cfg.radarProducts[i].id === id) return cfg.radarProducts[i];
+    return null;
+  }
+  if (!productInfo(prefs.radarProduct)) prefs.radarProduct = cfg.radarProducts[0].id;
   function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
   }
@@ -34,26 +40,148 @@
   }
 
   var map = L.map(el, { zoomControl: true, preferCanvas: false }).setView(cfg.center, 8);
-  L.tileLayer(cfg.tileUrl, {
-    maxZoom: 18,
-    attribution: cfg.tileAttribution,
-    referrerPolicy: "strict-origin-when-cross-origin",
-  }).addTo(map);
+
+  // --- Base map: dark or light ------------------------------------------------------
+  // Dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light tiles.
+  var base = null;
+  function setBase() {
+    var dark = prefs.theme === "dark", own = dark && cfg.tileUrlDark;
+    if (base) map.removeLayer(base);
+    base = L.tileLayer(own ? cfg.tileUrlDark : cfg.tileUrl, {
+      maxZoom: 18,
+      attribution: own ? cfg.tileAttributionDark : cfg.tileAttribution,
+      referrerPolicy: "strict-origin-when-cross-origin",
+      className: dark && !own ? "basemap-darkened" : "",
+    }).addTo(map);
+    base.bringToBack();
+    el.classList.toggle("map-dark", dark);
+    el.classList.toggle("map-light", !dark);
+  }
+  setBase();
 
   map.createPane("cwaPane").style.zIndex = 390;
   map.createPane("radarPane").style.zIndex = 395;
   map.createPane("alertPane").style.zIndex = 410;
   map.createPane("reportPane").style.zIndex = 620;
+  map.createPane("pickPane").style.zIndex = 650;
 
-  function radarUrl() {
-    // IEM refreshes its mosaic every 5 minutes; bust the browser cache on that cadence.
-    var bucket = Math.floor(Date.now() / 300000);
-    return cfg.radarUrl + "?t=" + bucket;
+  // --- Radar: product + site ----------------------------------------------------------
+  // The server says what to draw (/map/radar/): IEM tiles for reflectivity and velocity,
+  // or one image for correlation coefficient. Per-site products need a radar site, picked
+  // on the map (default: the one nearest the map's centre).
+  var radar = L.layerGroup(), radarSig = "", radarSeq = 0;
+  var caption = L.control({ position: "bottomright" });
+  caption.onAdd = function () { this._div = L.DomUtil.create("div", "radar-caption"); this._div.hidden = true; return this._div; };
+  caption.addTo(map);
+  function setCaption(text, problem, scale) {
+    var div = caption._div;
+    div.hidden = !text;
+    div.classList.toggle("problem", !!problem);
+    var html = esc(text || "");
+    if (scale && scale.length) {
+      var stops = scale.map(function (s) {
+        var pct = (s[0] - scale[0][0]) / (scale[scale.length - 1][0] - scale[0][0]) * 100;
+        return s[1] + " " + pct.toFixed(1) + "%";
+      }).join(", ");
+      html += '<div class="colorbar" style="background: linear-gradient(to right, ' + stops + ')"></div>' +
+        '<div class="colorbar-labels">' + scale.filter(function (s) { return s[2]; }).map(function (s) {
+          var pct = (s[0] - scale[0][0]) / (scale[scale.length - 1][0] - scale[0][0]) * 100;
+          return '<span style="left:' + pct.toFixed(1) + '%">' + esc(s[2]) + "</span>";
+        }).join("") + "</div>";
+    }
+    div.innerHTML = html;
   }
-  var radar = L.tileLayer(radarUrl(), {
-    pane: "radarPane", opacity: cfg.radarOpacity, maxZoom: 18,
-    attribution: "Radar: Iowa Environmental Mesonet / NWS NEXRAD",
-  });
+
+  var sitesPromise = null;
+  function loadSites() {
+    if (!sitesPromise) {
+      sitesPromise = fetch(cfg.radarSitesUrl, { headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.sites || !d.sites.length) sitesPromise = null; return d.sites || []; })
+        .catch(function () { sitesPromise = null; return []; });
+    }
+    return sitesPromise;
+  }
+  function siteName(id) { return id ? "K" + id : "none"; }
+  function nearestSite(sites) {
+    var c = map.getCenter(), best = null, bestD = Infinity;
+    sites.forEach(function (s) {
+      var d = map.distance(c, [s.lat, s.lon]);
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    return best;
+  }
+
+  function loadRadar() {
+    if (!prefs.radar) return;
+    var product = productInfo(prefs.radarProduct);
+    if (product.site && !prefs.radarSite) {
+      loadSites().then(function (sites) {
+        var s = nearestSite(sites);
+        if (!s) { setCaption("Radar sites unavailable just now.", true); return; }
+        prefs.radarSite = s.id; savePrefs(); syncControls(); loadRadar();
+      });
+      return;
+    }
+    var seq = ++radarSeq;
+    var url = cfg.radarInfoUrl + "?product=" + encodeURIComponent(product.id) +
+      (product.site ? "&site=" + encodeURIComponent(prefs.radarSite) : "");
+    fetch(url, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (info) {
+        if (seq !== radarSeq || !prefs.radar) return;  // a newer request, or radar turned off
+        if (info.error) { radar.clearLayers(); radarSig = ""; setCaption(info.error, true); return; }
+        var sig = info.kind + " " + info.url;
+        if (sig !== radarSig) {
+          var opts = { pane: "radarPane", opacity: cfg.radarOpacity, attribution: info.attribution };
+          var layer = info.kind === "image"
+            ? L.imageOverlay(info.url, info.bounds, opts)
+            : L.tileLayer(info.url, Object.assign({ maxZoom: 18 }, opts));
+          var old = radar.getLayers();
+          radar.addLayer(layer);
+          // Swap once the new picture is in, so the radar doesn't blink on each update.
+          var drop = function () { old.forEach(function (l) { radar.removeLayer(l); }); };
+          layer.once("load", drop);
+          setTimeout(drop, 8000);
+          radarSig = sig;
+        }
+        setCaption(info.caption, false, info.scale);
+      })
+      .catch(function () { if (seq === radarSeq) setCaption("Radar unavailable just now; retrying.", true); });
+  }
+
+  // "Pick a radar": show every NEXRAD site; clicking one selects it.
+  var picker = null;
+  function stopPick() {
+    if (picker) { map.removeLayer(picker); picker = null; }
+    el.classList.remove("picking");
+    syncControls();
+  }
+  function startPick() {
+    if (picker) { stopPick(); return; }
+    loadSites().then(function (sites) {
+      if (!sites.length) { setCaption("Radar sites unavailable just now.", true); return; }
+      picker = L.layerGroup(sites.map(function (s) {
+        var on = s.id === prefs.radarSite;
+        var m = L.circleMarker([s.lat, s.lon], {
+          pane: "pickPane", radius: on ? 8 : 6, color: "#ffffff", weight: 2,
+          fillColor: on ? "#f0a830" : "#3b82f6", fillOpacity: 1,
+        });
+        m.bindTooltip("K" + esc(s.id) + " · " + esc(s.name), { direction: "top" });
+        m.on("click", function () {
+          prefs.radarSite = s.id;
+          if (!productInfo(prefs.radarProduct).site) prefs.radarProduct = "N0B";
+          prefs.radar = true;
+          savePrefs(); stopPick(); applyLayers(); radarSig = ""; loadRadar();
+        });
+        return m;
+      })).addTo(map);
+      el.classList.add("picking");
+      syncControls();
+      setCaption("Click a radar site (Esc to cancel).");
+    });
+  }
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && picker) { stopPick(); loadRadar(); } });
 
   var cwas = L.geoJSON(null, {
     pane: "cwaPane", interactive: false,
@@ -117,7 +245,8 @@
         '<div class="map-popup">' +
           (p.test ? '<span class="chip test-chip">TEST</span> ' : '') +
           '<b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
-          (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
+          (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
+          (p.kind !== "lsr" && p.source ? '<div class="small muted">' + esc(p.source) + '</div>' : '') +
           '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
           (p.kind === "lsr"
             ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>'
@@ -131,9 +260,13 @@
 
   function applyLayers() {
     [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar]].forEach(function (pair) {
-      if (pair[1] && !map.hasLayer(pair[0])) pair[0].addTo(map);
+      if (pair[1] && !map.hasLayer(pair[0])) {
+        pair[0].addTo(map);
+        if (pair[0] === radar) loadRadar();
+      }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
+    if (!prefs.radar) { radarSeq++; setCaption(""); }
   }
 
   // --- Controls -----------------------------------------------------------------------
@@ -149,10 +282,21 @@
           return '<option value="' + v + '"' + (prefs[key] === v ? " selected" : "") + ">" + fmt(v) + "</option>";
         }).join("") + "</select>";
       }
+      function choose(key, pairs) {
+        return '<select data-pref="' + key + '" data-text>' + pairs.map(function (p) {
+          return '<option value="' + esc(p[0]) + '"' + (prefs[key] === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>";
+        }).join("") + "</select>";
+      }
       div.innerHTML =
         '<details' + (narrow ? "" : " open") + '><summary>Layers</summary>' +
-        check("alerts", "Alerts") + check("reports", "Storm reports") +
-        check("radar", "Radar") + check("cwas", "CWA outline") +
+        '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
+        check("alerts", "Alerts") + check("reports", "Storm reports") + check("cwas", "CWA outline") +
+        check("radar", "Radar") +
+        '<div class="radar-opts">' +
+          '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
+          '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
+            '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
+        "</div>" +
         '<div class="small muted">Which reports: Filter on Recent reports</div>' +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
         "</details>";
@@ -164,11 +308,21 @@
         if (ev.target.type === "checkbox") {
           prefs[key] = ev.target.checked;
           applyLayers();
+        } else if (ev.target.hasAttribute("data-text")) {
+          prefs[key] = ev.target.value;
+          if (key === "theme") setBase();
+          if (key === "radarProduct") {
+            prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
+          }
         } else {
           prefs[key] = parseInt(ev.target.value, 10);
           if (key === "refresh") schedule();
         }
         savePrefs();
+        syncControls();
+      });
+      div.addEventListener("click", function (ev) {
+        if (ev.target.closest("[data-action=pick-site]")) startPick();
       });
       return div;
     },
@@ -234,7 +388,7 @@
   function refresh(force) {
     if (inflight) { if (force) again = true; return; }  // a filter change waits its turn
     inflight = true;
-    if (map.hasLayer(radar)) radar.setUrl(radarUrl(), false);
+    if (map.hasLayer(radar)) loadRadar();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     fetch(cfg.dataUrl + (query ? "?" + query : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
@@ -255,20 +409,27 @@
     var r = ev.target.closest("[data-report-id]");
     var layer = a ? alertLayers[a.getAttribute("data-alert-id")] : r ? reportLayers[r.getAttribute("data-report-id")] : null;
     if (!layer) return;
-    if (a && !prefs.alerts) { prefs.alerts = true; syncChecks(); applyLayers(); }
-    if (r && !prefs.reports) { prefs.reports = true; syncChecks(); applyLayers(); }
+    if (a && !prefs.alerts) { prefs.alerts = true; syncControls(); applyLayers(); }
+    if (r && !prefs.reports) { prefs.reports = true; syncControls(); applyLayers(); }
     if (layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [30, 30], maxZoom: 11 });
     else map.setView(layer.getLatLng(), Math.max(map.getZoom(), 11));
     layer.openPopup();
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
-  function syncChecks() {
+  function syncControls() {
     el.querySelectorAll("input[data-pref]").forEach(function (i) { i.checked = !!prefs[i.getAttribute("data-pref")]; });
+    el.querySelectorAll("select[data-text]").forEach(function (sel) { sel.value = prefs[sel.getAttribute("data-pref")]; });
+    var label = el.querySelector("[data-site-label]");
+    // With the mosaic every site is shown; picking a site switches to that site's radar.
+    if (label) label.textContent = productInfo(prefs.radarProduct).site ? siteName(prefs.radarSite) : "all (mosaic)";
+    var pick = el.querySelector("[data-action=pick-site]");
+    if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
   }
 
   // The grid can resize the map's box without a window resize.
   if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(el);
 
+  syncControls();
   applyLayers();
   refresh();
   schedule();

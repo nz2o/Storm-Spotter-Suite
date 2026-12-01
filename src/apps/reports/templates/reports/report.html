@@ -8,49 +8,222 @@
   <h1>Storm report</h1>
   {% if test_of %}<p class="report-test" role="note"><b>🧪 TEST — Reporting for: {{ test_of }}</b><br>This report will be saved and posted marked as a test report.</p>{% endif %}
   {% if alert_title %}<p class="report-alert">Reporting for: <b>{{ alert_title }}</b></p>{% endif %}
-  <p class="muted small">Unconfirmed spotter reports go to the spotter channel marked as such. In an emergency call 911.</p>
+  <p class="muted small">Unconfirmed spotter reports go to the spotter channel marked as such. <b>In an emergency call 911 first.</b></p>
 
   <div id="queue-status" class="queue-status" aria-live="polite"></div>
 
   <form id="report-form" class="stack" novalidate>
     <div id="form-error" class="result err" hidden></div>
 
-    <label><span>Callsign</span>
-      <input type="text" id="callsign" maxlength="10" autocomplete="off" style="text-transform:uppercase">
-    </label>
-
-    <div class="stack">
-      <button type="button" id="use-location" class="btn primary big">📍 Use my location</button>
-      <div id="report-map" class="report-map" role="application" aria-label="Map: tap to move the pin"></div>
-      <small class="muted" id="location-note">Tap the map to place the pin, or drag it.</small>
-      <span class="field-error" data-for="location"></span>
-    </div>
-
-    <fieldset class="hazards">
-      <legend>What did you see?</legend>
-      <div class="hazard-grid">
-        {% for h in hazards %}<button type="button" class="btn hazard hazard-{{ h.code }}" data-code="{{ h.code }}" aria-pressed="false">{{ h.label }}</button>{% endfor %}
+    {# --- 0. Source ----------------------------------------------------------------- #}
+    <fieldset class="rf-section rf-source">
+      <legend>Report source</legend>
+      <label><span>Where is this report from?</span>
+        <select id="source-type">
+          {% for code, label in sources %}<option value="{{ code }}"{% if code == "self" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="rf-sub" data-source-for="ham" hidden>
+        <label><span>Their callsign</span><input type="text" id="source-callsign" maxlength="10" autocomplete="off" style="text-transform:uppercase"></label>
+        <span class="field-error" data-for="source_callsign"></span>
       </div>
-      <span class="field-error" data-for="hazard"></span>
+      <div class="rf-sub" data-source-for="public spotter" hidden>
+        <label><span>Their name</span><input type="text" id="source-name" maxlength="150" autocomplete="off"></label>
+        <span class="field-error" data-for="source_name"></span>
+      </div>
+      <div class="rf-sub" data-source-for="ham public spotter" hidden>
+        <label><span>Their phone <span class="muted">(optional)</span></span><input type="tel" id="source-phone" maxlength="24" autocomplete="off"></label>
+        <span class="field-error" data-for="source_phone"></span>
+        <small class="muted">Kept with the report for follow-up; never posted to Slack or shown publicly.</small>
+      </div>
+      <div class="rf-sub" data-source-for="social" hidden>
+        <label><span>Link to the post</span><input type="url" id="source-url" maxlength="500" placeholder="https://…"></label>
+        <span class="field-error" data-for="source_url"></span>
+        <label><span>Comment <span class="muted">(optional)</span></span><input type="text" id="source-comment" maxlength="500"></label>
+      </div>
     </fieldset>
 
-    <label id="magnitude-row" hidden><span id="magnitude-label">Size</span>
-      <input type="number" id="magnitude" inputmode="decimal" step="0.25" min="0">
-      <span class="field-error" data-for="magnitude"></span>
-    </label>
+    {# --- 1. Location --------------------------------------------------------------- #}
+    <details class="rf-section" id="sec-location" open>
+      <summary><span class="rf-title">1. Location</span> <span class="rf-recap" data-recap="location"></span></summary>
+      <div class="stack">
+        <div class="rf-modes" role="radiogroup" aria-label="How to give the location">
+          <label class="rf-mode"><input type="radio" name="loc-mode" value="pin" checked> <span>📍 Pin / my location</span></label>
+          <label class="rf-mode"><input type="radio" name="loc-mode" value="cross_streets"> <span>Cross streets</span></label>
+          <label class="rf-mode"><input type="radio" name="loc-mode" value="landmark"> <span>Landmark</span></label>
+        </div>
+        <div data-loc-for="pin" class="stack">
+          <button type="button" id="use-location" class="btn primary big">📍 Use my location</button>
+          <div id="report-map" class="report-map" role="application" aria-label="Map: tap to place the pin"></div>
+          <small class="muted" id="location-note">Or tap the map to place the pin, and drag it to adjust.</small>
+        </div>
+        <div data-loc-for="cross_streets" class="stack" hidden>
+          <div class="rf-row2">
+            <label><span>Street</span><input type="text" id="loc-street1" maxlength="100" placeholder="e.g. Hwy 31"></label>
+            <label><span>and street</span><input type="text" id="loc-street2" maxlength="100" placeholder="e.g. Main St"></label>
+          </div>
+          <span class="field-error" data-for="location_streets"></span>
+        </div>
+        <div data-loc-for="landmark" class="stack" hidden>
+          <label><span>Landmark</span><input type="text" id="loc-landmark" maxlength="150" placeholder="e.g. Oak Mountain State Park"></label>
+          <span class="field-error" data-for="location_landmark"></span>
+        </div>
+        <div data-loc-for="cross_streets landmark" class="rf-row2" hidden>
+          <label><span>City / town</span><input type="text" id="loc-city" maxlength="80"></label>
+          <label class="rf-state"><span>State</span><input type="text" id="loc-state" maxlength="2" style="text-transform:uppercase" placeholder="AL"></label>
+        </div>
+        <span class="field-error" data-for="location_city"></span><span class="field-error" data-for="location_state"></span>
+        <small class="muted" data-loc-for="cross_streets landmark" hidden>We'll look this up to put it on the map (approximate). If it can't be found, the report still goes out with the place as typed.</small>
+        <span class="field-error" data-for="location"></span>
+        <label><span>Location comment <span class="muted">(optional)</span></span><input type="text" id="loc-comment" maxlength="500" placeholder="e.g. looking northwest, about 2 miles away"></label>
+      </div>
+    </details>
 
-    <label><span>Time observed (UTC)</span>
-      <span class="row" style="margin:0"><input type="datetime-local" id="observed-at" step="60"><button type="button" class="btn small" id="time-now">Now</button></span>
-      <span class="field-error" data-for="observed_at"></span>
-    </label>
+    {# --- 2. Time ------------------------------------------------------------------- #}
+    <details class="rf-section" id="sec-time">
+      <summary><span class="rf-title">2. When did it happen?</span> <span class="rf-recap" data-recap="time"></span></summary>
+      <div class="stack">
+        <p class="muted small">When the event happened, not when you're reporting it. Best guess if you're not sure.</p>
+        <label><span>Date and time <span class="muted">— {{ zone_label }}</span></span>
+          <span class="row" style="margin:0"><input type="datetime-local" id="observed-at" step="60"><button type="button" class="btn small" id="time-now">Now</button></span>
+          <span class="field-error" data-for="observed_at"></span>
+        </label>
+        <small class="muted">Wrong time zone? <a href="{% url 'account_profile' %}">Change it on your profile</a>.</small>
+      </div>
+    </details>
 
-    <label><span>Where <span class="muted">(cross streets or landmark, optional)</span></span>
-      <input type="text" id="location-text" maxlength="200" placeholder="e.g. Hwy 31 &amp; Main St, Pelham">
-    </label>
+    {# --- 3. What happened ------------------------------------------------------------- #}
+    <details class="rf-section" id="sec-what">
+      <summary><span class="rf-title">3. What happened?</span> <span class="rf-recap" data-recap="what"></span></summary>
+      <div class="stack">
+        <div class="rf-modes rf-groups" role="radiogroup" aria-label="Kind of report">
+          <label class="rf-mode"><input type="radio" name="category" value="severe"> <span>Severe</span></label>
+          <label class="rf-mode"><input type="radio" name="category" value="non_severe"> <span>Non-severe</span></label>
+          <label class="rf-mode"><input type="radio" name="category" value="misc"> <span>Misc</span></label>
+        </div>
+        <span class="field-error" data-for="category"></span><span class="field-error" data-for="observations"></span>
 
-    <label><span>Notes <span class="muted">(optional)</span></span>
-      <textarea id="notes" rows="3" maxlength="4000" placeholder="What, how big, how long, damage…"></textarea>
-    </label>
+        {# Severe #}
+        <div class="rf-group" data-group="severe" hidden>
+          <fieldset class="rf-fs"><legend>Tornado / funnel <span class="muted">(pick one at most)</span></legend>
+            <label class="check"><input type="radio" name="rotation" value="" checked> <span>None</span></label>
+            <label class="check"><input type="radio" name="rotation" value="tornado"> <span><b>Tornado</b> — rotation reaching the ground (debris, damage)</span></label>
+            <label class="check"><input type="radio" name="rotation" value="funnel"> <span><b>Funnel cloud</b> — rotating, not reaching the ground</span></label>
+            <label class="check"><input type="radio" name="rotation" value="tornado_uncertain"> <span><b>Can't tell</b> — tornado or funnel; can't see the ground or horizon</span></label>
+            <span class="field-error" data-for="obs_rotation"></span>
+          </fieldset>
+          <label class="check"><input type="checkbox" data-kind="wall_cloud"> <span><b>Rotating wall cloud</b> — persistent, clearly rotating</span></label>
+
+          <label class="check"><input type="checkbox" data-kind="hail"> <span><b>Hail</b></span></label>
+          <div class="rf-sub" data-detail-for="hail" hidden>
+            <label><span>Size</span>
+              <select data-field="hail.size">
+                <option value="">Choose…</option>
+                {% for code, label, size in hail_chart %}<option value="{{ code }}">{{ label }} — {{ size|floatformat:"-2" }} in</option>{% endfor %}
+                <option value="measured">Measured (enter inches)</option>
+              </select>
+            </label>
+            <label data-show-if="hail.size=measured" hidden><span>Measured size (inches)</span><input type="number" inputmode="decimal" step="0.25" min="0.25" max="8" data-field="hail.value"></label>
+            <span class="field-error" data-for="obs_hail"></span>
+          </div>
+
+          <label class="check"><input type="checkbox" data-kind="wind"> <span><b>Damaging wind</b> — {{ severe_mph }} mph or more</span></label>
+          {% include "reports/_wind.html" with kind="wind" scale=beaufort_severe max_mph=250 min_mph=severe_mph %}
+
+          <label class="check"><input type="checkbox" data-kind="flooding"> <span><b>Flooding</b></span></label>
+          <div class="rf-sub" data-detail-for="flooding" hidden>
+            <label><span>What kind?</span><select data-field="flooding.detail"><option value="">Choose…</option>{% for code, label in flood_types.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+            <label><span>Depth, inches <span class="muted">(optional)</span></span><input type="number" inputmode="decimal" min="0" step="1" data-field="flooding.value"></label>
+            <span class="field-error" data-for="obs_flooding"></span>
+          </div>
+
+          <fieldset class="rf-fs"><legend>Damage <span class="muted">(optional, any that apply — describe each)</span></legend>
+            <label class="check"><input type="checkbox" data-kind="damage_wind"> <span>Thunderstorm wind damage</span></label>
+            <div class="rf-sub" data-detail-for="damage_wind" hidden><textarea rows="2" maxlength="4000" data-field="damage_wind.description" placeholder="What was damaged? e.g. 3 large oaks down, shingles off a barn"></textarea><span class="field-error" data-for="obs_damage_wind"></span></div>
+            <label class="check"><input type="checkbox" data-kind="damage_hail"> <span>Hail damage</span></label>
+            <div class="rf-sub" data-detail-for="damage_hail" hidden><textarea rows="2" maxlength="4000" data-field="damage_hail.description" placeholder="What was damaged?"></textarea><span class="field-error" data-for="obs_damage_hail"></span></div>
+            <label class="check"><input type="checkbox" data-kind="damage_flood"> <span>Flood damage</span></label>
+            <div class="rf-sub" data-detail-for="damage_flood" hidden><textarea rows="2" maxlength="4000" data-field="damage_flood.description" placeholder="What was damaged?"></textarea><span class="field-error" data-for="obs_damage_flood"></span></div>
+            <label class="check"><input type="checkbox" data-kind="damage_other"> <span>Other damage</span></label>
+            <div class="rf-sub" data-detail-for="damage_other" hidden><textarea rows="2" maxlength="4000" data-field="damage_other.description" placeholder="What was damaged, and by what?"></textarea><span class="field-error" data-for="obs_damage_other"></span></div>
+          </fieldset>
+
+          <fieldset class="rf-fs rf-casualties"><legend>Injuries / fatalities <span class="muted">(optional)</span></legend>
+            <p class="result err small"><b>Call 911 first</b> for any emergency. Don't include names or anything that identifies someone. This isn't posted to Slack or shown publicly.</p>
+            <div class="rf-row2">
+              <label><span>Injured</span><input type="number" min="0" max="999" inputmode="numeric" id="cas-injuries"></label>
+              <label><span>Killed</span><input type="number" min="0" max="999" inputmode="numeric" id="cas-fatalities"></label>
+            </div>
+            <span class="field-error" data-for="casualties_injuries"></span><span class="field-error" data-for="casualties_fatalities"></span>
+            <label><span>Note <span class="muted">(optional, no names)</span></span><input type="text" id="cas-notes" maxlength="500"></label>
+          </fieldset>
+
+          <label><span>Notes <span class="muted">(optional)</span></span><textarea rows="3" maxlength="4000" data-notes="severe" placeholder="Direction of travel, how long it lasted, anything else…"></textarea></label>
+        </div>
+
+        {# Non-severe #}
+        <div class="rf-group" data-group="non_severe" hidden>
+          <label class="check"><input type="checkbox" data-kind="rain"> <span><b>Rain</b></span></label>
+          <div class="rf-sub rf-row2" data-detail-for="rain" hidden>
+            <label><span>Amount, inches <span class="muted">(optional)</span></span><input type="number" inputmode="decimal" step="0.01" min="0" data-field="rain.value"></label>
+            <label><span>Over</span><select data-field="rain.detail"><option value="">—</option>{% for code, label in rain_periods.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+            <span class="field-error" data-for="obs_rain"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="snow"> <span><b>Snow</b></span></label>
+          <div class="rf-sub rf-row2" data-detail-for="snow" hidden>
+            <label><span>On the ground, inches</span><input type="number" inputmode="decimal" step="0.1" min="0" data-field="snow.value"></label>
+            <label><span>Falling, in/hour</span><input type="number" inputmode="decimal" step="0.1" min="0" data-field="snow.value2"></label>
+            <span class="field-error" data-for="obs_snow"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="sleet"> <span><b>Sleet</b></span></label>
+          <div class="rf-sub" data-detail-for="sleet" hidden><label><span>Accumulation, inches <span class="muted">(optional)</span></span><input type="number" inputmode="decimal" step="0.1" min="0" data-field="sleet.value"></label></div>
+          <label class="check"><input type="checkbox" data-kind="freezing_rain"> <span><b>Freezing rain</b></span></label>
+          <div class="rf-sub" data-detail-for="freezing_rain" hidden><label><span>Ice on surfaces, inches <span class="muted">(optional)</span></span><input type="number" inputmode="decimal" step="0.05" min="0" data-field="freezing_rain.value"></label></div>
+          <label class="check"><input type="checkbox" data-kind="lightning"> <span><b>Lightning</b></span></label>
+          <div class="rf-sub" data-detail-for="lightning" hidden>
+            <label><span>How often?</span><select data-field="lightning.detail"><option value="">Choose…</option>{% for code, label in lightning_frequency.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+            <span class="field-error" data-for="obs_lightning"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="lightning_damage"> <span><b>Lightning damage</b></span></label>
+          <div class="rf-sub" data-detail-for="lightning_damage" hidden><textarea rows="2" maxlength="4000" data-field="lightning_damage.description" placeholder="What was hit? e.g. house fire, tree split"></textarea><span class="field-error" data-for="obs_lightning_damage"></span></div>
+          <label class="check"><input type="checkbox" data-kind="wind_nonsevere"> <span><b>Strong wind</b> — under {{ severe_mph }} mph</span></label>
+          {% include "reports/_wind.html" with kind="wind_nonsevere" scale=beaufort_nonsevere max_mph=57 min_mph=1 %}
+          <label class="check"><input type="checkbox" data-kind="temperature"> <span><b>Temperature</b></span></label>
+          <div class="rf-sub rf-row2" data-detail-for="temperature" hidden>
+            <label><span>Temperature, °F</span><input type="number" inputmode="decimal" step="1" data-field="temperature.value"></label>
+            <label><span>Feels like <span class="muted">(optional)</span></span>
+              <span class="row" style="margin:0"><select data-field="temperature.qualifier"><option value="heat_index">Heat index</option><option value="wind_chill">Wind chill</option></select><input type="number" inputmode="decimal" step="1" data-field="temperature.value2" style="width:6em"></span></label>
+            <span class="field-error" data-for="obs_temperature"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="fog"> <span><b>Dense fog</b></span></label>
+          <div class="rf-sub" data-detail-for="fog" hidden><label><span>Visibility, miles <span class="muted">(optional)</span></span><input type="number" inputmode="decimal" step="0.05" min="0" data-field="fog.value"></label></div>
+          <label><span>Notes <span class="muted">(optional)</span></span><textarea rows="3" maxlength="4000" data-notes="non_severe"></textarea></label>
+        </div>
+
+        {# Misc #}
+        <div class="rf-group" data-group="misc" hidden>
+          <label class="check"><input type="checkbox" data-kind="power_outage"> <span><b>Power outage</b></span></label>
+          <div class="rf-sub" data-detail-for="power_outage" hidden>
+            <label><span>How widespread?</span><select data-field="power_outage.detail"><option value="">Choose…</option>{% for code, label in outage_extent.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+            <span class="field-error" data-for="obs_power_outage"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="safety"> <span><b>Safety concern</b></span></label>
+          <div class="rf-sub" data-detail-for="safety" hidden><textarea rows="2" maxlength="4000" data-field="safety.description" placeholder="What's the concern?"></textarea><span class="field-error" data-for="obs_safety"></span></div>
+          <label class="check"><input type="checkbox" data-kind="wreck"> <span><b>Vehicle wreck</b></span></label>
+          <div class="rf-sub" data-detail-for="wreck" hidden><textarea rows="2" maxlength="4000" data-field="wreck.description" placeholder="Optional: lanes blocked, vehicles involved"></textarea></div>
+          <label class="check"><input type="checkbox" data-kind="road_blocked"> <span><b>Traffic / road blocked</b></span></label>
+          <div class="rf-sub" data-detail-for="road_blocked" hidden>
+            <label><span>Blocked by</span><select data-field="road_blocked.detail"><option value="">Choose…</option>{% for code, label in road_causes.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+            <span class="field-error" data-for="obs_road_blocked"></span>
+          </div>
+          <label class="check"><input type="checkbox" data-kind="other"> <span><b>Other</b></span></label>
+          <div class="rf-sub" data-detail-for="other" hidden><textarea rows="2" maxlength="4000" data-field="other.description" placeholder="What happened?"></textarea><span class="field-error" data-for="obs_other"></span></div>
+          <label><span>Notes <span class="muted">(optional)</span></span><textarea rows="3" maxlength="4000" data-notes="misc"></textarea></label>
+        </div>
+      </div>
+    </details>
+
+    <p class="rf-ack">By submitting, you acknowledge this report is accurate and complete to the best of your knowledge.</p>
 
     <div class="report-actions">
       <a class="btn big cancel" id="cancel-report" href="{% url 'home' %}">Cancel</a>

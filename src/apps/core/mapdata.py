@@ -125,6 +125,7 @@ def item_feature(item):
             "callsign": item["callsign"],
             "source": item["source"],
             "trained": item["trained"],
+            "approximate": item.get("approximate", False),
             "observed": _iso(item["when"]),
             "test": item["test"],
         },
@@ -170,7 +171,11 @@ def map_payload(report_filter=None, now=None):
         },
         "reports": {
             "type": "FeatureCollection",
-            "features": [item_feature(i) for i in feed.items(report_filter, now)],
+            "features": [
+                item_feature(i)
+                for i in feed.items(report_filter, now)
+                if i["lat"] is not None  # a typed place nothing could find isn't drawn
+            ],
         },
         "cwas": {"type": "FeatureCollection", "features": cwa_outlines()},
     }

@@ -361,18 +361,40 @@ def spc_md_message(product, image=None):
 
 def spotter_report_message(report, image=None, covering=(), now=None):
     """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4).
-    Never includes the reporter's phone or email."""
+
+    Never includes the reporter's phone or email, a third party's name or phone, or any
+    injury / fatality information (CasualtyReport is not read here)."""
+    from apps.reports import observations as O
+
     hazard = report.hazard
-    magnitude = ""
-    if report.magnitude is not None:
-        magnitude = f" {report.magnitude.normalize():f} {hazard.magnitude_unit}".rstrip()
-    where = report.location_text or f"{report.location.y:.3f}, {report.location.x:.3f}"
-    title = f"🔭 {hazard.label.upper()}{magnitude} — {where}"
+    obs = list(report.observations.all()) if hasattr(report, "observations") else []
+    location = getattr(report, "location", None)
+    where = report.location_text or (
+        f"{location.y:.3f}, {location.x:.3f}" if location is not None else "location not given"
+    )
+    if obs:
+        what = O.headline(getattr(report, "category", "severe"), obs)[2]
+    else:  # older shape: hazard + magnitude only
+        magnitude = ""
+        if report.magnitude is not None:
+            magnitude = f" {report.magnitude.normalize():f} {hazard.magnitude_unit}".rstrip()
+        what = f"{hazard.label.upper()}{magnitude}"
+    title = f"🔭 {what} — {where}"
     who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "anonymous"
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": "⚠️ *UNCONFIRMED — spotter report*"}},
-        {"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}},
+        {"type": "section", "text": {"type": "plain_text", "text": _truncate(title, 2900)}},
     ]
+    if obs:
+        lines = "\n".join(f"• {O.describe(o)}" for o in obs)
+        blocks.append(
+            {"type": "section", "text": {"type": "plain_text", "text": _truncate(lines, 2900)}}
+        )
+    place = _place_line(report, where)
+    if place:
+        blocks.append(
+            {"type": "section", "text": {"type": "plain_text", "text": _truncate(place, 2900)}}
+        )
     if report.notes:
         blocks.append(
             {
@@ -419,7 +441,8 @@ def spotter_report_message(report, image=None, covering=(), now=None):
             "elements": [
                 {
                     "type": "mrkdwn",
-                    "text": f"Observed {_z(report.observed_at)} · Reported by {who}"
+                    "text": f"Observed {_observed(report)} · {_source_text(report)}"
+                    + f" · Reported by {_esc(who)}"
                     + (
                         " (🎓 trained spotter)"
                         if getattr(report, "reporter_trained", False)
@@ -436,6 +459,59 @@ def spotter_report_message(report, image=None, covering=(), now=None):
     if regarding:
         text += f" (re: {regarding})"
     return text, blocks
+
+
+def _esc(text):
+    """Escape user text for Slack mrkdwn."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _observed(report):
+    """'01:34Z (7:34 PM CST)' when the reporter's zone is known."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    text = _z(report.observed_at)
+    zone = getattr(report, "observed_tz", "")
+    if zone:
+        try:
+            local = report.observed_at.astimezone(ZoneInfo(zone))
+            text += f" ({local:%-I:%M %p %Z})"
+        except ZoneInfoNotFoundError:
+            pass
+    return text
+
+
+def _source_text(report):
+    """Where the report came from. Third parties' names and phones are never posted."""
+    from apps.reports.observations import SOURCE_SHORT
+
+    source = getattr(report, "source", "self") or "self"
+    label = SOURCE_SHORT.get(source, source)
+    if source == "ham" and report.source_callsign:
+        label += f" {_esc(report.source_callsign)}"
+    if source == "social" and report.source_url:
+        label += f": {_esc(report.source_url)}"
+        if report.source_comment:
+            label += f" ({_esc(report.source_comment)})"
+    return f"Source: {label}"
+
+
+def _place_line(report, where):
+    """The location as given, and whether it's on the map."""
+    mode = getattr(report, "location_mode", "")
+    if mode not in ("cross_streets", "landmark"):
+        return ""  # a pin: its comment is already the title's place
+    status = getattr(report, "geocode_status", "")
+    if getattr(report, "location", None) is not None:
+        note = "approximate location, looked up from the text"
+    elif status == "off":
+        note = "not on the map (lookup turned off)"
+    else:
+        note = "not on the map: the place couldn't be found"
+    line = f"📍 {where} — {note}"
+    if getattr(report, "location_comment", ""):
+        line += f"\n{report.location_comment}"
+    return line
 
 
 def _mrkdwn(text):

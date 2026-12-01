@@ -35,6 +35,8 @@ class User(AbstractUser):
 
     spotter_training_first = models.DateField(null=True, blank=True)
     spotter_training_latest = models.DateField(null=True, blank=True)
+    # Zone the person enters local times in (storm reports); blank = the site default.
+    time_zone = models.CharField(max_length=64, blank=True, default="")
     # Marked by an administrator (the training dates above are self-reported). Reports
     # record whether their sender was marked trained at the time.
     trained_spotter_at = models.DateTimeField(null=True, blank=True)

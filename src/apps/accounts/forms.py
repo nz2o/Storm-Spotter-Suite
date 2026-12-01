@@ -175,6 +175,7 @@ class ProfileForm(forms.ModelForm):
             "emergency_contact_phone",
             "spotter_training_first",
             "spotter_training_latest",
+            "time_zone",
         ]
         labels = {
             "callsign": "Amateur radio callsign",
@@ -195,10 +196,23 @@ class ProfileForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["first_name"].required = True
         self.fields["last_name"].required = True
+        self._time_zone_field()
         needed = "Needed before submitting spotter reports or using net control."
         for name in ("emergency_contact_name", "emergency_contact_phone"):
             self.fields[name].hide_optional = True
             self.fields[name].help_text = needed
+
+    def _time_zone_field(self):
+        from apps.core import timezones
+        from apps.reports import config
+
+        default = config.get()["default_tz"]
+        self.fields["time_zone"] = forms.ChoiceField(
+            label="Time zone",
+            required=False,
+            choices=[("", f"Site default: {timezones.label(default)}"), *timezones.US_ZONES],
+            help_text="Storm report times are entered in this zone.",
+        )
 
     def clean_callsign(self):
         return clean_callsign(self.cleaned_data.get("callsign"), user=self.instance)

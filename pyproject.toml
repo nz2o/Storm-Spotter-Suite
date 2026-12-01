@@ -18,6 +18,7 @@ dependencies = [
     "staticmap>=0.5.7,<0.6",  # maps.py uses its 0.5.x projection helpers
     "pillow>=11",
     "cryptography>=44",
+    "numpy>=2",
 ]
 
 [dependency-groups]

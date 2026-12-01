@@ -5,13 +5,14 @@ from pathlib import Path
 import redis
 from django.conf import settings
 from django.db import connection
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from apps.alerts.models import Office
+from apps.alerts.radar import MAP_PRODUCTS
 
 from . import mapdata
 from .partitions import missing_partitions
@@ -24,7 +25,15 @@ def home(request):
         "dataUrl": reverse("map-data"),
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
-        "radarUrl": f"{settings.RADAR_TILE_BASE}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png",
+        # Dark mode: a dark tile server if one is configured, else the light tiles darkened
+        # in the browser.
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
+        "radarInfoUrl": reverse("map-radar"),
+        "radarSitesUrl": reverse("map-radar-sites"),
+        "radarProducts": [
+            {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
+        ],
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),
         "reportHours": list(mapdata.REPORT_HOURS),
@@ -63,6 +72,56 @@ def map_data(request):
     from apps.reports.feed import ReportFilter
 
     return JsonResponse(mapdata.map_payload(ReportFilter.from_query(request.GET)))
+
+
+LEVEL3_KEY_RE = re.compile(r"^[A-Z]{3}_N0C_\d{4}(_\d\d){5}$")
+
+
+@require_GET
+def map_radar(request):
+    """What the live map's radar layer should show for a product (and site)."""
+    from apps.alerts import radar
+
+    info = radar.map_radar(request.GET.get("product", "mosaic"), request.GET.get("site"))
+    response = JsonResponse(
+        info, status=400 if "error" in info and "Unknown" in info["error"] else 200
+    )
+    response["Cache-Control"] = "public, max-age=60"
+    return response
+
+
+@require_GET
+def map_radar_sites(request):
+    """NEXRAD sites for the map's "pick a radar" mode."""
+    from apps.alerts import radar
+
+    try:
+        sites = radar.radar_sites()
+    except Exception:
+        logger.warning("Radar site list unavailable", exc_info=True)
+        sites = []
+    response = JsonResponse({"sites": sites})
+    response["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
+@require_GET
+def map_radar_image(request, key):
+    """A Level III scan drawn as a map image (correlation coefficient)."""
+    import httpx
+
+    from apps.alerts import level3, radar
+
+    if not LEVEL3_KEY_RE.match(key):
+        raise Http404
+    try:
+        png, _meta = radar.level3_png(key)
+    except (httpx.HTTPError, level3.Level3Error, ValueError) as exc:
+        logger.warning("Level III image %s unavailable: %s", key, exc)
+        raise Http404 from exc
+    response = HttpResponse(png, content_type="image/png")
+    response["Cache-Control"] = "public, max-age=3600"  # a scan never changes
+    return response
 
 
 @require_GET

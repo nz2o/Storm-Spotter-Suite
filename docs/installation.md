@@ -103,7 +103,13 @@ The generic Django delete for users is turned off; use Remove account instead.
 
 ## Spotter reports
 
-Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones: use my location or tap the map, a big hazard button, size/speed where it applies, time in UTC, and notes. Once the report reaches the server, the page goes back to the home page with a "Report sent" notice. If there's no signal it stays on the report page ("Not sent yet") and keeps retrying, then goes back once it's sent. **Cancel** returns to the home page without sending (it asks first if anything has been filled in).
+Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones:
+- **Report source:** *Self* by default, or a 3rd party (via amateur radio — their callsign; a member of the public or a trained spotter — their name; phone optional), or something heard (EMA, radio, TV, social media with a link). Third parties' names and phones are kept for follow-up but never posted to Slack or shown publicly. The reporter's own callsign comes from their profile.
+- **1. Location:** one method — *Use my location* or a pin on the map, *Cross streets*, or a *Landmark* (with city and state) — plus an optional comment. Typed places are looked up after sending and drawn on the map as approximate; one that can't be found still goes to Slack and the list, just not the map. Choose the lookup services in **Config → Reports**.
+- **2. When:** the time it happened, in the reporter's time zone (set on their profile; the default is in Config → Reports), defaulting to now. Stored in UTC.
+- **3. What happened:** one group — *Severe* (tornado, funnel or can't tell; rotating wall cloud; hail by the NWS size chart or measured; damaging wind by Beaufort scale or measured; flooding; damage with a description; injuries/fatalities), *Non-severe* (rain, snow, sleet, freezing rain, lightning, wind below severe, temperature, fog) or *Misc* (power outage, safety concern, wreck, road blocked, other), each with notes. Injury and fatality counts are stored separately and are never posted to Slack, shown publicly or put on the map; administrators can see them in the admin panel.
+
+Above **Send** the reporter acknowledges the report is accurate and complete to the best of their knowledge. Once the report reaches the server, the page goes back to the home page with a "Report sent" notice. If there's no signal it stays on the report page ("Not sent yet") and keeps retrying, then goes back once it's sent. **Cancel** returns to the home page without sending (it asks first if anything has been filled in).
 
 In Slack, a report filed from an alert's link shows an **In response to** block: the warning, its **Warning ID** (the VTEC event, e.g. `KBMX.TO.W.0042`, also shown on the alert post itself), whether it's still in effect, and a note that this is the spotter's observation for that warning, not an NWS update. Any other active warnings whose area contains the reported location are listed under it, so reports filed without the link are still tied to the warning they fall in.
 
@@ -118,13 +124,22 @@ The home page shows a live map between the **Active alerts** and **Recent report
 - active alerts in the NWS colours and styles used on the Slack maps (Config → Event types);
 - storm reports coloured by hazard: spotter reports as dots (unconfirmed; 🎓 for trained spotters) and NWS Local Storm Reports as diamonds (official, never marked unconfirmed);
 - the selected CWA outlines;
-- optional radar (base reflectivity), off by default.
+- optional radar, off by default (see below).
 
 The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
 
-Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices and refresh interval (30 s to 5 min) are remembered in their browser.
+**Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
-The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`) and radar tiles from `RADAR_TILE_BASE`, the Iowa Environmental Mesonet by default. If you put a Content Security Policy in front of the site, allow images from both hosts.
+**Radar:** tick *Radar* and choose a product:
+- *Reflectivity (national mosaic)*: all sites, from the Iowa Environmental Mesonet (IEM);
+- *Reflectivity (single site)* (super-resolution N0B) and *Storm-relative velocity* (N0S): one radar, from IEM;
+- *Correlation coefficient* (N0C): one radar. No free service offers it as map tiles, so the server fetches the site's latest Level III file from NOAA's public archive (`LEVEL3_ARCHIVE_BASE`), draws it as one image with a colour bar, and caches it until the next scan. In clear air, CC is mostly noise (insects, ground clutter); it matters inside storms, where a drop in a hook or velocity couplet can mean lofted debris.
+
+Single-site products start on the radar nearest the map's centre. To change it, press **Pick on map** and click any NEXRAD site (Esc cancels). Picking a site while on the mosaic switches to that site's reflectivity. The caption in the corner shows the radar, product and scan time; scans older than 2 hours (a site that's down) aren't shown.
+
+Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices, map style, radar product and site, and refresh interval (30 s to 5 min) are remembered in their browser.
+
+The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set) and radar tiles from `RADAR_TILE_BASE`, IEM by default. Correlation-coefficient images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM and to `LEVEL3_ARCHIVE_BASE`.
 
 ## NWS alerts and Slack relay
 

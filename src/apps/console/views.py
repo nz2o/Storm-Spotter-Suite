@@ -1,6 +1,7 @@
 """Admin-service configuration console (FR-32–36): Slack, streams, CWAs, status."""
 
 import json
+from datetime import timedelta
 from urllib.parse import quote
 
 from django.contrib import messages
@@ -784,3 +785,33 @@ def account_notify_test(request):
         else "Nothing sent: set a channel (bot) or webhook URL first, or check Status → Events."
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+@staff_member_required
+def reports_page(request):
+    """Config → Reports: geocoder order and default time zone for storm reports."""
+    from apps.reports import config
+    from apps.reports.models import SpotterReport
+
+    from .forms import ReportSettingsForm
+
+    if request.method == "POST":
+        form = ReportSettingsForm(request.POST)
+        if form.is_valid():
+            config.save(
+                form.cleaned_data["geocoders"], form.cleaned_data["default_tz"], request.user
+            )
+            messages.success(request, "Report settings saved.")
+            return redirect("console:reports")
+    else:
+        form = ReportSettingsForm(initial=config.get())
+    week = timezone.now() - timedelta(days=7)
+    typed = SpotterReport.objects.filter(
+        created_at__gte=week, location_mode__in=["cross_streets", "landmark"]
+    )
+    stats = {
+        "found": typed.filter(geocode_status="found").count(),
+        "not_found": typed.filter(geocode_status="not_found").count(),
+        "pending": typed.filter(geocode_status="pending").count(),
+    }
+    return render(request, "console/reports.html", {"form": form, "stats": stats})
