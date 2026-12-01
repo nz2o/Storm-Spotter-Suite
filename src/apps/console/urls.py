@@ -27,6 +27,7 @@ urlpatterns = [
     path("polling/", views.polling_page, name="polling"),
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("accounts/", views.accounts_page, name="accounts"),
+    path("reports/", views.reports_page, name="reports"),
     path("accounts/add/", views.account_add, name="account-add"),
     path("accounts/settings/", views.account_settings, name="account-settings"),
     path("accounts/notify-test/", views.account_notify_test, name="account-notify-test"),

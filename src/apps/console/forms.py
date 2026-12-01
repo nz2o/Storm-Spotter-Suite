@@ -308,3 +308,29 @@ class AccountNotifyForm(forms.Form):
         if url and not url.startswith("https://hooks.slack.com/"):
             raise forms.ValidationError("A Slack webhook URL starts with https://hooks.slack.com/")
         return url
+
+
+class ReportSettingsForm(forms.Form):
+    """Config → Reports: geocoding of typed locations, default time zone."""
+
+    geocoders = forms.ChoiceField(
+        label="Look up typed locations with",
+        help_text="Cross streets and landmarks are put on the map (as approximate) when a "
+        "geocoder finds them. The US Census geocoder is best at street addresses; OpenStreetMap "
+        "Nominatim at landmarks and places (it allows 1 lookup a second).",
+    )
+    default_tz = forms.ChoiceField(
+        label="Default time zone",
+        help_text="Report times are entered in this zone unless a person sets their own on "
+        "their profile.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        from apps.core import timezones
+        from apps.reports import config
+
+        super().__init__(*args, **kwargs)
+        self.fields["geocoders"].choices = list(config.GEOCODER_ORDERS.items())
+        self.fields["default_tz"].choices = [
+            (name, timezones.label(name)) for name, _ in timezones.US_ZONES
+        ]

@@ -1,0 +1,20 @@
+<div class="rf-sub" data-detail-for="{{ kind }}" hidden>
+  <div class="rf-modes" role="radiogroup" aria-label="Estimated or measured">
+    <label class="rf-mode"><input type="radio" name="{{ kind }}-method" value="estimated" data-field="{{ kind }}.method" checked> <span>Estimated</span></label>
+    <label class="rf-mode"><input type="radio" name="{{ kind }}-method" value="measured" data-field="{{ kind }}.method"> <span>Measured</span></label>
+  </div>
+  <div data-show-if="{{ kind }}.method=estimated">
+    <p class="muted small">Beaufort scale — pick what you saw:</p>
+    {% for b in scale %}
+    <label class="check rf-beaufort"><input type="radio" name="{{ kind }}-beaufort" value="{{ b.force }}" data-field="{{ kind }}.beaufort"> <span><b>{{ b.force }} · {{ b.name }}</b> ({{ b.mph }} mph)<br><span class="muted small">{{ b.sign }}</span></span></label>
+    {% endfor %}
+  </div>
+  <div data-show-if="{{ kind }}.method=measured" hidden class="stack">
+    <div class="rf-row2">
+      <label><span>Speed, mph</span><input type="number" inputmode="numeric" min="{{ min_mph }}" max="{{ max_mph }}" step="1" data-field="{{ kind }}.value"></label>
+      <label><span>Gust or sustained</span><select data-field="{{ kind }}.qualifier"><option value="gust">Gust</option><option value="sustained">Sustained</option></select></label>
+    </div>
+    <label><span>Measured with</span><select data-field="{{ kind }}.detail"><option value="">Choose…</option>{% for code, label in wind_devices.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+  </div>
+  <span class="field-error" data-for="obs_{{ kind }}"></span>
+</div>

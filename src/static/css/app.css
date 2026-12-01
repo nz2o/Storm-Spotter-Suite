@@ -340,3 +340,64 @@ main.report-main { align-items: flex-start; }
 .map-legend .sw-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #0b0f17; }
 .map-legend .sw-diamond { width: 9px; height: 9px; transform: rotate(45deg); border: 2px solid #f1f5f9; }
 .lsr-icon span { display: block; width: 10px; height: 10px; margin: 2px; transform: rotate(45deg); border: 2px solid #f1f5f9; box-shadow: 0 0 0 1px #0b0f17; }
+
+/* Live map: dark base map without a dark tile server, radar options, caption + colour bar. */
+.leaflet-container .basemap-darkened { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.55); }
+.map-control .radar-opts { margin: 0 0 4px 22px; display: grid; gap: 4px; }
+.map-control .radar-opts label { margin: 0; }
+.map-control .radar-site { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.map-control .radar-site .btn { padding: 2px 8px; }
+.radar-caption {
+  background: rgba(17, 23, 35, 0.9); color: var(--text); border: 1px solid var(--panel-border);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px; min-width: 160px; max-width: 260px;
+}
+.radar-caption.problem { color: var(--warn); }
+.radar-caption .colorbar { height: 8px; border-radius: 2px; margin-top: 4px; }
+.radar-caption .colorbar-labels { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
+.radar-caption .colorbar-labels span { position: absolute; transform: translateX(-50%); }
+.live-map.picking { cursor: crosshair; }
+
+/* Live map, light mode: light panels to match the light base map. */
+.leaflet-container.map-light { background: #e5e7eb; }
+.leaflet-container.map-light .map-control, .leaflet-container.map-light .map-legend,
+.leaflet-container.map-light .radar-caption {
+  background: rgba(255, 255, 255, 0.94); color: #111827; border-color: #cbd5e1;
+}
+.leaflet-container.map-light .map-control select { background: #fff; color: #111827; border-color: #cbd5e1; }
+.leaflet-container.map-light .muted, .leaflet-container.map-light .legend-sub,
+.leaflet-container.map-light .colorbar-labels { color: #475569; }
+.leaflet-container.map-light .leaflet-popup-content-wrapper,
+.leaflet-container.map-light .leaflet-popup-tip,
+.leaflet-container.map-light .leaflet-tooltip { background: #fff; color: #111827; border-color: #cbd5e1; }
+.leaflet-container.map-light .leaflet-bar a { background: #fff; color: #111827; border-color: #cbd5e1; }
+.leaflet-container.map-light .leaflet-bar a:hover { background: #f1f5f9; }
+.leaflet-container.map-light .leaflet-control-attribution { background: rgba(255, 255, 255, 0.85) !important; color: #475569; }
+.leaflet-container.map-light .leaflet-control-attribution a { color: #1d4ed8; }
+.leaflet-container.map-light .radar-caption.problem { color: #b45309; }
+.leaflet-container.map-light .warn-text { color: #b45309; }
+.leaflet-container.map-light .map-control .btn { background: #f1f5f9; color: #111827; border-color: #cbd5e1; }
+
+/* Storm report form: source, then collapsible sections. */
+.rf-section { border: 1px solid var(--panel-border); border-radius: 8px; padding: 8px 10px; margin: 0; background: #0e1520; }
+fieldset.rf-section { display: grid; gap: 6px; }
+.rf-section > legend, .rf-section > summary { font-weight: 700; font-size: 16px; }
+.rf-section > summary { cursor: pointer; padding: 4px 0; list-style-position: inside; }
+details.rf-section[open] > summary { margin-bottom: 8px; }
+.rf-recap { font-weight: 400; font-size: 13px; color: var(--muted); }
+.rf-recap.ok { color: var(--ok); }
+.rf-sub { margin: 0 0 6px 26px; display: grid; gap: 6px; }
+.rf-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.rf-mode { flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 8px 12px; border: 1px solid var(--panel-border); border-radius: 6px; cursor: pointer; background: var(--panel); }
+.rf-mode:has(input:checked) { border-color: var(--accent); background: #13243a; }
+.rf-groups .rf-mode { flex: 1; justify-content: center; font-weight: 600; }
+.rf-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rf-row2 .rf-state { max-width: 6em; }
+.rf-group { display: grid; gap: 6px; }
+.rf-fs { border: 1px solid var(--panel-border); border-radius: 6px; padding: 6px 8px; margin: 4px 0; display: grid; gap: 4px; }
+.rf-fs legend { font-weight: 600; padding: 0 4px; }
+.rf-group label.check, .rf-fs label.check { flex-direction: row; align-items: flex-start; gap: 8px; margin: 2px 0; }
+.rf-group label.check input, .rf-fs label.check input { margin-top: 3px; }
+.rf-beaufort { padding: 4px 0; }
+.rf-casualties .result { margin: 0; }
+.rf-ack { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+@media (max-width: 480px) { .rf-row2 { grid-template-columns: 1fr; } .rf-sub { margin-left: 8px; } }

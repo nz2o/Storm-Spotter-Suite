@@ -5,18 +5,20 @@
 <section class="panel">
   <h1>My reports</h1>
   <p><a class="btn primary" href="{% url 'report' %}">Send a report</a></p>
-  {% if reports %}
+  {% if rows %}
   <table class="data">
-    <tr><th>Observed (UTC)</th><th>What</th><th>Where</th><th>Alert</th><th>Status</th></tr>
-    {% for r in reports %}
+    <tr><th>When</th><th>What</th><th>Where</th><th>Source</th><th>Alert</th><th>Status</th></tr>
+    {% for row in rows %}{% with r=row.report %}
     <tr>
-      <td class="mono">{{ r.observed_at|date:"Y-m-d H:i" }}Z</td>
-      <td>{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }} {{ r.hazard.magnitude_unit }}{% endif %}</td>
-      <td>{{ r.location_text|default:"" }} <span class="muted mono small">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}</span></td>
+      <td class="mono">{{ row.local }}</td>
+      <td><b>{{ row.category }}</b>{% for line in row.lines %}<div class="small">{{ line }}</div>{% empty %}<div class="small">{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }} {{ r.hazard.magnitude_unit }}{% endif %}</div>{% endfor %}</td>
+      <td>{{ r.location_text|default:"" }}{% if r.location %} <span class="muted mono small">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}</span>{% endif %}
+        {% if r.location_approximate %}<div class="muted small">approximate</div>{% elif r.geocode_status == "not_found" %}<div class="muted small">not found on the map</div>{% elif r.geocode_status == "pending" %}<div class="muted small">looking it up…</div>{% endif %}</td>
+      <td class="small">{{ row.source }}</td>
       <td>{% if r.is_test %}<span class="chip test-chip">TEST</span> {{ r.test_of }}{% elif r.alert %}{{ r.alert.event_type.name }}{% if r.alert.warning_id %} <span class="mono small">{{ r.alert.warning_id }}</span>{% endif %}{% else %}—{% endif %}</td>
       <td>{{ r.get_moderation_status_display }}</td>
     </tr>
-    {% endfor %}
+    {% endwith %}{% endfor %}
   </table>
   <p class="muted small">Reports can't be deleted by their sender. If something is wrong, contact an administrator.</p>
   {% else %}

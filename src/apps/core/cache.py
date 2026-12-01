@@ -30,3 +30,22 @@ def cached_json(key, ttl_seconds, produce):
         except redis.RedisError:
             pass
     return value
+
+
+def cached_bytes(key, ttl_seconds, produce):
+    """Like cached_json for binary values (rendered images)."""
+    try:
+        client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3)
+        hit = client.get(f"sss:cache:{key}")
+        if hit is not None:
+            return hit
+    except redis.RedisError:
+        logger.info("Cache unavailable for %s", key)
+        client = None
+    value = produce()
+    if value is not None and client is not None:
+        try:
+            client.setex(f"sss:cache:{key}", ttl_seconds, value)
+        except redis.RedisError:
+            pass
+    return value

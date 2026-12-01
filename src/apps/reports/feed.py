@@ -80,22 +80,28 @@ def _magnitude(value, unit):
 
 
 def spotter_item(report):
+    from .observations import SOURCE_SHORT, short_label
+
     hazard = report.hazard
+    obs = list(report.observations.all())
+    location = report.location
     return {
         "kind": "spotter",
         "id": str(report.public_id),
         "hazard": hazard.code,
-        "label": hazard.label,
+        "label": short_label(obs) if obs else hazard.label,
         "color": hazard_color(hazard.code),
-        "magnitude": _magnitude(report.magnitude, hazard.magnitude_unit),
+        "magnitude": None if obs else _magnitude(report.magnitude, hazard.magnitude_unit),
         "place": report.location_text,
-        "lat": report.location.y,
-        "lon": report.location.x,
+        "lat": location.y if location is not None else None,
+        "lon": location.x if location is not None else None,
+        "approximate": report.location_approximate,
         "when": report.observed_at,
         "callsign": report.reporter_callsign,
         "trained": report.reporter_trained,
         "test": report.is_test,
-        "source": "",
+        # Only the kind of source: third parties' names and phones are never public.
+        "source": "" if report.source == "self" else SOURCE_SHORT.get(report.source, ""),
     }
 
 
@@ -118,6 +124,7 @@ def lsr_item(lsr):
         "test": False,
         "source": lsr.source,
         "office": lsr.office_id,
+        "approximate": False,
     }
 
 
@@ -131,7 +138,11 @@ def _spotter_reports(f, since):
         qs = qs.filter(reporter_trained=True)
     if not f.tests:
         qs = qs.filter(is_test=False)
-    return qs.select_related("hazard").order_by("-observed_at")[:MAX_ITEMS]
+    return (
+        qs.select_related("hazard")
+        .prefetch_related("observations")
+        .order_by("-observed_at")[:MAX_ITEMS]
+    )
 
 
 def _lsrs(f, since):

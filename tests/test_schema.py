@@ -201,6 +201,8 @@ def test_seed_data_present():
         "wind_damage",
         "flooding",
         "tornado_funnel",
+        "non_severe",
+        "misc",
     ]
     assert SlackConfig.objects.get().delivery_method == "bot"
     assert set(RelayStream.objects.values_list("code", flat=True)) == {

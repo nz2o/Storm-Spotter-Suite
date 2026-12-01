@@ -273,6 +273,19 @@ Owner decision: no anonymous reports; every account is approved by an administra
 | **`reports_spotter_report.reporter_trained`** (boolean, NOT NULL, default false) | Snapshot at submission: unmarking someone later doesn't rewrite their past reports. Drives the 🎓 badge and the "trained spotters only" filter |
 | No new table for the public feed: spotter reports and `alerts_local_storm_report` rows are merged in code (`apps/reports/feed.py`); LSR wording is mapped to the spotter hazards (anything else is "Other (NWS)") | One filter for the Recent reports panel and the map |
 
+## 17. Round 12: structured storm reports, local time zones (2026-11-30)
+
+| Change | Why |
+|---|---|
+| **`reports_spotter_report` source:** `source` (CHECK over `self / ham / public / spotter / ema / radio / tv / social`), `source_name`, `source_callsign`, `source_phone` (E.164 CHECK), `source_url`, `source_comment`. CHECKs: `ham` needs a callsign, `public`/`spotter` a name, `social` a URL | Who the report is from / how the reporter heard (FR-131). Third parties' names and phones stay in the database: never posted to Slack or shown publicly |
+| **Location:** `location_mode` (CHECK `device / map_tap / cross_streets / landmark`), `location_street1/2`, `location_landmark`, `location_city`, `location_state`, `location_comment`, `location_approximate`, `geocode_status` (CHECK `not_needed / pending / found / not_found / off`). **`location` is now NULL-able.** CHECK `reports_spotter_report_location_given`: a device/map report has its point, a text one its fields. `location_source` gains `''` (no point yet) | One location method per report. Typed places are geocoded after submission (FR-115, part); one nothing matches keeps its text and has no point |
+| **`category`** (CHECK `severe / non_severe / misc`), **`observed_tz`** (IANA zone the time was entered in), **`acknowledged_at`** | The report's group; times are entered in local time and stored in UTC; the reporter's accuracy acknowledgement |
+| `hazard` and `magnitude` are now **derived** from the observations (the "headline": tornado/funnel → `tornado_funnel`, hail → `hail` with size, wind → `wind_damage`, flooding → `flooding`, else the new `non_severe` / `misc` hazard rows) | Keeps the map colour, public list, filter and Slack title working off one column |
+| **New `reports_observation`**: report FK (CASCADE), `kind` (CHECK over 25 kinds), `value`, `value2`, `method` (CHECK `'' / chart / measured / estimated`), `beaufort` (≤ 12), `detail`, `qualifier`, `description`. UNIQUE (`report`, `kind`); CHECK that damage / lightning damage / safety / other have a description | One row per thing seen. Field meaning per kind is documented in `apps/reports/observations.py` (e.g. hail: value inches, method chart/measured, detail = hail-chart object) |
+| **New `reports_casualty_report`** (one-to-one with the report, CASCADE): `injuries`, `fatalities`, `notes` | Kept in its own table so it can't be serialized by accident: never in Slack, the feed or the map; administrators only for now |
+| **`accounts_user.time_zone`** (varchar 64, blank = site default from Config → Reports) | Report times are entered in local time |
+| Data migration: existing reports get `location_mode` from `location_source` and one observation from their old hazard/magnitude; hazard rows `non_severe` and `misc` added | |
+
 ## Regenerating the DDL
 
 ```

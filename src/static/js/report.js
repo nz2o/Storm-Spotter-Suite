@@ -1,4 +1,5 @@
-/* Storm report page (FR-131) with offline-safe sending (FR-132).
+/* Storm report page (FR-131): source, location, time (local), what happened; with
+ * offline-safe sending (FR-132).
  *
  * A report is written to localStorage BEFORE it is sent, then sent with its own id. It
  * stays queued (and shown as "Not sent yet") until the server confirms it, retrying every
@@ -12,7 +13,8 @@
   var QKEY = "sss-report-queue";
   var RETRY_MS = 15000;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { hazard: null, lat: null, lon: null, source: null, accuracy: null };
+  var state = { lat: null, lon: null, source: null, accuracy: null };
+  var VERSION = 2;  // payload format; older queued items can't be resent as they are
   var sending = false;
 
   // --- queue -------------------------------------------------------------------------------
@@ -120,7 +122,33 @@
     });
   }
 
-  // --- map -----------------------------------------------------------------------------------
+  // --- helpers -----------------------------------------------------------------------------
+  var form = $("report-form");
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function val(id) { var el = $(id); return el ? el.value.trim() : ""; }
+  function fieldError(name, text) {
+    var el = q('.field-error[data-for="' + name + '"]');
+    if (el) el.textContent = text || "";
+  }
+  function clearErrors() { qa(".field-error").forEach(function (e) { e.textContent = ""; }); $("form-error").hidden = true; }
+  function setRecap(name, text, ok) {
+    var el = q('[data-recap="' + name + '"]');
+    if (el) { el.textContent = text || ""; el.classList.toggle("ok", !!ok); }
+  }
+  function openSection(id) { var d = $(id); if (d) d.open = true; }
+
+  // --- 0. source ------------------------------------------------------------------------------
+  function sourceType() { return $("source-type").value; }
+  function syncSource() {
+    var t = sourceType();
+    qa("[data-source-for]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-source-for").split(" ").indexOf(t) < 0;
+    });
+  }
+  $("source-type").addEventListener("change", syncSource);
+
+  // --- 1. location ----------------------------------------------------------------------------
   var map = L.map("report-map", { zoomControl: true }).setView(cfg.center, 9);
   // The site's Referrer-Policy is same-origin, which strips the Referer from cross-site tile
   // requests; OSM's tile policy blocks browser requests without one (403 "Blocked" tiles).
@@ -132,6 +160,31 @@
   }).addTo(map);
   var marker = null, ring = null;
 
+  function locMode() { var r = q('input[name="loc-mode"]:checked'); return r ? r.value : "pin"; }
+  function syncLocMode() {
+    var mode = locMode();
+    qa("[data-loc-for]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-loc-for").split(" ").indexOf(mode) < 0;
+    });
+    if (mode === "pin") setTimeout(function () { map.invalidateSize(); }, 50);
+    locationChanged();
+  }
+  qa('input[name="loc-mode"]').forEach(function (r) {
+    r.addEventListener("change", function () {
+      // One method only: switching clears what the other methods had.
+      if (locMode() !== "pin") clearPin();
+      if (locMode() !== "cross_streets") { $("loc-street1").value = ""; $("loc-street2").value = ""; }
+      if (locMode() !== "landmark") $("loc-landmark").value = "";
+      syncLocMode();
+    });
+  });
+
+  function clearPin() {
+    state.lat = state.lon = state.source = state.accuracy = null;
+    if (marker) { map.removeLayer(marker); marker = null; }
+    if (ring) { map.removeLayer(ring); ring = null; }
+    $("location-note").textContent = "Or tap the map to place the pin, and drag it to adjust.";
+  }
   function setPin(lat, lon, source, accuracy) {
     state.lat = lat; state.lon = lon; state.source = source; state.accuracy = accuracy;
     if (!marker) {
@@ -148,8 +201,8 @@
       (source === "device" ? " · from your device" + (accuracy ? " (±" + Math.round(accuracy) + " m)" : "") : " · placed on the map") +
       ". Drag the pin or tap the map to move it.";
     fieldError("location", "");
+    locationChanged();
   }
-
   map.on("click", function (e) { setPin(e.latlng.lat, e.latlng.lng, "map_tap", null); });
 
   $("use-location").addEventListener("click", function () {
@@ -165,93 +218,283 @@
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   });
 
-  // --- hazards, time ---------------------------------------------------------------------------
-  var hazardsByCode = {};
-  cfg.hazards.forEach(function (h) { hazardsByCode[h.code] = h; });
-  var hazardButtons = document.querySelectorAll(".hazard-grid .hazard");
-
-  function selectHazard(code) {
-    state.hazard = code;
-    hazardButtons.forEach(function (b) {
-      var on = b.dataset.code === code;
-      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
-    var h = hazardsByCode[code];
-    var row = $("magnitude-row");
-    if (h && h.magnitude_label) {
-      row.hidden = false;
-      $("magnitude-label").textContent = h.magnitude_label + (h.magnitude_unit ? " (" + h.magnitude_unit + ")" : "");
-      $("magnitude").step = h.magnitude_unit === "in" ? "0.25" : "1";
+  function locationPayload() {
+    var mode = locMode();
+    var out = { comment: val("loc-comment") };
+    if (mode === "pin") {
+      out.mode = state.source === "device" ? "device" : "map_tap";
+      out.lat = state.lat; out.lon = state.lon; out.accuracy_m = state.accuracy;
     } else {
-      row.hidden = true; $("magnitude").value = "";
+      out.mode = mode;
+      out.city = val("loc-city"); out.state = val("loc-state").toUpperCase();
+      if (mode === "cross_streets") { out.street1 = val("loc-street1"); out.street2 = val("loc-street2"); }
+      else out.landmark = val("loc-landmark");
     }
-    fieldError("hazard", "");
+    return out;
   }
-  hazardButtons.forEach(function (b) { b.addEventListener("click", function () { selectHazard(b.dataset.code); }); });
+  function locationComplete(loc) {
+    if (loc.mode === "device" || loc.mode === "map_tap") return loc.lat != null;
+    var where = loc.city && /^[A-Z]{2}$/.test(loc.state);
+    return loc.mode === "cross_streets" ? !!(where && loc.street1 && loc.street2) : !!(where && loc.landmark);
+  }
+  function locationText(loc) {
+    if (loc.mode === "device" || loc.mode === "map_tap") {
+      return loc.lat == null ? "" : (loc.mode === "device" ? "My location · " : "Pinned · ") + loc.lat.toFixed(3) + ", " + loc.lon.toFixed(3);
+    }
+    var place = loc.mode === "cross_streets" ? loc.street1 + " & " + loc.street2 : loc.landmark;
+    return place + ", " + loc.city + " " + loc.state;
+  }
+  var autoOpened = false;
+  function locationChanged() {
+    var loc = locationPayload(), done = locationComplete(loc);
+    setRecap("location", done ? "✓ " + locationText(loc) : "", done);
+    // Once the place is given, open the next steps (time defaults to now).
+    if (done && !autoOpened) { autoOpened = true; openSection("sec-time"); openSection("sec-what"); }
+  }
+  ["loc-street1", "loc-street2", "loc-landmark", "loc-city", "loc-state"].forEach(function (id) {
+    $(id).addEventListener("input", locationChanged);
+  });
 
-  function utcNowLocalInput() { return new Date().toISOString().slice(0, 16); }
-  $("time-now").addEventListener("click", function () { $("observed-at").value = utcNowLocalInput(); });
+  // --- 2. time (the reporter's local time zone) ----------------------------------------------
+  function nowLocal() {
+    // "Now" in the profile's zone, whatever zone the device is set to.
+    var parts = {};
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: cfg.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date()).forEach(function (p) { parts[p.type] = p.value; });
+    return parts.year + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute;
+  }
+  function timeChanged() {
+    var v = $("observed-at").value;
+    setRecap("time", v ? "✓ " + v.replace("T", " ") : "", !!v);
+  }
+  $("time-now").addEventListener("click", function () { $("observed-at").value = nowLocal(); timeChanged(); });
+  $("observed-at").addEventListener("input", timeChanged);
 
-  function fieldError(name, text) {
-    var el = document.querySelector('.field-error[data-for="' + name + '"]');
-    if (el) el.textContent = text || "";
+  // --- 3. what happened ------------------------------------------------------------------------
+  function category() { var r = q('input[name="category"]:checked'); return r ? r.value : ""; }
+  function syncGroups() {
+    var c = category();
+    qa(".rf-group").forEach(function (g) { g.hidden = g.getAttribute("data-group") !== c; });
+    whatChanged();
+  }
+  qa('input[name="category"]').forEach(function (r) { r.addEventListener("change", syncGroups); });
+
+  function fieldValue(name) {
+    var els = qa('[data-field="' + name + '"]');
+    if (!els.length) return "";
+    if (els[0].type === "radio") {
+      var on = els.filter(function (e) { return e.checked; })[0];
+      return on ? on.value : "";
+    }
+    return els[0].value.trim();
+  }
+  function syncDetails() {
+    qa("[data-kind]").forEach(function (box) {
+      var d = q('[data-detail-for="' + box.getAttribute("data-kind") + '"]');
+      if (d) d.hidden = !box.checked;
+    });
+    qa("[data-show-if]").forEach(function (el) {
+      var rule = el.getAttribute("data-show-if").split("=");
+      el.hidden = fieldValue(rule[0]) !== rule[1];
+    });
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.matches("[data-kind], [data-field], input[name=rotation]")) { syncDetails(); whatChanged(); }
+  });
+
+  function checkedKinds() {
+    var c = category();
+    if (!c) return [];
+    var group = q('.rf-group[data-group="' + c + '"]');
+    var kinds = qa("[data-kind]", group).filter(function (b) { return b.checked; }).map(function (b) { return b.getAttribute("data-kind"); });
+    if (c === "severe") {
+      var rot = q('input[name="rotation"]:checked');
+      if (rot && rot.value) kinds.unshift(rot.value);
+    }
+    return kinds;
+  }
+  function observationPayload(kind) {
+    var o = { kind: kind };
+    ["value", "value2", "method", "beaufort", "detail", "qualifier", "description"].forEach(function (f) {
+      var v = fieldValue(kind + "." + f);
+      if (v !== "") o[f] = v;
+    });
+    if (kind === "hail") {
+      var size = fieldValue("hail.size");
+      if (size === "measured") o.method = "measured";
+      else if (size) { o.method = "chart"; o.detail = size; }
+    }
+    if ((kind === "wind" || kind === "wind_nonsevere") && !o.method) o.method = "estimated";
+    return o;
+  }
+  function whatChanged() {
+    var kinds = checkedKinds();
+    setRecap("what", kinds.length ? "✓ " + kinds.map(function (k) { return cfg.kinds[k].label; }).join(", ") : "", kinds.length > 0);
   }
 
-  function resetForm(keepCallsign) {
-    var cs = $("callsign").value;
-    $("report-form").reset();
-    if (keepCallsign) $("callsign").value = cs;
-    selectHazard(null);
-    $("observed-at").value = utcNowLocalInput();
-    $("form-error").hidden = true;
+  // Client-side checks (the server repeats them all).
+  function checkObservation(o) {
+    var k = o.kind;
+    if (cfg.kinds[k].needsText && !o.description) return "Describe it.";
+    if (k === "hail" && !o.detail && !o.value) return "Pick the hail size.";
+    if ((k === "wind" || k === "wind_nonsevere")) {
+      if (o.method === "measured") {
+        if (!o.value) return "Enter the measured speed.";
+        if (!o.detail) return "What measured it?";
+      } else if (!o.beaufort) return "Pick what the wind was doing.";
+    }
+    if (k === "flooding" && !o.detail) return "Pick the kind of flooding.";
+    if (k === "lightning" && !o.detail) return "How often?";
+    if (k === "temperature" && !o.value) return "Enter the temperature.";
+    if (k === "power_outage" && !o.detail) return "How widespread?";
+    if (k === "road_blocked" && !o.detail) return "Blocked by what?";
+    return "";
   }
 
-  function restoreToForm(item, errors) {
-    $("callsign").value = item.callsign || "";
-    selectHazard(item.hazard);
-    $("magnitude").value = item.magnitude || "";
-    if (item.lat != null) { setPin(item.lat, item.lon, item.location_source, item.accuracy_m); map.setView([item.lat, item.lon], 12); }
-    $("observed-at").value = (item.observed_at || "").slice(0, 16);
-    $("location-text").value = item.location_text || "";
-    $("notes").value = item.notes || "";
-    Object.keys(errors).forEach(function (k) { fieldError(k, errors[k]); });
-    var general = errors.__all__;
-    $("form-error").hidden = !general && !Object.keys(errors).length;
-    $("form-error").textContent = general || "The server couldn't accept this report. Fix the marked fields and send again.";
-    $("report-form").scrollIntoView({ behavior: "smooth" });
-  }
-
-  $("report-form").addEventListener("submit", function (e) {
-    e.preventDefault();
-    var problems = 0;
-    ["hazard", "location", "observed_at", "magnitude"].forEach(function (k) { fieldError(k, ""); });
-    if (!state.hazard) { fieldError("hazard", "Pick what you saw."); problems++; }
-    if (state.lat == null) { fieldError("location", "Use your location or tap the map."); problems++; }
-    var when = $("observed-at").value;
-    if (!when) { fieldError("observed_at", "Enter the time (UTC)."); problems++; }
-    if (problems) return;
-    var h = hazardsByCode[state.hazard];
-    var mag = $("magnitude").value;
+  // --- build / restore --------------------------------------------------------------------------
+  function buildItem() {
+    var c = category();
     var item = {
+      v: VERSION,
       client_id: uuid(),
       user: cfg.userId,
-      hazard: state.hazard,
-      magnitude: mag,
-      lat: state.lat, lon: state.lon,
-      location_source: state.source, accuracy_m: state.accuracy,
-      observed_at: when + ":00Z",
-      callsign: $("callsign").value.trim().toUpperCase(),
-      location_text: $("location-text").value.trim(),
-      notes: $("notes").value.trim(),
+      acknowledged: true,
       alert_id: cfg.alertId,
       test_event: cfg.testEvent,
+      source: {
+        type: sourceType(), name: val("source-name"), callsign: val("source-callsign").toUpperCase(),
+        phone: val("source-phone"), url: val("source-url"), comment: val("source-comment"),
+      },
+      location: locationPayload(),
+      observed_local: $("observed-at").value,
+      time_zone: cfg.timeZone,
+      category: c,
+      observations: checkedKinds().map(observationPayload),
+      notes: c ? (q('[data-notes="' + c + '"]').value || "").trim() : "",
     };
-    item.summary = (cfg.testEvent ? "TEST " : "") + h.label + (mag ? " " + mag + " " + (h.magnitude_unit || "") : "") + " at " +
-      when.slice(11, 16) + "Z" + (item.location_text ? " — " + item.location_text : "");
-    var q = loadQueue(); q.push(item); saveQueue(q);  // saved BEFORE sending
+    if (c === "severe" && (val("cas-injuries") || val("cas-fatalities") || val("cas-notes"))) {
+      item.casualties = { injuries: val("cas-injuries"), fatalities: val("cas-fatalities"), notes: val("cas-notes") };
+    }
+    return item;
+  }
+
+  var SECTION_OF = { source: "", location: "sec-location", observed_at: "sec-time", category: "sec-what", observations: "sec-what" };
+  function showErrors(errors) {
+    Object.keys(errors).forEach(function (k) {
+      fieldError(k, errors[k]);
+      var sec = SECTION_OF[k];
+      if (sec === undefined) sec = /^(obs_|casualties_)/.test(k) ? "sec-what" : /^location/.test(k) ? "sec-location" : "";
+      if (sec) openSection(sec);
+    });
+  }
+
+  function validateClient(item) {
+    var errors = {};
+    var s = item.source, src = cfg.sources[s.type];
+    if (src.required === "callsign" && !s.callsign) errors.source_callsign = "Enter their callsign.";
+    if (src.required === "name" && !s.name) errors.source_name = "Enter their name.";
+    if (src.required === "url" && !/^https?:\/\//.test(s.url)) errors.source_url = "Paste the link to the post (https://…).";
+    var loc = item.location;
+    if (!locationComplete(loc)) {
+      if (loc.mode === "device" || loc.mode === "map_tap") errors.location = "Use your location or tap the map to place the pin.";
+      else {
+        if (!loc.city) errors.location_city = "Enter the city or town.";
+        if (!/^[A-Z]{2}$/.test(loc.state)) errors.location_state = "Enter the 2-letter state.";
+        if (loc.mode === "cross_streets" && (!loc.street1 || !loc.street2)) errors.location_streets = "Enter both streets.";
+        if (loc.mode === "landmark" && !loc.landmark) errors.location_landmark = "Enter the landmark.";
+      }
+    }
+    if (!item.observed_local) errors.observed_at = "Enter the date and time it happened.";
+    if (!item.category) errors.category = "Choose Severe, Non-severe or Misc.";
+    else if (!item.observations.length) errors.observations = "Tick at least one thing you saw.";
+    item.observations.forEach(function (o) {
+      var problem = checkObservation(o);
+      if (problem) errors["obs_" + o.kind] = problem;
+    });
+    return errors;
+  }
+
+  function summarize(item) {
+    var what = item.observations.map(function (o) { return cfg.kinds[o.kind].label; }).join(", ");
+    return (cfg.testEvent ? "TEST " : "") + what + " at " + item.observed_local.slice(11, 16) +
+      " — " + locationText(item.location);
+  }
+
+  function resetForm() {
+    form.reset();
+    clearPin();
+    autoOpened = false;
+    ["sec-time", "sec-what"].forEach(function (id) { $(id).open = false; });
+    $("sec-location").open = true;
+    $("observed-at").value = nowLocal();
+    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
+    clearErrors();
+  }
+
+  function setField(name, value) {
+    qa('[data-field="' + name + '"]').forEach(function (el) {
+      if (el.type === "radio") el.checked = String(el.value) === String(value);
+      else el.value = value == null ? "" : value;
+    });
+  }
+  function restoreToForm(item, errors) {
+    if (item.v !== VERSION) {
+      lastProblem = "An older unsent report (" + (item.summary || "unknown") + ") couldn't be sent in the new format; please re-enter it.";
+      return;
+    }
+    resetForm();
+    var s = item.source || {};
+    $("source-type").value = s.type || "self";
+    $("source-name").value = s.name || ""; $("source-callsign").value = s.callsign || "";
+    $("source-phone").value = s.phone || ""; $("source-url").value = s.url || ""; $("source-comment").value = s.comment || "";
+    var loc = item.location || {};
+    var mode = loc.mode === "device" || loc.mode === "map_tap" ? "pin" : loc.mode;
+    qa('input[name="loc-mode"]').forEach(function (r) { r.checked = r.value === mode; });
+    if (mode === "pin" && loc.lat != null) { setPin(loc.lat, loc.lon, loc.mode, loc.accuracy_m); map.setView([loc.lat, loc.lon], 12); }
+    $("loc-street1").value = loc.street1 || ""; $("loc-street2").value = loc.street2 || "";
+    $("loc-landmark").value = loc.landmark || ""; $("loc-city").value = loc.city || "";
+    $("loc-state").value = loc.state || ""; $("loc-comment").value = loc.comment || "";
+    $("observed-at").value = item.observed_local || nowLocal();
+    qa('input[name="category"]').forEach(function (r) { r.checked = r.value === item.category; });
+    (item.observations || []).forEach(function (o) {
+      if (cfg.rotationKinds.indexOf(o.kind) >= 0) {
+        qa('input[name="rotation"]').forEach(function (r) { r.checked = r.value === o.kind; });
+      } else {
+        var box = q('[data-kind="' + o.kind + '"]'); if (box) box.checked = true;
+      }
+      Object.keys(o).forEach(function (f) { if (f !== "kind") setField(o.kind + "." + f, o[f]); });
+      if (o.kind === "hail") setField("hail.size", o.method === "chart" ? o.detail : "measured");
+    });
+    if (item.category) q('[data-notes="' + item.category + '"]').value = item.notes || "";
+    var cas = item.casualties || {};
+    $("cas-injuries").value = cas.injuries || ""; $("cas-fatalities").value = cas.fatalities || ""; $("cas-notes").value = cas.notes || "";
+    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
+    openSection("sec-time"); openSection("sec-what");
+    showErrors(errors);
+    var general = errors.__all__;
+    $("form-error").hidden = false;
+    $("form-error").textContent = general || "The server couldn't accept this report. Fix the marked fields and send again.";
+    form.scrollIntoView({ behavior: "smooth" });
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    clearErrors();
+    var item = buildItem();
+    var errors = validateClient(item);
+    if (Object.keys(errors).length) {
+      showErrors(errors);
+      $("form-error").hidden = false;
+      $("form-error").textContent = "Some details are missing — see the marked fields.";
+      return;
+    }
+    item.summary = summarize(item);
+    var q2 = loadQueue(); q2.push(item); saveQueue(q2);  // saved BEFORE sending
     awaiting[item.client_id] = true;
     lastSent = null;
-    resetForm(true);
+    resetForm();
     renderStatus();
     flush();
   });
@@ -259,13 +502,13 @@
   // Cancel: back to the home page; ask first if something has been filled in. Reports
   // already sent or still waiting to send are not affected.
   $("cancel-report").addEventListener("click", function (ev) {
-    var started = state.hazard || $("notes").value.trim() || $("location-text").value.trim() || $("magnitude").value;
+    var started = state.lat != null || category() || val("loc-street1") || val("loc-landmark") || val("source-name");
     if (started && !window.confirm("Discard this report? It hasn't been sent.")) ev.preventDefault();
   });
 
   // --- start -------------------------------------------------------------------------------------
-  $("callsign").value = cfg.callsign || "";
-  $("observed-at").value = utcNowLocalInput();
+  $("observed-at").value = nowLocal();
+  syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
   renderStatus();
   flush();
   setInterval(flush, RETRY_MS);

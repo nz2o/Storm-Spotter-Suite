@@ -147,10 +147,21 @@ def _delete_everything(user):
 
 
 def _anonymize(user):
+    from django.db.models import Case, Value, When
+
     from apps.reports.models import SpotterReport
 
-    count = SpotterReport.objects.filter(submitted_by=user).update(
-        reporter_name="", reporter_callsign="", reporter_contact=""
+    reports = SpotterReport.objects.filter(submitted_by=user)
+    count = reports.update(
+        reporter_name="",
+        reporter_callsign="",
+        reporter_contact="",
+        # Contact details they recorded for third parties go too (a name is required for
+        # those sources, so it becomes a placeholder).
+        source_name=Case(
+            When(source__in=["public", "spotter"], then=Value("(removed)")), default=Value("")
+        ),
+        source_phone="",
     )
     _sign_in_data(user)
     LoginEvent.objects.filter(user=user).update(
@@ -166,6 +177,7 @@ def _anonymize(user):
     user.approval_note = ""
     user.spotter_training_first = user.spotter_training_latest = None
     user.trained_spotter_at = user.trained_spotter_by = None
+    user.time_zone = ""
     user.is_active = False
     user.set_unusable_password()
     user.save()

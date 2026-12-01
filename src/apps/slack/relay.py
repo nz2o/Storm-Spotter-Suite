@@ -485,7 +485,7 @@ def relay_storm_report(report_id, corrected=False, now=None):
 def _covering_warnings(report, now, limit=3):
     """Active warnings whose area contains the report's location (other than the one it
     was filed from). Not for test reports: a real warning on a test post would confuse."""
-    if report.is_test:
+    if report.is_test or report.location is None:
         return []
     from apps.core.mapdata import active_alerts
 
@@ -507,7 +507,11 @@ def relay_spotter_report(report_id, now=None):
 
     now = now or timezone.now()
     stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
-    report = SpotterReport.objects.select_related("hazard", "alert").get(id=report_id)
+    report = (
+        SpotterReport.objects.select_related("hazard", "alert")
+        .prefetch_related("observations")
+        .get(id=report_id)
+    )
     if not stream.is_enabled or report.moderation_status not in ("published", "approved"):
         return Action.SKIP
     if SlackPost.objects.filter(stream=stream, spotter_report=report, succeeded=True).exists():
@@ -521,9 +525,11 @@ def relay_spotter_report(report_id, now=None):
         _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
         return action
     try:
-        png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
-        if report.is_test:
-            png = maps.stamp_test(png)
+        png = None
+        if report.location is not None:  # a typed place nothing could find has no map
+            png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+            if report.is_test:
+                png = maps.stamp_test(png)
         image = _image(transport, method, png, f"{report.hazard.label} report")
         text, blocks_ = msg.spotter_report_message(
             report, image=image, covering=_covering_warnings(report, now), now=now

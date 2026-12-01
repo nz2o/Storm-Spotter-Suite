@@ -272,9 +272,22 @@ RADAR_TILE_BASE = env(
 ).rstrip("/")
 RADAR_INFO_BASE = env("RADAR_INFO_BASE", "https://mesonet.agron.iastate.edu").rstrip("/")
 RADAR_OPACITY = float(env("RADAR_OPACITY", "0.8"))
+# Public NOAA Level III archive (correlation coefficient for the live map is drawn from it).
+LEVEL3_ARCHIVE_BASE = env(
+    "LEVEL3_ARCHIVE_BASE", "https://unidata-nexrad-level3.s3.amazonaws.com"
+).rstrip("/")
+# Geocoders for typed report locations (Config → Reports picks which and in what order).
+GEOCODER_CENSUS_URL = env("GEOCODER_CENSUS_URL", "https://geocoding.geo.census.gov").rstrip("/")
+GEOCODER_NOMINATIM_URL = env(
+    "GEOCODER_NOMINATIM_URL", "https://nominatim.openstreetmap.org"
+).rstrip("/")
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 # Credit line shown on the interactive maps; match it to MAP_TILE_URL's provider.
 MAP_TILE_ATTRIBUTION = env("MAP_TILE_ATTRIBUTION", "") or "© OpenStreetMap contributors"
+# Optional dark base map for the live map's dark mode (e.g. a CARTO "dark_all" URL, if your
+# use fits their terms). Empty: dark mode darkens MAP_TILE_URL's tiles in the browser.
+MAP_TILE_URL_DARK = env("MAP_TILE_URL_DARK", "")
+MAP_TILE_ATTRIBUTION_DARK = env("MAP_TILE_ATTRIBUTION_DARK", "")
 # Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")
 # Dev convenience: on deploy, add and select this office as primary if none is selected.
