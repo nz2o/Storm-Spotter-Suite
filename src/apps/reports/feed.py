@@ -1,0 +1,154 @@
+"""Recent storm reports for the public view: spotter reports and NWS Local Storm Reports
+together, with one filter used by both the "Recent reports" panel and the live map.
+
+Spotter reports are unconfirmed; LSRs come from the NWS and are never labelled so.
+"""
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from django.utils import timezone
+
+from .models import HazardType, SpotterReport, hazard_color
+
+REPORT_HOURS = (1, 3, 6, 12, 24, 48)
+DEFAULT_HOURS = 24
+MAX_ITEMS = 500
+SOURCES = ("spotter", "lsr")
+OTHER = "other"  # LSR types that aren't one of the spotter hazards (snow, heavy rain, ...)
+OTHER_LABEL = "Other (NWS)"
+OTHER_COLOR = "#B0B0B0"
+
+
+def lsr_hazard(event_type):
+    """Spotter hazard code for an LSR's wording ("TSTM WND DMG" -> "wind_damage")."""
+    t = (event_type or "").upper()
+    if t in ("TORNADO", "FUNNEL CLOUD", "WALL CLOUD", "WATERSPOUT"):
+        return "tornado_funnel"
+    if "HAIL" in t:
+        return "hail"
+    if "FLOOD" in t:
+        return "flooding"
+    if "WND" in t or "WIND" in t or "DOWNBURST" in t:
+        return "wind_damage"
+    return OTHER
+
+
+@dataclass(frozen=True)
+class ReportFilter:
+    hours: int = DEFAULT_HOURS
+    sources: frozenset = field(default_factory=lambda: frozenset(SOURCES))
+    hazards: frozenset | None = None  # None = every hazard
+    trained_only: bool = False  # spotter reports from trained spotters only (LSRs unaffected)
+    tests: bool = True
+
+    @classmethod
+    def from_query(cls, params):
+        """From the panel's filter form. Without `f`, the defaults (everything, 24 h)."""
+        try:
+            hours = int(params.get("hours", DEFAULT_HOURS))
+        except (TypeError, ValueError):
+            hours = DEFAULT_HOURS
+        if hours not in REPORT_HOURS:
+            hours = DEFAULT_HOURS
+        if not params.get("f"):
+            return cls(hours=hours)
+        return cls(
+            hours=hours,
+            sources=frozenset(s for s in params.getlist("source") if s in SOURCES),
+            hazards=frozenset(params.getlist("hazard")),
+            trained_only=params.get("trained") == "1",
+            tests=params.get("tests") == "1",
+        )
+
+    def wants(self, hazard_code):
+        return self.hazards is None or hazard_code in self.hazards
+
+
+def hazard_choices():
+    """(code, label) for the filter: the active spotter hazards, then "Other (NWS)"."""
+    return [
+        *HazardType.objects.filter(is_active=True).values_list("code", "label"),
+        (OTHER, OTHER_LABEL),
+    ]
+
+
+def _magnitude(value, unit):
+    if value is None:
+        return None
+    return f"{value.normalize():f} {unit or ''}".strip()
+
+
+def spotter_item(report):
+    hazard = report.hazard
+    return {
+        "kind": "spotter",
+        "id": str(report.public_id),
+        "hazard": hazard.code,
+        "label": hazard.label,
+        "color": hazard_color(hazard.code),
+        "magnitude": _magnitude(report.magnitude, hazard.magnitude_unit),
+        "place": report.location_text,
+        "lat": report.location.y,
+        "lon": report.location.x,
+        "when": report.observed_at,
+        "callsign": report.reporter_callsign,
+        "trained": report.reporter_trained,
+        "test": report.is_test,
+        "source": "",
+    }
+
+
+def lsr_item(lsr):
+    code = lsr_hazard(lsr.event_type)
+    place = lsr.location + (f", {lsr.county} {lsr.state}".rstrip() if lsr.county else "")
+    return {
+        "kind": "lsr",
+        "id": f"lsr-{lsr.pk}",
+        "hazard": code,
+        "label": lsr.event_type.title(),
+        "color": hazard_color(code) if code != OTHER else OTHER_COLOR,
+        "magnitude": _magnitude(lsr.magnitude, lsr.magnitude_units),
+        "place": place,
+        "lat": lsr.geom.y,
+        "lon": lsr.geom.x,
+        "when": lsr.event_at,
+        "callsign": "",
+        "trained": False,
+        "test": False,
+        "source": lsr.source,
+        "office": lsr.office_id,
+    }
+
+
+def _spotter_reports(f, since):
+    qs = SpotterReport.objects.filter(
+        observed_at__gte=since, moderation_status__in=["published", "approved"]
+    )
+    if f.hazards is not None:
+        qs = qs.filter(hazard_id__in=f.hazards)
+    if f.trained_only:
+        qs = qs.filter(reporter_trained=True)
+    if not f.tests:
+        qs = qs.filter(is_test=False)
+    return qs.select_related("hazard").order_by("-observed_at")[:MAX_ITEMS]
+
+
+def _lsrs(f, since):
+    from apps.alerts.models import LocalStormReport
+
+    rows = LocalStormReport.objects.filter(event_at__gte=since).order_by("-event_at")[:MAX_ITEMS]
+    return [r for r in rows if f.wants(lsr_hazard(r.event_type))]
+
+
+def items(f=None, now=None, limit=MAX_ITEMS):
+    """Filtered reports, newest first."""
+    f = f or ReportFilter()
+    since = (now or timezone.now()) - timedelta(hours=f.hours)
+    out = []
+    if "spotter" in f.sources:
+        out += [spotter_item(r) for r in _spotter_reports(f, since)]
+    if "lsr" in f.sources:
+        out += [lsr_item(r) for r in _lsrs(f, since)]
+    out.sort(key=lambda i: i["when"], reverse=True)
+    return out[:limit]

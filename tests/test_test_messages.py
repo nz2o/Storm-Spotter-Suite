@@ -244,3 +244,26 @@ def test_ftm_relayed_only_when_ticked(setup):
     RelayStream.objects.filter(code="alerts").update(product_types=["HWO", "FTM"])
     assert relay.relay_text_product(product.id) == "new"
     assert "Radar status message" in setup.bot.posts[0]["text"]
+
+
+def _report_link(post):
+    for block in post["blocks"]:
+        for element in block.get("elements", []):
+            if "Report what you see" in element.get("text", ""):
+                return element["text"]
+    return None
+
+
+def test_alert_test_links_to_a_test_report(setup, settings):
+    settings.PUBLIC_BASE_URL = "https://spotter.example"
+    tornado = EventType.objects.get(name="Tornado Warning")
+    assert send("alert", event_type=tornado.id, variant="new")[0]
+    link = _report_link(setup.bot.posts[-1])
+    assert link and f"https://spotter.example/report/?test={tornado.id}|" in link
+
+    assert send("alert", event_type=tornado.id, variant="expired")[0]
+    assert _report_link(setup.bot.posts[-1]) is None  # no link on a closing post
+
+    RelayStream.objects.filter(code="alerts").update(include_report_link=False)
+    assert send("alert", event_type=tornado.id, variant="new")[0]
+    assert _report_link(setup.bot.posts[-1]) is None

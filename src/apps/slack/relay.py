@@ -482,6 +482,25 @@ def relay_storm_report(report_id, corrected=False, now=None):
 
 
 # Pin colours by hazard (roughly the NWS LSR map palette).
+def _covering_warnings(report, now, limit=3):
+    """Active warnings whose area contains the report's location (other than the one it
+    was filed from). Not for test reports: a real warning on a test post would confuse."""
+    if report.is_test:
+        return []
+    from apps.core.mapdata import active_alerts
+
+    try:
+        return list(
+            active_alerts(now)
+            .filter(vtec_significance="W", geom__contains=report.location)
+            .exclude(pk=report.alert_id or 0)
+            .select_related("latest_version")[:limit]
+        )
+    except Exception:
+        logger.warning("Couldn't look up warnings for report %s", report.pk, exc_info=True)
+        return []
+
+
 def relay_spotter_report(report_id, now=None):
     """Post a spotter report to the spotter stream, once."""
     from apps.reports.models import SpotterReport
@@ -503,8 +522,15 @@ def relay_spotter_report(report_id, now=None):
         return action
     try:
         png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+        if report.is_test:
+            png = maps.stamp_test(png)
         image = _image(transport, method, png, f"{report.hazard.label} report")
-        text, blocks_ = msg.spotter_report_message(report, image=image)
+        text, blocks_ = msg.spotter_report_message(
+            report, image=image, covering=_covering_warnings(report, now), now=now
+        )
+        if report.is_test:
+            who = report.reporter_callsign or report.reporter_name or "a spotter"
+            text, blocks_ = msg.mark_test(text, blocks_, "spotter report", who)
         posted = _send(stream, method, transport, text, blocks_)
         _log(stream, method, action, True, now, posted=posted, **subject)
         return action

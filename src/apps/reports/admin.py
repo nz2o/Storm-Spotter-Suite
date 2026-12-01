@@ -14,11 +14,13 @@ class SpotterReportAdmin(admin.ModelAdmin):
         "hazard",
         "magnitude",
         "reporter_callsign",
+        "reporter_trained",
         "submitted_by",
         "location_text",
         "moderation_status",
+        "is_test",
     ]
-    list_filter = ["hazard", "moderation_status"]
+    list_filter = ["is_test", "reporter_trained", "hazard", "moderation_status"]
     search_fields = ["reporter_callsign", "reporter_name", "location_text", "notes"]
     date_hierarchy = "observed_at"
     list_select_related = ["hazard", "submitted_by"]
@@ -26,6 +28,9 @@ class SpotterReportAdmin(admin.ModelAdmin):
         "public_id",
         "client_submission_id",
         "submitted_by",
+        "reporter_trained",
+        "is_test",
+        "test_of",
         "created_at",
         "created_by",
         "modified_at",

@@ -12,6 +12,7 @@ from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.contrib.gis.db.models import Union
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.utils import timezone
@@ -119,6 +120,14 @@ def _storm_polygon(center, size=0.25):
 # --- builders -------------------------------------------------------------------------------
 
 
+def _test_report_url(event_type):
+    """FR-45 link on a test alert: reports filed from it are marked as test reports."""
+    stream = RelayStream.objects.filter(code=RelayStream.Code.ALERTS).first()
+    if stream is None or not stream.include_report_link:
+        return None
+    return f"{settings.PUBLIC_BASE_URL}/report/?test={event_type.pk}"
+
+
 def build_alert_test(event_type, variant="new", now=None):
     now = now or timezone.now()
     office = _primary_office()
@@ -172,7 +181,7 @@ def build_alert_test(event_type, variant="new", now=None):
     )
     text, blocks_ = msg.alert_message(
         alert, version, action, None, nws_url=relay._nws_hazards_url(alert),
-        temperatures=temperatures,
+        temperatures=temperatures, report_url=_test_report_url(event_type),
     )  # fmt: skip
     return TestMessage(text, blocks_, png, event_type.name)
 

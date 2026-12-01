@@ -247,6 +247,10 @@ def test_spotter_message_blocks():
         office_id="BMX",
         latest_version_id=1,
         latest_version=SimpleNamespace(raw={}),
+        warning_id="KBMX.SV.W.0042",
+        status="active",
+        ends_at=None,
+        expires_at=timezone.now() + timedelta(minutes=30),
     )
     report = SimpleNamespace(
         hazard=SimpleNamespace(label="Hail", magnitude_unit="in"),
@@ -263,8 +267,37 @@ def test_spotter_message_blocks():
     flat = json.dumps(blocks, ensure_ascii=False)
     assert "UNCONFIRMED — spotter report" in flat
     assert "HAIL 1.75 in — Hwy 31 & Main" in flat
-    assert "Re: ⛈️ Severe Thunderstorm Warning — Jefferson, AL (BMX)" in flat
+    assert "In response to:* ⛈️ Severe Thunderstorm Warning — Jefferson, AL (BMX)" in flat
+    assert "*Warning ID:* `KBMX.SV.W.0042` · In effect until" in flat
+    assert "link on this Severe Thunderstorm Warning" in flat
+    assert text.endswith("(re: Severe Thunderstorm Warning KBMX.SV.W.0042)")
     assert "KD4PAT Pat Spotter" in flat
+
+    alert.status = "expired"
+    flat = json.dumps(msg.spotter_report_message(report)[1], ensure_ascii=False)
+    assert "· Expired " in flat
+
+
+def test_relay_lists_warnings_covering_the_report(client, spotter, bot, monkeypatch):
+    from .test_live_map import make_alert
+
+    linked = make_alert("Tornado Warning", "KBMX.TO.W.0007.2026")
+    linked.vtec_phenomenon, linked.vtec_significance, linked.vtec_etn = "TO", "W", 7
+    linked.save()
+    other = make_alert("Severe Thunderstorm Warning", "KBMX.SV.W.0042.2026")
+    other.vtec_phenomenon, other.vtec_significance, other.vtec_etn = "SV", "W", 42
+    other.save()
+    make_alert("Tornado Watch", "KWNS.TO.A.0100.2026")  # a watch, not listed
+    sent = []
+    real_send = relay._send
+    monkeypatch.setattr(relay, "_send", lambda *a, **k: sent.append(a) or real_send(*a, **k))
+    client.force_login(spotter)
+    post(client, payload(alert_id=linked.pk))
+    relay.relay_spotter_report(SpotterReport.objects.get().pk)
+    flat = json.dumps(sent[0][4], ensure_ascii=False)
+    assert "In response to:* " in flat and "`KBMX.TO.W.0007`" in flat
+    assert "inside active warning(s)" in flat and "`KBMX.SV.W.0042`" in flat
+    assert "TO.A" not in flat
 
 
 @override_settings(PUBLIC_BASE_URL="https://spotter.example.org")
@@ -296,3 +329,108 @@ def test_only_administrators_delete_reports(client, spotter):
     boss = User.objects.create_superuser("boss", "boss@example.org", PASSWORD)
     request.user = boss
     assert admin_obj.has_delete_permission(request)
+
+
+# --- Test reports (filed from a TEST alert post) -----------------------------------------------
+
+
+def test_test_report_is_stored_and_shown_as_test(client, spotter):
+    from apps.alerts.models import EventType
+    from apps.core.mapdata import report_feature
+
+    tornado = EventType.objects.get(name="Tornado Warning")
+    client.force_login(spotter)
+    page = client.get(f"/report/?test={tornado.pk}").content.decode()
+    assert "TEST — Reporting for: Tornado Warning (test)" in page
+    assert f'"testEvent": {tornado.pk}' in page
+
+    assert post(client, payload(test_event=tornado.pk, alert_id=999)).status_code == 201
+    report = SpotterReport.objects.get()
+    assert report.is_test and report.test_of == "Tornado Warning (test)"
+    assert report.alert is None
+    assert report_feature(report)["properties"]["test"] is True
+    assert "TEST" in client.get("/reports/recent/").content.decode()
+    assert "Tornado Warning (test)" in client.get("/reports/mine/").content.decode()
+
+
+def test_normal_report_is_not_a_test(client, spotter):
+    client.force_login(spotter)
+    post(client, payload())
+    report = SpotterReport.objects.get()
+    assert not report.is_test and report.test_of == ""
+
+
+def test_test_report_posted_as_test(client, spotter, bot, monkeypatch):
+    from apps.alerts.models import EventType
+
+    from .test_test_messages import tiny_png
+
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": tiny_png())
+    stamped = []
+    real_stamp = maps.stamp_test
+    monkeypatch.setattr(maps, "stamp_test", lambda png: stamped.append(1) or real_stamp(png))
+    sent = []
+    real_send = relay._send
+    monkeypatch.setattr(relay, "_send", lambda *a, **k: sent.append(a) or real_send(*a, **k))
+    tornado = EventType.objects.get(name="Tornado Warning")
+    client.force_login(spotter)
+    post(client, payload(test_event=tornado.pk))
+    assert relay.relay_spotter_report(SpotterReport.objects.get().pk) == "new"
+    (stream, _method, _transport, text, blocks) = sent[0][:5]
+    channel = stream.channel_id
+    assert channel == "C0SPOT" and text.startswith("TEST MESSAGE ONLY — UNCONFIRMED spotter report")
+    assert blocks[0]["type"] == "header"
+    assert "this is not a real spotter report" in blocks[-1]["text"]["text"]
+    flat = json.dumps(blocks, ensure_ascii=False)
+    assert "In response to:* TEST Tornado Warning (test)" in flat
+    assert "*Warning ID:* TEST (not a real warning)" in flat
+    assert stamped
+
+
+def test_alert_post_shows_warning_id():
+    from .test_live_map import make_alert
+
+    alert = make_alert("Tornado Warning", "KBMX.TO.W.0007.2026")
+    alert.vtec_phenomenon, alert.vtec_significance, alert.vtec_etn = "TO", "W", 7
+    assert alert.warning_id == "KBMX.TO.W.0007"
+    _, blocks = msg.alert_message(alert, alert.latest_version, "new")
+    assert "ID `KBMX.TO.W.0007`" in json.dumps(blocks)
+    alert.vtec_etn = None
+    assert alert.warning_id == ""
+
+
+def test_report_snapshots_trained_status(client, spotter, bot, monkeypatch):
+    from apps.accounts.approval import set_trained_spotter
+
+    boss = User.objects.create_superuser("boss2", "b2@example.org", PASSWORD)
+    set_trained_spotter(spotter, boss, True)
+    client.force_login(spotter)
+    post(client, payload())
+    report = SpotterReport.objects.get()
+    assert report.reporter_trained
+    set_trained_spotter(spotter, boss, False)  # later changes don't rewrite the report
+    report.refresh_from_db()
+    assert report.reporter_trained
+    sent = []
+    real_send = relay._send
+    monkeypatch.setattr(relay, "_send", lambda *a, **k: sent.append(a) or real_send(*a, **k))
+    relay.relay_spotter_report(report.pk)
+    assert "(🎓 trained spotter)" in json.dumps(sent[0][4], ensure_ascii=False)
+
+
+def test_report_page_has_cancel_and_home_url(client, spotter):
+    client.force_login(spotter)
+    page = client.get("/report/").content.decode()
+    assert 'id="cancel-report" href="/"' in page and '"homeUrl": "/"' in page
+
+
+def test_sent_report_shows_a_notice_on_the_home_page(client, spotter):
+    client.force_login(spotter)
+    assert post(client, payload()).status_code == 201
+    home = client.get("/").content.decode()
+    assert "Report sent: hail 1.75 in at" in home
+    data = payload()
+    post(client, data)
+    client.get("/")
+    post(client, data)  # a resend of the same report adds no second notice
+    assert "Report sent" not in client.get("/").content.decode()

@@ -31,7 +31,18 @@ def home(request):
         "defaultReportHours": mapdata.DEFAULT_REPORT_HOURS,
         "refreshSeconds": MAP_REFRESH_SECONDS,
     }
-    return render(request, "core/home.html", {"map_config": config})
+    from apps.reports import feed
+
+    return render(
+        request,
+        "core/home.html",
+        {
+            "map_config": config,
+            "filter_hours": feed.REPORT_HOURS,
+            "filter_default_hours": feed.DEFAULT_HOURS,
+            "filter_hazards": feed.hazard_choices(),
+        },
+    )
 
 
 MAP_REFRESH_SECONDS = (30, 60, 120, 300)
@@ -49,13 +60,9 @@ def _home_center():
 @require_GET
 def map_data(request):
     """Everything the live map draws, as GeoJSON (FR-7, 8, 55)."""
-    try:
-        hours = int(request.GET.get("hours", mapdata.DEFAULT_REPORT_HOURS))
-    except ValueError:
-        hours = mapdata.DEFAULT_REPORT_HOURS
-    if hours not in mapdata.REPORT_HOURS:
-        hours = mapdata.DEFAULT_REPORT_HOURS
-    return JsonResponse(mapdata.map_payload(hours))
+    from apps.reports.feed import ReportFilter
+
+    return JsonResponse(mapdata.map_payload(ReportFilter.from_query(request.GET)))
 
 
 @require_GET

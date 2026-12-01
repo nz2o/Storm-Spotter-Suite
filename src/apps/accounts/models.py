@@ -35,6 +35,12 @@ class User(AbstractUser):
 
     spotter_training_first = models.DateField(null=True, blank=True)
     spotter_training_latest = models.DateField(null=True, blank=True)
+    # Marked by an administrator (the training dates above are self-reported). Reports
+    # record whether their sender was marked trained at the time.
+    trained_spotter_at = models.DateTimeField(null=True, blank=True)
+    trained_spotter_by = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
 
     emergency_contact_name = models.CharField(max_length=150, blank=True, default="")
     emergency_contact_phone = models.CharField(max_length=16, blank=True, default="")
@@ -65,6 +71,13 @@ class User(AbstractUser):
     approval_note = models.TextField(blank=True, default="")
 
     modified_at = models.DateTimeField(auto_now=True)
+    # FR-65. created_by is empty for self-service signups (and the bootstrap admin).
+    created_by = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    modified_by = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         db_table = "accounts_user"
@@ -101,6 +114,11 @@ class User(AbstractUser):
                 | Q(spotter_training_latest__gte=models.F("spotter_training_first")),
                 name="accounts_user_training_dates_order",
             ),
+            models.CheckConstraint(
+                condition=Q(trained_spotter_at__isnull=True, trained_spotter_by__isnull=True)
+                | Q(trained_spotter_at__isnull=False, trained_spotter_by__isnull=False),
+                name="accounts_user_trained_spotter_recorded",
+            ),
         ]
         indexes = [
             models.Index(fields=["last_seen_at"], name="accounts_user_last_seen_idx"),
@@ -110,6 +128,10 @@ class User(AbstractUser):
                 name="accounts_user_pending_idx",
             ),
         ]
+
+    @property
+    def is_trained_spotter(self):
+        return self.trained_spotter_at is not None
 
     @property
     def is_approved(self):
@@ -305,3 +327,53 @@ class UserSuspension(models.Model):
                 name="accounts_user_suspension_lift_after",
             ),
         ]
+
+
+class UserRemoval(models.Model):
+    """An administrator removed an account (FR-102, FR-109). Deliberately holds nothing about
+    the person: no name, email or user FK, only the former numeric id and what was done."""
+
+    class Reason(models.TextChoices):
+        UNDER_13 = "under_13", "Under 13 (COPPA)"
+        OTHER = "other", "Other"
+
+    class Mode(models.TextChoices):
+        DELETE = "delete", "Deleted the account and everything it submitted"
+        ANONYMIZE = "anonymize", "Erased personal details; kept reports without a name"
+
+    former_user_id = models.PositiveIntegerField()
+    reason = models.CharField(max_length=10, choices=Reason.choices)
+    mode = models.CharField(max_length=10, choices=Mode.choices)
+    note = models.TextField(blank=True, default="")
+    removed_at = models.DateTimeField()
+    removed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    reports_deleted = models.PositiveIntegerField(default=0)
+    reports_anonymized = models.PositiveIntegerField(default=0)
+    slack_deleted = models.PositiveIntegerField(default=0)
+    slack_left = models.PositiveIntegerField(
+        default=0, help_text="Slack posts that couldn't be deleted automatically (webhook mode)"
+    )
+
+    class Meta:
+        db_table = "accounts_user_removal"
+        ordering = ["-removed_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(reason__in=["under_13", "other"]),
+                name="accounts_user_removal_reason",
+            ),
+            models.CheckConstraint(
+                condition=Q(mode__in=["delete", "anonymize"]),
+                name="accounts_user_removal_mode",
+            ),
+            # Under 13 always means delete everything (COPPA).
+            models.CheckConstraint(
+                condition=~Q(reason="under_13") | Q(mode="delete"),
+                name="accounts_user_removal_under_13_deletes",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Removal of user #{self.former_user_id} ({self.get_reason_display()})"

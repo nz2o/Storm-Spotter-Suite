@@ -1,10 +1,15 @@
-{% for r in reports %}
-<div class="recent-report" data-report-id="{{ r.public_id }}" title="Show on map">
-  <span class="chip hazard-chip hazard-{{ r.hazard_id }}">{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }}{{ r.hazard.magnitude_unit }}{% endif %}</span>
-  <span class="mono small">{{ r.observed_at|date:"H:i" }}Z</span>
-  <div>{{ r.location_text|default:"" }}{% if not r.location_text %}<span class="muted mono small">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}</span>{% endif %}</div>
-  <div class="muted small">{{ r.reporter_callsign|default:"" }} · unconfirmed</div>
+{% for r in items %}
+<div class="recent-report{% if r.kind == 'lsr' %} recent-lsr{% endif %}" data-report-id="{{ r.id }}" title="Show on map">
+  {% if r.test %}<span class="chip test-chip">TEST</span>{% endif %}
+  <span class="chip hazard-chip hazard-{{ r.hazard }}">{{ r.label }}{% if r.magnitude %} {{ r.magnitude }}{% endif %}</span>
+  <span class="mono small">{{ r.when|date:"H:i" }}Z</span>
+  <div>{{ r.place|default:"" }}{% if not r.place %}<span class="muted mono small">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% endif %}</div>
+  {% if r.kind == "lsr" %}
+  <div class="small"><span class="chip nws-chip">NWS LSR</span> <span class="muted">{{ r.office }}{% if r.source %} · {{ r.source }}{% endif %}</span></div>
+  {% else %}
+  <div class="muted small">{{ r.callsign|default:"" }}{% if r.trained %} <span class="trained-badge">🎓 trained spotter</span>{% endif %} · unconfirmed</div>
+  {% endif %}
 </div>
 {% empty %}
-<p class="muted">No spotter reports in the last 24 hours.</p>
+<p class="muted">No reports match{% if filter.hours %} in the last {{ filter.hours }} h{% endif %}.</p>
 {% endfor %}

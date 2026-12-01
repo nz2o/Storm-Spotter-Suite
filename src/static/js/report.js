@@ -36,6 +36,9 @@
   }
 
   var lastSent = null, lastProblem = null;
+  // Reports sent from this page visit: once the server has them all, go back to the home
+  // page. While any is waiting (offline), stay here so it keeps retrying.
+  var awaiting = {};
 
   function renderStatus() {
     var box = $("queue-status");
@@ -68,7 +71,12 @@
   function flush() {
     if (sending) return;
     var q = loadQueue().filter(mine);
-    if (!q.length) { renderStatus(); return; }
+    if (!q.length) {
+      renderStatus();
+      var waiting = Object.keys(awaiting).filter(function (k) { return k !== "done"; });
+      if (awaiting.done && !waiting.length && cfg.homeUrl) window.location.assign(cfg.homeUrl);
+      return;
+    }
     sending = true;
     var item = q[0];
     fetch(cfg.submitUrl, {
@@ -82,11 +90,13 @@
         if (resp.status === 200 || resp.status === 201) {
           removeFromQueue(item.client_id);
           lastSent = item.summary; lastProblem = null;
+          if (awaiting[item.client_id]) { delete awaiting[item.client_id]; awaiting.done = true; }
           return true;  // continue with the next one
         }
         if (resp.status === 400 && body && body.code === "invalid") {
           // Can never succeed as-is: put it back in the form to fix.
           removeFromQueue(item.client_id);
+          delete awaiting[item.client_id];
           restoreToForm(item, body.errors || {});
           lastProblem = null;
           return true;
@@ -234,14 +244,23 @@
       location_text: $("location-text").value.trim(),
       notes: $("notes").value.trim(),
       alert_id: cfg.alertId,
+      test_event: cfg.testEvent,
     };
-    item.summary = h.label + (mag ? " " + mag + " " + (h.magnitude_unit || "") : "") + " at " +
+    item.summary = (cfg.testEvent ? "TEST " : "") + h.label + (mag ? " " + mag + " " + (h.magnitude_unit || "") : "") + " at " +
       when.slice(11, 16) + "Z" + (item.location_text ? " — " + item.location_text : "");
     var q = loadQueue(); q.push(item); saveQueue(q);  // saved BEFORE sending
+    awaiting[item.client_id] = true;
     lastSent = null;
     resetForm(true);
     renderStatus();
     flush();
+  });
+
+  // Cancel: back to the home page; ask first if something has been filled in. Reports
+  // already sent or still waiting to send are not affected.
+  $("cancel-report").addEventListener("click", function (ev) {
+    var started = state.hazard || $("notes").value.trim() || $("location-text").value.trim() || $("magnitude").value;
+    if (started && !window.confirm("Discard this report? It hasn't been sent.")) ev.preventDefault();
   });
 
   // --- start -------------------------------------------------------------------------------------

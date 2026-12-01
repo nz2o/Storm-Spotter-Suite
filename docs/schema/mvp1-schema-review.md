@@ -260,6 +260,19 @@ Owner decision: no anonymous reports; every account is approved by an administra
 | `core_site_setting` keys `accounts.notify` (Slack channel / encrypted webhook) and `accounts.auto_approve_our_slack` | Config → Accounts |
 | `reports_spotter_report`: unchanged. Rows from account holders are always `published`; the anonymous `pending/approved/rejected` path stays in the schema but is unused | The existing CHECK still holds; `client_submission_id` (unique) makes the offline resend idempotent |
 
+## 16. Round 11: account removal, user attribution (2026-11-30)
+
+| Change | Why |
+|---|---|
+| **`accounts_user.created_by` / `modified_by`** (FK user, PROTECT, NULL) | FR-65 for user accounts. `created_by` is empty for self-service signups; set when an administrator adds a person. `modified_by` is set by profile saves, approve/reject, role changes, suspend/reinstate and admin edits. `modified_at` already existed |
+| **New `accounts_user_removal`**: `former_user_id integer` (no FK), `reason` (CHECK `under_13 / other`), `mode` (CHECK `delete / anonymize`), `note`, `removed_at`, `removed_by` (FK user, PROTECT), counts of reports deleted/anonymised and Slack posts deleted/left | FR-102 / FR-109. Deliberately holds nothing about the removed person. CHECK `accounts_user_removal_under_13_deletes`: an under-13 removal is always `delete` (COPPA) |
+| Delete mode removes the user row and its dependants (spotter reports and their `slack_post` rows, phones, CWAs, allauth emails / social accounts / MFA, policy acceptances, suspensions, login events incl. failed logins typed with their email). Other nullable references to the user are set NULL | Users are otherwise never hard-deleted; this is the one path that does, by design |
+
+| **`reports_spotter_report.is_test`** (boolean, NOT NULL, default false) and **`test_of`** (varchar 200, the test alert it came from, e.g. "Tornado Warning (test)"). CHECK `reports_spotter_report_test_of_only_for_tests`: `test_of` is empty unless `is_test` | Test alert posts (Config → Test messages) now carry the 📝 report link. Reports filed from one are kept like any other but labelled TEST in lists, on the map and in Slack, and never linked to a real alert |
+| **`accounts_user.trained_spotter_at`** / **`trained_spotter_by`** (FK user, PROTECT, NULL). CHECK `accounts_user_trained_spotter_recorded`: both set or both empty | An administrator marks someone a trained spotter (Config → Accounts, or admin actions). The `spotter_training_*` dates stay self-reported |
+| **`reports_spotter_report.reporter_trained`** (boolean, NOT NULL, default false) | Snapshot at submission: unmarking someone later doesn't rewrite their past reports. Drives the 🎓 badge and the "trained spotters only" filter |
+| No new table for the public feed: spotter reports and `alerts_local_storm_report` rows are merged in code (`apps/reports/feed.py`); LSR wording is mapped to the spotter hazards (anything else is "Other (NWS)") | One filter for the Recent reports panel and the map |
+
 ## Regenerating the DDL
 
 ```

@@ -6,6 +6,7 @@
 {% block content %}
 <section class="panel report-card">
   <h1>Storm report</h1>
+  {% if test_of %}<p class="report-test" role="note"><b>🧪 TEST — Reporting for: {{ test_of }}</b><br>This report will be saved and posted marked as a test report.</p>{% endif %}
   {% if alert_title %}<p class="report-alert">Reporting for: <b>{{ alert_title }}</b></p>{% endif %}
   <p class="muted small">Unconfirmed spotter reports go to the spotter channel marked as such. In an emergency call 911.</p>
 
@@ -51,7 +52,10 @@
       <textarea id="notes" rows="3" maxlength="4000" placeholder="What, how big, how long, damage…"></textarea>
     </label>
 
-    <button type="submit" class="btn primary big send">Send report</button>
+    <div class="report-actions">
+      <a class="btn big cancel" id="cancel-report" href="{% url 'home' %}">Cancel</a>
+      <button type="submit" class="btn primary big send">Send report</button>
+    </div>
   </form>
   <p class="muted small"><a href="{% url 'reports-mine' %}">My reports</a></p>
 </section>

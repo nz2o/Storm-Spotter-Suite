@@ -30,6 +30,7 @@ def profile(request):
         offices = OfficesForm(request.POST, user=user, prefix="o")
         if form.is_valid() and phones.is_valid() and offices.is_valid():
             with transaction.atomic():
+                form.instance.modified_by = user
                 form.save()
                 phones.save()
                 offices.save()

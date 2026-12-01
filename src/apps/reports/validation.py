@@ -36,6 +36,17 @@ def _parse_time(value):
     return when
 
 
+def test_title(event_type_id):
+    """What a test report was filed from, e.g. "Tornado Warning (test)"."""
+    from apps.alerts.models import EventType
+
+    try:
+        event_type = EventType.objects.filter(pk=int(event_type_id)).first()
+    except (TypeError, ValueError):
+        event_type = None
+    return f"{event_type.name} (test)" if event_type else "Test alert"
+
+
 def clean_report(data, now=None):
     """Return a dict of model field values, or raise Invalid({field: message})."""
     now = now or timezone.now()
@@ -108,6 +119,14 @@ def clean_report(data, now=None):
             out["alert"] = Alert.objects.filter(pk=int(alert_id)).first()
         except (TypeError, ValueError):
             pass
+
+    # From a TEST alert post's report link: an event type id; the report is marked a test.
+    out["is_test"], out["test_of"] = False, ""
+    test_event = data.get("test_event")
+    if test_event not in (None, "", False):
+        out["is_test"] = True
+        out["alert"] = None
+        out["test_of"] = test_title(test_event)
 
     if errors:
         raise Invalid(errors)

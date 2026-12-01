@@ -18,7 +18,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.alerts.models import Alert, Office
 
 from .models import HazardType, SpotterReport
-from .validation import Invalid, clean_report
+from .validation import Invalid, clean_report, test_title
 
 RATE_LIMIT_PER_HOUR = 30
 DEFAULT_CENTER = (33.5, -86.8)  # used only when no CWA is selected
@@ -65,11 +65,17 @@ def report_page(request):
             .filter(pk=int(request.GET["alert"]))
             .first()
         )
-    alert_title = None
-    if alert is not None and alert.latest_version_id:
+    alert_title = test_of = None
+    test_event = request.GET.get("test", "")
+    if test_event.isdigit():
+        alert = None
+        test_of = test_title(test_event)
+    elif alert is not None and alert.latest_version_id:
         from apps.slack.blocks import alert_title as title_for
 
         alert_title = title_for(alert, alert.latest_version)
+        if alert.warning_id:
+            alert_title += f" · {alert.warning_id}"
     hazards = [
         {
             "code": h.code,
@@ -83,10 +89,12 @@ def report_page(request):
     config = {
         "hazards": hazards,
         "alertId": alert.pk if alert else None,
+        "testEvent": int(test_event) if test_of else None,
         "center": [lat, lon],
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
         "submitUrl": reverse("report-submit"),
+        "homeUrl": reverse("home"),
         "callsign": request.user.callsign or "",
         "userId": request.user.pk,
         "csrfCookie": settings.CSRF_COOKIE_NAME,
@@ -95,7 +103,7 @@ def report_page(request):
     return render(
         request,
         "reports/report.html",
-        {"config": config, "alert_title": alert_title, "hazards": hazards},
+        {"config": config, "alert_title": alert_title, "test_of": test_of, "hazards": hazards},
     )
 
 
@@ -145,6 +153,7 @@ def submit(request):
             report = SpotterReport.objects.create(
                 submitted_by=user,
                 reporter_name=user.get_full_name(),
+                reporter_trained=user.is_trained_spotter,
                 moderation_status=SpotterReport.Moderation.PUBLISHED,
                 created_by=user,
                 modified_by=user,
@@ -158,6 +167,15 @@ def submit(request):
                 {"ok": False, "code": "conflict", "error": "Duplicate report id."}, status=409
             )
         return JsonResponse(_payload(existing), status=200)
+    # Shown on the home page, where the report page goes once the report is in.
+    what = report.hazard.label.lower()
+    if report.magnitude is not None:
+        what += f" {report.magnitude.normalize():f} {report.hazard.magnitude_unit}".rstrip()
+    messages.success(
+        request,
+        f"{'TEST ' if report.is_test else ''}Report sent: {what} at "
+        f"{report.observed_at:%H:%M}Z. Thank you!",
+    )
     return JsonResponse(_payload(report), status=201)
 
 
@@ -179,21 +197,18 @@ def _relay(report_id):
     relay_spotter_report.delay(report_id)
 
 
-def recent_queryset(hours=24):
-    since = timezone.now() - timedelta(hours=hours)
-    return (
-        SpotterReport.objects.filter(
-            observed_at__gte=since, moderation_status__in=["published", "approved"]
-        )
-        .select_related("hazard")
-        .order_by("-observed_at")[:50]
-    )
-
-
 @require_GET
 def recent(request):
-    """Home page "Recent reports" panel (htmx partial)."""
-    return render(request, "reports/_recent.html", {"reports": recent_queryset()})
+    """Home page "Recent reports" panel (htmx partial): spotter reports and NWS LSRs,
+    filtered like the map."""
+    from .feed import ReportFilter, items
+
+    report_filter = ReportFilter.from_query(request.GET)
+    return render(
+        request,
+        "reports/_recent.html",
+        {"items": items(report_filter, limit=50), "filter": report_filter},
+    )
 
 
 @login_required

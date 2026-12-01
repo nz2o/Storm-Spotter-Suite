@@ -12,11 +12,10 @@
 
   var defaults = {
     alerts: true, reports: true, cwas: true, radar: false,
-    hours: cfg.defaultReportHours, refresh: 60,
+    refresh: 60,
   };
   var prefs = Object.assign({}, defaults);
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { /* ignore */ }
-  if (cfg.reportHours.indexOf(prefs.hours) < 0) prefs.hours = cfg.defaultReportHours;
   if (cfg.refreshSeconds.indexOf(prefs.refresh) < 0) prefs.refresh = 60;
   function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
@@ -93,21 +92,37 @@
   var reportLayers = {};
   var reports = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
+      if (f.properties.kind === "lsr") {
+        // NWS Local Storm Reports: a diamond, so they read differently from spotter dots.
+        return L.marker(latlng, {
+          pane: "reportPane",
+          icon: L.divIcon({
+            className: "lsr-icon", iconSize: [14, 14],
+            html: '<span style="background:' + esc(f.properties.color) + '"></span>',
+          }),
+        });
+      }
       return L.circleMarker(latlng, {
-        pane: "reportPane", radius: 7, color: "#0b0f17", weight: 2,
+        pane: "reportPane", radius: 7, color: f.properties.test ? "#c792ea" : "#0b0f17", weight: 2,
+        dashArray: f.properties.test ? "3 3" : null,
         fillColor: f.properties.color, fillOpacity: 0.95,
       });
     },
     onEachFeature: function (f, layer) {
       var p = f.properties;
       reportLayers[p.id] = layer;
-      layer.bindTooltip(esc(p.label) + (p.magnitude ? " " + esc(p.magnitude) : ""), { direction: "top" });
+      var testTag = p.test ? "TEST " : p.kind === "lsr" ? "NWS LSR: " : "";
+      layer.bindTooltip(testTag + esc(p.label) + (p.magnitude ? " " + esc(p.magnitude) : ""), { direction: "top" });
       layer.bindPopup(
         '<div class="map-popup">' +
+          (p.test ? '<span class="chip test-chip">TEST</span> ' : '') +
           '<b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
           '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
-          '<div class="small warn-text">UNCONFIRMED spotter report</div>' +
+          (p.kind === "lsr"
+            ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>'
+            : (p.trained ? '<div class="small trained-badge">🎓 Trained spotter</div>' : '') +
+              '<div class="small warn-text">' + (p.test ? 'TEST report (not real)' : 'UNCONFIRMED spotter report') + '</div>') +
         '</div>',
         { maxWidth: 260 }
       );
@@ -136,9 +151,9 @@
       }
       div.innerHTML =
         '<details' + (narrow ? "" : " open") + '><summary>Layers</summary>' +
-        check("alerts", "Alerts") + check("reports", "Spotter reports") +
+        check("alerts", "Alerts") + check("reports", "Storm reports") +
         check("radar", "Radar") + check("cwas", "CWA outline") +
-        '<label>Reports from ' + select("hours", cfg.reportHours, function (h) { return "last " + h + " h"; }) + "</label>" +
+        '<div class="small muted">Which reports: Filter on Recent reports</div>' +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
         "</details>";
       L.DomEvent.disableClickPropagation(div);
@@ -151,7 +166,6 @@
           applyLayers();
         } else {
           prefs[key] = parseInt(ev.target.value, 10);
-          if (key === "hours") refresh();
           if (key === "refresh") schedule();
         }
         savePrefs();
@@ -176,15 +190,17 @@
       rows.push({ order: p.priority, html: '<span class="sw sw-area" style="border-color:' + esc(p.color) + ";background:" + esc(p.color) + '66"' + (p.dashed ? ' data-dashed' : '') + "></span>" + esc(p.event) });
     });
     rows.sort(function (a, b) { return a.order - b.order; });
-    var hazards = [];
+    var hazards = [], lsrs = [];
     data.reports.features.forEach(function (f) {
-      var p = f.properties;
-      if (seen["r" + p.hazard]) return;
-      seen["r" + p.hazard] = 1;
-      hazards.push('<span class="sw sw-dot" style="background:' + esc(p.color) + '"></span>' + esc(p.label));
+      var p = f.properties, lsr = p.kind === "lsr", key = (lsr ? "l" : "r") + (lsr ? p.label : p.hazard);
+      if (seen[key]) return;
+      seen[key] = 1;
+      (lsr ? lsrs : hazards).push(
+        '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>' + esc(p.label));
     });
     var html = rows.map(function (r) { return "<div>" + r.html + "</div>"; }).join("");
     if (hazards.length) html += '<div class="legend-sub">Spotter reports (unconfirmed)</div>' + hazards.map(function (h) { return "<div>" + h + "</div>"; }).join("");
+    if (lsrs.length) html += '<div class="legend-sub">NWS storm reports (LSR)</div>' + lsrs.map(function (h) { return "<div>" + h + "</div>"; }).join("");
     var d = this._div.querySelector("details");
     var wasOpen = d ? d.open : !narrow;
     this._div.innerHTML = html ? '<details' + (wasOpen ? " open" : "") + '><summary>Legend</summary><div class="legend-rows">' + html + "</div></details>" : "";
@@ -214,20 +230,23 @@
       " · updated " + data.generated.slice(11, 19) + "Z";
   }
 
-  function refresh() {
-    if (inflight) return;
+  var again = false;
+  function refresh(force) {
+    if (inflight) { if (force) again = true; return; }  // a filter change waits its turn
     inflight = true;
     if (map.hasLayer(radar)) radar.setUrl(radarUrl(), false);
-    fetch(cfg.dataUrl + "?hours=" + prefs.hours, { credentials: "same-origin", headers: { Accept: "application/json" } })
+    var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
+    fetch(cfg.dataUrl + (query ? "?" + query : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(render)
       .catch(function () { statusEl.textContent = "Couldn't update the map; retrying."; })
-      .then(function () { inflight = false; });
+      .then(function () { inflight = false; if (again) { again = false; refresh(); } });
   }
   function schedule() {
     if (timer) clearInterval(timer);
     timer = setInterval(function () { if (!document.hidden) refresh(); }, prefs.refresh * 1000);
   }
+  document.addEventListener("sss:report-filter", function () { refresh(true); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
 
   // Clicking an alert or report in the side panels shows it on the map.
