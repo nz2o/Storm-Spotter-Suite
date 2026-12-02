@@ -318,4 +318,15 @@ def test_my_reports_show_local_time(client, spotter):  # noqa: F811
     )
     client.force_login(spotter)
     page = client.get("/reports/mine/").content.decode()
-    assert "2026-11-30 9:02 PM CST" in page
+    assert "2026-11-30 21:02 CST" in page  # 24-hour clock (ICS, FR-48)
+
+
+def test_times_use_the_24_hour_clock():
+    """ICS common terminology (FR-48): operational times on the 24-hour clock."""
+    from types import SimpleNamespace
+
+    report = SimpleNamespace(
+        observed_at=datetime(2026, 12, 1, 1, 34, tzinfo=UTC), observed_tz="America/Chicago"
+    )
+    text = msg._observed(report)  # the UTC part adds the date when it isn't today
+    assert text.startswith("01:34Z") and text.endswith("(19:34 CST)")

@@ -290,7 +290,7 @@
       div.innerHTML =
         '<details' + (narrow ? "" : " open") + '><summary>Layers</summary>' +
         '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
-        check("alerts", "Alerts") + check("reports", "Storm reports") + check("cwas", "CWA outline") +
+        check("alerts", "Alerts") + check("reports", "Storm reports") + check("cwas", "NWS office areas (CWA)") +
         check("radar", "Radar") +
         '<div class="radar-opts">' +
           '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +

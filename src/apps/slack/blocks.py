@@ -475,7 +475,7 @@ def _observed(report):
     if zone:
         try:
             local = report.observed_at.astimezone(ZoneInfo(zone))
-            text += f" ({local:%-I:%M %p %Z})"
+            text += f" ({local:%H:%M %Z})"
         except ZoneInfoNotFoundError:
             pass
     return text

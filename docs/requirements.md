@@ -61,7 +61,7 @@ The primary reason this project exists: pull alerts/LSRs from `api.weather.gov` 
 | FR-45 | Slack alert post includes a link to a UI for submitting a storm report tied to that specific alert. Built; to verify on dev with real Slack/Google credentials. | Must | In Progress | MVP1 |
 | FR-110 | Admin control panel lets an admin manually pick an alert — from the live `api.weather.gov` feed or from stored alert history (FR-38) in the database — and manually trigger its (re)transmission to Slack, outside the normal automatic relay pipeline. Implemented for active alerts on Config → Status ("Re-post selected / all active as new"): each becomes a new Slack message; later updates edit every copy and reply on the newest. Re-posting from stored history is still to do. | Must | Implemented | MVP2 |
 | FR-112 | Slack alert posts include unicode emoji indicating the weather phenomenon and severity/urgency level (e.g. 🌪️🔭 Tornado Watch, 🌪️⚠️ Tornado Warning, 🌪️🚨 Tornado Emergency), for at-a-glance visibility alongside the title (FR-44). The phenomenon × severity → emoji mapping is admin-editable through the control panel (FR-32), not hardcoded, and ships pre-seeded with a best-effort default set covering the common alert types. | Must | Implemented | MVP2 |
-| FR-113 | Slack alert post includes links to: the NWS full-text product for the alert, the equivalent Iowa Environmental Mesonet (IEM) VTEC event page, and IEM's storm-based warning verification tool ("IEM Cow"), where applicable to that alert type | Must | Not Started | MVP2 |
+| FR-113 | Slack alert post includes links to: the NWS full-text product for the alert, the equivalent Iowa Environmental Mesonet (IEM) VTEC event page, and IEM's storm-based warning verification tool ("IEM Cow"), where applicable to that alert type. Done: product text, VTEC event page, NWS hazard page and alert data links. Still to do: the IEM Cow link. | Must | In Progress | MVP2 |
 | FR-133 | Slack relay is organized into three independently configurable streams, each with its own destination (a channel in bot mode, a webhook URL in webhook mode — same or different channels) and its own filters (FR-35): (1) NWS watches/warnings/advisories/outlooks (including HWO, FR-121), (2) Local Storm Reports (FR-37), and (3) unconfirmed spotter reports (FR-4) | Must | Implemented | MVP1 |
 | FR-134 | Admin chooses the Slack delivery method in the control panel: **bot token** (preferred — supports editing and threading earlier posts and direct image upload) or **incoming webhooks** (fallback — for groups that can't get a Slack app approved/installed in their workspace). Switching methods requires no reinstall or file editing. The control panel shows which capabilities the chosen method lacks. | Must | Implemented | MVP1 |
 | FR-135 | In bot mode, store a reference to every Slack post (channel ID + message `ts`) against the alert/report it represents, so later updates, cancellations, and expirations can edit or thread under the correct original post | Must | Implemented | MVP1 |
@@ -91,7 +91,7 @@ Identity, authentication, roles, preferences, and the signup/compliance gates ev
 | FR-80 | Add a fourth role, "government user" (e.g. NWS/NOAA employee), distinct from administrator/moderator/standard user. Granted automatically to accounts with a verified `.gov` email address; anyone without a `.gov` email must be granted the role manually by an administrator. | Must | Not Started | MVP2 |
 | FR-81 | NWS employee role has read access to verified/dispositioned storm reports and exports (FR-75) across all districts/CWAs — not scoped to a single org or net, unlike a standard user | Must | Not Started | MVP2 |
 | FR-82 | NWS employee role has no moderation or admin permissions, and cannot post/relay anything on the app's behalf (e.g. to Slack) — read/export access only | Must | Not Started | MVP2 |
-| FR-83 | Dark mode is the default UI theme; light mode is available as a user-selectable alternative | Must | Not Started | MVP2 |
+| FR-83 | Dark mode is the default UI theme; light mode is available as a user-selectable alternative. Done for the live map (Dark/Light in its Layers box); the rest of the site is dark only. | Must | In Progress | MVP2 |
 | FR-84 | User's theme preference (and other UI preferences) persist server-side, tied to their account — not just local browser storage | Must | Not Started | MVP2 |
 | FR-85 | With the user's explicit consent, use browser geolocation to place them on the map | Must | Not Started | MVP2 |
 | FR-86 | If geolocation isn't available or consent is declined, fall back to a pin at the centroid of the user's registered zip code | Must | Not Started | MVP2 |
@@ -173,10 +173,10 @@ The map itself — layers, overlays, base maps, playback, and the personalizatio
 | FR-10 | Map dashboard: amateur radio operator home locations from FCC ULS | Should | Not Started | MVP3 |
 | FR-12 | Map dashboard: filterable layers. Started: layer on/off and report time window; more filters come with later layers. | Should | In Progress | MVP3 |
 | FR-27 | Radar layer: user can opt in to display radar on the map. Done: off by default, a Layers checkbox, remembered per browser. | Must | Implemented | MVP1 |
-| FR-28 | Radar layer: user selects a single radar site to view (one site at a time) | Must | Not Started | MVP2 |
-| FR-29 | Radar layer: reflectivity (Level 3) product | Must | Not Started | MVP2 |
-| FR-30 | Radar layer: velocity (Level 3) product | Must | Not Started | MVP2 |
-| FR-31 | Radar layer: correlation coefficient (Level 3) product | Must | Not Started | MVP2 |
+| FR-28 | Radar layer: user selects a single radar site to view (one site at a time). "Pick on map" shows the NEXRAD sites; the default is the one nearest the map centre. | Must | Implemented | MVP2 |
+| FR-29 | Radar layer: reflectivity (Level 3) product. Super-resolution N0B per site (IEM tiles), plus the national N0Q mosaic. | Must | Implemented | MVP2 |
+| FR-30 | Radar layer: velocity (Level 3) product. Storm-relative velocity (N0S, IEM tiles); IEM doesn't carry base velocity. | Must | Implemented | MVP2 |
+| FR-31 | Radar layer: correlation coefficient (Level 3) product. N0C from NOAA's public Level III archive, decoded and drawn by the server (no tile service offers it). | Must | Implemented | MVP2 |
 | FR-54 | Map dashboard: optional overlay showing NOAA Weather Radio (NWR) transmitter coverage by county | Must | Not Started | MVP3 |
 | FR-55 | Map dashboard: overlay outlining CWA (County Warning Area) boundaries. Done for the selected CWAs. | Should | Implemented | MVP1 |
 | FR-57 | Map/dashboard: SPC Convective Outlooks and Mesoscale Discussions. **Not** sourced from `api.weather.gov` — confirmed against the live API that SPC only issues "Alert Administrative Message" and "Watch Status Report" through that endpoint, not outlooks/discussions. Must be pulled from SPC's own feed (`spc.noaa.gov`) instead, a separate data source from the rest of this app's `api.weather.gov` pipeline. Implemented as a fourth Slack stream: any Day 1–3 / Day 4–8 / fire weather outlook or Mesoscale Discussion overlapping a selected CWA is posted, with a configurable minimum Day 1–3 risk (default: any). SPC watches already arrive through the local office's alerts. | Should | Implemented | MVP1 |
@@ -238,7 +238,7 @@ Requirements that apply across every module rather than belonging to one.
 
 | ID | Requirement | Priority | Status | Iteration |
 |---|---|---|---|---|
-| FR-48 | App terminology follows FEMA ICS common terminology where applicable (net control, roles, incident-related language) | Must | Not Started | MVP1 |
+| FR-48 | App terminology follows FEMA ICS common terminology where applicable (net control, roles, incident-related language). See [Terminology](terminology.md): plain language, abbreviations spelled out on first use, 24-hour clock, one name per thing; net control terms (NCS, check in/out, net log ≈ ICS 214, traffic ≈ ICS 213, situation and after-action reports) fixed ahead of MVP2. | Must | Implemented | MVP1 |
 | FR-65 | Key records (storm reports, net events, net log entries, user accounts, etc.) capture created-by/created-at and last-modified-by/modified-at. User accounts record created_by/modified_by too. | Must | Implemented | MVP1 |
 
 ## UI Layout
