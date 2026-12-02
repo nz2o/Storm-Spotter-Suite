@@ -207,3 +207,18 @@ def set_trained_spotter(user, by, trained):
     user.save(
         update_fields=["trained_spotter_at", "trained_spotter_by", "modified_by", "modified_at"]
     )
+
+
+NET_CONTROL_ROLE = "net_control"
+
+
+def set_net_control(user, by, on):
+    """An administrator grants (or removes) the Net control role: start a net any time and
+    take over NCS (owner decision 2026-12-01)."""
+    group, _ = Group.objects.get_or_create(name=NET_CONTROL_ROLE)
+    if on:
+        user.groups.add(group)
+    else:
+        user.groups.remove(group)
+    user.modified_by = by
+    user.save(update_fields=["modified_by", "modified_at"])

@@ -159,6 +159,31 @@ def cwa_outlines():
     return cached_json(key, 3600, produce) or []
 
 
+def repeater_features():
+    """Active repeaters with a location (FR-11)."""
+    from apps.nets.models import Repeater
+
+    return [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [round(r.location.x, PRECISION), round(r.location.y, PRECISION)],
+            },
+            "properties": {
+                "callsign": r.callsign,
+                "frequency": f"{r.frequency_mhz:.4f}",
+                "summary": r.summary,
+                "place": ", ".join(p for p in (r.city, r.state) if p),
+                "organization": str(r.organization) if r.organization_id else "",
+            },
+        }
+        for r in Repeater.objects.filter(is_active=True, location__isnull=False).select_related(
+            "organization"
+        )
+    ]
+
+
 def map_payload(report_filter=None, now=None):
     now = now or timezone.now()
     report_filter = report_filter or feed.ReportFilter()
@@ -178,4 +203,5 @@ def map_payload(report_filter=None, now=None):
             ],
         },
         "cwas": {"type": "FeatureCollection", "features": cwa_outlines()},
+        "repeaters": {"type": "FeatureCollection", "features": repeater_features()},
     }

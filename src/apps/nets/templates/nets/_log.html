@@ -1,0 +1,13 @@
+<div id="net-log" class="net-log-lines" {% if oob %}hx-swap-oob="true"{% endif %}>
+  {% if log %}
+  <table class="data net-log-table">
+    {% for e in log %}
+    <tr class="kind-{{ e.kind }}">
+      <td class="mono">{{ e.at|date:"H:i:s" }}Z</td>
+      <td class="mono">{{ e.station_callsign|default:"" }}</td>
+      <td><span class="net-kind">{{ e.get_kind_display }}</span> {{ e.text }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Nothing logged yet.</p>{% endif %}
+</div>

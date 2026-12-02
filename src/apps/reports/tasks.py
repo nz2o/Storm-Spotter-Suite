@@ -24,8 +24,19 @@ def geocode_then_relay(report_id):
         # Never lose the Slack post over a geocoder problem.
         logger.exception("Geocoding report %s failed", report_id)
         status = "error"
+    _to_net(report)
     relay_spotter_report.delay(report_id)
     return status
+
+
+def _to_net(report):
+    """Put the report in the active net's queue when it belongs there (by area and time)."""
+    from apps.nets.attach import auto_attach
+
+    try:
+        auto_attach(report)
+    except Exception:
+        logger.exception("Adding report %s to the active net failed", report.pk)
 
 
 def after_submit(report):
@@ -35,4 +46,5 @@ def after_submit(report):
     else:
         from apps.slack.tasks import relay_spotter_report
 
+        _to_net(report)
         relay_spotter_report.delay(report.pk)

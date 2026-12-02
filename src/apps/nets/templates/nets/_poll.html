@@ -1,0 +1,1 @@
+<div id="net-poll" hidden {% if oob %}hx-swap-oob="true"{% endif %} hx-get="{% url 'net-poll' net.pk %}?v={{ version }}" hx-trigger="every {{ poll_seconds }}s" hx-swap="none" data-operate="{% if operate %}1{% else %}0{% endif %}"></div>

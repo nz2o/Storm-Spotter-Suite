@@ -34,22 +34,25 @@ ICS common terminology rests on a few principles, which we apply everywhere:
 | **Administrator** | Manages the site, accounts and settings. | App role. |
 | **Moderator** | Reviews and flags content. | App role. |
 | **Standard user** / **spotter** | An approved account that can send storm reports. | |
-| **Net control station (NCS)** | The station running a weather net. Use the callsign. | MVP2 (net control). |
-| **Net control operator** | The person operating as NCS. | MVP2. |
-| **Liaison** | The station or person passing information between the net and the NWS office or emergency management. | ICS term; MVP2. |
+| **Net control station (NCS)** | The station running a weather net. Use the callsign. | Shown in the net header. |
+| **Net control operator** | The person operating as NCS. | |
+| **Net control role** | An account an administrator has allowed to start a net at any time and take over as NCS. | Config → Accounts. |
+| **Liaison** | The station or person passing information between the net and the NWS office or emergency management. | ICS term. |
 
-## Nets (MVP2)
+## Nets
 
-These names are fixed now so net control is built with them:
+Used on the Net pages and in the net log:
 
 | Term | Meaning | ICS reference |
 |---|---|---|
 | **Net** | A scheduled or activated amateur radio weather net, with its sponsoring organization, repeater(s) and time period. | |
-| **Activate / secure the net** | Open / close the net. Use these words, not "start/stop". | Plain-language net practice. |
+| **Activate / secure the net** | Open / close the net. Use these words, not "start/stop" (the index page's heading "Start a net" is the one plain-language exception). | Plain-language net practice. |
 | **Check in / check out** | A station joining or leaving the net. The roster shows who is checked in. | ICS check-in. |
 | **Net log** | The timestamped, chronological record of everything in a net: check-ins and check-outs, storm reports, traffic passed, notes. | Equivalent to the ICS 214 *Activity Log*. |
 | **Traffic** | A message passed through the net. Formal written traffic follows the ICS 213 *General Message* form. | ICS 213. |
-| **Relayed to NWS / not relayed** | A storm report's disposition after net control acts on it. | |
+| **Verify** | Net control has confirmed a report with the spotter. Comes before the disposition. | |
+| **Relayed to NWS / not relayed** | A storm report's disposition after net control acts on it. Not relayed always has a reason. | |
+| **Station status: mobile / fixed / standby** | Moving, at a fixed location, or standing by (checked in and waiting until net control calls them). Standby rows are highlighted. | |
 | **Situation report** | A periodic summary of conditions during an active net. Write it out; don't use "SITREP" alone. | ICS situation report. |
 | **After-action report** | The review written after the net is secured. | ICS after-action report (AAR). |
 | **Operational period** | The time span a net covers. | ICS operational period. |

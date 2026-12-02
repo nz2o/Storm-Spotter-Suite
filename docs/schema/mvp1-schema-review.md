@@ -41,6 +41,19 @@ erDiagram
     alerts_alert_version |o--o{ slack_post : "version relayed"
     alerts_local_storm_report |o--o{ slack_post : subject
     reports_spotter_report |o--o{ slack_post : subject
+
+    nets_organization |o--o{ nets_net : sponsors
+    nets_organization |o--o{ nets_repeater : "runs"
+    nets_net }o--o{ nets_repeater : uses
+    nets_net }o--o{ alerts_office : "area (CWAs)"
+    nets_net ||--o{ nets_ncs_shift : "NCS history"
+    nets_net ||--o{ nets_station : "roster (check-ins)"
+    nets_net ||--o{ nets_log_entry : "net log"
+    nets_net ||--o{ nets_net_report : "report queue"
+    reports_spotter_report ||--o{ nets_net_report : "queued in"
+    nets_disposition_reason |o--o{ nets_net_report : "not relayed because"
+    nets_checklist_template ||--o{ nets_checklist_template_item : items
+    nets_net ||--o{ nets_task : checklist
 ```
 
 These stand alone: `slack_config` (single row), `core_site_setting` (key/value), `core_retention_policy` (one row per partitioned table), and the `*_archive` tables (no FKs, see §4).
@@ -154,7 +167,7 @@ The archive tables have the same columns and the **same CHECK constraint names**
 - **Profile fields:** affiliations, FCC license class/expiry (MVP3), avatar (MVP3), public/private field visibility (FR-96), moderator notes.
 - **Deactivation and purge** (FR-119/120, MVP2).
 - **Government role** (FR-80, MVP2): a group plus a `.gov`-verified rule.
-- **Net control:** nets, repeaters, net log, checklist templates (MVP2).
+- **Net control:** nets, repeaters, net log, checklist templates (MVP2). Added in round 13 (§18).
 - **Report extras:** disposition and flags (FR-67/68), photos and share tokens (FR-56/105/117).
 - **Map reference data:** NWR coverage, CWA boundaries load, river gauges.
 - **Retention for alerts and reports** (see the scope note in §4).
@@ -286,12 +299,30 @@ Owner decision: no anonymous reports; every account is approved by an administra
 | **`accounts_user.time_zone`** (varchar 64, blank = site default from Config → Reports) | Report times are entered in local time |
 | Data migration: existing reports get `location_mode` from `location_source` and one observation from their old hazard/magnitude; hazard rows `non_severe` and `misc` added | |
 
+## 18. Round 13: nets and net control (2026-12-01, MVP2)
+
+New app `nets` (migrations `nets/0001_initial`, `0002_seed`). Every editable table has the FR-65 audit columns; log-like tables (`nets_log_entry`, `nets_ncs_shift`, `nets_station`) record who and when themselves.
+
+| Change | Why |
+|---|---|
+| **`nets_organization`**: `name` (unique), `short_name`, `notes`, `is_active` | Sponsoring organization of a net or repeater (FR-52) |
+| **`nets_repeater`**: `callsign` (callsign CHECK), `frequency_mhz` numeric(8,4) (CHECK 1–3000), `offset_khz`, `tone_type` (CHECK `none / ctcss / dcs`) + `tone` (CHECK: given unless `none`), `location` point (NULL = not on map), `city`, `state`, organization FK (PROTECT, NULL), `notes`, `is_active`. UNIQUE (`callsign`, `frequency_mhz`) | The repeater table shared by nets and the map (FR-11). Field list per the requirements note; tone stored as text so `88.5` and DCS `023` both fit |
+| **`nets_net`**: `name`, organization FK, `status` (CHECK `active / secured`), `activated_at/by`, `secured_at/by` (CHECK: set exactly when secured), `opened_under` (FK alert, NULL), `notes`; M2M **`offices`** (the net's area) and **`repeaters`**. **Partial unique index `nets_net_one_active`** on `status` WHERE `status = 'active'` | One net record per activation (FR-52). At most one active net (owner decision 2026-12-01); the index makes "first person to start a net wins" safe under concurrency. `opened_under` records the watch or warning that let someone without the Net control role start it |
+| **`nets_ncs_shift`**: net FK (CASCADE), user FK, `callsign`, `how` (CHECK `activated / took_over`), `started_at`, `ended_at`. Partial unique: one open shift per net | Who was net control station when; take-overs keep the history |
+| **`nets_station`**: net FK, `callsign` (CHECK), user FK (NULL; linked when the callsign matches an account), `name`, `status` (CHECK `mobile / fixed / standby`), `location_text`, `location` (geocoded, approximate), `checked_in_at`, `checked_out_at`. Partial unique (`net`, `callsign`) WHERE checked in | The roster (FR-15, FR-126). A station that checks out and back in gets a new row |
+| **`nets_log_entry`**: net FK, `at`, `kind` (CHECK over 12 kinds: activated, secured, ncs_change, check_in, check_out, status, note, traffic, report_received, report_verified, report_disposition, checklist), `station_callsign`, `text`, report FK (NULL), `created_by`. Index (`net`, `at` DESC) | The net log (FR-53, FR-129; ICS 214 equivalent). Append-only: every net action writes one line, so the newest id doubles as the "something changed" version the net screen polls |
+| **`nets_net_report`**: net FK, report FK (CASCADE), `added` (`auto / manual`), `added_at/by`, `verified_at/by`, `disposition` (`'' / relayed / not_relayed`), reason FK, `disposition_note`, `disposition_at/by`. UNIQUE (`net`, `report`). CHECKs: a disposition needs verification first; `not_relayed` needs a reason; only `not_relayed` has one | The report queue (FR-14, FR-127) and disposition (FR-67). Reports join automatically by area and time (point inside the net's CWAs, or no point) or by hand |
+| **`nets_disposition_reason`**: `code` (unique), `label`, `note_required`, `is_active`, `sort`. Seeded: duplicate, unverifiable, below criteria, outside area, retracted, other (note required) | FR-67 reason codes, editable by administrators |
+| **`nets_checklist_template`** (organization FK NULL = site default; UNIQUE NULLS NOT DISTINCT on organization) + **`nets_checklist_template_item`** (`label`, `sort`); **`nets_task`** (net FK, `label`, `sort`, `done_at/by`) | Activation checklist (FR-128). Copied into the net at activation, so editing a template doesn't change past nets |
+| Group **`net_control`** seeded | The Net control role: start a net any time and take over NCS |
+| Account removal: roster rows lose their user link and name; callsigns stay in net logs | The log is the record of what went out over the air; callsigns are public (FCC ULS) |
+
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
-  -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' \
+  -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
   -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
 ```
 

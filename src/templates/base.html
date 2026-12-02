@@ -9,7 +9,8 @@
 </head>
 <body class="{% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <header class="topbar">
-    <span class="brand">Storm Spotter Suite</span>
+    {% url "home" as home_url %}{% url "console:status" as console_url %}
+    <a class="brand" href="{% if service_role == 'admin' and console_url %}{{ console_url }}{% else %}{{ home_url|default:'/' }}{% endif %}" title="Home">Storm Spotter Suite</a>
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
     {% if service_role == "admin" and request.user.is_staff %}
@@ -22,11 +23,16 @@
       {% url "console:event-types" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Event types</a>
       {% url "console:accounts" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Accounts{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</a>
       {% url "console:reports" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Reports</a>
+      {% url "console:nets" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Nets</a>
       {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
       {% url "console:test-messages" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Test messages</a>
       <a href="/">Data admin</a>
     </nav>
     {% endif %}
+    {% if service_role != "admin" %}<nav class="tabs">
+      <a href="{{ home_url|default:'/' }}" class="home-link{% if request.path == home_url %} on{% endif %}">Home</a>
+      {% if show_net_link %}{% url "nets" as u %}<a href="{% if active_net %}{% url 'net' active_net.pk %}{% else %}{{ u }}{% endif %}" class="net-link{% if active_net %} live{% endif %}{% if request.resolver_match.url_name == 'nets' or request.resolver_match.url_name == 'net' %} on{% endif %}" title="{% if active_net %}Net active: {{ active_net.name }}{% if active_ncs %} · NCS {{ active_ncs }}{% endif %}{% else %}Nets{% endif %}">Net</a>{% endif %}
+    </nav>{% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-utc-clock>--:--:--Z</span>
     {% include "accounts/_usermenu.html" %}

@@ -1,0 +1,23 @@
+<div id="net-stations" {% if oob %}hx-swap-oob="true"{% endif %}>
+  {% if stations %}
+  <ul class="net-roster">
+    {% for s in stations %}
+    <li class="net-station status-{{ s.status }}">
+      <div><strong class="mono">{{ s.callsign }}</strong>{% if s.name %} <span class="muted small">{{ s.name }}</span>{% endif %}
+        <div class="muted small">in {{ s.checked_in_at|date:"H:i" }}Z{% if s.location_text %} · {{ s.location_text }}{% if not s.location %} <span title="Not found on the map">(not on map)</span>{% endif %}{% endif %}</div>
+      </div>
+      {% if operate %}
+      <div class="net-station-actions" role="group" aria-label="{{ s.callsign }} status">
+        {% for code, label in statuses %}<button class="btn small{% if s.status == code %} on{% endif %}" hx-post="{% url 'net-act' net.pk 'status' %}" hx-vals='{"station": "{{ s.pk }}", "status": "{{ code }}"}' hx-swap="none" aria-pressed="{% if s.status == code %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}
+        <button class="btn small danger" hx-post="{% url 'net-act' net.pk 'check_out' %}" hx-vals='{"station": "{{ s.pk }}"}' hx-swap="none">Out</button>
+      </div>
+      {% else %}<span class="chip">{{ s.get_status_display }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">{% if net.is_active %}No stations checked in.{% else %}Everyone was checked out when the net was secured.{% endif %}</p>{% endif %}
+  {% if recent_out %}
+  <h3 class="net-sub">Checked out</h3>
+  <ul class="net-out">{% for s in recent_out %}<li><span class="mono">{{ s.callsign }}</span> <span class="muted small">out {{ s.checked_out_at|date:"H:i" }}Z</span></li>{% endfor %}</ul>
+  {% endif %}
+</div>

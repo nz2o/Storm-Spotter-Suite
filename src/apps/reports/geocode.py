@@ -99,13 +99,19 @@ def queries(report):
 
 def locate(report):
     """(lat, lon, provider) or None."""
+    return lookup(queries(report))
+
+
+def lookup(query_list):
+    """Try each query with each configured geocoder in order: (lat, lon, provider) or None.
+    Also used for net check-in locations."""
     for name in config.geocoders():
         provider = PROVIDERS[name]
-        for query in queries(report):
+        for query in query_list:
             try:
                 found = provider(query)
             except (httpx.HTTPError, ValueError, KeyError) as exc:
-                logger.info("Geocoder %s failed for report %s: %s", name, report.pk, exc)
+                logger.info("Geocoder %s failed for %r: %s", name, query, exc)
                 break  # this provider is down or erroring: try the next one
             if found:
                 return (*found, name)

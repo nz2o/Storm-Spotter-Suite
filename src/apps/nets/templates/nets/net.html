@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ net.name }} · Net control{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block main_class %}net-grid{% if not net.is_active %} net-secured{% endif %}{% endblock %}
+{% block content %}
+  {% include "nets/_poll.html" %}
+  {% include "nets/_header.html" %}
+  <p id="net-error" class="net-error" role="alert"></p>
+
+  <section class="panel net-stations" aria-labelledby="h-stations">
+    <h2 id="h-stations">Stations</h2>
+    {% if operate %}
+    <form class="net-checkin" data-reset hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-swap="none" autocomplete="off">
+      <input type="text" name="callsign" placeholder="Callsign, then Enter" aria-label="Callsign to check in" autocapitalize="characters" spellcheck="false" maxlength="10" required autofocus>
+      <div class="net-checkin-more">
+        <select name="status" aria-label="Status">{% for code, label in statuses %}<option value="{{ code }}"{% if code == "fixed" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <input type="text" name="location" placeholder="Location (optional)" aria-label="Station location" maxlength="200">
+        <button class="btn small primary" type="submit">Check in</button>
+      </div>
+    </form>
+    {% endif %}
+    {% include "nets/_stations.html" %}
+  </section>
+
+  <section class="panel panel-map net-map-panel">
+    <div class="map-head">
+      <h2>Map</h2>
+      <div class="net-map-tabs" role="group" aria-label="Map layers">
+        <button type="button" class="btn small on" data-net-layer="warnings" aria-pressed="true">Warnings</button>
+        <button type="button" class="btn small on" data-net-layer="reports" aria-pressed="true">● Reports</button>
+        <button type="button" class="btn small on" data-net-layer="stations" aria-pressed="true">■ Stations</button>
+      </div>
+      <span class="muted small" id="map-status" aria-live="polite"></span>
+    </div>
+    <div id="live-map" class="live-map" role="region" aria-label="Map of warnings, the net's storm reports and stations"></div>
+  </section>
+
+  <section class="panel net-queue" aria-labelledby="h-queue">
+    <h2 id="h-queue">Storm reports</h2>
+    {% if operate %}
+    <details class="net-add-report"><summary class="muted small">Add a report by number…</summary>
+      <form class="row" data-reset hx-post="{% url 'net-act' net.pk 'add_report' %}" hx-swap="none" autocomplete="off">
+        <input type="text" name="report" placeholder="Report number or ID" aria-label="Report number" required>
+        <button class="btn small" type="submit">Add</button>
+      </form>
+    </details>
+    {% endif %}
+    {% include "nets/_queue.html" %}
+  </section>
+
+  <section class="panel net-tasks" aria-labelledby="h-tasks">
+    {% include "nets/_tasks.html" %}
+  </section>
+
+  <section class="panel net-log" aria-labelledby="h-log">
+    <h2 id="h-log">Net log <span class="muted small">newest first · UTC</span></h2>
+    {% if operate %}
+    <form class="net-log-entry" data-reset hx-post="{% url 'net-act' net.pk 'note' %}" hx-swap="none" autocomplete="off">
+      <input type="text" name="callsign" placeholder="Station" aria-label="Station callsign (optional)" autocapitalize="characters" spellcheck="false" maxlength="10" class="mono">
+      <input type="text" name="text" placeholder="Log entry, then Enter" aria-label="Log entry" maxlength="2000" required>
+      <label class="check small"><input type="checkbox" name="traffic" value="1"> Traffic</label>
+      <button class="btn small" type="submit">Log</button>
+    </form>
+    {% endif %}
+    {% include "nets/_log.html" %}
+  </section>
+  {{ map_config|json_script:"map-config" }}
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script src="{% static 'js/live-map.js' %}"></script>
+<script src="{% static 'js/net.js' %}"></script>
+{% endblock %}

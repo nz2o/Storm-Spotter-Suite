@@ -1,0 +1,36 @@
+<div id="net-queue" {% if oob %}hx-swap-oob="true"{% endif %}>
+  {% if queue %}
+  <ul class="net-reports">
+    {% for row in queue %}{% with r=row.item %}
+    <li class="net-report state-{{ row.state }}">
+      <div class="net-report-head">
+        <span class="dot" style="background: {{ r.color }}"></span>
+        <strong>{{ r.label }}{% if r.magnitude %} {{ r.magnitude }}{% endif %}</strong>
+        {% if r.test %}<span class="chip">TEST</span>{% endif %}
+        <span class="chip net-state">{% if row.state == "new" %}NEW{% elif row.state == "verified" %}VERIFIED{% elif row.state == "relayed" %}RELAYED{% else %}NOT RELAYED{% endif %}</span>
+      </div>
+      <div class="small">{% if r.place %}{{ r.place }}{% elif r.lat is not None %}<span class="mono">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% else %}(no place given){% endif %}{% if r.approximate %} <span class="muted">(approximate)</span>{% endif %}{% if r.lat is None %} <span class="muted">(not on map)</span>{% endif %}</div>
+      <div class="muted small"><span class="mono">{{ r.when|date:"H:i" }}Z</span> · {{ r.callsign|default:"—" }}{% if r.trained %} 🎓{% endif %}{% if r.source %} · {{ r.source }}{% endif %} · #{{ row.report_id }}</div>
+      {% if row.state == "not_relayed" %}<div class="muted small">{{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}</div>{% endif %}
+      {% if disposition_ok and not row.disposition %}
+      <div class="row net-report-actions">
+        {% if not row.verified_at %}
+        <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'verify' %}" hx-vals='{"row": "{{ row.pk }}"}' hx-swap="none">Verify</button>
+        {% else %}
+        <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-vals='{"row": "{{ row.pk }}", "value": "relayed"}' hx-swap="none">Relayed to NWS</button>
+        <details class="net-not-relayed"><summary class="btn small">Not relayed…</summary>
+          <form class="stack" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-swap="none">
+            <input type="hidden" name="row" value="{{ row.pk }}"><input type="hidden" name="value" value="not_relayed">
+            <select name="reason" aria-label="Reason" required><option value="">Why not?</option>{% for reason in reasons %}<option value="{{ reason.pk }}">{{ reason.label }}{% if reason.note_required %} (add a note){% endif %}</option>{% endfor %}</select>
+            <input type="text" name="note" placeholder="Note" maxlength="500" aria-label="Note">
+            <button class="btn small" type="submit">Save</button>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endwith %}{% endfor %}
+  </ul>
+  {% else %}<p class="muted">No storm reports yet. Reports sent from inside the net's area while it's active appear here.</p>{% endif %}
+</div>

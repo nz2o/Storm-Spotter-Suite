@@ -124,6 +124,7 @@ The home page shows a live map between the **Active alerts** and **Recent report
 - active alerts in the NWS colours and styles used on the Slack maps (Config → Event types);
 - storm reports coloured by hazard: spotter reports as dots (unconfirmed; 🎓 for trained spotters) and NWS Local Storm Reports as diamonds (official, never marked unconfirmed);
 - the selected CWA outlines;
+- repeaters that have a location (Data admin → Repeaters), as small **R** markers;
 - optional radar, off by default (see below).
 
 The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
@@ -140,6 +141,32 @@ Single-site products start on the radar nearest the map's centre. To change it, 
 Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices, map style, radar product and site, and refresh interval (30 s to 5 min) are remembered in their browser.
 
 The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set) and radar tiles from `RADAR_TILE_BASE`, IEM by default. Correlation-coefficient images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM and to `LEVEL3_ARCHIVE_BASE`.
+
+## Net control
+
+The **Net** link in the top bar (signed-in, approved users) opens the net pages. It shows a dot while a net is active, and the home page's bottom panel shows that net's latest log lines.
+
+**Who can start a net.** Only one net is active at a time. The person who activates it becomes the net control station (NCS) and needs a callsign on their profile (and a complete profile). By default:
+- while a watch or warning is in effect for one of the site's CWAs and no net is active, any approved user can start one;
+- people with the **Net control** role can start one at any time and can **Take over NCS** from whoever is acting. Administrators always can.
+
+Give or remove the role on **Config → Nets → Net control role** (type a callsign, username or email; the list shows everyone who has it), or per person on **Config → Accounts**. **Config → Nets** changes who may start a net without the role (approved users while a watch or warning is active / any approved user / role only), how often open net screens refresh (3–15 s, default 5) and how many checked-out stations are listed.
+
+**Before the first net**, in Data admin:
+- **Sponsoring organizations** (optional);
+- **Repeaters**: callsign, frequency, offset, tone and an optional location for the map;
+- **Activation checklists**: one default is seeded (announce the net open, assign a backup NCS, read the active warnings, confirm liaison to the NWS office, 10-minute station ID, closing announcement); an organization can have its own;
+- **"Not relayed" reasons**: seeded with duplicate, couldn't verify, below reporting criteria, outside the net's area, spotter retracted, and other (needs a note).
+
+**Running a net.** Activating asks for a name, organization, repeaters and the area (CWAs, default all selected). The net control screen has:
+- a header with the NCS, active warnings in the area, station and report counts, elapsed time, *Take over NCS* and *Secure net*;
+- **Stations:** type a callsign and press Enter to check it in (status Mobile / Fixed / Standby and an optional location, looked up for the map as approximate); status buttons and **Out** per station; recent check-outs below;
+- **Map:** Warnings / Reports / Stations tabs (the net's reports as circles, stations as squares), plus the usual radar, CWAs and repeaters;
+- **Storm reports:** reports sent while the net is active from inside its area join automatically (so do reports whose typed place couldn't be found); reports sent in the 30 minutes before activation are brought in too, and net control can add any report by its number. Each is **Verify**, then **Relayed to NWS** or **Not relayed** with a reason;
+- **Checklist** with progress;
+- **Net log:** every check-in and out, status change, note, traffic (tick *Traffic*), report and checklist step, newest first in UTC. Type a station callsign (optional) and the entry, then Enter.
+
+**Secure net** checks everyone out and ends it; the net log stays readable from the Net page, and reports can still be dispositioned by role holders and anyone who was NCS on it. When an account is removed, its name is taken off net rosters; callsigns stay in net logs as the record of what went out on the air.
 
 ## NWS alerts and Slack relay
 

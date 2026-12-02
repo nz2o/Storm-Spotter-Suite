@@ -1,0 +1,24 @@
+<header id="net-header" class="panel net-header" {% if oob %}hx-swap-oob="true"{% endif %}>
+  <div class="net-title">
+    <span class="muted small">Net</span>
+    <strong>{{ net.name }}</strong>
+    {% if net.is_active %}<span class="chip net-active">ACTIVE</span>{% else %}<span class="chip">SECURED</span>{% endif %}
+    {% if net.organization %}<span class="muted small">{{ net.organization }}</span>{% endif %}
+  </div>
+  <div class="net-facts">
+    {% if net.is_active %}
+    <span>NCS <strong class="mono">{{ shift.callsign|default:"—" }}</strong></span>
+    <span>Warnings <strong class="mono{% if warning_count %} err{% endif %}">{{ warning_count }}</strong></span>
+    <span>Stations <strong class="mono">{{ stations|length }}</strong>{% if standby_count %} <span class="muted small">({{ standby_count }} standby)</span>{% endif %}</span>
+    <span>Reports <strong class="mono">{{ queue|length }}</strong>{% if new_count %} <span class="chip net-new">{{ new_count }} new</span>{% endif %}</span>
+    <span class="mono net-elapsed" data-since="{{ net.activated_at|date:'c' }}" title="Elapsed since the net was activated">--:--:--</span>
+    {% else %}
+    <span class="muted small mono">{{ net.activated_at|date:"Y-m-d H:i" }}Z – {{ net.secured_at|date:"H:i" }}Z</span>
+    {% endif %}
+  </div>
+  <div class="net-actions">
+    {% if take_over_ok %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'take_over' %}" hx-swap="none" hx-confirm="Take over as net control station from {{ shift.callsign|default:'the current NCS' }}?">Take over NCS</button>{% endif %}
+    {% if operate %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}
+    <a class="btn small" href="{% url 'nets' %}">All nets</a>
+  </div>
+</header>

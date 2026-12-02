@@ -77,6 +77,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.alerts",
     "apps.reports",
+    "apps.nets",
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
@@ -116,6 +117,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.service",
                 "apps.core.context_processors.pending_accounts",
+                "apps.core.context_processors.active_net",
             ],
         },
     },

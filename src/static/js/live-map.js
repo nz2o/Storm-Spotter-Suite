@@ -1,5 +1,7 @@
 /* Live map on the home page (FR-6/7/8/27/55/88): active alerts, spotter reports, CWA
-   outlines, optional radar. One JSON request per refresh; preferences kept in localStorage. */
+   outlines, repeaters, optional radar. One JSON request per refresh; preferences kept in
+   localStorage. On the net control page (cfg.net) it also draws the net's own storm reports
+   (circles) and checked-in stations (squares), FR-130, and exposes window.sssNetMap. */
 (function () {
   "use strict";
   var el = document.getElementById("live-map");
@@ -8,10 +10,12 @@
   var cfg = JSON.parse(cfgEl.textContent);
   var statusEl = document.getElementById("map-status");
   var narrow = window.matchMedia("(max-width: 800px)").matches;  // phones start with panels folded
-  var PREFS_KEY = "sss.map.prefs";
+  var PREFS_KEY = cfg.prefsKey || "sss.map.prefs";
+  var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: true, cwas: true, radar: false,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
+    netReports: true, stations: true,
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
   };
   var prefs = Object.assign({}, defaults);
@@ -62,6 +66,7 @@
   map.createPane("cwaPane").style.zIndex = 390;
   map.createPane("radarPane").style.zIndex = 395;
   map.createPane("alertPane").style.zIndex = 410;
+  map.createPane("repeaterPane").style.zIndex = 600;
   map.createPane("reportPane").style.zIndex = 620;
   map.createPane("pickPane").style.zIndex = 650;
 
@@ -258,8 +263,75 @@
     },
   });
 
+  // Repeaters (FR-11): a small tower glyph; popup with frequency, offset and tone.
+  var repeaters = L.geoJSON(null, {
+    pointToLayer: function (f, latlng) {
+      return L.marker(latlng, {
+        pane: "repeaterPane",
+        icon: L.divIcon({ className: "repeater-icon", iconSize: [16, 16], html: "<span>R</span>" }),
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      layer.bindTooltip(esc(p.callsign) + " " + esc(p.frequency), { direction: "top" });
+      layer.bindPopup(
+        '<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> repeater' +
+          '<div class="small mono">' + esc(p.summary) + '</div>' +
+          (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
+          (p.organization ? '<div class="small muted">' + esc(p.organization) + '</div>' : '') +
+        '</div>', { maxWidth: 260 });
+    },
+  });
+
+  // Net control page only: the net's queue (circles) and stations (squares).
+  var STATE_TEXT = { "new": "NEW", verified: "VERIFIED", relayed: "RELAYED TO NWS", not_relayed: "NOT RELAYED" };
+  var netReports = L.geoJSON(null, {
+    pointToLayer: function (f, latlng) {
+      var p = f.properties, done = p.state === "relayed" || p.state === "not_relayed";
+      return L.circleMarker(latlng, {
+        pane: "reportPane", radius: 8, weight: p.state === "new" ? 3 : 2,
+        color: p.state === "new" ? "#f0a830" : p.state === "relayed" ? "#4ade80" : "#0b0f17",
+        fillColor: p.color, fillOpacity: done ? 0.55 : 0.95,
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      reportLayers[p.id] = layer;
+      layer.bindTooltip((p.test ? "TEST " : "") + esc(p.label) + (p.magnitude ? " " + esc(p.magnitude) : "") +
+        " · " + (STATE_TEXT[p.state] || ""), { direction: "top" });
+      layer.bindPopup(
+        '<div class="map-popup"><b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
+          (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
+          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          '<div class="small"><span class="chip">' + esc(STATE_TEXT[p.state] || "") + '</span></div>' +
+        '</div>', { maxWidth: 260 });
+    },
+  });
+  var STATUS_COLOR = { mobile: "#7cc4fa", fixed: "#e5e7eb", standby: "#f0a830" };
+  var stations = L.geoJSON(null, {
+    pointToLayer: function (f, latlng) {
+      var p = f.properties;
+      return L.marker(latlng, {
+        pane: "reportPane",
+        icon: L.divIcon({
+          className: "station-icon", iconSize: [14, 14],
+          html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>',
+        }),
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      layer.bindTooltip(esc(p.callsign) + " · " + esc(p.status), { direction: "top", permanent: false });
+      layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(p.status) + '</span>' +
+        (p.place ? '<div class="small">' + esc(p.place) + ' <span class="muted">(approx.)</span></div>' : '') +
+        '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div></div>');
+    },
+  });
+
   function applyLayers() {
-    [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar]].forEach(function (pair) {
+    var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
+    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations]);
+    pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
         pair[0].addTo(map);
         if (pair[0] === radar) loadRadar();
@@ -288,16 +360,17 @@
         }).join("") + "</select>";
       }
       div.innerHTML =
-        '<details' + (narrow ? "" : " open") + '><summary>Layers</summary>' +
+        '<details' + (narrow || netMode ? "" : " open") + '><summary>Layers</summary>' +
         '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
-        check("alerts", "Alerts") + check("reports", "Storm reports") + check("cwas", "NWS office areas (CWA)") +
+        check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
+        check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
         check("radar", "Radar") +
         '<div class="radar-opts">' +
           '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
           '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
             '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
         "</div>" +
-        '<div class="small muted">Which reports: Filter on Recent reports</div>' +
+        (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
         "</details>";
       L.DomEvent.disableClickPropagation(div);
@@ -367,12 +440,14 @@
 
   function render(data) {
     alertLayers = {}; reportLayers = {};
-    alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers();
+    alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers(); repeaters.clearLayers();
     // Highest priority last, so it draws on top.
     var af = data.alerts.features.slice().sort(function (a, b) { return b.properties.priority - a.properties.priority; });
     alerts.addData({ type: "FeatureCollection", features: af });
     reports.addData(data.reports);
     cwas.addData(data.cwas);
+    if (data.repeaters) repeaters.addData(data.repeaters);
+    netReports.eachLayer(function (l) { reportLayers[l.feature.properties.id] = l; });
     legend.update(data);
     if (!fitted) {
       fitted = true;
@@ -396,9 +471,21 @@
       .catch(function () { statusEl.textContent = "Couldn't update the map; retrying."; })
       .then(function () { inflight = false; if (again) { again = false; refresh(); } });
   }
+  function renderNet(data) {
+    netReports.clearLayers(); stations.clearLayers();
+    netReports.addData(data.reports);
+    stations.addData(data.stations);
+  }
+  function refreshNet() {
+    if (!netMode) return;
+    fetch(cfg.net.dataUrl, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(renderNet)
+      .catch(function () { /* the next refresh tries again */ });
+  }
   function schedule() {
     if (timer) clearInterval(timer);
-    timer = setInterval(function () { if (!document.hidden) refresh(); }, prefs.refresh * 1000);
+    timer = setInterval(function () { if (!document.hidden) { refresh(); refreshNet(); } }, prefs.refresh * 1000);
   }
   document.addEventListener("sss:report-filter", function () { refresh(true); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
@@ -432,5 +519,20 @@
   syncControls();
   applyLayers();
   refresh();
+  refreshNet();
   schedule();
+
+  if (netMode) {
+    // The net page's layer tabs (Warnings / Reports / Stations) and its "something changed".
+    window.sssNetMap = {
+      refresh: refreshNet,
+      layer: function (name, on) {
+        var key = { warnings: "alerts", reports: "netReports", stations: "stations" }[name];
+        if (on === undefined) return !!prefs[key];
+        prefs[key] = !!on; savePrefs(); syncControls(); applyLayers();
+        return prefs[key];
+      },
+    };
+    document.dispatchEvent(new CustomEvent("sss:netmap-ready"));
+  }
 })();
