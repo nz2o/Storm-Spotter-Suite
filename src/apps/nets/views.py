@@ -2,11 +2,12 @@
 
 The net page polls one endpoint every few seconds (Config → Nets). It answers 204 when
 nothing changed, otherwise every panel at once as htmx out-of-band swaps. Actions (check
-in, log, verify...) answer the same way, so the screen updates the moment you act. Typing
+in, log, disposition...) answer the same way, so the screen updates the moment you act. Typing
 areas sit outside the swapped panels, so a refresh never eats what someone is typing.
 """
 
 import json
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -20,7 +21,14 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.alerts.models import Office
 
 from . import access, config, service
-from .models import DispositionReason, Net, NetReport, Organization, Repeater, Station
+from .models import (
+    STATION_KINDS,
+    DispositionReason,
+    Net,
+    NetReport,
+    Organization,
+    Repeater,
+)
 
 
 def _viewer_or_redirect(request):
@@ -113,12 +121,13 @@ def _warning_count(net):
 def _panels(request, net):
     """Context for every swapped panel."""
     user = request.user
+    settings_ = config.get()
     operate = access.can_operate(user, net)
     shift = net.current_shift() if net.is_active else None
     stations = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
     recent_out = list(
         net.stations.filter(checked_out_at__isnull=False).order_by("-checked_out_at")[
-            : config.get()["recent_checkouts"]
+            : settings_["recent_checkouts"]
         ]
     )
     queue = list(
@@ -140,17 +149,32 @@ def _panels(request, net):
         "take_over_ok": access.can_take_over(user, net),
         "warning_count": _warning_count(net),
         "stations": stations,
+        "freq_choices": (
+            sorted(
+                Repeater.objects.filter(is_active=True),
+                key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.frequency_mhz),
+            )
+            if operate
+            else []
+        ),
         "standby_count": sum(1 for s in stations if s.status == "standby"),
         "recent_out": recent_out,
-        "statuses": Station.Status.choices,
+        "kinds": [(code, row[2], row[3], row[4][0]) for code, row in STATION_KINDS.items()],
         "queue": queue,
         "new_count": sum(1 for r in queue if r.state == "new"),
-        "reasons": DispositionReason.objects.filter(is_active=True),
+        "reasons": DispositionReason.objects.filter(is_active=True, applies_to="not_relayed"),
+        "reject_reasons": DispositionReason.objects.filter(is_active=True, applies_to="rejected"),
         "tasks": tasks,
         "tasks_done": sum(1 for t in tasks if t.done_at),
         "log": list(net.log.select_related(None)[:200]),
         "version": _version(net),
-        "poll_seconds": config.get()["poll_seconds"],
+        "poll_seconds": settings_["poll_seconds"],
+        "id_minutes": settings_["id_minutes"],
+        "id_due": (
+            service.last_station_id(net) + timedelta(minutes=settings_["id_minutes"])
+            if net.is_active and settings_["id_minutes"]
+            else None
+        ),
     }
 
 
@@ -164,6 +188,9 @@ def net_page(request, pk):
     context = _panels(request, net)
     context["map_config"] = _map_config(net)
     return render(request, "nets/net.html", context)
+
+
+REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 
 
 def _map_config(net):
@@ -194,6 +221,7 @@ def _map_config(net):
         "defaultReportHours": mapdata.DEFAULT_REPORT_HOURS,
         "refreshSeconds": MAP_REFRESH_SECONDS,
         "prefsKey": "sss.netmap",
+        "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
         "net": {"dataUrl": reverse("net-map", args=[net.pk])},
     }
 
@@ -286,12 +314,14 @@ def _int(request, key):
 
 @action("check_in")
 def _check_in(request, net):
-    service.check_in(
+    service.check_in_many(
         net,
         request.user,
         request.POST.get("callsign", ""),
-        request.POST.get("status", "fixed"),
+        request.POST.get("kind", "fixed"),
         request.POST.get("location", ""),
+        lat=request.POST.get("lat"),
+        lon=request.POST.get("lon"),
     )
 
 
@@ -302,7 +332,18 @@ def _check_out(request, net):
 
 @action("status")
 def _status(request, net):
-    service.set_status(net, request.user, _int(request, "station"), request.POST.get("status"))
+    service.set_status(net, request.user, _int(request, "station"), request.POST.get("kind"))
+
+
+@action("locate")
+def _locate(request, net):
+    service.set_location(
+        net,
+        request.user,
+        _int(request, "station"),
+        request.POST.get("lat"),
+        request.POST.get("lon"),
+    )
 
 
 @action("note")
@@ -319,6 +360,18 @@ def _note(request, net):
 @action("task")
 def _task(request, net):
     service.set_task(net, request.user, _int(request, "task"), request.POST.get("done") == "1")
+
+
+@action("frequency")
+def _frequency(request, net):
+    service.set_frequency(
+        net, request.user, request.POST.get("frequency", ""), qsy=request.POST.get("qsy") == "1"
+    )
+
+
+@action("station_id")
+def _station_id(request, net):
+    service.station_id(net, request.user)
 
 
 @action("add_report")
@@ -340,9 +393,9 @@ def _add_report(request, net):
         raise service.NetError("That report is already in the queue.")
 
 
-@action("verify", disposition=True)
-def _verify(request, net):
-    service.verify(net, request.user, _int(request, "row"))
+@action("undo", disposition=True)
+def _undo(request, net):
+    service.undo_disposition(net, request.user, _int(request, "row"))
 
 
 @action("disposition", disposition=True)
@@ -386,6 +439,7 @@ def net_map(request, pk):
 
     rows = (
         NetReport.objects.filter(net=net, report__location__isnull=False)
+        .exclude(disposition="rejected")
         .select_related("report__hazard")
         .prefetch_related("report__observations")
     )
@@ -394,6 +448,9 @@ def net_map(request, pk):
         feature = report_feature(row.report)
         feature["properties"]["state"] = row.state
         reports.append(feature)
+    from apps.core.mapdata import add_reporters
+
+    add_reporters(reports)
     stations = [
         {
             "type": "Feature",
@@ -401,7 +458,10 @@ def net_map(request, pk):
             "properties": {
                 "callsign": s.callsign,
                 "status": s.status,
+                "kind": s.kind_label,
+                "telemetry": s.telemetry,
                 "place": s.location_text,
+                "located": s.location_source,
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
         }

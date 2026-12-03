@@ -37,6 +37,12 @@ urlpatterns = [
     path("accounts/<int:pk>/reject/", views.account_reject, name="account-reject"),
     path("accounts/<int:pk>/trained/", views.account_trained, name="account-trained"),
     path("accounts/<int:pk>/net-control/", views.account_net_control, name="account-net-control"),
+    path("accounts/<int:pk>/role/", views.account_site_role, name="account-role"),
+    path(
+        "accounts/<int:pk>/public-safety/",
+        views.account_public_safety,
+        name="account-public-safety",
+    ),
     path("signin/", views.signin_page, name="signin"),
     path("signin/password/", views.signin_password_save, name="signin-password"),
     path("signin/workspaces/", views.signin_workspace_add, name="signin-workspace-add"),

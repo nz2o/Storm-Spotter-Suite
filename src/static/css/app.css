@@ -106,6 +106,7 @@ table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--
 
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.row.nowrap { flex-wrap: nowrap; margin-top: 0; }
 label { display: flex; flex-direction: column; gap: 4px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; }
 fieldset { border: 1px solid var(--panel-border); border-radius: 6px; padding: 8px 10px; }
@@ -353,10 +354,14 @@ main.report-main { align-items: flex-start; }
   border-radius: 6px; padding: 4px 8px; font-size: 12px; min-width: 160px; max-width: 260px;
 }
 .radar-caption.problem { color: var(--warn); }
+.radar-caption .radar-next { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.refresh-in { color: var(--muted); font-size: 11px; font-weight: 400; font-family: var(--mono); margin-left: 6px; }
 .radar-caption .colorbar { height: 8px; border-radius: 2px; margin-top: 4px; }
 .radar-caption .colorbar-labels { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
 .radar-caption .colorbar-labels span { position: absolute; transform: translateX(-50%); }
 .live-map.picking { cursor: crosshair; }
+/* While pinning a spot, shapes and markers let the click through to the map. */
+.live-map.picking.pinning .leaflet-interactive { pointer-events: none; }
 
 /* Live map, light mode: light panels to match the light base map. */
 .leaflet-container.map-light { background: #e5e7eb; }
@@ -418,7 +423,18 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-title strong { font-size: 16px; }
 .net-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
 .net-elapsed { font-size: 16px; color: var(--warn); }
+.net-id { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 6px; border: 1px solid transparent; }
+.net-id-due { font-size: 16px; }
+.net-id.soon { border-color: var(--warn); }
+.net-id.soon .net-id-due { color: var(--warn); }
+.net-id.overdue { border-color: var(--danger); background: rgba(255, 80, 80, 0.12); }
+.net-id.overdue .net-id-due { color: var(--danger); animation: net-id-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes net-id-pulse { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .net-id.overdue .net-id-due { animation: none; } }
 .net-actions { margin-left: auto; display: flex; gap: 6px; }
+.net-freq strong { color: var(--accent); }
+.net-freq-form { display: flex; gap: 6px; align-items: center; }
+.net-freq-form input { width: 15em; }
 .chip.net-active { color: #06121c; background: var(--warn); border-color: var(--warn); font-weight: 700; }
 .chip.net-new { color: var(--warn); border-color: var(--warn); }
 .net-error { grid-column: 1 / -1; margin: 0; }
@@ -431,7 +447,23 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-log { grid-area: log; display: flex; flex-direction: column; }
 .net-sub { font-size: 12px; color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
 .net-checkin input[name=callsign] { width: 100%; font-family: var(--mono); font-size: 16px; text-transform: uppercase; }
-.net-checkin-more { display: flex; gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
+.net-checkin-more { display: flex; gap: 6px; margin: 6px 0 4px; flex-wrap: wrap; }
+/* Station type: a row of buttons (radios underneath, so Tab reaches the group once and the
+   arrow keys move within it). */
+.net-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.net-kind-opt { position: relative; }
+.net-kind-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.net-kind-opt span {
+  display: inline-block; padding: 4px 9px; border: 1px solid var(--panel-border); border-radius: 6px;
+  font-size: 12px; color: var(--muted); cursor: pointer; user-select: none;
+}
+.net-kind-opt span:hover { color: var(--text); }
+.net-kind-opt input:checked + span { color: #0b0f17; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.net-kind-opt input:focus-visible + span { outline: 2px solid var(--warn); outline-offset: 2px; }
+.net-pin-note { margin: 2px 0; color: var(--warn); }
+.net-checkin-help { margin: 2px 0 10px; line-height: 1.5; }
+.net-checkin-help kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--panel-border); border-radius: 3px; padding: 0 3px; }
+.telemetry-chip { font-size: 10px; padding: 0 5px; }
 .net-checkin-more input { flex: 1; min-width: 100px; }
 .net-roster, .net-out, .net-reports, .net-checklist { list-style: none; margin: 0; padding: 0; }
 .net-station { padding: 6px 0; border-bottom: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 4px; }
@@ -443,6 +475,9 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-report.state-new { border-left: 3px solid var(--warn); padding-left: 6px; }
 .net-report.state-relayed .net-state { color: var(--ok); border-color: var(--ok); }
 .net-report.state-not_relayed { opacity: 0.75; }
+.net-report.state-rejected { opacity: 0.55; }
+.net-report.state-rejected strong { text-decoration: line-through; }
+.net-report.state-rejected .net-state { color: var(--danger); border-color: var(--danger); }
 .net-report.state-new .net-state { color: var(--warn); border-color: var(--warn); }
 .net-report-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .net-report-head .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1px solid #0008; }
@@ -468,13 +503,44 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .topbar .net-link.live::before { content: "●"; color: var(--warn); margin-right: 4px; }
 @media (max-width: 900px) {
   .net-grid {
-    grid-template-columns: 1fr; grid-template-rows: auto;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto;
     grid-template-areas: "header" "stations" "queue" "map" "log" "tasks";
     overflow-y: auto; align-content: start;
   }
-  .net-grid > .panel { overflow: visible; min-height: auto; }
+  .net-grid > .panel { overflow: visible; min-height: auto; min-width: 0; }
+  .net-checkin-help { display: none; }  /* keyboard tips: desktop only */
   .net-map-panel { display: block; }
   .net-map-panel .live-map { height: 55vh; min-height: 300px; }
   .net-log-lines { max-height: 50vh; }
   .net-actions { margin-left: 0; }
 }
+
+/* --- Storm report popup (report-detail.js) ------------------------------------------- */
+.report-dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 0;
+  background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); border-radius: var(--radius);
+}
+.report-dialog::backdrop { background: rgba(5, 8, 14, 0.6); }
+.report-dialog-close { position: sticky; top: 0; display: flex; justify-content: flex-end; padding: 8px 10px 0; background: var(--panel); margin: 0; }
+.report-dialog-body { padding: 0 16px 16px; }
+.report-detail h2 { font-size: 16px; margin: 0 0 2px; display: flex; align-items: center; gap: 6px; }
+.report-detail h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 12px 0 4px; }
+.report-detail section p { margin: 2px 0; }
+.report-detail .plain { list-style: none; margin: 0; padding: 0; }
+.report-detail .report-notes { white-space: normal; border-left: 2px solid var(--panel-border); padding-left: 8px; margin-top: 6px; }
+.report-ids { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0 0; font-size: 13px; }
+.report-ids dt { color: var(--muted); }
+.report-ids dd { margin: 0; }
+.report-casualties { border: 1px solid var(--danger); border-radius: 6px; padding: 6px 10px 8px; margin-top: 12px; }
+.report-casualties h3 { color: var(--danger); margin-top: 0; }
+.popup-reporter { margin-top: 2px; }
+.popup-actions { margin-top: 6px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; }
+.report-detail .sw-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0b0f17; flex: none; }
+.map-pick-hint {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 1000;
+  background: rgba(17, 23, 35, 0.95); color: var(--warn); border: 1px solid var(--warn);
+  border-radius: 6px; padding: 4px 10px; font-size: 13px; pointer-events: none;
+}
+.relayed-chip { color: var(--ok); border-color: var(--ok); }
+.report-rejected { color: var(--danger); border: 1px solid var(--danger); border-radius: 6px; padding: 4px 8px; margin: 6px 0; }

@@ -7,25 +7,34 @@
         <span class="dot" style="background: {{ r.color }}"></span>
         <strong>{{ r.label }}{% if r.magnitude %} {{ r.magnitude }}{% endif %}</strong>
         {% if r.test %}<span class="chip">TEST</span>{% endif %}
-        <span class="chip net-state">{% if row.state == "new" %}NEW{% elif row.state == "verified" %}VERIFIED{% elif row.state == "relayed" %}RELAYED{% else %}NOT RELAYED{% endif %}</span>
+        <span class="chip net-state">{% if row.state == "new" %}NEW{% elif row.state == "relayed" %}RELAYED TO NWS{% elif row.state == "rejected" %}REJECTED{% else %}NOT RELAYED{% endif %}</span>
       </div>
       <div class="small">{% if r.place %}{{ r.place }}{% elif r.lat is not None %}<span class="mono">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% else %}(no place given){% endif %}{% if r.approximate %} <span class="muted">(approximate)</span>{% endif %}{% if r.lat is None %} <span class="muted">(not on map)</span>{% endif %}</div>
-      <div class="muted small"><span class="mono">{{ r.when|date:"H:i" }}Z</span> · {{ r.callsign|default:"—" }}{% if r.trained %} 🎓{% endif %}{% if r.source %} · {{ r.source }}{% endif %} · #{{ row.report_id }}</div>
-      {% if row.state == "not_relayed" %}<div class="muted small">{{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}</div>{% endif %}
-      {% if disposition_ok and not row.disposition %}
+      <div class="muted small"><span class="mono">{{ r.when|local:"H:i" }}</span> · {{ r.callsign|default:"—" }}{% if r.trained %} 🎓{% endif %}{% if row.report.reporter_name %} {{ row.report.reporter_name }}{% endif %}{% if r.source %} · {{ r.source }}{% endif %} · #{{ row.report_id }} <button type="button" class="linkish small" data-report-detail="{% url 'report-detail' row.report.public_id %}">Details</button></div>
+      {% if row.reason %}<div class="muted small">{{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}{% if row.state == "rejected" %} · hidden from the map, lists and Slack{% endif %}</div>{% endif %}
+      {% if disposition_ok %}
       <div class="row net-report-actions">
-        {% if not row.verified_at %}
-        <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'verify' %}" hx-vals='{"row": "{{ row.pk }}"}' hx-swap="none">Verify</button>
-        {% else %}
-        <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-vals='{"row": "{{ row.pk }}", "value": "relayed"}' hx-swap="none">Relayed to NWS</button>
+        {% if not row.disposition %}
+        <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-vals='{"row": "{{ row.pk }}", "value": "relayed"}' hx-swap="none" title="You passed it to the NWS; its Slack post is marked relayed">Relayed to NWS</button>
         <details class="net-not-relayed"><summary class="btn small">Not relayed…</summary>
           <form class="stack" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-swap="none">
             <input type="hidden" name="row" value="{{ row.pk }}"><input type="hidden" name="value" value="not_relayed">
-            <select name="reason" aria-label="Reason" required><option value="">Why not?</option>{% for reason in reasons %}<option value="{{ reason.pk }}">{{ reason.label }}{% if reason.note_required %} (add a note){% endif %}</option>{% endfor %}</select>
+            <select name="reason" aria-label="Why it wasn't relayed" required><option value="">Why not?</option>{% for reason in reasons %}<option value="{{ reason.pk }}">{{ reason.label }}{% if reason.note_required %} (add a note){% endif %}</option>{% endfor %}</select>
             <input type="text" name="note" placeholder="Note" maxlength="500" aria-label="Note">
             <button class="btn small" type="submit">Save</button>
           </form>
         </details>
+        <details class="net-not-relayed net-reject"><summary class="btn small danger">Reject…</summary>
+          <form class="stack" hx-post="{% url 'net-act' net.pk 'disposition' %}" hx-swap="none">
+            <input type="hidden" name="row" value="{{ row.pk }}"><input type="hidden" name="value" value="rejected">
+            <p class="muted small">Hides it from the map, the report lists and its Slack post.</p>
+            <select name="reason" aria-label="Why it's rejected" required><option value="">Why reject it?</option>{% for reason in reject_reasons %}<option value="{{ reason.pk }}">{{ reason.label }}{% if reason.note_required %} (add a note){% endif %}</option>{% endfor %}</select>
+            <input type="text" name="note" placeholder="Note" maxlength="500" aria-label="Note">
+            <button class="btn small danger" type="submit">Reject</button>
+          </form>
+        </details>
+        {% else %}
+        <button class="linkish small" hx-post="{% url 'net-act' net.pk 'undo' %}" hx-vals='{"row": "{{ row.pk }}"}' hx-swap="none" hx-confirm="Undo “{{ row.get_disposition_display }}” for this report?">Undo</button>
         {% endif %}
       </div>
       {% endif %}

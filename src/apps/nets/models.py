@@ -120,6 +120,12 @@ class Net(AuditModel):
     )
     repeaters = models.ManyToManyField(Repeater, related_name="nets", blank=True)
     notes = models.TextField(blank=True, default="")
+    # The frequency the net is on now (net control marks it; a QSY moves it). The repeater
+    # is set when the frequency is one of the site's repeaters.
+    frequency_mhz = models.DecimalField(max_digits=8, decimal_places=4, null=True, blank=True)
+    frequency_repeater = models.ForeignKey(
+        Repeater, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta:
         db_table = "nets_net"
@@ -130,6 +136,11 @@ class Net(AuditModel):
             ),
             models.CheckConstraint(
                 condition=Q(status__in=["active", "secured"]), name="nets_net_status"
+            ),
+            models.CheckConstraint(
+                condition=Q(frequency_mhz__isnull=True)
+                | (Q(frequency_mhz__gte=1) & Q(frequency_mhz__lt=3000)),
+                name="nets_net_frequency_range",
             ),
             models.CheckConstraint(
                 condition=(Q(status="active") & Q(secured_at__isnull=True))
@@ -144,6 +155,16 @@ class Net(AuditModel):
     @property
     def is_active(self):
         return self.status == self.Status.ACTIVE
+
+    @property
+    def frequency_label(self):
+        """ "146.8800 MHz · W4SHL · −600 kHz · PL 88.5", or "" when none is marked."""
+        if self.frequency_mhz is None:
+            return ""
+        r = self.frequency_repeater
+        if r is not None and r.frequency_mhz == self.frequency_mhz:
+            return r.summary.replace(" MHz", f" MHz · {r.callsign}", 1)
+        return f"{self.frequency_mhz:.4f} MHz"
 
     def current_shift(self):
         return self.shifts.filter(ended_at__isnull=True).select_related("user").first()
@@ -185,6 +206,19 @@ class Station(models.Model):
         FIXED = "fixed", "Fixed"
         STANDBY = "standby", "Standby"
 
+    class Telemetry(models.TextChoices):
+        """A mobile station sending its position (owner decision 2026-12-02; for later use)."""
+
+        NONE = "", "None"
+        APRS = "aprs", "APRS"
+        SPOTTER_NETWORK = "spotter_network", "SpotterNetwork"
+
+    class LocationSource(models.TextChoices):
+        NONE = "", "None"
+        GEOCODED = "geocoded", "Looked up from the place typed"
+        PINNED = "pinned", "Pinned on the map"
+        PREVIOUS = "previous", "Last known location"
+
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="stations")
     callsign = models.CharField(max_length=10)
     user = models.ForeignKey(
@@ -194,6 +228,10 @@ class Station(models.Model):
     status = models.CharField(max_length=8, choices=Status.choices, default=Status.FIXED)
     location_text = models.CharField(max_length=200, blank=True, default="")
     location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    location_source = models.CharField(
+        max_length=10, choices=LocationSource.choices, blank=True, default=""
+    )
+    telemetry = models.CharField(max_length=16, choices=Telemetry.choices, blank=True, default="")
     checked_in_at = models.DateTimeField()
     checked_out_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
@@ -214,8 +252,25 @@ class Station(models.Model):
             models.CheckConstraint(
                 condition=Q(callsign__regex=CALLSIGN_RE), name="nets_station_callsign_format"
             ),
+            models.CheckConstraint(
+                condition=Q(telemetry="")
+                | Q(status="mobile", telemetry__in=["aprs", "spotter_network"]),
+                name="nets_station_telemetry_mobile",
+            ),
+            models.CheckConstraint(
+                condition=Q(location_source__in=["", "geocoded", "pinned", "previous"]),
+                name="nets_station_location_source",
+            ),
         ]
         indexes = [models.Index(fields=["net", "checked_in_at"], name="nets_station_net_idx")]
+
+    @property
+    def kind(self):
+        return kind_of(self.status, self.telemetry)
+
+    @property
+    def kind_label(self):
+        return STATION_KINDS[self.kind][2]
 
 
 LOG_KINDS = [
@@ -231,7 +286,28 @@ LOG_KINDS = [
     "report_verified",
     "report_disposition",
     "checklist",
+    "station_id",
+    "frequency",
 ]
+
+
+# What net control picks at check-in: (status, telemetry, label, short label, keys typed
+# after a callsign in the check-in box).
+STATION_KINDS = {
+    "mobile": ("mobile", "", "Mobile", "M", ("m",)),
+    "mobile_aprs": ("mobile", "aprs", "Mobile + APRS", "M+APRS", ("ma", "aprs")),
+    "mobile_sn": ("mobile", "spotter_network", "Mobile + SpotterNetwork", "M+SN", ("ms", "sn")),
+    "fixed": ("fixed", "", "Fixed", "F", ("f",)),
+    "standby": ("standby", "", "Standby", "SB", ("s", "sb")),
+}
+KIND_KEYS = {key: kind for kind, row in STATION_KINDS.items() for key in row[4]}
+
+
+def kind_of(status, telemetry):
+    for kind, row in STATION_KINDS.items():
+        if row[0] == status and row[1] == (telemetry or ""):
+            return kind
+    return status if status in STATION_KINDS else "fixed"
 
 
 class LogEntry(models.Model):
@@ -250,6 +326,8 @@ class LogEntry(models.Model):
         REPORT_VERIFIED = "report_verified", "Storm report verified"
         REPORT_DISPOSITION = "report_disposition", "Storm report disposition"
         CHECKLIST = "checklist", "Checklist"
+        STATION_ID = "station_id", "Station ID"
+        FREQUENCY = "frequency", "Frequency"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()
@@ -273,9 +351,17 @@ class LogEntry(models.Model):
 
 
 class DispositionReason(AuditModel):
-    """Why net control did not relay a report (FR-67); administrators edit the list."""
+    """Why net control didn't relay a report (FR-67), or rejected it (owner decision
+    2026-12-02); administrators edit both lists."""
+
+    class For(models.TextChoices):
+        NOT_RELAYED = "not_relayed", "Not relayed"
+        REJECTED = "rejected", "Rejected"
 
     code = models.SlugField(max_length=30, unique=True)
+    applies_to = models.CharField(
+        "for", max_length=11, choices=For.choices, default=For.NOT_RELAYED
+    )
     label = models.CharField(max_length=100)
     note_required = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
@@ -283,7 +369,13 @@ class DispositionReason(AuditModel):
 
     class Meta:
         db_table = "nets_disposition_reason"
-        ordering = ["sort", "label"]
+        ordering = ["applies_to", "sort", "label"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(applies_to__in=["not_relayed", "rejected"]),
+                name="nets_disposition_reason_applies_to",
+            ),
+        ]
 
     def __str__(self):
         return self.label
@@ -300,6 +392,7 @@ class NetReport(models.Model):
         NONE = "", "Not yet"
         RELAYED = "relayed", "Relayed to NWS"
         NOT_RELAYED = "not_relayed", "Not relayed"
+        REJECTED = "rejected", "Rejected"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="queue")
     report = models.ForeignKey(
@@ -308,10 +401,6 @@ class NetReport(models.Model):
     added = models.CharField(max_length=6, choices=Added.choices)
     added_at = models.DateTimeField()
     added_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
-    )
-    verified_at = models.DateTimeField(null=True, blank=True)
-    verified_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     disposition = models.CharField(
@@ -334,29 +423,23 @@ class NetReport(models.Model):
                 condition=Q(added__in=["auto", "manual"]), name="nets_net_report_added"
             ),
             models.CheckConstraint(
-                condition=Q(disposition__in=["", "relayed", "not_relayed"]),
+                condition=Q(disposition__in=["", "relayed", "not_relayed", "rejected"]),
                 name="nets_net_report_disposition",
             ),
             models.CheckConstraint(
-                condition=Q(disposition="") | Q(verified_at__isnull=False),
-                name="nets_net_report_verified_first",
-            ),
-            models.CheckConstraint(
-                condition=~Q(disposition="not_relayed") | Q(reason__isnull=False),
+                condition=~Q(disposition__in=["not_relayed", "rejected"]) | Q(reason__isnull=False),
                 name="nets_net_report_reason_needed",
             ),
             models.CheckConstraint(
-                condition=Q(disposition="not_relayed") | Q(reason__isnull=True),
-                name="nets_net_report_reason_only_not_relayed",
+                condition=Q(disposition__in=["not_relayed", "rejected"]) | Q(reason__isnull=True),
+                name="nets_net_report_reason_only_with_disposition",
             ),
         ]
         indexes = [models.Index(fields=["net", "-added_at"], name="nets_net_report_net_idx")]
 
     @property
     def state(self):
-        if self.disposition:
-            return self.disposition
-        return "verified" if self.verified_at else "new"
+        return self.disposition or "new"
 
 
 class ChecklistTemplate(AuditModel):

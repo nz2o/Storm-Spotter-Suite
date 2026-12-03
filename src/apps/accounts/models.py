@@ -32,6 +32,10 @@ class User(AbstractUser):
     # Amateur radio / GMRS identity (FR-51). Stored upper-case; unique when present.
     callsign = models.CharField(max_length=10, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
     gmrs_callsign = models.CharField(max_length=10, null=True, blank=True)  # noqa: DJ001  NULL = none; unique only when set
+    # Numeric radio IDs (owner decision 2026-12-02): a DMR ID (RadioID.net) and a public
+    # safety radio / unit ID. Digits only; shown with the person's storm reports.
+    dmr_id = models.CharField(max_length=10, blank=True, default="")
+    radio_id = models.CharField(max_length=10, blank=True, default="")
 
     spotter_training_first = models.DateField(null=True, blank=True)
     spotter_training_latest = models.DateField(null=True, blank=True)
@@ -101,6 +105,14 @@ class User(AbstractUser):
             models.CheckConstraint(
                 condition=Q(gmrs_callsign__isnull=True) | Q(gmrs_callsign__regex=CALLSIGN_RE),
                 name="accounts_user_gmrs_callsign_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(dmr_id="") | Q(dmr_id__regex=r"^[0-9]{1,10}$"),
+                name="accounts_user_dmr_id_digits",
+            ),
+            models.CheckConstraint(
+                condition=Q(radio_id="") | Q(radio_id__regex=r"^[0-9]{1,10}$"),
+                name="accounts_user_radio_id_digits",
             ),
             models.CheckConstraint(
                 condition=Q(emergency_contact_phone="") | Q(emergency_contact_phone__regex=E164_RE),

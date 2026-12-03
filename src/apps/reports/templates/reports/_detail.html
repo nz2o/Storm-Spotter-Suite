@@ -1,0 +1,79 @@
+{# The whole storm report, for the report popup (map, net control). Injuries and fatalities only when `privileged`. #}
+<article class="report-detail" aria-labelledby="rd-title">
+  <header>
+    <h2 id="rd-title">
+      {% if r.is_test %}<span class="chip test-chip">TEST</span> {% endif %}
+      <span class="sw sw-dot" style="background:{{ color }}"></span>
+      {% if lines %}{{ lines.0 }}{% else %}{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }} {{ r.hazard.magnitude_unit }}{% endif %}{% endif %}
+    </h2>
+    <p class="muted small">Report #{{ r.pk }} · {{ category }}{% if relayed %} · <span class="chip relayed-chip">✓ Relayed to NWS{% if relayed.by %} by {{ relayed.by }}{% endif %}{% if relayed.at %} at {{ relayed.at|local:"H:i" }}{% endif %}</span>{% elif not r.is_test %} · spotter report, not an official NWS report{% endif %}</p>
+    {% if r.rejected_at %}<p class="report-rejected">🚫 Rejected by net control{% if r.rejected_reason %}: {{ r.rejected_reason }}{% endif %} · hidden from the map, lists and Slack</p>{% endif %}
+  </header>
+
+  <section>
+    <h3>What</h3>
+    {% if lines %}<ul class="plain">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+    {% else %}<p>{{ r.hazard.label }}{% if r.magnitude is not None %} {{ r.magnitude.normalize }} {{ r.hazard.magnitude_unit }}{% endif %}</p>{% endif %}
+    {% if r.notes %}<p class="report-notes">{{ r.notes|linebreaksbr }}</p>{% endif %}
+  </section>
+
+  <section>
+    <h3>When</h3>
+    <p class="mono">{{ r.observed_at|local:"Y-m-d H:i" }}{% if entered %} <span class="muted small">(entered as {{ entered }})</span>{% endif %}</p>
+    <p class="muted small">Sent {{ r.created_at|local:"Y-m-d H:i" }}</p>
+  </section>
+
+  <section>
+    <h3>Where</h3>
+    {% if r.location_text %}<p>{{ r.location_text }}</p>{% endif %}
+    {% if r.location_street1 or r.location_landmark %}
+    <p class="small">{% if r.location_street1 %}{{ r.location_street1 }}{% if r.location_street2 %} &amp; {{ r.location_street2 }}{% endif %}{% endif %}{% if r.location_landmark %}{% if r.location_street1 %} · {% endif %}{{ r.location_landmark }}{% endif %}{% if r.location_city %}, {{ r.location_city }}{% endif %}{% if r.location_state %} {{ r.location_state }}{% endif %}</p>
+    {% endif %}
+    <p class="small muted">{{ location_mode }}{% if r.location %} · <span class="mono">{{ r.location.y|floatformat:4 }}, {{ r.location.x|floatformat:4 }}</span>{% endif %}{% if r.location_accuracy_m %} · ±{{ r.location_accuracy_m }} m{% endif %}{% if r.location_approximate %} · approximate{% elif r.geocode_status == "not_found" %} · not found on the map{% endif %}</p>
+    {% if r.location_comment %}<p class="small">{{ r.location_comment }}</p>{% endif %}
+  </section>
+
+  <section>
+    <h3>Reported by</h3>
+    <p>{{ who.name|default:"(name not given)" }}{% if r.reporter_trained %} <span class="trained-badge small">🎓 Trained spotter</span>{% endif %}</p>
+    {% if who.callsign or who.gmrs or who.dmr_id or who.radio_id %}
+    <dl class="report-ids">
+      {% if who.callsign %}<dt>Amateur radio</dt><dd class="mono">{{ who.callsign }}</dd>{% endif %}
+      {% if who.gmrs %}<dt>GMRS</dt><dd class="mono">{{ who.gmrs }}</dd>{% endif %}
+      {% if who.dmr_id %}<dt>DMR ID</dt><dd class="mono">{{ who.dmr_id }}</dd>{% endif %}
+      {% if who.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ who.radio_id }}</dd>{% endif %}
+    </dl>
+    {% endif %}
+    {% if privileged and r.reporter_contact %}<p class="small">Contact: {{ r.reporter_contact }}</p>{% endif %}
+  </section>
+
+  <section>
+    <h3>Source</h3>
+    <p>{{ source }}</p>
+    {% if r.source != "self" %}
+    <p class="small">
+      {% if r.source_name %}{{ r.source_name }}{% endif %}{% if r.source_callsign %} <span class="mono">{{ r.source_callsign }}</span>{% endif %}
+      {% if privileged and r.source_phone %} · <span class="mono">{{ r.source_phone }}</span>{% endif %}
+    </p>
+    {% if r.source_url %}<p class="small"><a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">{{ r.source_url|truncatechars:60 }}</a></p>{% endif %}
+    {% if r.source_comment %}<p class="small">{{ r.source_comment }}</p>{% endif %}
+    {% endif %}
+  </section>
+
+  {% if r.alert or r.is_test %}
+  <section>
+    <h3>Filed from</h3>
+    <p>{% if r.is_test %}TEST: {{ r.test_of }}{% else %}{{ r.alert.event_type.name }}{% if r.alert.warning_id %} <span class="mono small">{{ r.alert.warning_id }}</span>{% endif %}{% endif %}</p>
+  </section>
+  {% endif %}
+
+  {% if privileged %}
+  <section class="report-casualties">
+    <h3>Injuries and fatalities <span class="muted small">(net control and public safety only)</span></h3>
+    {% if casualties %}
+    <p><strong>{{ casualties.injuries }}</strong> injured · <strong>{{ casualties.fatalities }}</strong> killed</p>
+    {% if casualties.notes %}<p class="small">{{ casualties.notes|linebreaksbr }}</p>{% endif %}
+    {% else %}<p class="muted">None reported.</p>{% endif %}
+  </section>
+  {% endif %}
+</article>

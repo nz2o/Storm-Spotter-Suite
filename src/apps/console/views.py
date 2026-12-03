@@ -662,15 +662,25 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
     else:
         # Without a search: the people already marked, then everyone else most recent first.
         people = people.order_by(F("trained_spotter_at").desc(nulls_last=True), "-date_joined")
-    people = list(people.select_related("trained_spotter_by")[:50])
+    people = list(people.select_related("trained_spotter_by").prefetch_related("groups")[:50])
     ncs_ids = set(
         User.objects.filter(groups__name=approval.NET_CONTROL_ROLE).values_list("pk", flat=True)
     )
     for p in people:
         p.has_net_control = p.pk in ncs_ids
+        p.site_role = approval.site_role(p)
+        p.is_public_safety = any(g.name == approval.PUBLIC_SAFETY_ROLE for g in p.groups.all())
     return {
         "query": query,
         "people": people,
+        "site_roles": list(approval.SITE_ROLES.items()),
+        "admin_count": User.objects.filter(is_active=True)
+        .filter(Q(groups__name="administrator") | Q(is_superuser=True))
+        .distinct()
+        .count(),
+        "public_safety_count": User.objects.filter(
+            groups__name=approval.PUBLIC_SAFETY_ROLE
+        ).count(),
         "net_control_count": len(ncs_ids),
         "trained_count": User.objects.filter(trained_spotter_at__isnull=False).count(),
         "rows": rows,
@@ -679,7 +689,8 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         "notify_form": notify_form
         or AccountNotifyForm(initial={"channel_id": cfg.get("channel_id", "")}),
         "has_webhook": bool(cfg.get("webhook")),
-        "auto_approve": approval.auto_approve_our_slack(),
+        "slack_auto_mode": approval.slack_auto_approve_mode(),
+        "slack_auto_modes": list(approval.SLACK_AUTO_MODES.items()),
         "our_team": our_slack_team(),
         "delivery_method": _config().delivery_method,
     }
@@ -721,6 +732,50 @@ def account_trained(request, pk):
     return redirect(
         reverse("console:accounts") + (f"?q={quote(query)}" if query else "") + "#trained"
     )
+
+
+def _back_to_people(request):
+    query = request.POST.get("q", "")
+    return redirect(
+        reverse("console:accounts") + (f"?q={quote(query)}" if query else "") + "#trained"
+    )
+
+
+@staff_member_required
+@require_POST
+def account_site_role(request, pk):
+    """Administrator / moderator / standard, from Config → Accounts."""
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.APPROVED)
+    role = request.POST.get("role", "")
+    name = user.get_full_name() or user.username
+    try:
+        approval.set_site_role(user, request.user, role)
+    except approval.RoleError as exc:
+        messages.error(request, f"{name}: {exc}")
+    else:
+        messages.success(request, f"{name} is now {approval.SITE_ROLES[role].lower()}.")
+    return _back_to_people(request)
+
+
+@staff_member_required
+@require_POST
+def account_public_safety(request, pk):
+    """Grant or remove the Public safety / EMA / NWS role."""
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.APPROVED)
+    on = request.POST.get("on") == "1"
+    approval.set_public_safety(user, request.user, on)
+    name = user.get_full_name() or user.username
+    messages.success(
+        request,
+        f"{name} {'now has' if on else 'no longer has'} the Public safety / EMA / NWS role.",
+    )
+    return _back_to_people(request)
 
 
 @staff_member_required
@@ -839,7 +894,9 @@ def account_settings(request):
         request.user,
         clear_webhook=form.cleaned_data["clear_webhook"],
     )
-    approval.set_auto_approve_our_slack(bool(request.POST.get("auto_approve")), request.user)
+    mode = request.POST.get("slack_auto_approve", "")
+    if mode in approval.SLACK_AUTO_MODES:
+        approval.set_slack_auto_approve_mode(mode, request.user)
     messages.success(request, "Account request settings saved.")
     return redirect("console:accounts")
 
@@ -875,6 +932,7 @@ def nets_page(request):
                 start_rule=data["start_rule"],
                 poll_seconds=int(data["poll_seconds"]),
                 recent_checkouts=data["recent_checkouts"],
+                id_minutes=int(data["id_minutes"]),
             )
             messages.success(request, "Net settings saved.")
             return redirect("console:nets")

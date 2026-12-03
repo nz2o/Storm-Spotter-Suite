@@ -359,8 +359,9 @@ def spc_md_message(product, image=None):
 # --- spotter reports (FR-4) -----------------------------------------------------------------
 
 
-def spotter_report_message(report, image=None, covering=(), now=None):
-    """Unconfirmed spotter report, clearly distinct from official NWS/LSR products (FR-4).
+def spotter_report_message(report, image=None, covering=(), now=None, relayed=None):
+    """Spotter report, clearly distinct from official NWS/LSR products (FR-4). `relayed`
+    ({"by": callsign, "at": datetime}) marks it relayed to the NWS by net control.
 
     Never includes the reporter's phone or email, a third party's name or phone, or any
     injury / fatality information (CasualtyReport is not read here)."""
@@ -381,8 +382,14 @@ def spotter_report_message(report, image=None, covering=(), now=None):
         what = f"{hazard.label.upper()}{magnitude}"
     title = f"🔭 {what} — {where}"
     who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "anonymous"
+    if relayed:
+        at = relayed["at"].strftime("%H:%MZ") if relayed.get("at") else ""
+        by = f" by net control {_esc(relayed['by'])}" if relayed.get("by") else " by net control"
+        header = f"✅ *Spotter report — relayed to NWS*{by}" + (f" at {at}" if at else "")
+    else:
+        header = "🔭 *Spotter report* — not an official NWS report"
     blocks = [
-        {"type": "section", "text": {"type": "mrkdwn", "text": "⚠️ *UNCONFIRMED — spotter report*"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": header}},
         {"type": "section", "text": {"type": "plain_text", "text": _truncate(title, 2900)}},
     ]
     if obs:
@@ -455,7 +462,7 @@ def spotter_report_message(report, image=None, covering=(), now=None):
         }
     )
     blocks.extend(_image_block(image, f"Map of {hazard.label} report"))
-    text = f"UNCONFIRMED spotter report: {title}"
+    text = ("Spotter report (relayed to NWS): " if relayed else "Spotter report: ") + title
     if regarding:
         text += f" (re: {regarding})"
     return text, blocks
@@ -554,3 +561,10 @@ def mark_test(text, blocks, what, sent_by):
         },
     }
     return f"TEST MESSAGE ONLY — {text}", [header, *blocks, footer]
+
+
+def spotter_report_removed_message(report):
+    """What a rejected report's Slack post becomes: none of the report's content, and not
+    who removed it or why (owner decision 2026-12-02)."""
+    text = "Spotter report removed by net control/admin"
+    return text, [_mrkdwn(f"🚫 *{text}*")]

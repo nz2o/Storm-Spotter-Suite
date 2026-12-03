@@ -126,7 +126,7 @@ def test_recent_panel_labels_lsr_as_nws_not_unconfirmed(client):
     html = client.get("/reports/recent/").content.decode()
     lsr_block, spotter_block = html.split('class="recent-report', 2)[1:]
     assert "NWS LSR" in lsr_block and "unconfirmed" not in lsr_block
-    assert "unconfirmed" in spotter_block and "trained spotter" in spotter_block
+    assert "spotter report" in spotter_block and "trained spotter" in spotter_block
     assert (
         "Tornado"
         in client.get("/reports/recent/?f=1&source=lsr&hazard=tornado_funnel").content.decode()
@@ -183,7 +183,7 @@ def test_console_marks_trained(client, boss):
     user = User.objects.create_user("pat", "p@example.org", PASSWORD, first_name="Pat")
     client.force_login(boss)
     page = client.get("/config/accounts/?q=pat").content.decode()
-    assert "Trained spotters" in page and "Mark trained" in page
+    assert "People and roles" in page and "Mark trained" in page
     response = client.post(f"/config/accounts/{user.pk}/trained/", {"trained": "1", "q": "pat"})
     assert response.status_code == 302 and "q=pat" in response["Location"]
     user.refresh_from_db()

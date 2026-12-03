@@ -8,11 +8,20 @@
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function tick() {
     var el = document.querySelector(".net-elapsed[data-since]");
-    if (!el) return;
-    var since = Date.parse(el.getAttribute("data-since"));
-    if (isNaN(since)) return;
-    var s = Math.max(0, Math.floor((Date.now() - since) / 1000));
-    el.textContent = pad(Math.floor(s / 3600)) + ":" + pad(Math.floor(s / 60) % 60) + ":" + pad(s % 60);
+    var since = el ? Date.parse(el.getAttribute("data-since")) : NaN;
+    if (!isNaN(since)) {
+      var s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+      el.textContent = pad(Math.floor(s / 3600)) + ":" + pad(Math.floor(s / 60) % 60) + ":" + pad(s % 60);
+    }
+    // Station ID countdown (MM:SS); past due it counts up, marked OVERDUE.
+    var id = document.querySelector(".net-id-due[data-due]");
+    var due = id ? Date.parse(id.getAttribute("data-due")) : NaN;
+    if (!isNaN(due)) {
+      var left = Math.round((due - Date.now()) / 1000), over = left < 0, a = Math.abs(left);
+      id.textContent = (over ? "OVERDUE " : "") + pad(Math.floor(a / 60)) + ":" + pad(a % 60);
+      id.closest(".net-id").classList.toggle("overdue", over);
+      id.closest(".net-id").classList.toggle("soon", !over && left <= 60);
+    }
   }
   tick();
   setInterval(tick, 1000);
@@ -22,8 +31,8 @@
   document.body.addEventListener("htmx:beforeRequest", function (ev) {
     if (!ev.detail.elt || ev.detail.elt.id !== "net-poll") return;
     var active = document.activeElement;
-    var busy = document.querySelector(".net-not-relayed[open]") ||
-      (active && active.closest && active.closest("#net-queue form, #net-stations form"));
+    var busy = document.querySelector(".net-not-relayed[open]") ||  // Not relayed / Reject
+      (active && active.closest && active.closest("#net-queue form, #net-stations form, #net-header form"));
     if (busy) ev.preventDefault();
   });
 
@@ -35,7 +44,18 @@
     if (!xhr) return;
     var result = xhr.getResponseHeader("X-Net-Result");
     if (result === "ok" && form && form.matches && form.matches("form[data-reset]")) {
+      // Fields named in data-keep (the check-in type) stay as they were for the next one.
+      var keep = {};
+      (form.getAttribute("data-keep") || "").split(/\s+/).filter(Boolean).forEach(function (name) {
+        var checked = form.querySelector("input[name='" + name + "']:checked");
+        if (checked) keep[name] = checked.value;
+      });
       form.reset();
+      Object.keys(keep).forEach(function (name) {
+        var radio = form.querySelector("input[name='" + name + "'][value='" + keep[name] + "']");
+        if (radio) radio.checked = true;
+      });
+      clearPin(form);
       var first = form.querySelector("input[type=text]");
       if (first) first.focus();
       var box = form.closest("details");
@@ -65,6 +85,49 @@
     if (el && el.id === "net-poll" && operate !== null && el.dataset.operate !== operate) {
       window.location.reload();
     }
+  });
+
+  // --- Check-in form: keyboard and map pin ---------------------------------------------
+  var checkin = document.querySelector(".net-checkin");
+  function clearPin(form) {
+    if (!form || !form.querySelector) return;
+    var note = form.querySelector(".net-pin-note");
+    if (!note) return;
+    form.querySelector("input[name=lat]").value = "";
+    form.querySelector("input[name=lon]").value = "";
+    note.hidden = true; note.textContent = "";
+  }
+  if (checkin) {
+    // On the type buttons: 1-5 pick directly, Enter checks in (radios don't submit on Enter).
+    checkin.addEventListener("keydown", function (ev) {
+      var t = ev.target;
+      if (!t || t.name !== "kind") return;
+      if (ev.key === "Enter") { ev.preventDefault(); checkin.requestSubmit(); return; }
+      var pick = checkin.querySelector("input[name=kind][data-n='" + ev.key + "']");
+      if (pick && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { ev.preventDefault(); pick.checked = true; pick.focus(); }
+    });
+    checkin.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-pin-clear]")) { clearPin(checkin); return; }
+      if (!ev.target.closest("[data-pin-checkin]") || !window.sssNetMap) return;
+      var call = checkin.querySelector("input[name=callsign]").value.trim().toUpperCase() || "the station";
+      window.sssNetMap.pick("Click where " + call + " is", function (lat, lon) {
+        checkin.querySelector("input[name=lat]").value = lat;
+        checkin.querySelector("input[name=lon]").value = lon;
+        var note = checkin.querySelector(".net-pin-note");
+        note.innerHTML = '📍 Pinned <span class="mono">' + lat.toFixed(4) + ", " + lon.toFixed(4) + '</span> <button type="button" class="linkish" data-pin-clear>clear</button>';
+        note.hidden = false;
+        checkin.querySelector("button[type=submit]").focus();
+      });
+    });
+  }
+  // 📍 on a roster row: pin that station.
+  document.body.addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest("[data-pin-station]");
+    if (!btn || !window.sssNetMap || !window.htmx) return;
+    var url = (checkin && checkin.getAttribute("hx-post") || "").replace(/check_in\/$/, "locate/");
+    window.sssNetMap.pick("Click where " + btn.getAttribute("data-callsign") + " is", function (lat, lon) {
+      window.htmx.ajax("POST", url, { swap: "none", values: { station: btn.getAttribute("data-pin-station"), lat: lat, lon: lon } });
+    });
   });
 
   // Map tabs: Warnings / Reports / Stations.

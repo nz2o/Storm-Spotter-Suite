@@ -1,7 +1,7 @@
   <div id="poll-rows">
     {% if note %}<p class="result ok">{{ note }}</p>{% endif %}
     <table class="data">
-      <tr><th>Feed</th><th>API</th><th>Every</th><th>Default</th><th>Minimum</th><th>Last started (UTC)</th></tr>
+      <tr><th>Feed</th><th>API</th><th>Every</th><th>Default</th><th>Minimum</th><th>Last started</th></tr>
       {% for r in rows %}
       <tr>
         <td>{{ r.feed.label }}{% if r.custom %} <span class="chip">custom</span>{% endif %}</td>
@@ -15,7 +15,7 @@
         </td>
         <td class="mono">{{ r.feed.default }} s</td>
         <td class="mono">{{ r.feed.minimum }} s</td>
-        <td class="mono">{{ r.last|date:"H:i:s" }}</td>
+        <td class="mono">{{ r.last|local:"H:i:s" }}</td>
       </tr>
       {% endfor %}
     </table>

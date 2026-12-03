@@ -108,7 +108,8 @@ def test_seeds_exist():
     assert Group.objects.filter(name="net_control").exists()
     assert DispositionReason.objects.filter(code="other", note_required=True).exists()
     default = ChecklistTemplate.objects.get(organization__isnull=True)
-    assert default.items.count() == 6
+    assert default.items.count() == 5  # station ID is its own button (0003)
+    assert not default.items.filter(label__icontains="station identification").exists()
 
 
 def test_anyone_may_start_while_a_warning_is_active(office, spotter):  # noqa: F811
@@ -165,7 +166,7 @@ def test_activate_writes_log_shift_and_checklist(office, spotter):  # noqa: F811
     assert net.current_shift().callsign == "KD4PAT"
     assert kinds(net) == ["activated"]
     assert "Tornado Warning" in net.log.get().text
-    assert net.tasks.count() == 6
+    assert net.tasks.count() == 5
 
 
 def test_organization_checklist_used(office):
@@ -316,9 +317,6 @@ def test_manual_add_and_disposition(office):
     far = make_report(location=Point(-80, 40, srid=4326))
     row = service.attach_report(net, far, by=ncs, added="manual")
     assert row.added == "manual" and "added by net control" in net.log.first().text
-    with pytest.raises(service.NetError, match="Verify the report first"):
-        service.disposition(net, ncs, row.pk, "relayed")
-    service.verify(net, ncs, row.pk)
     other = DispositionReason.objects.get(code="other")
     with pytest.raises(service.NetError, match="Add a note"):
         service.disposition(net, ncs, row.pk, "not_relayed", reason=other)
@@ -339,7 +337,6 @@ def test_disposition_after_secured(office):
     net.refresh_from_db()
     assert access.can_disposition(ncs, net)  # role holder and former NCS
     assert not access.can_disposition(acting, net)
-    service.verify(net, ncs, row.pk)
     service.disposition(net, ncs, row.pk, "relayed")
     assert NetReport.objects.get(pk=row.pk).state == "relayed"
 
@@ -349,10 +346,9 @@ def test_constraints_back_up_the_rules(office):
     net = start(ncs, office)
     row = service.attach_report(net, make_report())
     with pytest.raises(IntegrityError), transaction.atomic():
-        NetReport.objects.filter(pk=row.pk).update(disposition="relayed")  # not verified
-    service.verify(net, ncs, row.pk)
-    with pytest.raises(IntegrityError), transaction.atomic():
         NetReport.objects.filter(pk=row.pk).update(disposition="not_relayed")  # no reason
+    with pytest.raises(IntegrityError), transaction.atomic():
+        NetReport.objects.filter(pk=row.pk).update(disposition="rejected")  # no reason
     with pytest.raises(IntegrityError), transaction.atomic():
         Station.objects.create(net=net, callsign="bad call", checked_in_at=timezone.now())
 
@@ -369,3 +365,140 @@ def test_removed_account_leaves_net_log(office, admin_user):
     assert station.user is None and station.name == "" and station.callsign == "KD4ABC"
     removal.remove_user(ncs, admin_user, "other", "delete")
     assert net.log.filter(station_callsign="K4NCS").exists()
+
+
+# --- Check-in types, places and pins ----------------------------------------------------
+
+
+def test_check_in_parses_several_and_keys(office):  # noqa: F811
+    from apps.nets.service import parse_check_ins
+
+    assert parse_check_ins("kd4abc, n4xyz ma; w4qrs f Pelham City Hall", "fixed", "ignored") == [
+        ("kd4abc", "fixed", ""),
+        ("n4xyz", "mobile_aprs", ""),
+        ("w4qrs", "fixed", "Pelham City Hall"),
+    ]
+    assert parse_check_ins("kd4abc", "mobile_sn", "Hwy 31") == [("kd4abc", "mobile_sn", "Hwy 31")]
+    with pytest.raises(service.NetError):
+        parse_check_ins(" , ", "fixed")
+
+
+def test_check_in_many_keeps_good_ones(office):  # noqa: F811
+    ncs = person("ncs", "K4NCS", role=True)
+    net = start(ncs, office)
+    with pytest.raises(service.NetError, match="Checked in KD4ABC"):
+        service.check_in_many(net, ncs, "kd4abc, ?!", "fixed")
+    assert list(net.stations.values_list("callsign", flat=True)) == ["KD4ABC"]
+
+
+def test_telemetry_only_for_mobile(office):  # noqa: F811
+    ncs = person("ncs", "K4NCS", role=True)
+    net = start(ncs, office)
+    service.check_in(net, ncs, "KD4ABC", "mobile_aprs")
+    station = net.stations.get()
+    assert (station.status, station.telemetry, station.kind_label) == (
+        "mobile",
+        "aprs",
+        "Mobile + APRS",
+    )
+    service.set_status(net, ncs, station.pk, "fixed")
+    station.refresh_from_db()
+    assert (station.status, station.telemetry) == ("fixed", "")
+    with pytest.raises(service.NetError):
+        service.check_in(net, ncs, "KD4ABC", "bogus")
+
+
+def test_places_are_remembered_and_pins_win(
+    office,  # noqa: F811
+    monkeypatch,
+    django_capture_on_commit_callbacks,
+):
+    from apps.core import places
+    from apps.core.models import Place
+    from apps.nets import tasks
+    from apps.reports import geocode
+
+    calls = []
+    monkeypatch.setattr(geocode.config, "geocoders", lambda: ["census"])
+    monkeypatch.setitem(geocode.PROVIDERS, "census", lambda q: calls.append(q) or (33.30, -86.70))
+    monkeypatch.setattr(tasks.locate_station, "delay", lambda pk: tasks.locate_station(pk))
+    ncs = person("ncs", "K4NCS", role=True)
+    net = start(ncs, office)
+    with django_capture_on_commit_callbacks(execute=True):
+        service.check_in(net, ncs, "KD4ABC", "fixed", "123 Main St., Pelham AL")
+    assert len(calls) == 1
+    assert Place.objects.get().key == "123 main st pelham al"
+    service.check_in(net, ncs, "N4XYZ", "fixed", "123 main st pelham al")
+    assert len(calls) == 1  # from core_place, no geocoder call
+    station = net.stations.get(callsign="N4XYZ")
+    assert station.location is not None and station.location_source == "geocoded"
+    # A pin replaces the geocoder's guess for that text, and a geocoder never overwrites it.
+    service.check_in(net, ncs, "W4QRS", "fixed", "123 Main St Pelham AL", lat="33.5", lon="-86.9")
+    assert Place.objects.get().source == "pinned"
+    places.remember("123 Main St Pelham AL", 1, 1)
+    assert places.find("123 MAIN ST PELHAM AL") == (33.5, -86.9)
+
+
+def test_fixed_station_reuses_last_location(office):  # noqa: F811
+    from django.contrib.gis.geos import Point
+
+    ncs = person("ncs", "K4NCS", role=True)
+    first = start(ncs, office)
+    service.check_in(first, ncs, "KD4ABC", "fixed", "Home QTH", lat="33.4", lon="-86.8")
+    service.secure(first, ncs)
+    second = start(ncs, office)
+    service.check_in(second, ncs, "KD4ABC", "fixed")
+    station = second.stations.get()
+    assert station.location_source == "previous" and station.location_text == "Home QTH"
+    assert station.location.equals_exact(Point(-86.8, 33.4, srid=4326), 1e-6)
+    assert "last known location" in second.log.filter(kind="check_in").get().text
+    service.check_in(second, ncs, "N4MOB", "mobile")
+    assert second.stations.get(callsign="N4MOB").location is None
+
+
+# --- Reject, undo and Slack ---------------------------------------------------------------
+
+
+def test_reasons_seeded_for_each_disposition():
+    codes = dict(DispositionReason.objects.values_list("code", "applies_to"))
+    assert codes["no_time"] == codes["nws_unreachable"] == "not_relayed"
+    for code in ["low_quality", "false_report", "safety", "spam", "reject_other"]:
+        assert codes[code] == "rejected"
+
+
+def test_reject_hides_and_undo_restores(office, django_capture_on_commit_callbacks, monkeypatch):  # noqa: F811
+    from apps.reports import feed
+    from apps.slack import tasks as slack_tasks
+
+    refreshed = []
+    monkeypatch.setattr(slack_tasks.refresh_spotter_post, "delay", refreshed.append)
+    ncs = person("ncs", "K4NCS", role=True)
+    net = start(ncs, office)
+    report = make_report()
+    row = service.attach_report(net, report)
+    spam = DispositionReason.objects.get(code="spam")
+    no_time = DispositionReason.objects.get(code="no_time")
+    with pytest.raises(service.NetError, match="rejected"):
+        service.disposition(net, ncs, row.pk, "rejected", reason=no_time)  # wrong list
+    with django_capture_on_commit_callbacks(execute=True):
+        service.disposition(net, ncs, row.pk, "rejected", reason=spam)
+    report.refresh_from_db()
+    assert report.rejected_at is not None and report.rejected_reason == "Spam"
+    assert all(i["id"] != str(report.public_id) for i in feed.items())
+    assert refreshed == [report.pk]
+    with django_capture_on_commit_callbacks(execute=True):
+        service.undo_disposition(net, ncs, row.pk)
+    report.refresh_from_db()
+    assert report.rejected_at is None and NetReport.objects.get(pk=row.pk).state == "new"
+    assert any(i["id"] == str(report.public_id) for i in feed.items())
+    assert refreshed == [report.pk, report.pk]
+    # Not relayed doesn't touch Slack; relayed does, and shows in the feed.
+    with django_capture_on_commit_callbacks(execute=True):
+        service.disposition(net, ncs, row.pk, "not_relayed", reason=no_time)
+    assert len(refreshed) == 2
+    service.undo_disposition(net, ncs, row.pk)
+    with django_capture_on_commit_callbacks(execute=True):
+        service.disposition(net, ncs, row.pk, "relayed")
+    assert len(refreshed) == 3
+    (item,) = [i for i in feed.items() if i["id"] == str(report.public_id)]
+    assert item["relayed"] is True

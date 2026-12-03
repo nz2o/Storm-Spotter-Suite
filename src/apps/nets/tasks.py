@@ -25,7 +25,9 @@ def locate_station(station_id):
     if not found:
         return "not_found"
     lat, lon, _provider = found
-    Station.objects.filter(pk=station_id).update(location=Point(lon, lat, srid=4326))
+    Station.objects.filter(pk=station_id, location__isnull=True).update(
+        location=Point(lon, lat, srid=4326), location_source="geocoded"
+    )
     return "found"
 
 

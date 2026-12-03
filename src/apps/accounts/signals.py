@@ -91,6 +91,10 @@ def _connected(request, sociallogin, **kwargs):
     if account.provider == "slack":
         team_id, slack_user = slack_ids(account.extra_data or {}, account.uid)
         link_slack_user(sociallogin.user, team_id, slack_user)
+        # Someone already waiting who signs in (or connects Slack) from an approved workspace.
+        from .approval import auto_approve_from_slack
+
+        auto_approve_from_slack(sociallogin.user, team_id)
 
 
 def connect_allauth_signals():

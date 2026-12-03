@@ -11,13 +11,21 @@
   <section class="panel net-stations" aria-labelledby="h-stations">
     <h2 id="h-stations">Stations</h2>
     {% if operate %}
-    <form class="net-checkin" data-reset hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-swap="none" autocomplete="off">
-      <input type="text" name="callsign" placeholder="Callsign, then Enter" aria-label="Callsign to check in" autocapitalize="characters" spellcheck="false" maxlength="10" required autofocus>
+    <form class="net-checkin" data-reset data-keep="kind" hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-swap="none" autocomplete="off">
+      <input type="text" name="callsign" placeholder="Callsign, then Enter" aria-label="Callsigns to check in" aria-describedby="checkin-help" autocapitalize="characters" spellcheck="false" maxlength="500" required autofocus>
+      <div class="net-kinds" role="radiogroup" aria-label="Station type">
+        {% for code, label, short, key in kinds %}
+        <label class="net-kind-opt"><input type="radio" name="kind" value="{{ code }}"{% if code == "fixed" %} checked{% endif %} data-n="{{ forloop.counter }}"><span title="{{ label }}: key {{ forloop.counter }}, or type “{{ key }}” after a callsign">{{ label }}</span></label>
+        {% endfor %}
+      </div>
       <div class="net-checkin-more">
-        <select name="status" aria-label="Status">{% for code, label in statuses %}<option value="{{ code }}"{% if code == "fixed" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        <input type="text" name="location" placeholder="Location (optional)" aria-label="Station location" maxlength="200">
+        <input type="text" name="location" placeholder="Address or place (optional)" aria-label="Station location: address or place" maxlength="200">
+        <button type="button" class="btn small" data-pin-checkin title="Click the station's location on the map">📍 Pin</button>
         <button class="btn small primary" type="submit">Check in</button>
       </div>
+      <input type="hidden" name="lat"><input type="hidden" name="lon">
+      <p class="net-pin-note small" hidden></p>
+      <p id="checkin-help" class="muted small net-checkin-help">Callsign → <kbd>Tab</kbd> type (<kbd>←</kbd><kbd>→</kbd> or <kbd>1</kbd>–<kbd>5</kbd>) → <kbd>Tab</kbd> place → <kbd>Enter</kbd>. The type stays for the next one. Several at once: <span class="mono">KD4ABC, N4XYZ ma, W4QRS f Pelham</span> (keys {% for code, label, short, key in kinds %}<span class="mono">{{ key }}</span> {{ short }}{% if not forloop.last %}, {% endif %}{% endfor %}). A fixed station with no place uses where it last checked in from.</p>
     </form>
     {% endif %}
     {% include "nets/_stations.html" %}
@@ -54,7 +62,7 @@
   </section>
 
   <section class="panel net-log" aria-labelledby="h-log">
-    <h2 id="h-log">Net log <span class="muted small">newest first · UTC</span></h2>
+    <h2 id="h-log">Net log <span class="muted small">newest first</span></h2>
     {% if operate %}
     <form class="net-log-entry" data-reset hx-post="{% url 'net-act' net.pk 'note' %}" hx-swap="none" autocomplete="off">
       <input type="text" name="callsign" placeholder="Station" aria-label="Station callsign (optional)" autocapitalize="characters" spellcheck="false" maxlength="10" class="mono">
@@ -70,5 +78,6 @@
 {% block scripts %}
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
+<script src="{% static 'js/report-detail.js' %}"></script>
 <script src="{% static 'js/net.js' %}"></script>
 {% endblock %}

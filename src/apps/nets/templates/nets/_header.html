@@ -8,14 +8,34 @@
   <div class="net-facts">
     {% if net.is_active %}
     <span>NCS <strong class="mono">{{ shift.callsign|default:"—" }}</strong></span>
+    <span class="net-freq" title="The frequency the net is on">Freq <strong class="mono">{{ net.frequency_label|default:"not marked" }}</strong></span>
     <span>Warnings <strong class="mono{% if warning_count %} err{% endif %}">{{ warning_count }}</strong></span>
     <span>Stations <strong class="mono">{{ stations|length }}</strong>{% if standby_count %} <span class="muted small">({{ standby_count }} standby)</span>{% endif %}</span>
     <span>Reports <strong class="mono">{{ queue|length }}</strong>{% if new_count %} <span class="chip net-new">{{ new_count }} new</span>{% endif %}</span>
     <span class="mono net-elapsed" data-since="{{ net.activated_at|date:'c' }}" title="Elapsed since the net was activated">--:--:--</span>
+    {% if id_due %}
+    <span class="net-id">
+      <span class="muted small">Station ID</span>
+      <strong class="mono net-id-due" data-due="{{ id_due|date:'c' }}" title="Time left until the next station identification ({{ id_minutes }} minutes)">--:--</strong>
+      {% if operate %}<button class="btn small net-id-btn" hx-post="{% url 'net-act' net.pk 'station_id' %}" hx-swap="none" title="Log the station identification and restart the countdown">✓ ID given</button>{% endif %}
+    </span>
+    {% endif %}
     {% else %}
-    <span class="muted small mono">{{ net.activated_at|date:"Y-m-d H:i" }}Z – {{ net.secured_at|date:"H:i" }}Z</span>
+    <span class="muted small mono">{{ net.activated_at|local:"Y-m-d H:i" }} – {{ net.secured_at|local:"H:i" }}</span>
     {% endif %}
   </div>
+  {% if operate %}
+  <form class="net-freq-form" hx-post="{% url 'net-act' net.pk 'frequency' %}" hx-swap="none" data-reset autocomplete="off">
+    <input type="text" name="frequency" list="net-freqs" placeholder="{% if net.frequency_mhz %}New frequency (MHz){% else %}Frequency the net is on (MHz){% endif %}" aria-label="Frequency in MHz" required>
+    <datalist id="net-freqs">{% for r in freq_choices %}<option value="{{ r.frequency_mhz }} MHz · {{ r.callsign }}">{{ r.summary }}{% if r.city %} · {{ r.city }}{% endif %}</option>{% endfor %}</datalist>
+    {% if net.frequency_mhz %}
+    <button class="btn small primary" type="submit" name="qsy" value="1" title="Move the net to this frequency and log the QSY">QSY</button>
+    <button class="btn small" type="submit" name="qsy" value="0" title="Set the frequency (logged as &quot;Net on …&quot;, not as a QSY), e.g. to correct it">Mark</button>
+    {% else %}
+    <button class="btn small primary" type="submit" name="qsy" value="0">Mark frequency</button>
+    {% endif %}
+  </form>
+  {% endif %}
   <div class="net-actions">
     {% if take_over_ok %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'take_over' %}" hx-swap="none" hx-confirm="Take over as net control station from {{ shift.callsign|default:'the current NCS' }}?">Take over NCS</button>{% endif %}
     {% if operate %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}

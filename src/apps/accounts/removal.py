@@ -183,6 +183,7 @@ def _anonymize(user):
     user.first_name = user.last_name = ""
     user.email = ""
     user.callsign = user.gmrs_callsign = user.slack_user_id = None
+    user.dmr_id = user.radio_id = ""
     user.emergency_contact_name = user.emergency_contact_phone = ""
     user.approval_note = ""
     user.spotter_training_first = user.spotter_training_latest = None

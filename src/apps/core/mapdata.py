@@ -128,6 +128,7 @@ def item_feature(item):
             "approximate": item.get("approximate", False),
             "observed": _iso(item["when"]),
             "test": item["test"],
+            "relayed": item.get("relayed", False),
         },
     }
 
@@ -184,9 +185,33 @@ def repeater_features():
     ]
 
 
-def map_payload(report_filter=None, now=None):
+def add_reporters(features):
+    """For approved viewers: who sent each spotter report (name, callsigns, radio IDs)."""
+    from apps.reports.access import reporter
+    from apps.reports.models import SpotterReport
+
+    ids = [f["properties"]["id"] for f in features if f["properties"]["kind"] == "spotter"]
+    reports = {
+        str(r.public_id): r
+        for r in SpotterReport.objects.filter(public_id__in=ids).select_related("submitted_by")
+    }
+    for f in features:
+        r = reports.get(f["properties"]["id"])
+        if r is not None:
+            f["properties"]["reporter"] = reporter(r)
+    return features
+
+
+def map_payload(report_filter=None, now=None, reporters=False):
     now = now or timezone.now()
     report_filter = report_filter or feed.ReportFilter()
+    report_features = [
+        item_feature(i)
+        for i in feed.items(report_filter, now)
+        if i["lat"] is not None  # a typed place nothing could find isn't drawn
+    ]
+    if reporters:
+        add_reporters(report_features)
     return {
         "generated": _iso(now),
         "reportHours": report_filter.hours,
@@ -194,14 +219,7 @@ def map_payload(report_filter=None, now=None):
             "type": "FeatureCollection",
             "features": [alert_feature(a) for a in active_alerts(now) if a.geom is not None],
         },
-        "reports": {
-            "type": "FeatureCollection",
-            "features": [
-                item_feature(i)
-                for i in feed.items(report_filter, now)
-                if i["lat"] is not None  # a typed place nothing could find isn't drawn
-            ],
-        },
+        "reports": {"type": "FeatureCollection", "features": report_features},
         "cwas": {"type": "FeatureCollection", "features": cwa_outlines()},
         "repeaters": {"type": "FeatureCollection", "features": repeater_features()},
     }

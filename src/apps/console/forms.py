@@ -353,6 +353,12 @@ class NetSettingsForm(forms.Form):
     recent_checkouts = forms.IntegerField(
         label="Checked-out stations listed", min_value=0, max_value=50
     )
+    id_minutes = forms.TypedChoiceField(
+        label="Station ID reminder",
+        coerce=int,
+        help_text="Net control's countdown to the next station identification (FCC rules: "
+        "every 10 minutes). Pressing Station ID logs it and restarts the countdown.",
+    )
 
     def __init__(self, *args, **kwargs):
         from apps.nets import config
@@ -360,3 +366,6 @@ class NetSettingsForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["start_rule"].choices = list(config.START_RULES.items())
         self.fields["poll_seconds"].choices = [(s, f"every {s} s") for s in config.POLL_SECONDS]
+        self.fields["id_minutes"].choices = [
+            (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES
+        ]

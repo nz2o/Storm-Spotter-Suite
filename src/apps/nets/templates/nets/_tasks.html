@@ -5,9 +5,9 @@
     {% for t in tasks %}
     <li>
       {% if operate %}
-      <label class="check"><input type="checkbox" {% if t.done_at %}checked{% endif %} hx-post="{% url 'net-act' net.pk 'task' %}" hx-vals='{"task": "{{ t.pk }}", "done": "{% if t.done_at %}0{% else %}1{% endif %}"}' hx-trigger="change" hx-swap="none"> <span>{{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|date:"H:i" }}Z</span>{% endif %}</span></label>
+      <label class="check"><input type="checkbox" {% if t.done_at %}checked{% endif %} hx-post="{% url 'net-act' net.pk 'task' %}" hx-vals='{"task": "{{ t.pk }}", "done": "{% if t.done_at %}0{% else %}1{% endif %}"}' hx-trigger="change" hx-swap="none"> <span>{{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|local:"H:i" }}</span>{% endif %}</span></label>
       {% else %}
-      <span>{% if t.done_at %}✓{% else %}○{% endif %} {{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|date:"H:i" }}Z</span>{% endif %}</span>
+      <span>{% if t.done_at %}✓{% else %}○{% endif %} {{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|local:"H:i" }}</span>{% endif %}</span>
       {% endif %}
     </li>
     {% endfor %}

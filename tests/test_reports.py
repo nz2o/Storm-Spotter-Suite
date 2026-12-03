@@ -268,7 +268,7 @@ def test_relay_posts_once_unconfirmed(client, spotter, bot):
     posts = [c for c in bot.calls if c[0] == "post"]
     assert len(posts) == 1
     _, channel, text, *_ = posts[0]
-    assert channel == "C0SPOT" and text.startswith("UNCONFIRMED spotter report")
+    assert channel == "C0SPOT" and text.startswith("Spotter report: ")
     assert "555" not in text and "pat@example.org" not in text
     assert SlackPost.objects.get(spotter_report=report).succeeded
 
@@ -305,7 +305,7 @@ def test_spotter_message_blocks():
     )
     text, blocks = msg.spotter_report_message(report)
     flat = json.dumps(blocks, ensure_ascii=False)
-    assert "UNCONFIRMED — spotter report" in flat
+    assert "*Spotter report* — not an official NWS report" in flat
     assert "HAIL 1.75 in — Hwy 31 & Main" in flat
     assert "In response to:* ⛈️ Severe Thunderstorm Warning — Jefferson, AL (BMX)" in flat
     assert "*Warning ID:* `KBMX.SV.W.0042` · In effect until" in flat
@@ -418,7 +418,7 @@ def test_test_report_posted_as_test(client, spotter, bot, monkeypatch):
     assert relay.relay_spotter_report(SpotterReport.objects.get().pk) == "new"
     (stream, _method, _transport, text, blocks) = sent[0][:5]
     channel = stream.channel_id
-    assert channel == "C0SPOT" and text.startswith("TEST MESSAGE ONLY — UNCONFIRMED spotter report")
+    assert channel == "C0SPOT" and text.startswith("TEST MESSAGE ONLY — Spotter report: ")
     assert blocks[0]["type"] == "header"
     assert "this is not a real spotter report" in blocks[-1]["text"]["text"]
     flat = json.dumps(blocks, ensure_ascii=False)
@@ -474,3 +474,33 @@ def test_sent_report_shows_a_notice_on_the_home_page(client, spotter):
     client.get("/")
     post(client, data)  # a resend of the same report adds no second notice
     assert "Report sent" not in client.get("/").content.decode()
+
+
+def test_slack_post_marked_relayed_then_removed(client, spotter, bot):
+    from apps.alerts.models import Office
+    from apps.nets import service
+    from apps.nets.models import DispositionReason
+
+    from .test_nets import SQUARE
+
+    office = Office.objects.create(
+        code="BMX", name="Birmingham", boundary=SQUARE, is_selected=True, is_primary=True
+    )
+    spotter.groups.add(Group.objects.get(name="net_control"))
+    client.force_login(spotter)
+    post(client, payload())
+    report = SpotterReport.objects.get()
+    relay.relay_spotter_report(report.pk)
+    net = service.activate(spotter, "Net", [office])
+    row = service.attach_report(net, report) or net.queue.get(report=report)
+    service.disposition(net, spotter, row.pk, "relayed")
+    assert relay.refresh_spotter_post(report.pk) == "updated"
+    _, channel, ts, text = [c for c in bot.calls if c[0] == "update"][-1]
+    assert channel == "C0SPOT" and text.startswith("Spotter report (relayed to NWS): ")
+    service.undo_disposition(net, spotter, row.pk)
+    service.disposition(
+        net, spotter, row.pk, "rejected", reason=DispositionReason.objects.get(code="spam")
+    )
+    relay.refresh_spotter_post(report.pk)
+    _, _, _, text = [c for c in bot.calls if c[0] == "update"][-1]
+    assert text == "Spotter report removed by net control/admin"

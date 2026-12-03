@@ -3,7 +3,7 @@
   <table class="data net-log-table">
     {% for e in log %}
     <tr class="kind-{{ e.kind }}">
-      <td class="mono">{{ e.at|date:"H:i:s" }}Z</td>
+      <td class="mono">{{ e.at|local:"H:i:s" }}</td>
       <td class="mono">{{ e.station_callsign|default:"" }}</td>
       <td><span class="net-kind">{{ e.get_kind_display }}</span> {{ e.text }}</td>
     </tr>

@@ -4,19 +4,25 @@ line, the newest log id is also the net's "version" the polling screen compares.
 
 import re
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
+from django.contrib.gis.geos import Point
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.core.models import Place
 
 from .models import (
+    KIND_KEYS,
+    STATION_KINDS,
     ChecklistTemplate,
     LogEntry,
     NcsShift,
     Net,
     NetReport,
+    Repeater,
     Station,
     Task,
 )
@@ -116,6 +122,12 @@ def activate(user, name, offices, repeaters=(), organization=None, notes="", ope
                 text += f" {opened_under.warning_id}"
             text += "."
         _log(net, K.ACTIVATED, text, user.callsign, by=user, at=now)
+        # The first repeater chosen is where the net starts; net control can change it.
+        first = next(iter(sorted(repeaters, key=lambda r: (r.callsign, r.frequency_mhz))), None)
+        if first is not None:
+            net.frequency_mhz, net.frequency_repeater = first.frequency_mhz, first
+            net.save(update_fields=["frequency_mhz", "frequency_repeater"])
+            _log(net, K.FREQUENCY, f"Net on {net.frequency_label}", user.callsign, by=user, at=now)
     from .attach import attach_recent
 
     attach_recent(net, since=now - ATTACH_RECENT)
@@ -161,24 +173,78 @@ def secure(net, user):
         return _log(net, K.SECURED, text, user.callsign or "", by=user, at=now)
 
 
-def check_in(net, by, callsign, status="fixed", location_text="", name=""):
-    """Check a station in; checking in a station that's already in updates it."""
+def _kind(kind):
+    if kind not in STATION_KINDS:
+        raise NetError("Choose Mobile, Mobile + APRS, Mobile + SpotterNetwork, Fixed or Standby.")
+    return STATION_KINDS[kind]
+
+
+def _point(lat, lon):
+    """A pinned spot from the map, or None. Bad numbers are an error, not ignored."""
+    if lat in (None, "") and lon in (None, ""):
+        return None
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        raise NetError("The pinned spot didn't come through; pin it again.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise NetError("The pinned spot is off the map; pin it again.")
+    return Point(lon, lat, srid=4326)
+
+
+def _previous_location(call):
+    """Where this callsign was last checked in as a fixed station with a known spot."""
+    return (
+        Station.objects.filter(callsign=call, status="fixed", location__isnull=False)
+        .order_by("-checked_in_at")
+        .first()
+    )
+
+
+def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=None, lon=None):
+    """Check a station in; checking in a station that's already in updates it.
+
+    Where it is: a spot pinned on the map; else the place typed (from core_place if it's
+    been looked up before, otherwise looked up in the background); else, for a fixed
+    station, where that callsign last checked in from."""
+    from apps.core import places
+
     call = clean_callsign(callsign)
-    if status not in Station.Status.values:
-        raise NetError("Choose Mobile, Fixed or Standby.")
+    status, telemetry, label = _kind(kind)[:3]
     location_text = (location_text or "").strip()[:200]
+    pinned = _point(lat, lon)
+    where, source = None, ""
+    if pinned is not None:
+        where, source = pinned, Station.LocationSource.PINNED
+        if location_text:
+            places.remember(location_text, pinned.y, pinned.x, source=Place.Source.PINNED)
+    elif location_text:
+        known = places.find(location_text)
+        if known:
+            where, source = Point(known[1], known[0], srid=4326), Station.LocationSource.GEOCODED
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
         station = net.stations.filter(callsign=call, checked_out_at__isnull=True).first()
-        label = Station.Status(status).label
+        if where is None and not location_text and status == "fixed":
+            last = _previous_location(call)
+            if last is not None and (station is None or station.location is None):
+                where, source = last.location, Station.LocationSource.PREVIOUS
+                location_text = last.location_text
+        text = _station_text(label, location_text)
+        if source == Station.LocationSource.PINNED:
+            text += " (pinned)"
+        elif source == Station.LocationSource.PREVIOUS:
+            text += " (last known location)" if location_text else " · last known location"
         if station is not None:
-            station.status = status
-            if location_text and location_text != station.location_text:
-                station.location_text = location_text
-                station.location = None
-            station.save(update_fields=["status", "location_text", "location"])
-            entry = _log(net, K.STATUS, _station_text(label, location_text), call, by=by)
+            station.status, station.telemetry = status, telemetry
+            fields = ["status", "telemetry"]
+            if where is not None or (location_text and location_text != station.location_text):
+                station.location_text = location_text or station.location_text
+                station.location, station.location_source = where, source
+                fields += ["location_text", "location", "location_source"]
+            station.save(update_fields=fields)
+            entry = _log(net, K.STATUS, text, call, by=by)
         else:
             person = User.objects.filter(callsign__iexact=call, is_active=True).first()
             station = Station.objects.create(
@@ -187,16 +253,63 @@ def check_in(net, by, callsign, status="fixed", location_text="", name=""):
                 user=person,
                 name=(name or "").strip()[:150] or (person.get_full_name() if person else ""),
                 status=status,
+                telemetry=telemetry,
                 location_text=location_text,
+                location=where,
+                location_source=source,
                 checked_in_at=timezone.now(),
                 created_by=by,
             )
-            entry = _log(net, K.CHECK_IN, _station_text(label, location_text), call, by=by)
+            entry = _log(net, K.CHECK_IN, text, call, by=by)
     if location_text and station.location is None:
         from .tasks import locate_station
 
         transaction.on_commit(lambda: locate_station.delay(station.pk))
     return entry
+
+
+def parse_check_ins(text, kind, location_text=""):
+    """What net control typed in the callsign box, as [(callsign, kind, location)].
+
+    Several stations at once, separated by commas or semicolons; each may be followed by a
+    type key and a place: "KD4ABC, N4XYZ ma, W4QRS f Pelham city hall". Without a key the
+    type chosen in the form applies; the form's place field applies when there's one."""
+    entries = [e.strip() for e in re.split(r"[,;\n]+", text or "") if e.strip()]
+    if not entries:
+        raise NetError("Enter a callsign.")
+    out = []
+    for entry in entries:
+        words = entry.split()
+        call, rest = words[0], words[1:]
+        this_kind = kind
+        if rest and rest[0].lower() in KIND_KEYS:
+            this_kind = KIND_KEYS[rest[0].lower()]
+            rest = rest[1:]
+        place = " ".join(rest) or (location_text if len(entries) == 1 else "")
+        out.append((call, this_kind, place))
+    return out
+
+
+def check_in_many(net, by, text, kind="fixed", location_text="", lat=None, lon=None):
+    """Check in everyone typed; the good ones go in even if one callsign is wrong."""
+    rows = parse_check_ins(text, kind, location_text)
+    done, bad = [], []
+    for call, this_kind, place in rows:
+        pin = (lat, lon) if len(rows) == 1 else (None, None)
+        try:
+            check_in(net, by, call, this_kind, place, lat=pin[0], lon=pin[1])
+            done.append(call.upper())
+        except NetError as exc:
+            if len(rows) == 1:
+                raise
+            bad.append(f"{call} ({exc})")
+    if bad:
+        raise NetError(
+            (f"Checked in {', '.join(done)}. " if done else "")
+            + "Not checked in: "
+            + "; ".join(bad)
+        )
+    return done
 
 
 def _station_text(label, location_text):
@@ -220,18 +333,41 @@ def check_out(net, by, station_id):
         return _log(net, K.CHECK_OUT, "", station.callsign, by=by, at=station.checked_out_at)
 
 
-def set_status(net, by, station_id, status):
-    if status not in Station.Status.values:
-        raise NetError("Choose Mobile, Fixed or Standby.")
+def set_status(net, by, station_id, kind):
+    status, telemetry, label = _kind(kind)[:3]
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
         station = _open_station(net, station_id)
-        if station.status == status:
+        if (station.status, station.telemetry) == (status, telemetry):
             return None
-        station.status = status
-        station.save(update_fields=["status"])
-        return _log(net, K.STATUS, Station.Status(status).label, station.callsign, by=by)
+        station.status, station.telemetry = status, telemetry
+        station.save(update_fields=["status", "telemetry"])
+        return _log(net, K.STATUS, label, station.callsign, by=by)
+
+
+def set_location(net, by, station_id, lat, lon):
+    """Net control pins a checked-in station on the map."""
+    from apps.core import places
+
+    pinned = _point(lat, lon)
+    if pinned is None:
+        raise NetError("Click the map to pin the station.")
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        station = _open_station(net, station_id)
+        station.location, station.location_source = pinned, Station.LocationSource.PINNED
+        station.save(update_fields=["location", "location_source"])
+        if station.location_text:
+            places.remember(station.location_text, pinned.y, pinned.x, source=Place.Source.PINNED)
+        return _log(
+            net,
+            K.STATUS,
+            f"Location pinned ({pinned.y:.4f}, {pinned.x:.4f})",
+            station.callsign,
+            by=by,
+        )
 
 
 def add_note(net, by, callsign, text, traffic=False):
@@ -244,6 +380,74 @@ def add_note(net, by, callsign, text, traffic=False):
         net = _locked(net)
         _require_active(net)
         return _log(net, K.TRAFFIC if traffic else K.NOTE, text[:2000], call, by=by)
+
+
+def station_id(net, by):
+    """NCS gave the station identification (FCC §97.119: every 10 minutes and at the end).
+    Logged with the NCS callsign; the header's countdown restarts from it."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        shift = net.current_shift()
+        call = (shift.callsign if shift else "") or by.callsign or ""
+        return _log(net, K.STATION_ID, "Station identification given", call, by=by)
+
+
+FREQ_RE = re.compile(
+    r"^\s*(\d{1,4}(?:\.\d{1,4})?)\s*(?:mhz)?\s*(?:[·•\-–—,]\s*)?([a-z0-9/]{3,10})?", re.I
+)
+
+
+def parse_frequency(net, text):
+    """(Decimal MHz, Repeater or None) from what net control typed or picked: "146.88",
+    "146.8800 MHz · W4SHL", "147.12 w4xyz". A matching repeater is linked."""
+    m = FREQ_RE.match(text or "")
+    if not m:
+        raise NetError("Type a frequency in MHz, like 146.880.")
+    try:
+        mhz = Decimal(m.group(1)).quantize(Decimal("0.0001"))
+    except InvalidOperation:
+        raise NetError("Type a frequency in MHz, like 146.880.") from None
+    if not Decimal(1) <= mhz < Decimal(3000):
+        raise NetError("That doesn't look like a frequency in MHz.")
+    found = Repeater.objects.filter(frequency_mhz=mhz, is_active=True)
+    call = (m.group(2) or "").upper()
+    if call:
+        repeater = found.filter(callsign=call).first()
+    else:
+        own = list(found.filter(nets=net)) or list(found)
+        repeater = own[0] if len(own) == 1 else None
+    return mhz, repeater
+
+
+def set_frequency(net, by, text, qsy=False):
+    """Net control marks the frequency the net is on, or QSYs (moves) it to a new one."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        mhz, repeater = parse_frequency(net, text)
+        before = net.frequency_label
+        if net.frequency_mhz == mhz and net.frequency_repeater_id == (repeater and repeater.pk):
+            raise NetError("The net is already on that frequency.")
+        net.frequency_mhz, net.frequency_repeater = mhz, repeater
+        net.modified_by = by
+        net.save(
+            update_fields=["frequency_mhz", "frequency_repeater", "modified_by", "modified_at"]
+        )
+        after = net.frequency_label
+        if qsy and before:
+            text = f"QSY from {before} to {after}"
+        else:
+            text = f"Net on {after}"
+        shift = net.current_shift()
+        call = (shift.callsign if shift else "") or by.callsign or ""
+        return _log(net, K.FREQUENCY, text, call, by=by)
+
+
+def last_station_id(net):
+    """When the last station ID was given (the net's activation counts as one)."""
+    entry = net.log.filter(kind=K.STATION_ID).order_by("-at").first()
+    return entry.at if entry else net.activated_at
 
 
 def report_text(report):
@@ -295,41 +499,50 @@ def _queue_row(net, row_id):
     return row
 
 
-def verify(net, by, row_id):
-    with transaction.atomic():
-        row = _queue_row(net, row_id)
-        if row.verified_at:
-            raise NetError("Already verified.")
-        row.verified_at = timezone.now()
-        row.verified_by = by
-        row.save(update_fields=["verified_at", "verified_by"])
-        return _log(
-            net,
-            K.REPORT_VERIFIED,
-            "Verified: " + report_text(row.report),
-            row.report.reporter_callsign,
-            report=row.report,
-            by=by,
-        )
+DISPOSITION_LABELS = {
+    "relayed": "Relayed to NWS",
+    "not_relayed": "Not relayed",
+    "rejected": "Rejected",
+}
+
+
+def _refresh_slack(report):
+    """Re-draw the report's Slack post (relayed / rejected / back to plain), after commit."""
+    from apps.slack.tasks import refresh_spotter_post
+
+    transaction.on_commit(lambda: refresh_spotter_post.delay(report.pk))
+
+
+def _set_rejected(report, by, label):
+    if label:
+        report.rejected_at, report.rejected_by, report.rejected_reason = timezone.now(), by, label
+    else:
+        report.rejected_at, report.rejected_by, report.rejected_reason = None, None, ""
+    report.save(update_fields=["rejected_at", "rejected_by", "rejected_reason", "modified_at"])
 
 
 def disposition(net, by, row_id, value, reason=None, note=""):
-    """Relayed to NWS, or not relayed with a reason (FR-67). Allowed after the net is
-    secured, too."""
+    """What net control did with a report (FR-67; owner decision 2026-12-02): relayed to
+    NWS; not relayed, with a reason; or rejected, with a reason, which hides the report from
+    the map, the lists and its Slack post. Relaying also marks the Slack post. Allowed after
+    the net is secured, too."""
     note = (note or "").strip()[:500]
-    if value not in ("relayed", "not_relayed"):
-        raise NetError("Choose Relayed to NWS or Not relayed.")
-    if value == "not_relayed":
-        if reason is None or not reason.is_active:
-            raise NetError("Choose why it wasn't relayed.")
+    if value not in DISPOSITION_LABELS:
+        raise NetError("Choose Relayed to NWS, Not relayed or Reject.")
+    if value == "relayed":
+        reason = None
+    else:
+        if reason is None or not reason.is_active or reason.applies_to != value:
+            raise NetError(
+                "Choose why it wasn't relayed."
+                if value == "not_relayed"
+                else "Choose why it's rejected."
+            )
         if reason.note_required and not note:
             raise NetError(f"Add a note for “{reason.label}”.")
-    else:
-        reason = None
     with transaction.atomic():
         row = _queue_row(net, row_id)
-        if not row.verified_at:
-            raise NetError("Verify the report first.")
+        before = row.disposition
         row.disposition = value
         row.reason = reason
         row.disposition_note = note
@@ -344,7 +557,13 @@ def disposition(net, by, row_id, value, reason=None, note=""):
                 "disposition_by",
             ]
         )
-        label = "Relayed to NWS" if value == "relayed" else f"Not relayed ({reason.label})"
+        label = DISPOSITION_LABELS[value] + (f" ({reason.label})" if reason else "")
+        if value == "rejected":
+            _set_rejected(row.report, by, reason.label + (f": {note}" if note else ""))
+        elif before == "rejected":
+            _set_rejected(row.report, by, "")
+        if "relayed" in (value, before) or "rejected" in (value, before):
+            _refresh_slack(row.report)
         text = f"{label}: {report_text(row.report)}"
         if note:
             text += f". {note}"
@@ -352,6 +571,38 @@ def disposition(net, by, row_id, value, reason=None, note=""):
             net,
             K.REPORT_DISPOSITION,
             text,
+            row.report.reporter_callsign,
+            report=row.report,
+            by=by,
+        )
+
+
+def undo_disposition(net, by, row_id):
+    """Back to new: a mistaken click, or a rejected report that should be shown again."""
+    with transaction.atomic():
+        row = _queue_row(net, row_id)
+        before = row.disposition
+        if not before:
+            return None
+        row.disposition, row.reason, row.disposition_note = "", None, ""
+        row.disposition_at, row.disposition_by = None, None
+        row.save(
+            update_fields=[
+                "disposition",
+                "reason",
+                "disposition_note",
+                "disposition_at",
+                "disposition_by",
+            ]
+        )
+        if before == "rejected":
+            _set_rejected(row.report, by, "")
+        if before in ("relayed", "rejected"):
+            _refresh_slack(row.report)
+        return _log(
+            net,
+            K.REPORT_DISPOSITION,
+            f"Undone ({DISPOSITION_LABELS[before]}): {report_text(row.report)}",
             row.report.reporter_callsign,
             report=row.report,
             by=by,

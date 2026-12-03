@@ -14,7 +14,7 @@
         <td>{% for e in row.emails %}<div>{{ e }}</div>{% endfor %}</td>
         <td class="mono">{% for p in row.phones %}<div>{{ p }}</div>{% empty %}—{% endfor %}</td>
         <td>{{ row.via }}</td>
-        <td class="mono">{{ row.user.date_joined|date:"Y-m-d H:i" }}Z</td>
+        <td class="mono">{{ row.user.date_joined|local:"Y-m-d H:i" }}</td>
         <td>
           <form method="post" action="{% url 'console:account-approve' row.user.pk %}">{% csrf_token %}
             <label class="check small"><input type="checkbox" name="trained" value="1"> <span>Trained spotter{% if row.user.spotter_training_latest %} <span class="muted">(says trained {{ row.user.spotter_training_latest|date:"Y-m-d" }})</span>{% endif %}</span></label>
@@ -54,8 +54,10 @@
       <label><span>{{ f.webhook_url.label }} {% if has_webhook %}<span class="chip">saved</span>{% endif %}</span>{{ f.webhook_url }}{{ f.webhook_url.errors }}</label>
       {% if has_webhook %}<label class="check">{{ f.clear_webhook }} {{ f.clear_webhook.label }}</label>{% endif %}
       {% endwith %}
-      <label class="check"><input type="checkbox" name="auto_approve" value="1" {% if auto_approve %}checked{% endif %}> <span>Auto-approve people who sign in with Slack from this site's own workspace{% if our_team.1 %} ({{ our_team.1 }}){% endif %}</span></label>
-      <small class="muted">Off by default: with it off, every account waits for a person to approve it.</small>
+      <label><span>Approve automatically when someone signs in with Slack</span>
+        <select name="slack_auto_approve">{% for value, label in slack_auto_modes %}<option value="{{ value }}"{% if value == slack_auto_mode %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <small class="muted">This site's workspace{% if our_team.1 %} ({{ our_team.1 }}){% endif %} plus the trusted workspaces on <a href="{% url 'console:signin' %}">Config → Sign-in</a>. People already waiting are approved the next time they sign in with Slack from one of them.</small>
       <button type="submit" class="btn primary">Save</button>
     </form>
     <div class="row"><button class="btn" hx-post="{% url 'console:account-notify-test' %}" hx-target="#notify-test">Send a test notice</button></div>
@@ -63,15 +65,16 @@
   </section>
 
   <section class="panel wide" id="trained">
-    <h2>Trained spotters and net control <span class="chip">{{ trained_count }} trained</span> <span class="chip">{{ net_control_count }} net control</span></h2>
+    <h2>People and roles <span class="chip">{{ trained_count }} trained</span> <span class="chip">{{ net_control_count }} net control</span> <span class="chip">{{ public_safety_count }} public safety</span> <span class="chip">{{ admin_count }} administrator{{ admin_count|pluralize }}</span></h2>
     <p class="muted">Mark the people you know have completed spotter training (e.g. NWS SKYWARN). Their reports show 🎓 <b>Trained spotter</b> on the site and in Slack, and the public view can filter to them. The training dates are what the person entered on their profile; only an administrator can mark someone. Each report keeps whether its sender was marked when it was sent.</p>
     <p class="muted"><b>Net control</b> lets someone start a net at any time and take over as net control station (NCS) from whoever is acting. Without it, people can start a net only as Config → Nets allows. Acting as NCS needs a callsign.</p>
+    <p class="muted"><b>Public safety / EMA / NWS</b> is for emergency management, public safety and National Weather Service staff: they (and net control) see the injuries and fatalities section of storm reports. <b>Role</b> sets the site role: <i>administrator</i> gets the admin panel and Config (you can't remove your own, or the last one); <i>moderator</i> and <i>standard</i> don't.</p>
     <form method="get" action="{% url 'console:accounts' %}#trained" class="row">
       <input type="search" name="q" value="{{ query }}" placeholder="Name, callsign or email" aria-label="Search people">
       <button class="btn small" type="submit">Search</button>{% if query %} <a class="btn small" href="{% url 'console:accounts' %}#trained">Clear</a>{% endif %}
     </form>
     <table class="data">
-      <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th><th>Net control</th></tr>
+      <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th><th>Net control</th><th>Public safety</th><th>Role</th></tr>
       {% for p in people %}
       <tr>
         <td>{{ p.get_full_name|default:p.username }}{% if p.callsign %} <span class="chip">{{ p.callsign }}</span>{% endif %}</td>
@@ -91,9 +94,23 @@
             {% else %}<input type="hidden" name="on" value="1"><button class="btn small" type="submit"{% if not p.callsign %} title="Needs a callsign to act as NCS"{% endif %}>Give role</button>{% endif %}
           </form>
         </td>
+        <td>
+          <form method="post" action="{% url 'console:account-public-safety' p.pk %}">{% csrf_token %}
+            <input type="hidden" name="q" value="{{ query }}">
+            {% if p.is_public_safety %}<span class="chip ok">Public safety</span> <input type="hidden" name="on" value="0"><button class="btn small" type="submit">Remove</button>
+            {% else %}<input type="hidden" name="on" value="1"><button class="btn small" type="submit">Give role</button>{% endif %}
+          </form>
+        </td>
+        <td>
+          <form method="post" action="{% url 'console:account-role' p.pk %}" class="row nowrap" onsubmit="return this.role.value !== 'administrator' || this.role.dataset.was === 'administrator' || confirm('Make this person an administrator? They get the admin panel and every Config page.')">{% csrf_token %}
+            <input type="hidden" name="q" value="{{ query }}">
+            <select name="role" data-was="{{ p.site_role }}" aria-label="Site role for {{ p.get_full_name|default:p.username }}">{% for value, label in site_roles %}<option value="{{ value }}"{% if value == p.site_role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+            <button class="btn small" type="submit">Set</button>
+          </form>
+        </td>
       </tr>
       {% empty %}
-      <tr><td colspan="5" class="muted">No one found.</td></tr>
+      <tr><td colspan="7" class="muted">No one found.</td></tr>
       {% endfor %}
     </table>
     {% if people|length == 50 %}<p class="muted small">Showing 50; search to find someone else.</p>{% endif %}
@@ -109,7 +126,7 @@
         <td>{{ u.get_full_name|default:u.username }}</td>
         <td>{% if u.approval_status == "approved" %}<span class="chip ok">approved</span>{% elif u.approval_status == "rejected" %}<span class="chip err">rejected</span>{% else %}<span class="chip">{{ u.approval_status }}</span>{% endif %}</td>
         <td>{{ u.approval_decided_by.get_full_name|default:u.approval_decided_by.username|default:"automatic" }}</td>
-        <td class="mono">{{ u.approval_decided_at|date:"Y-m-d H:i" }}Z</td>
+        <td class="mono">{{ u.approval_decided_at|local:"Y-m-d H:i" }}</td>
         <td class="muted">{{ u.approval_note }}</td>
       </tr>
       {% endfor %}

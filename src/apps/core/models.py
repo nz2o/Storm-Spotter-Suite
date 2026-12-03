@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
 
@@ -104,3 +105,41 @@ class RetentionPolicy(AuditModel):
 
     def __str__(self):
         return self.get_table_name_display()
+
+
+def normalize_place(text):
+    """The key a typed place is remembered under: lower case, punctuation and extra spaces
+    dropped ("123 Main St., Pelham AL" -> "123 main st pelham al")."""
+    import re
+
+    return " ".join(re.sub(r"[^\w\s#&/-]", " ", (text or "").lower()).split())[:200]
+
+
+class Place(models.Model):
+    """A place someone typed, with where it is (owner decision 2026-12-02): looked up once
+    with a geocoder, or pinned on a map by net control, then reused without asking a
+    geocoder again. A pinned spot replaces a geocoder's guess for the same text."""
+
+    class Source(models.TextChoices):
+        GEOCODER = "geocoder", "Geocoder"
+        PINNED = "pinned", "Pinned on a map"
+
+    key = models.CharField(max_length=200, unique=True, help_text="Normalized text")
+    text = models.CharField(max_length=200, help_text="As first typed")
+    location = gis.PointField(srid=4326, spatial_index=False)
+    source = models.CharField(max_length=10, choices=Source.choices)
+    provider = models.CharField(max_length=20, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    uses = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "core_place"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(source__in=["geocoder", "pinned"]), name="core_place_source"
+            ),
+        ]
+
+    def __str__(self):
+        return self.text

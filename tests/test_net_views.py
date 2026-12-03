@@ -1,5 +1,7 @@
 """Net control pages: start, the polling endpoint, actions and who may use them."""
 
+from datetime import UTC
+
 import pytest
 from django.contrib.auth.models import Group
 
@@ -112,15 +114,14 @@ def test_take_over_and_secure_by_post(client, spotter, office):  # noqa: F811
     assert "SECURED" in page and "Callsign, then Enter" not in page
 
 
-def test_queue_verify_and_disposition(client, ncs, net):
+def test_queue_disposition(client, ncs, net):
     report = make_report()
     CasualtyReport.objects.create(report=report, injuries=2, notes="secret casualty note")
     row = service.attach_report(net, report)
     client.force_login(ncs)
     page = client.get(f"/net/{net.pk}/").content.decode()
-    assert "NEW" in page and "Verify" in page
+    assert "NEW" in page and "Relayed to NWS" in page and "Reject…" in page and "Verify" not in page
     assert "secret casualty note" not in page and "injur" not in page.lower()
-    act(client, net, "verify", row=row.pk)
     response = act(client, net, "disposition", row=row.pk, value="relayed")
     assert "RELAYED" in response.content.decode()
     data = client.get(f"/net/{net.pk}/map/").json()
@@ -151,7 +152,10 @@ def test_map_layers(client, ncs, net):
     assert station["properties"] == {
         "callsign": "KD4ABC",
         "status": "mobile",
+        "kind": "Mobile",
+        "telemetry": "",
         "place": "",
+        "located": "",
         "since": station["properties"]["since"],
     }
 
@@ -168,11 +172,17 @@ def test_console_nets_and_role(admin_client, spotter):  # noqa: F811
     page = admin_client.get("/config/nets/").content.decode()
     assert "Who may start a net" in page
     admin_client.post(
-        "/config/nets/", {"start_rule": "role", "poll_seconds": "10", "recent_checkouts": "5"}
+        "/config/nets/",
+        {"start_rule": "role", "poll_seconds": "10", "recent_checkouts": "5", "id_minutes": "15"},
     )
     from apps.nets import config
 
-    assert config.get() == {"start_rule": "role", "poll_seconds": 10, "recent_checkouts": 5}
+    assert config.get() == {
+        "start_rule": "role",
+        "poll_seconds": 10,
+        "recent_checkouts": 5,
+        "id_minutes": 15,
+    }
     admin_client.post(f"/config/accounts/{spotter.pk}/net-control/", {"on": "1"})
     assert spotter.groups.filter(name="net_control").exists()
     assert "NCS role" in admin_client.get("/config/accounts/").content.decode()
@@ -230,3 +240,88 @@ def test_console_nets_page_manages_role_members(admin_client, spotter):  # noqa:
     )
     assert response["Location"] == "/config/nets/#role"
     assert not spotter.groups.filter(name="net_control").exists()
+
+
+def test_station_id_button_logs_and_restarts_countdown(client, ncs, net, spotter):  # noqa: F811
+    from datetime import timedelta
+
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    due = (net.activated_at + timedelta(minutes=10)).isoformat()
+    assert "✓ ID given" in page and f'data-due="{due}"' in page
+    response = act(client, net, "station_id")
+    assert response["X-Net-Result"] == "ok"
+    entry = net.log.get(kind="station_id")
+    assert entry.station_callsign == "K4NCS"
+    assert (
+        f'data-due="{(entry.at + timedelta(minutes=10)).isoformat()}"' in response.content.decode()
+    )
+    client.force_login(spotter)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "net-id-due" in page and "✓ ID given" not in page
+    assert act(client, net, "station_id").status_code == 403
+
+
+def test_station_id_timer_can_be_turned_off(client, ncs, net):
+    from apps.nets import config
+
+    config.save(ncs, id_minutes=0)
+    client.force_login(ncs)
+    assert "net-id-due" not in client.get(f"/net/{net.pk}/").content.decode()
+
+
+def test_times_in_profile_zone_else_utc(client, ncs, net):
+    from datetime import datetime
+
+    net.log.update(at=datetime(2026, 7, 1, 18, 5, 9, tzinfo=UTC))
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "18:05:09Z" in page and 'data-tz=""' in page
+    ncs.time_zone = "America/Chicago"
+    ncs.save(update_fields=["time_zone"])
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "13:05:09 CDT" in page and "18:05:09Z" not in page
+    assert 'data-tz="America/Chicago"' in page
+
+
+def test_refresh_countdowns_on_home(client, spotter):  # noqa: F811
+    client.force_login(spotter)
+    page = client.get("/").content.decode()
+    assert 'data-countdown-for="alerts-list"' in page and 'data-countdown-for="recent-list"' in page
+    assert "refresh-countdown.js" in page
+
+
+def test_check_in_form_has_type_buttons_and_pin(client, ncs, net):
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert 'role="radiogroup"' in page and page.count('name="kind"') == 5
+    assert (
+        "Mobile + APRS" in page and "Mobile + SpotterNetwork" in page and "data-pin-checkin" in page
+    )
+    response = act(client, net, "check_in", callsign="kd4abc, n4xyz ma, w4qrs s", kind="fixed")
+    assert response["X-Net-Result"] == "ok"
+    kinds = {s.callsign: s.kind for s in net.stations.all()}
+    assert kinds == {"KD4ABC": "fixed", "N4XYZ": "mobile_aprs", "W4QRS": "standby"}
+    station = net.stations.get(callsign="KD4ABC")
+    assert act(client, net, "status", station=station.pk, kind="mobile_sn")["X-Net-Result"] == "ok"
+    station.refresh_from_db()
+    assert (station.status, station.telemetry) == ("mobile", "spotter_network")
+    act(client, net, "locate", station=station.pk, lat="33.4", lon="-86.8")
+    station.refresh_from_db()
+    assert station.location_source == "pinned" and round(station.location.y, 1) == 33.4
+
+
+def test_admin_sees_casualties(client, admin_user):
+    from apps.reports.models import CasualtyReport
+
+    report = make_report()
+    CasualtyReport.objects.create(report=report, injuries=3, notes="admin can read this")
+    admin_user.approval_status = "approved"
+    admin_user.save()
+    client.force_login(admin_user)
+    from apps.accounts import policies
+
+    policies.sync_policies()
+    policies.record_acceptances(admin_user, policies.current_documents(), None)
+    page = client.get(f"/reports/{report.public_id}/").content.decode()
+    assert "admin can read this" in page

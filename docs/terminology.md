@@ -17,8 +17,8 @@ ICS common terminology rests on a few principles, which we apply everywhere:
 | Term | Meaning | Notes |
 |---|---|---|
 | **Storm report** | Any report of observed weather or its effects. | The general term (the "Send a storm report" page). |
-| **Spotter report** | A storm report sent through this app by a spotter. Always marked **unconfirmed** until NWS acts on it. | Never call it an LSR or "official". |
-| **NWS Local Storm Report (LSR)** | An official NWS product listing reports the office has received and verified enough to publish. | Shown as "NWS LSR"; never marked unconfirmed. |
+| **Spotter report** | A storm report sent through this app by a spotter. Labelled "not an official NWS report"; marked **relayed to NWS** once net control passes it on. | Never call it an LSR or "official". |
+| **NWS Local Storm Report (LSR)** | An official NWS product listing reports the office has received and verified enough to publish. | Shown as "NWS LSR". |
 | **Test report** | A storm report filed from a test alert's link. Labelled TEST everywhere. | |
 | **Report source** | Who saw it and how the reporter knows: self, a 3rd party (via amateur radio, a member of the public, or a trained spotter), or heard from emergency management (EMA), radio, TV or social media. | |
 | **Trained spotter** | A person an administrator has marked as having completed spotter training (e.g. NWS SKYWARN®). | Their self-entered training dates alone don't count. |
@@ -50,7 +50,8 @@ Used on the Net pages and in the net log:
 | **Check in / check out** | A station joining or leaving the net. The roster shows who is checked in. | ICS check-in. |
 | **Net log** | The timestamped, chronological record of everything in a net: check-ins and check-outs, storm reports, traffic passed, notes. | Equivalent to the ICS 214 *Activity Log*. |
 | **Traffic** | A message passed through the net. Formal written traffic follows the ICS 213 *General Message* form. | ICS 213. |
-| **Verify** | Net control has confirmed a report with the spotter. Comes before the disposition. | |
+| **Reject** | Net control throws a report out (low quality, false report, safety concern, spam, other). It's hidden from the map, lists and Slack; *Undo* restores it. | Not "delete": the record stays. |
+| **QSY** | Move the net to another frequency. Logged "QSY from … to …". | |
 | **Relayed to NWS / not relayed** | A storm report's disposition after net control acts on it. Not relayed always has a reason. | |
 | **Station status: mobile / fixed / standby** | Moving, at a fixed location, or standing by (checked in and waiting until net control calls them). Standby rows are highlighted. | |
 | **Situation report** | A periodic summary of conditions during an active net. Write it out; don't use "SITREP" alone. | ICS situation report. |
@@ -62,6 +63,6 @@ Used on the Net pages and in the net log:
 | Avoid | Use instead |
 |---|---|
 | Ten-codes (10-4, 10-20…) | Plain language ("received", "location") |
-| "Official report" for spotter reports | "Spotter report (unconfirmed)" |
+| "Official report" for spotter reports | "Spotter report" |
 | "Incident" for ordinary weather events | "Event" or the NWS product name. "Incident" is reserved for an ICS incident that emergency management has declared. |
 | 12-hour times (9:02 PM) in operational displays | `21:02 CST`, `03:02Z` |

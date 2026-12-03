@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -316,3 +316,64 @@ def service_worker(request):
     response = HttpResponse(body, content_type="application/javascript")
     response["Cache-Control"] = "no-cache"
     return response
+
+
+@never_cache
+@require_GET
+def detail(request, public_id):
+    """The whole report, as a fragment for the map's and net control's report popup.
+    Approved users only; injuries / fatalities only for net control and public safety."""
+    from django.http import HttpResponseForbidden
+
+    from . import access
+    from .feed import hazard_color
+    from .observations import CATEGORIES, LOCATION_MODES, SOURCE_SHORT, describe
+
+    if not access.can_see_details(request.user):
+        return HttpResponseForbidden("Sign in with an approved account to see report details.")
+    report = get_object_or_404(
+        SpotterReport.objects.select_related(
+            "hazard", "submitted_by", "alert__event_type"
+        ).prefetch_related("observations"),
+        public_id=public_id,
+        moderation_status__in=["published", "approved"],
+    )
+    privileged = access.can_see_casualties(request.user)
+    if report.rejected_at and not privileged:
+        from django.http import Http404
+
+        raise Http404("No such report.")
+    from apps.slack.relay import _relayed
+
+    relayed = _relayed(report)
+    casualties = None
+    if privileged:
+        from .models import CasualtyReport
+
+        casualties = CasualtyReport.objects.filter(report=report).first()
+    entered = ""
+    if report.observed_tz:
+        from zoneinfo import ZoneInfo
+
+        try:
+            local = report.observed_at.astimezone(ZoneInfo(report.observed_tz))
+            entered = f"{local:%Y-%m-%d %H:%M %Z}"
+        except (KeyError, ValueError):
+            entered = ""
+    return render(
+        request,
+        "reports/_detail.html",
+        {
+            "r": report,
+            "who": access.reporter(report),
+            "color": hazard_color(report.hazard.code),
+            "lines": [describe(o) for o in report.observations.all()],
+            "category": CATEGORIES.get(report.category, ""),
+            "source": SOURCE_SHORT.get(report.source, report.source),
+            "location_mode": LOCATION_MODES.get(report.location_mode, report.location_mode),
+            "entered": entered,
+            "privileged": privileged,
+            "casualties": casualties,
+            "relayed": relayed,
+        },
+    )

@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.crypto import SecretUnavailable, decrypt, encrypt
@@ -18,7 +19,14 @@ from .models import User
 logger = logging.getLogger(__name__)
 STANDARD_ROLE = "standard"
 NOTIFY_KEY = "accounts.notify"
-AUTO_APPROVE_KEY = "accounts.auto_approve_our_slack"
+SLACK_AUTO_KEY = "accounts.slack_auto_approve"
+# Who is approved automatically on signing in with Slack (owner decision 2026-12-02: members
+# of the approved workspaces, i.e. ours plus Config -> Sign-in's trusted list).
+SLACK_AUTO_MODES = {
+    "trusted": "Members of any approved Slack workspace (this site's and the trusted ones)",
+    "ours": "Members of this site's own Slack workspace only",
+    "off": "Nobody: every account waits for a person to approve it",
+}
 
 
 def pending_users():
@@ -115,14 +123,40 @@ def _get(key, default):
     return row.value if row is not None else default
 
 
-def auto_approve_our_slack():
-    return bool(_get(AUTO_APPROVE_KEY, False))
+def slack_auto_approve_mode():
+    mode = _get(SLACK_AUTO_KEY, "trusted")
+    return mode if mode in SLACK_AUTO_MODES else "trusted"
 
 
-def set_auto_approve_our_slack(enabled, by):
+def set_slack_auto_approve_mode(mode, by):
+    if mode not in SLACK_AUTO_MODES:
+        raise ValueError(mode)
     SiteSetting.objects.update_or_create(
-        key=AUTO_APPROVE_KEY, defaults={"value": bool(enabled), "updated_by": by}
+        key=SLACK_AUTO_KEY, defaults={"value": mode, "updated_by": by}
     )
+
+
+def slack_team_auto_approves(team_id):
+    """Whether signing in with Slack from this workspace approves a waiting account."""
+    from . import signin
+
+    mode = slack_auto_approve_mode()
+    if not team_id or mode == "off":
+        return False
+    ours, _ = signin.our_slack_team()
+    if mode == "ours":
+        return bool(ours) and team_id == ours
+    return team_id in signin.allowed_slack_teams()
+
+
+def auto_approve_from_slack(user, team_id):
+    """Approve a waiting account whose owner signed in with Slack from an approved workspace."""
+    if user is None or not user.pk or user.approval_status != User.Approval.PENDING:
+        return False
+    if not slack_team_auto_approves(team_id):
+        return False
+    approve(user, by=None, note=f"Auto-approved: signed in with Slack from workspace {team_id}")
+    return True
 
 
 def notify_settings():
@@ -216,6 +250,68 @@ def set_net_control(user, by, on):
     """An administrator grants (or removes) the Net control role: start a net any time and
     take over NCS (owner decision 2026-12-01)."""
     group, _ = Group.objects.get_or_create(name=NET_CONTROL_ROLE)
+    if on:
+        user.groups.add(group)
+    else:
+        user.groups.remove(group)
+    user.modified_by = by
+    user.save(update_fields=["modified_by", "modified_at"])
+
+
+# --- roles ------------------------------------------------------------------------------------
+
+SITE_ROLES = {
+    "administrator": "Administrator",
+    "moderator": "Moderator",
+    "standard": "Standard",
+}
+# Public safety / EMA / NWS (owner decision 2026-12-02): sees the injuries and fatalities
+# section of storm reports, like net control.
+PUBLIC_SAFETY_ROLE = "public_safety"
+
+
+class RoleError(Exception):
+    pass
+
+
+def site_role(user):
+    names = {g.name for g in user.groups.all()}
+    for role in SITE_ROLES:
+        if role in names:
+            return role
+    return "standard"
+
+
+def _admins():
+    return User.objects.filter(is_active=True).filter(
+        Q(groups__name="administrator") | Q(is_superuser=True)
+    )
+
+
+def set_site_role(user, by, role):
+    """Administrator (admin panel and Config), moderator or standard. Mirrors the admin
+    panel's Set role actions: administrators get staff access; others lose it (superusers
+    keep theirs)."""
+    if role not in SITE_ROLES:
+        raise RoleError("Unknown role.")
+    if site_role(user) == "administrator" and role != "administrator":
+        if by is not None and user.pk == by.pk:
+            raise RoleError("You can't remove your own administrator role.")
+        if not user.is_superuser and not _admins().exclude(pk=user.pk).distinct().exists():
+            raise RoleError("This is the last administrator.")
+    groups = {g.name: g for g in Group.objects.filter(name__in=SITE_ROLES)}
+    if role not in groups:
+        groups[role], _ = Group.objects.get_or_create(name=role)
+    with transaction.atomic():
+        user.groups.remove(*groups.values())
+        user.groups.add(groups[role])
+        user.is_staff = role == "administrator" or user.is_superuser
+        user.modified_by = by
+        user.save(update_fields=["is_staff", "modified_by", "modified_at"])
+
+
+def set_public_safety(user, by, on):
+    group, _ = Group.objects.get_or_create(name=PUBLIC_SAFETY_ROLE)
     if on:
         user.groups.add(group)
     else:

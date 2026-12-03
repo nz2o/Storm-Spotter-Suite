@@ -104,7 +104,14 @@ def locate(report):
 
 def lookup(query_list):
     """Try each query with each configured geocoder in order: (lat, lon, provider) or None.
-    Also used for net check-in locations."""
+    Also used for net check-in locations. Places already looked up (or pinned on a map) come
+    from core_place without asking a geocoder; new finds are stored there."""
+    from apps.core import places
+
+    for query in query_list:
+        known = places.find(query)
+        if known:
+            return (*known, "saved")
     for name in config.geocoders():
         provider = PROVIDERS[name]
         for query in query_list:
@@ -114,6 +121,7 @@ def lookup(query_list):
                 logger.info("Geocoder %s failed for %r: %s", name, query, exc)
                 break  # this provider is down or erroring: try the next one
             if found:
+                places.remember(query, found[0], found[1], provider=name)
                 return (*found, name)
     return None
 

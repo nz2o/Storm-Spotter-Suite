@@ -6,7 +6,7 @@
 {% if active %}
 <section class="panel net-card">
   <h2>{{ active.name }} <span class="chip net-active">ACTIVE</span></h2>
-  <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|date:"Y-m-d H:i" }}Z</span>{% if active.organization %} · {{ active.organization }}{% endif %}</p>
+  <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.organization %} · {{ active.organization }}{% endif %}</p>
   {% with reps=active.repeaters.all %}{% if reps %}<p class="muted small">Repeaters: {% for r in reps %}{{ r.callsign }} {{ r.summary }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>{% endif %}{% endwith %}
   <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
 </section>
@@ -33,7 +33,7 @@
   {% endif %}
   {% if qualifying %}
   <h3 class="net-sub">In effect now</h3>
-  <ul class="links">{% for a in qualifying %}<li>{{ a.event_type.emoji }} {{ a.event_type.name }}{% if a.warning_id %} <span class="mono small">{{ a.warning_id }}</span>{% endif %} <span class="muted small">until {{ a.expires_at|date:"H:i" }}Z</span></li>{% endfor %}</ul>
+  <ul class="links">{% for a in qualifying %}<li>{{ a.event_type.emoji }} {{ a.event_type.name }}{% if a.warning_id %} <span class="mono small">{{ a.warning_id }}</span>{% endif %} <span class="muted small">until {{ a.expires_at|local:"H:i" }}</span></li>{% endfor %}</ul>
   {% endif %}
 </section>
 {% endif %}
@@ -45,7 +45,7 @@
     <tr><th>Net</th><th>Activated</th><th>Secured</th><th></th></tr>
     {% for n in past %}
     <tr><td>{{ n.name }}{% if n.organization %} <span class="muted small">{{ n.organization }}</span>{% endif %}</td>
-      <td class="mono">{{ n.activated_at|date:"Y-m-d H:i" }}Z</td><td class="mono">{{ n.secured_at|date:"Y-m-d H:i" }}Z</td>
+      <td class="mono">{{ n.activated_at|local:"Y-m-d H:i" }}</td><td class="mono">{{ n.secured_at|local:"Y-m-d H:i" }}</td>
       <td><a href="{% url 'net' n.pk %}">Net log</a></td></tr>
     {% endfor %}
   </table>

@@ -108,8 +108,9 @@ class RepeaterAdmin(AuditAdmin):
 
 @admin.register(DispositionReason)
 class DispositionReasonAdmin(AuditAdmin):
-    list_display = ["label", "code", "note_required", "is_active", "sort"]
+    list_display = ["label", "applies_to", "code", "note_required", "is_active", "sort"]
     list_editable = ["note_required", "is_active", "sort"]
+    list_filter = ["applies_to", "is_active"]
     exclude = ["created_by", "modified_by"]
 
 
@@ -152,7 +153,6 @@ class QueueInline(ReadOnlyInline):
         "report",
         "added",
         "added_at",
-        "verified_at",
         "disposition",
         "reason",
         "disposition_note",

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% block body_class %}{% endblock %}" data-tz="{% zone_name %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <header class="topbar">
     {% url "home" as home_url %}{% url "console:status" as console_url %}
     <a class="brand" href="{% if service_role == 'admin' and console_url %}{{ console_url }}{% else %}{{ home_url|default:'/' }}{% endif %}" title="Home">Storm Spotter Suite</a>
@@ -34,7 +34,7 @@
       {% if show_net_link %}{% url "nets" as u %}<a href="{% if active_net %}{% url 'net' active_net.pk %}{% else %}{{ u }}{% endif %}" class="net-link{% if active_net %} live{% endif %}{% if request.resolver_match.url_name == 'nets' or request.resolver_match.url_name == 'net' %} on{% endif %}" title="{% if active_net %}Net active: {{ active_net.name }}{% if active_ncs %} · NCS {{ active_ncs }}{% endif %}{% else %}Nets{% endif %}">Net</a>{% endif %}
     </nav>{% endif %}
     <span class="spacer"></span>
-    <span class="clock mono" data-utc-clock>--:--:--Z</span>
+    <span class="clock mono" data-clock>--:--:--Z</span>
     {% include "accounts/_usermenu.html" %}
   </header>
   <main class="{% block main_class %}{% endblock %}">
@@ -45,13 +45,54 @@
     Not a life-safety tool. Follow official NWS warnings and local emergency management.
   </footer>
   <script>
+    /* Times in the viewer's zone (the profile's; none set: UTC, marked Z), for scripts:
+       sssTime.hm(iso) "14:05Z" / "09:05 CDT", sssTime.dayHm(iso) adds MM-DD when not
+       today, sssTime.hms(iso), sssTime.left(seconds) "1:05". */
     (function () {
-      var el = document.querySelector("[data-utc-clock]");
+      var tz = document.body.getAttribute("data-tz") || "";
+      function parts(d) {
+        var out = {};
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "short",
+        }).formatToParts(d).forEach(function (p) { out[p.type] = p.value; });
+        return out;
+      }
+      function fmt(iso, secs, withDay) {
+        if (!iso) return "";
+        var d = iso instanceof Date ? iso : new Date(iso);
+        if (isNaN(d)) return "";
+        var day, time, mark;
+        if (!tz) {
+          var s = d.toISOString();
+          day = s.slice(5, 10); time = s.slice(11, secs ? 19 : 16); mark = "Z";
+        } else {
+          var p = parts(d);
+          day = p.month + "-" + p.day; time = p.hour + ":" + p.minute + (secs ? ":" + p.second : ""); mark = " " + p.timeZoneName;
+        }
+        if (withDay) {
+          var today = tz ? (function (p) { return p.month + "-" + p.day; })(parts(new Date())) : new Date().toISOString().slice(5, 10);
+          if (day !== today) time = day + " " + time;
+        }
+        return time + mark;
+      }
+      window.sssTime = {
+        zone: tz,
+        hm: function (iso) { return fmt(iso, false, false); },
+        hms: function (iso) { return fmt(iso, true, false); },
+        dayHm: function (iso) { return fmt(iso, false, true); },
+        left: function (s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); },
+      };
+      var el = document.querySelector("[data-clock]");
       if (!el) return;
-      function tick() { el.textContent = new Date().toISOString().slice(11, 19) + "Z"; }
+      function tick() {
+        var now = new Date();
+        el.textContent = tz ? fmt(now, true, false) + " · " + now.toISOString().slice(11, 16) + "Z" : fmt(now, true, false);
+      }
       tick(); setInterval(tick, 1000);
     })();
   </script>
+  <script src="{% static 'js/refresh-countdown.js' %}"></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>

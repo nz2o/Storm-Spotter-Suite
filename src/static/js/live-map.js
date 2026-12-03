@@ -36,11 +36,26 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function hhmmz(iso) { return iso ? iso.slice(11, 16) + "Z" : ""; }
-  function dayHhmmz(iso) {
-    if (!iso) return "";
-    var today = new Date().toISOString().slice(0, 10);
-    return (iso.slice(0, 10) === today ? "" : iso.slice(5, 10) + " ") + hhmmz(iso);
+  // Times in the viewer's zone (base.html's sssTime): "14:05Z" or "09:05 CDT".
+  function hhmmz(iso) { return window.sssTime.hm(iso); }
+  function dayHhmmz(iso) { return window.sssTime.dayHm(iso); }
+
+  // Who sent a spotter report (only in the data for signed-in, approved viewers).
+  function reporterHtml(r) {
+    if (!r) return "";
+    var ids = [];
+    if (r.callsign) ids.push('<span class="mono">' + esc(r.callsign) + "</span>");
+    if (r.gmrs) ids.push('GMRS <span class="mono">' + esc(r.gmrs) + "</span>");
+    if (r.dmr_id) ids.push('DMR <span class="mono">' + esc(r.dmr_id) + "</span>");
+    if (r.radio_id) ids.push('Radio ID <span class="mono">' + esc(r.radio_id) + "</span>");
+    return '<div class="small popup-reporter">' + (r.name ? esc(r.name) : "") +
+      (ids.length ? (r.name ? " · " : "") + ids.join(" · ") : "") + "</div>";
+  }
+  // "Full report" opens the whole report in a popup (report-detail.js).
+  function detailButton(p) {
+    if (p.kind !== "spotter" || !cfg.reportDetailUrl) return "";
+    var url = cfg.reportDetailUrl.replace("00000000-0000-0000-0000-000000000000", encodeURIComponent(p.id));
+    return '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(url) + '">Full report…</button></div>';
   }
 
   var map = L.map(el, { zoomControl: true, preferCanvas: false }).setView(cfg.center, 8);
@@ -94,7 +109,10 @@
           return '<span style="left:' + pct.toFixed(1) + '%">' + esc(s[2]) + "</span>";
         }).join("") + "</div>";
     }
+    // The radar redraws with each map refresh: say when the next one is.
+    if (text && !problem && prefs.radar) html += '<div class="radar-next mono" data-radar-next></div>';
     div.innerHTML = html;
+    countdown();
   }
 
   var sitesPromise = null;
@@ -188,6 +206,34 @@
   }
   document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && picker) { stopPick(); loadRadar(); } });
 
+  // Net control pins a spot (a station's location): the next click on the map, Esc cancels.
+  var pointPick = null;
+  function stopPoint(cancelled) {
+    if (!pointPick) return;
+    var done = pointPick; pointPick = null;
+    map.off("click", done.onClick);
+    el.classList.remove("picking", "pinning");
+    if (pickHint) { pickHint.remove(); pickHint = null; }
+    if (cancelled && done.cancel) done.cancel();
+  }
+  var pickHint = null;
+  function pickPoint(message, cb, cancel) {
+    stopPoint(true);
+    if (picker) stopPick();
+    var onClick = function (ev) {
+      stopPoint(false);
+      cb(Math.round(ev.latlng.lat * 1e6) / 1e6, Math.round(ev.latlng.lng * 1e6) / 1e6);
+    };
+    pointPick = { onClick: onClick, cancel: cancel };
+    map.on("click", onClick);
+    map.closePopup();
+    el.classList.add("picking", "pinning");
+    pickHint = L.DomUtil.create("div", "map-pick-hint", el);
+    pickHint.textContent = (message || "Click the map") + " (Esc to cancel)";
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && pointPick) stopPoint(true); });
+
   var cwas = L.geoJSON(null, {
     pane: "cwaPane", interactive: false,
     style: function (f) {
@@ -252,13 +298,17 @@
           '<b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
           (p.kind !== "lsr" && p.source ? '<div class="small muted">' + esc(p.source) + '</div>' : '') +
-          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          reporterHtml(p.reporter) +
           (p.kind === "lsr"
             ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>'
             : (p.trained ? '<div class="small trained-badge">🎓 Trained spotter</div>' : '') +
-              '<div class="small warn-text">' + (p.test ? 'TEST report (not real)' : 'UNCONFIRMED spotter report') + '</div>') +
+              (p.test ? '<div class="small warn-text">TEST report (not real)</div>'
+                : p.relayed ? '<div class="small"><span class="chip relayed-chip">✓ Relayed to NWS by net control</span></div>'
+                : '<div class="small muted">Spotter report, not an official NWS report</div>')) +
+          detailButton(p) +
         '</div>',
-        { maxWidth: 260 }
+        { maxWidth: 280 }
       );
     },
   });
@@ -284,7 +334,7 @@
   });
 
   // Net control page only: the net's queue (circles) and stations (squares).
-  var STATE_TEXT = { "new": "NEW", verified: "VERIFIED", relayed: "RELAYED TO NWS", not_relayed: "NOT RELAYED" };
+  var STATE_TEXT = { "new": "NEW", relayed: "RELAYED TO NWS", not_relayed: "NOT RELAYED", rejected: "REJECTED" };
   var netReports = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
       var p = f.properties, done = p.state === "relayed" || p.state === "not_relayed";
@@ -302,9 +352,11 @@
       layer.bindPopup(
         '<div class="map-popup"><b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
-          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          reporterHtml(p.reporter) +
           '<div class="small"><span class="chip">' + esc(STATE_TEXT[p.state] || "") + '</span></div>' +
-        '</div>', { maxWidth: 260 });
+          detailButton(p) +
+        '</div>', { maxWidth: 280 });
     },
   });
   var STATUS_COLOR = { mobile: "#7cc4fa", fixed: "#e5e7eb", standby: "#f0a830" };
@@ -321,9 +373,11 @@
     },
     onEachFeature: function (f, layer) {
       var p = f.properties;
-      layer.bindTooltip(esc(p.callsign) + " · " + esc(p.status), { direction: "top", permanent: false });
-      layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(p.status) + '</span>' +
-        (p.place ? '<div class="small">' + esc(p.place) + ' <span class="muted">(approx.)</span></div>' : '') +
+      var kind = p.kind || p.status;
+      layer.bindTooltip(esc(p.callsign) + " · " + esc(kind), { direction: "top", permanent: false });
+      layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(kind) + '</span>' +
+        (p.place ? '<div class="small">' + esc(p.place) + (p.located === "geocoded" ? ' <span class="muted">(approx.)</span>' : '') + '</div>' : '') +
+        (p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
         '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div></div>');
     },
   });
@@ -426,7 +480,7 @@
         '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>' + esc(p.label));
     });
     var html = rows.map(function (r) { return "<div>" + r.html + "</div>"; }).join("");
-    if (hazards.length) html += '<div class="legend-sub">Spotter reports (unconfirmed)</div>' + hazards.map(function (h) { return "<div>" + h + "</div>"; }).join("");
+    if (hazards.length) html += '<div class="legend-sub">Spotter reports</div>' + hazards.map(function (h) { return "<div>" + h + "</div>"; }).join("");
     if (lsrs.length) html += '<div class="legend-sub">NWS storm reports (LSR)</div>' + lsrs.map(function (h) { return "<div>" + h + "</div>"; }).join("");
     var d = this._div.querySelector("details");
     var wasOpen = d ? d.open : !narrow;
@@ -455,9 +509,21 @@
       if (b.isValid()) map.fitBounds(b, { padding: [10, 10] });
     }
     var n = data.alerts.features.length, r = data.reports.features.length;
-    statusEl.textContent = n + " alert" + (n === 1 ? "" : "s") + " · " + r + " report" + (r === 1 ? "" : "s") +
-      " · updated " + data.generated.slice(11, 19) + "Z";
+    statusBase = n + " alert" + (n === 1 ? "" : "s") + " · " + r + " report" + (r === 1 ? "" : "s") +
+      " · updated " + window.sssTime.hms(data.generated);
+    countdown();
   }
+
+  // Countdown to the next refresh (alerts, reports and radar all update together).
+  var statusBase = "", nextAt = 0;
+  function countdown() {
+    var left = nextAt ? (nextAt - Date.now()) / 1000 : 0;
+    var txt = nextAt ? "next in " + window.sssTime.left(left) : "";
+    if (statusBase) statusEl.textContent = statusBase + (txt ? " · " + txt : "");
+    var r = el.querySelector("[data-radar-next]");
+    if (r) r.textContent = txt ? "↻ radar " + txt : "";
+  }
+  setInterval(countdown, 1000);
 
   var again = false;
   function refresh(force) {
@@ -468,7 +534,7 @@
     fetch(cfg.dataUrl + (query ? "?" + query : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(render)
-      .catch(function () { statusEl.textContent = "Couldn't update the map; retrying."; })
+      .catch(function () { statusBase = "Couldn't update the map; retrying"; countdown(); })
       .then(function () { inflight = false; if (again) { again = false; refresh(); } });
   }
   function renderNet(data) {
@@ -485,7 +551,12 @@
   }
   function schedule() {
     if (timer) clearInterval(timer);
-    timer = setInterval(function () { if (!document.hidden) { refresh(); refreshNet(); } }, prefs.refresh * 1000);
+    nextAt = Date.now() + prefs.refresh * 1000;
+    timer = setInterval(function () {
+      nextAt = Date.now() + prefs.refresh * 1000;
+      if (!document.hidden) { refresh(); refreshNet(); }
+    }, prefs.refresh * 1000);
+    countdown();
   }
   document.addEventListener("sss:report-filter", function () { refresh(true); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
@@ -526,6 +597,7 @@
     // The net page's layer tabs (Warnings / Reports / Stations) and its "something changed".
     window.sssNetMap = {
       refresh: refreshNet,
+      pick: pickPoint,
       layer: function (name, on) {
         var key = { warnings: "alerts", reports: "netReports", stations: "stations" }[name];
         if (on === undefined) return !!prefs[key];

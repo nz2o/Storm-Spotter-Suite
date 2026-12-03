@@ -276,6 +276,8 @@ class UserAdmin(BaseUserAdmin):
                 "fields": [
                     "callsign",
                     "gmrs_callsign",
+                    "dmr_id",
+                    "radio_id",
                     "emergency_contact_name",
                     "emergency_contact_phone",
                     "spotter_training_first",

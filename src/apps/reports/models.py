@@ -155,6 +155,13 @@ class SpotterReport(AuditModel):
         related_name="+",
     )
     moderated_at = models.DateTimeField(null=True, blank=True)
+    # Net control rejected it (owner decision 2026-12-02): hidden from the map, the lists
+    # and its Slack post; kept for the record and visible to net control.
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    rejected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    rejected_reason = models.CharField(max_length=300, blank=True, default="")
 
     class Meta:
         db_table = "reports_spotter_report"
