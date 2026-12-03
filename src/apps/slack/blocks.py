@@ -21,8 +21,35 @@ BANNERS = {
 }
 
 
-def _z(dt):
-    return dt.strftime("%H:%MZ %b %d") if dt else "—"
+def site_zone():
+    """The site's default time zone (Config → Reports), for Slack's local times."""
+    from zoneinfo import ZoneInfo
+
+    from apps.reports import config
+
+    try:
+        return ZoneInfo(config.get()["default_tz"])
+    except Exception:  # noqa: BLE001  a bad setting just drops the local time
+        return None
+
+
+def _z(dt, with_date=True):
+    """UTC and the site's local time (owner decision 2026-12-03): "01:34Z Dec 03 (19:34 CST
+    Dec 02)". The local date only appears when it differs from the UTC one."""
+    if not dt:
+        return "—"
+    from datetime import UTC
+
+    utc = dt.astimezone(UTC)
+    text = utc.strftime("%H:%MZ %b %d") if with_date else utc.strftime("%H:%MZ")
+    zone = site_zone()
+    if zone is not None:
+        local = dt.astimezone(zone)
+        text += f" ({local:%H:%M %Z}"
+        if with_date and local.date() != utc.date():
+            text += f" {local:%b %d}"
+        text += ")"
+    return text
 
 
 def _truncate(text, limit):
@@ -383,7 +410,7 @@ def spotter_report_message(report, image=None, covering=(), now=None, relayed=No
     title = f"🔭 {what} — {where}"
     who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "anonymous"
     if relayed:
-        at = relayed["at"].strftime("%H:%MZ") if relayed.get("at") else ""
+        at = _z(relayed["at"], with_date=False) if relayed.get("at") else ""
         by = f" by net control {_esc(relayed['by'])}" if relayed.get("by") else " by net control"
         header = f"✅ *Spotter report — relayed to NWS*{by}" + (f" at {at}" if at else "")
     else:
@@ -474,15 +501,17 @@ def _esc(text):
 
 
 def _observed(report):
-    """'01:34Z (7:34 PM CST)' when the reporter's zone is known."""
+    """UTC and site time; plus the reporter's own zone when it's a different one:
+    '01:34Z Dec 03 (19:34 CST Dec 02) · entered 20:34 EST'."""
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
     text = _z(report.observed_at)
     zone = getattr(report, "observed_tz", "")
-    if zone:
+    site = site_zone()
+    if zone and (site is None or zone != getattr(site, "key", "")):
         try:
             local = report.observed_at.astimezone(ZoneInfo(zone))
-            text += f" ({local:%H:%M %Z})"
+            text += f" · entered {local:%H:%M %Z}"
         except ZoneInfoNotFoundError:
             pass
     return text

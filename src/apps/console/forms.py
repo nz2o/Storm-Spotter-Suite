@@ -321,8 +321,8 @@ class ReportSettingsForm(forms.Form):
     )
     default_tz = forms.ChoiceField(
         label="Default time zone",
-        help_text="Report times are entered in this zone unless a person sets their own on "
-        "their profile.",
+        help_text="The site shows times in this zone, and report times are entered in it, "
+        "unless a person sets their own on their profile. Signed-out visitors see it too.",
     )
 
     def __init__(self, *args, **kwargs):

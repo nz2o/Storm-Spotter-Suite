@@ -247,14 +247,18 @@ def test_station_id_button_logs_and_restarts_countdown(client, ncs, net, spotter
 
     client.force_login(ncs)
     page = client.get(f"/net/{net.pk}/").content.decode()
-    due = (net.activated_at + timedelta(minutes=10)).isoformat()
+    from zoneinfo import ZoneInfo
+
+    central = ZoneInfo("America/Chicago")  # the site default zone (no zone on the profile)
+    due = (net.activated_at + timedelta(minutes=10)).astimezone(central).isoformat()
     assert "✓ ID given" in page and f'data-due="{due}"' in page
     response = act(client, net, "station_id")
     assert response["X-Net-Result"] == "ok"
     entry = net.log.get(kind="station_id")
     assert entry.station_callsign == "K4NCS"
     assert (
-        f'data-due="{(entry.at + timedelta(minutes=10)).isoformat()}"' in response.content.decode()
+        f'data-due="{(entry.at + timedelta(minutes=10)).astimezone(central).isoformat()}"'
+        in response.content.decode()
     )
     client.force_login(spotter)
     page = client.get(f"/net/{net.pk}/").content.decode()
@@ -270,18 +274,24 @@ def test_station_id_timer_can_be_turned_off(client, ncs, net):
     assert "net-id-due" not in client.get(f"/net/{net.pk}/").content.decode()
 
 
-def test_times_in_profile_zone_else_utc(client, ncs, net):
+def test_times_in_profile_zone_else_site_default_never_z(client, ncs, net):
     from datetime import datetime
+
+    from apps.reports import config as report_config
 
     net.log.update(at=datetime(2026, 7, 1, 18, 5, 9, tzinfo=UTC))
     client.force_login(ncs)
     page = client.get(f"/net/{net.pk}/").content.decode()
-    assert "18:05:09Z" in page and 'data-tz=""' in page
-    ncs.time_zone = "America/Chicago"
-    ncs.save(update_fields=["time_zone"])
-    page = client.get(f"/net/{net.pk}/").content.decode()
+    # No zone on the profile: the site default (Central), not UTC.
     assert "13:05:09 CDT" in page and "18:05:09Z" not in page
     assert 'data-tz="America/Chicago"' in page
+    ncs.time_zone = "America/Denver"
+    ncs.save(update_fields=["time_zone"])
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "12:05:09 MDT" in page and 'data-tz="America/Denver"' in page
+    client.logout()
+    report_config.save(report_config.get()["geocoders"], "America/New_York", None)
+    assert 'data-tz="America/New_York"' in client.get("/").content.decode()
 
 
 def test_refresh_countdowns_on_home(client, spotter):  # noqa: F811

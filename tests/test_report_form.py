@@ -328,5 +328,7 @@ def test_times_use_the_24_hour_clock():
     report = SimpleNamespace(
         observed_at=datetime(2026, 12, 1, 1, 34, tzinfo=UTC), observed_tz="America/Chicago"
     )
-    text = msg._observed(report)  # the UTC part adds the date when it isn't today
-    assert text.startswith("01:34Z") and text.endswith("(19:34 CST)")
+    text = msg._observed(report)  # UTC and the site's local time (Central by default)
+    assert text == "01:34Z Dec 01 (19:34 CST Nov 30)"
+    report.observed_tz = "America/New_York"  # a reporter in another zone: also theirs
+    assert msg._observed(report).endswith(" · entered 20:34 EST")

@@ -119,7 +119,7 @@ Reports publish immediately to the **Unconfirmed spotter reports** stream (Confi
 
 ## Times and time zones
 
-Times are stored in UTC. A person who picks a **time zone** on their profile sees times on the site in that zone, marked with it (`14:05 CDT`), including the top-bar clock (with UTC beside it), the map, net logs and the admin console. Without one, times are shown in UTC, marked `Z` (`19:05Z`). Slack posts stay in UTC.
+Times are stored in UTC but always **shown in local time**, marked with the zone (`14:05 CDT`): the zone on the person's profile, or else the site's **Default time zone** (Config → Reports), which signed-out visitors see too. That covers the top-bar clock (hover it for UTC), the map, report lists and popups, net pages and logs, and the admin console. Slack posts, which have no single viewer, show UTC and the site's default zone together: `01:34Z Dec 03 (19:34 CST Dec 02)` (the local date only when it differs), plus the reporter's own zone on a spotter report when it's a different one.
 
 ## Live map
 

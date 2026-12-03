@@ -93,7 +93,7 @@ def test_map_radar_tiles(sites, settings):
     assert mosaic["kind"] == "tiles" and "nexrad-n0q-900913/{z}/{x}/{y}.png?t=" in mosaic["url"]
     srv = radar.map_radar("N0S", "bmx")
     assert srv["url"].startswith("https://tiles.example/ridge::BMX-N0S-0/{z}/{x}/{y}.png")
-    assert srv["caption"] == "KBMX storm-relative velocity 01:30Z"
+    assert srv["caption"] == "KBMX storm-relative velocity 01:30Z (19:30 CST)"  # no request zone
     assert radar.map_radar("N0S", None) == {"error": "Pick a radar site."}
     assert radar.map_radar("N0S", "ZZZ") == {"error": "Pick a radar site."}  # not a NEXRAD
     assert radar.map_radar("N0S", "BM'X")["error"]
@@ -120,7 +120,7 @@ def test_map_radar_correlation_coefficient(sites, monkeypatch, settings):
     info = radar.map_radar("N0C", "BMX", now=now)
     assert info["kind"] == "image", info
     assert info["url"] == "/map/radar/image/BMX_N0C_2026_12_01_01_34_49.png"
-    assert info["caption"] == "KBMX correlation coefficient 01:34Z"
+    assert info["caption"] == "KBMX correlation coefficient 01:34Z (19:34 CST)"
     assert info["scale"][0][0] == 0.2 and info["scale"][-1][0] == 1.05
     (south, west), (north, east) = info["bounds"]
     assert south < 33.172 < north

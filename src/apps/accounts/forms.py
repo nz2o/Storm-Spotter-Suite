@@ -222,7 +222,7 @@ class ProfileForm(forms.ModelForm):
             required=False,
             choices=[("", f"Site default: {timezones.label(default)}"), *timezones.US_ZONES],
             help_text="The site shows times in this zone, and storm report times are "
-            "entered in it. Left on the site default, times are shown in UTC (Z).",
+            "entered in it.",
         )
 
     def clean_callsign(self):

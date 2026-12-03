@@ -156,7 +156,7 @@ Net events, their logs, rosters, repeaters, and the district/coordinator structu
 | FR-126 | Station roster panel: quick check-in by typing a callsign and pressing Enter; per-station status (Mobile / Fixed / Standby); one-click *Out* to check a station out; recently checked-out stations listed with their check-out time. Every check-in/out is written to the net log (FR-53). Refines FR-15. Owner decisions 2026-12-02: the type is a row of buttons (Mobile, Mobile + APRS, Mobile + SpotterNetwork, Fixed, Standby; APRS / SpotterNetwork record that the station sends its position) that stays chosen for the next check-in; the whole form works from the keyboard; several stations at once (`KD4ABC, N4XYZ ma, W4QRS f Pelham`); a location is typed (address or place) or pinned on the map; places are remembered (`core_place`) so each is geocoded once, a pin overriding the geocoder; a fixed station with no place reuses where it last checked in from. | Must | Implemented | MVP2 |
 | FR-127 | Report queue panel: incoming storm reports for the net listed newest first, each NEW until net control marks it **Relayed to NWS**, **Not relayed** (with a reason) or **Rejected** (with a reason; hides it from the map, lists and Slack), with *Undo* (FR-67). The earlier separate *Verify* step was dropped (owner decision 2026-12-02). Refines FR-14. Reports join by area and time (inside the net's CWAs, or with no map point) or are added by number. | Must | Implemented | MVP2 |
 | FR-128 | Activation checklist panel: a per-net checklist (e.g. announce net open, assign backup NCS, read active warnings, confirm liaison to the weather office, 10-minute station ID, closing announcement) instantiated from a template configurable per sponsoring organization, with completion progress (e.g. "3 of 6") and each completion timestamped in the net log Templates in Data admin: one default, optionally one per organization. Station ID is a repeating **✓ ID given** button with a countdown in the net header (interval in Config → Nets, default 10 min); each press is logged (owner decision 2026-12-02). | Should | Implemented | MVP2 |
-| FR-129 | Net log panel with quick entry: station callsign + free text, submitted with Enter, timestamped in UTC and shown newest first with check-ins/outs, notes, and report events interleaved. Refines FR-16/FR-53. A Traffic tick marks traffic passed. The net screen refreshes every few seconds (Config → Nets). | Must | Implemented | MVP2 |
+| FR-129 | Net log panel with quick entry: station callsign + free text, submitted with Enter, timestamped (shown in the viewer's local time) and shown newest first with check-ins/outs, notes, and report events interleaved. Refines FR-16/FR-53. A Traffic tick marks traffic passed. The net screen refreshes every few seconds (Config → Nets). | Must | Implemented | MVP2 |
 | FR-130 | Net control map panel has quick layer tabs — Warnings / Reports / Stations — distinguishing reports (circles) from stations (squares), with warning polygons drawn per FR-88. Builds on FR-12. Plus the main map's radar, CWA outlines and repeaters. | Must | Implemented | MVP2 |
 
 ### 5. Mapping / Live Map View
@@ -247,7 +247,7 @@ The visual model is a live-operations "situation room" layout in the style of [w
 
 - **Dark by default** (FR-83), high-contrast accent colors reserved for meaning: warning/report severity, status badges (ACTIVE, NEW, Verified), primary actions.
 - **Panels on a CSS grid** around a central map. Each panel is an independently refreshing htmx fragment, refreshed at the user's configured interval (FR-5), so one slow panel never blocks the rest.
-- **Monospace for clocks, timers, and UTC timestamps.** All operational times are shown in UTC with a `Z` suffix.
+- **Monospace for clocks, timers, and timestamps.** Times are shown in local time with the zone (`19:34 CST`): the person's profile zone, else the site default (owner decision 2026-12-03; replaces the earlier UTC/`Z` rule). Slack posts show UTC and the site default zone together, e.g. `01:34Z (19:34 CST)`.
 - **Net name is data, not branding.** Screens show the configured net's name; "SKYWARN" or any other organization's mark is never hardcoded into the UI (see [trademarks.md](trademarks.md)).
 
 ### Net control view (MVP2)
@@ -270,7 +270,7 @@ The visual model is a live-operations "situation room" layout in the style of [w
 - **Map (center):** tabs for Warnings / Reports / Stations; warning polygons tinted by type; reports as labeled circles colored by hazard; stations as squares.
 - **Report queue (upper right):** newest first, hazard + magnitude, reporter callsign, time seen, state (NEW / Relayed to NWS / Not relayed / Rejected), with Relayed, Not relayed… and Reject… buttons.
 - **Activation checklist (lower right):** template-driven steps with progress count.
-- **Net log (bottom):** UTC time / station / entry table, with a station + text quick-entry row.
+- **Net log (bottom):** local time / station / entry table, with a station + text quick-entry row.
 
 ### Mobile report screen (MVP1)
 
