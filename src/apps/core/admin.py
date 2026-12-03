@@ -1,6 +1,7 @@
+from django import forms
 from django.contrib import admin, messages
 
-from .models import RetentionPolicy
+from .models import Place, RetentionPolicy
 from .retention import run_retention
 
 
@@ -46,3 +47,45 @@ class RetentionPolicyAdmin(admin.ModelAdmin):
         labels = dict(RetentionPolicy.Table.choices)
         for table, result in outcomes.items():
             self.message_user(request, f"{labels[table]}: {result.summary()}", messages.SUCCESS)
+
+
+class PlaceForm(forms.ModelForm):
+    """Latitude/longitude boxes, not a map widget (no third-party map scripts in the admin)."""
+
+    latitude = forms.FloatField(min_value=-90, max_value=90)
+    longitude = forms.FloatField(min_value=-180, max_value=180)
+
+    class Meta:
+        model = Place
+        fields = ["text", "source", "provider"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.location is not None:
+            self.fields["latitude"].initial = round(self.instance.location.y, 6)
+            self.fields["longitude"].initial = round(self.instance.location.x, 6)
+
+    def save(self, commit=True):
+        from django.contrib.gis.geos import Point
+
+        from .models import normalize_place
+
+        obj = super().save(commit=False)
+        obj.key = normalize_place(obj.text)
+        obj.location = Point(
+            self.cleaned_data["longitude"], self.cleaned_data["latitude"], srid=4326
+        )
+        if commit:
+            obj.save()
+        return obj
+
+
+@admin.register(Place)
+class PlaceAdmin(admin.ModelAdmin):
+    """Remembered places: fix or delete a wrong one (it's looked up again next time)."""
+
+    form = PlaceForm
+    list_display = ("text", "source", "provider", "uses", "updated_at")
+    list_filter = ("source", "provider")
+    search_fields = ("text", "key")
+    readonly_fields = ("key", "created_at", "updated_at", "uses")

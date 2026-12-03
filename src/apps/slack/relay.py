@@ -514,6 +514,8 @@ def relay_spotter_report(report_id, now=None):
     )
     if not stream.is_enabled or report.moderation_status not in ("published", "approved"):
         return Action.SKIP
+    if report.rejected_at is not None:
+        return Action.SKIP
     if SlackPost.objects.filter(stream=stream, spotter_report=report, succeeded=True).exists():
         return Action.SKIP
     action = Action.NEW
@@ -545,6 +547,93 @@ def relay_spotter_report(report_id, now=None):
         if exc.retry_after is not None:
             raise
         return action
+
+
+def _relayed(report):
+    from apps.nets.models import NetReport
+
+    row = (
+        NetReport.objects.filter(report=report, disposition="relayed")
+        .select_related("disposition_by")
+        .order_by("-disposition_at")
+        .first()
+    )
+    if row is None:
+        return None
+    by = row.disposition_by
+    return {"by": (by.callsign or by.get_full_name()) if by else "", "at": row.disposition_at}
+
+
+def refresh_spotter_post(report_id, now=None):
+    """Re-draw a spotter report's Slack post after net control acts on it (owner decision
+    2026-12-02): relayed to NWS marks it so; rejected replaces it with a short "removed"
+    notice; undoing either puts it back. Not relayed changes nothing in Slack.
+
+    Bot mode edits the post. Webhook posts can't be edited, so a relay is announced in a
+    new short message and a rejection can't be taken back out of Slack."""
+    from apps.reports.models import SpotterReport
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    report = (
+        SpotterReport.objects.select_related("hazard", "alert")
+        .prefetch_related("observations")
+        .get(id=report_id)
+    )
+    if not stream.is_enabled:
+        return Action.SKIP
+    root = (
+        SlackPost.objects.filter(
+            stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
+        )
+        .order_by("posted_at")
+        .first()
+    )
+    if root is None:
+        return Action.SKIP
+    relayed = None if report.rejected_at else _relayed(report)
+    config = _config()
+    subject = {"spotter_report": report, "source_issued_at": report.observed_at}
+    try:
+        method, transport = _transport(stream, config)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
+        return Action.UPDATED
+    try:
+        if method != DeliveryMethod.BOT or not root.ts:
+            if not relayed:
+                return Action.SKIP
+            text, blocks_ = msg.spotter_report_message(report, relayed=relayed, now=now)
+            posted = _send(stream, method, transport, text, blocks_)
+            _log(stream, method, Action.UPDATED, True, now, posted=posted, **subject)
+            return Action.UPDATED
+        if report.rejected_at:
+            text, blocks_ = msg.spotter_report_removed_message(report)
+        else:
+            png = None
+            if report.location is not None:
+                png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+                if report.is_test:
+                    png = maps.stamp_test(png)
+            image = _image(transport, method, png, f"{report.hazard.label} report")
+            text, blocks_ = msg.spotter_report_message(
+                report,
+                image=image,
+                covering=_covering_warnings(report, now),
+                now=now,
+                relayed=relayed,
+            )
+            if report.is_test:
+                who = report.reporter_callsign or report.reporter_name or "a spotter"
+                text, blocks_ = msg.mark_test(text, blocks_, "spotter report", who)
+        transport.update(root.channel_id, root.ts, text, blocks_)
+        _log(stream, method, Action.UPDATED, True, now, thread_ts=root.ts, **subject)
+        return Action.UPDATED
+    except DeliveryError as exc:
+        _log(stream, method, Action.UPDATED, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return Action.UPDATED
 
 
 # --- text products (HWO) -------------------------------------------------------------------

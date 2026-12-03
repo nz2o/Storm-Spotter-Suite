@@ -1,0 +1,16 @@
+<div id="net-tasks" {% if oob %}hx-swap-oob="true"{% endif %}>
+  <h2 id="h-tasks">Checklist {% if tasks %}<span class="chip{% if tasks_done == tasks|length %} ok{% endif %}">{{ tasks_done }} of {{ tasks|length }}</span>{% endif %}</h2>
+  {% if tasks %}
+  <ul class="net-checklist">
+    {% for t in tasks %}
+    <li>
+      {% if operate %}
+      <label class="check"><input type="checkbox" {% if t.done_at %}checked{% endif %} hx-post="{% url 'net-act' net.pk 'task' %}" hx-vals='{"task": "{{ t.pk }}", "done": "{% if t.done_at %}0{% else %}1{% endif %}"}' hx-trigger="change" hx-swap="none"> <span>{{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|local:"H:i" }}</span>{% endif %}</span></label>
+      {% else %}
+      <span>{% if t.done_at %}✓{% else %}○{% endif %} {{ t.label }}{% if t.done_at %} <span class="muted small mono">{{ t.done_at|local:"H:i" }}</span>{% endif %}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted small">No checklist for this net.</p>{% endif %}
+</div>

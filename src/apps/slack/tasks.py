@@ -34,6 +34,14 @@ def relay_spotter_report(self, report_id):
 
 
 @shared_task(bind=True, max_retries=5)
+def refresh_spotter_post(self, report_id):
+    try:
+        return str(relay.refresh_spotter_post(report_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task(bind=True, max_retries=5)
 def relay_text_product(self, product_id):
     try:
         return str(relay.relay_text_product(product_id))

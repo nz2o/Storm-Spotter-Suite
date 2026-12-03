@@ -1,0 +1,485 @@
+"""Net control screens (FR-13-16, 125-130) on the public site.
+
+The net page polls one endpoint every few seconds (Config → Nets). It answers 204 when
+nothing changed, otherwise every panel at once as htmx out-of-band swaps. Actions (check
+in, log, disposition...) answer the same way, so the screen updates the moment you act. Typing
+areas sit outside the swapped panels, so a refresh never eats what someone is typing.
+"""
+
+import json
+from datetime import timedelta
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from apps.alerts.models import Office
+
+from . import access, config, service
+from .models import (
+    STATION_KINDS,
+    DispositionReason,
+    Net,
+    NetReport,
+    Organization,
+    Repeater,
+)
+
+
+def _viewer_or_redirect(request):
+    if not request.user.is_authenticated:
+        return redirect(f"{reverse('account_login')}?next={request.get_full_path()}")
+    if not access.can_view(request.user):
+        return redirect("account_pending")
+    return None
+
+
+@never_cache
+@login_required
+def index(request):
+    blocked = _viewer_or_redirect(request)
+    if blocked:
+        return blocked
+    active = access.active_net()
+    allowed, reason, alert = access.start_check(request.user)
+    context = {
+        "active": active,
+        "active_ncs": active.current_shift() if active else None,
+        "can_start": allowed,
+        "start_reason": reason,
+        "opened_under": alert,
+        "qualifying": list(access.qualifying_alerts()[:5]),
+        "has_role": access.has_role(request.user),
+        "past": Net.objects.filter(status=Net.Status.SECURED)[:20],
+        "organizations": Organization.objects.filter(is_active=True),
+        "repeaters": Repeater.objects.filter(is_active=True),
+        "offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
+        "default_name": f"Severe weather net {timezone.now():%Y-%m-%d}",
+    }
+    return render(request, "nets/index.html", context)
+
+
+@login_required
+@require_POST
+def start(request):
+    blocked = _viewer_or_redirect(request)
+    if blocked:
+        return blocked
+    allowed, reason, alert = access.start_check(request.user)
+    if not allowed:
+        current = access.active_net()
+        messages.error(request, reason)
+        return redirect("net", pk=current.pk) if current else redirect("nets")
+    offices = list(
+        Office.objects.filter(is_selected=True, code__in=request.POST.getlist("offices"))
+    )
+    org_id = request.POST.get("organization", "")
+    organization = (
+        Organization.objects.filter(pk=int(org_id), is_active=True).first()
+        if org_id.isdigit()
+        else None
+    )
+    repeater_ids = [int(r) for r in request.POST.getlist("repeaters") if r.isdigit()]
+    try:
+        net = service.activate(
+            request.user,
+            request.POST.get("name", ""),
+            offices,
+            repeaters=Repeater.objects.filter(pk__in=repeater_ids, is_active=True),
+            organization=organization,
+            notes=request.POST.get("notes", "").strip()[:2000],
+            opened_under=alert,
+        )
+    except service.NetError as exc:
+        messages.error(request, str(exc))
+        current = access.active_net()
+        return redirect("net", pk=current.pk) if current else redirect("nets")
+    messages.success(request, f"Net activated. You are NCS ({request.user.callsign}).")
+    return redirect("net", pk=net.pk)
+
+
+def _version(net):
+    """Log id plus the warning count (which changes without a log line)."""
+    return f"{service.version(net)}-{_warning_count(net)}"
+
+
+def _warning_count(net):
+    if not net.is_active:
+        return 0
+    return (
+        access.qualifying_alerts()
+        .filter(event_type__name__iendswith=" warning", office__in=net.offices.all())
+        .count()
+    )
+
+
+def _panels(request, net):
+    """Context for every swapped panel."""
+    user = request.user
+    settings_ = config.get()
+    operate = access.can_operate(user, net)
+    shift = net.current_shift() if net.is_active else None
+    stations = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
+    recent_out = list(
+        net.stations.filter(checked_out_at__isnull=False).order_by("-checked_out_at")[
+            : settings_["recent_checkouts"]
+        ]
+    )
+    queue = list(
+        NetReport.objects.filter(net=net)
+        .select_related("report__hazard", "reason")
+        .prefetch_related("report__observations")
+        .order_by("-added_at")
+    )
+    from apps.reports.feed import spotter_item
+
+    for row in queue:
+        row.item = spotter_item(row.report)
+    tasks = list(net.tasks.all())
+    return {
+        "net": net,
+        "shift": shift,
+        "operate": operate,
+        "disposition_ok": access.can_disposition(user, net),
+        "take_over_ok": access.can_take_over(user, net),
+        "warning_count": _warning_count(net),
+        "stations": stations,
+        "freq_choices": (
+            sorted(
+                Repeater.objects.filter(is_active=True),
+                key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.frequency_mhz),
+            )
+            if operate
+            else []
+        ),
+        "standby_count": sum(1 for s in stations if s.status == "standby"),
+        "recent_out": recent_out,
+        "kinds": [(code, row[2], row[3], row[4][0]) for code, row in STATION_KINDS.items()],
+        "queue": queue,
+        "new_count": sum(1 for r in queue if r.state == "new"),
+        "reasons": DispositionReason.objects.filter(is_active=True, applies_to="not_relayed"),
+        "reject_reasons": DispositionReason.objects.filter(is_active=True, applies_to="rejected"),
+        "tasks": tasks,
+        "tasks_done": sum(1 for t in tasks if t.done_at),
+        "log": list(net.log.select_related(None)[:200]),
+        "version": _version(net),
+        "poll_seconds": settings_["poll_seconds"],
+        "id_minutes": settings_["id_minutes"],
+        "id_due": (
+            service.last_station_id(net) + timedelta(minutes=settings_["id_minutes"])
+            if net.is_active and settings_["id_minutes"]
+            else None
+        ),
+    }
+
+
+@never_cache
+@login_required
+def net_page(request, pk):
+    blocked = _viewer_or_redirect(request)
+    if blocked:
+        return blocked
+    net = get_object_or_404(Net, pk=pk)
+    context = _panels(request, net)
+    context["map_config"] = _map_config(net)
+    return render(request, "nets/net.html", context)
+
+
+REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
+
+
+def _map_config(net):
+    from django.conf import settings
+
+    from apps.alerts.radar import MAP_PRODUCTS
+    from apps.core import mapdata
+    from apps.core.views import MAP_REFRESH_SECONDS, _home_center
+
+    from .attach import area
+
+    shape = area(net)
+    center = (shape.centroid.y, shape.centroid.x) if shape is not None else _home_center()
+    return {
+        "dataUrl": reverse("map-data"),
+        "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
+        "radarInfoUrl": reverse("map-radar"),
+        "radarSitesUrl": reverse("map-radar-sites"),
+        "radarProducts": [
+            {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
+        ],
+        "radarOpacity": settings.RADAR_OPACITY,
+        "center": [round(center[0], 4), round(center[1], 4)],
+        "reportHours": list(mapdata.REPORT_HOURS),
+        "defaultReportHours": mapdata.DEFAULT_REPORT_HOURS,
+        "refreshSeconds": MAP_REFRESH_SECONDS,
+        "prefsKey": "sss.netmap",
+        "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
+        "net": {"dataUrl": reverse("net-map", args=[net.pk])},
+    }
+
+
+def _regions(request, net, status=200):
+    response = render(request, "nets/_regions.html", {**_panels(request, net), "oob": True})
+    response.status_code = status
+    return response
+
+
+@never_cache
+@require_GET
+def poll(request, pk):
+    if not access.can_view(request.user):
+        return HttpResponseForbidden()
+    net = get_object_or_404(Net, pk=pk)
+    if request.GET.get("v") == _version(net):
+        return HttpResponse(status=204)
+    return _regions(request, net)
+
+
+def _error(request, net, message):
+    """Only the message: nothing changed, and leaving the panels alone keeps whatever the
+    person was filling in (e.g. a "not relayed" note) on screen."""
+    response = HttpResponse(
+        '<p id="net-error" class="net-error result err" hx-swap-oob="true" role="alert">'
+        + _esc(message)
+        + "</p>"
+    )
+    response["X-Net-Result"] = "error"
+    return response
+
+
+def _esc(text):
+    from django.utils.html import escape
+
+    return escape(text)
+
+
+ACTIONS = {}
+
+
+def action(name, disposition=False):
+    def register(fn):
+        ACTIONS[name] = (fn, disposition)
+        return fn
+
+    return register
+
+
+@require_POST
+def act(request, pk, name):
+    """All net control actions (htmx POSTs)."""
+    if name not in ACTIONS:
+        return HttpResponse(status=404)
+    net = get_object_or_404(Net, pk=pk)
+    fn, is_disposition = ACTIONS[name]
+    user = request.user
+    allowed = (
+        access.can_disposition(user, net)
+        if is_disposition
+        else (
+            access.can_take_over(user, net)
+            if name == "take_over"
+            else access.can_operate(user, net)
+        )
+    )
+    if not allowed:
+        return HttpResponseForbidden("You can't do that on this net.")
+    try:
+        result = fn(request, net)
+    except service.NetError as exc:
+        net.refresh_from_db()
+        return _error(request, net, str(exc))
+    if isinstance(result, HttpResponse):
+        return result
+    net.refresh_from_db()
+    response = _regions(request, net)
+    response.content += b'<p id="net-error" class="net-error" hx-swap-oob="true"></p>'
+    response["X-Net-Result"] = "ok"
+    return response
+
+
+def _int(request, key):
+    value = request.POST.get(key, "")
+    if not value.isdigit():
+        raise service.NetError("Something was missing; refresh the page and try again.")
+    return int(value)
+
+
+@action("check_in")
+def _check_in(request, net):
+    service.check_in_many(
+        net,
+        request.user,
+        request.POST.get("callsign", ""),
+        request.POST.get("kind", "fixed"),
+        request.POST.get("location", ""),
+        lat=request.POST.get("lat"),
+        lon=request.POST.get("lon"),
+    )
+
+
+@action("check_out")
+def _check_out(request, net):
+    service.check_out(net, request.user, _int(request, "station"))
+
+
+@action("status")
+def _status(request, net):
+    service.set_status(net, request.user, _int(request, "station"), request.POST.get("kind"))
+
+
+@action("locate")
+def _locate(request, net):
+    service.set_location(
+        net,
+        request.user,
+        _int(request, "station"),
+        request.POST.get("lat"),
+        request.POST.get("lon"),
+    )
+
+
+@action("note")
+def _note(request, net):
+    service.add_note(
+        net,
+        request.user,
+        request.POST.get("callsign", ""),
+        request.POST.get("text", ""),
+        traffic=request.POST.get("traffic") == "1",
+    )
+
+
+@action("task")
+def _task(request, net):
+    service.set_task(net, request.user, _int(request, "task"), request.POST.get("done") == "1")
+
+
+@action("frequency")
+def _frequency(request, net):
+    service.set_frequency(
+        net, request.user, request.POST.get("frequency", ""), qsy=request.POST.get("qsy") == "1"
+    )
+
+
+@action("station_id")
+def _station_id(request, net):
+    service.station_id(net, request.user)
+
+
+@action("add_report")
+def _add_report(request, net):
+    from apps.reports.models import SpotterReport
+
+    ref = request.POST.get("report", "").strip()
+    report = None
+    if ref.isdigit():
+        report = SpotterReport.objects.filter(pk=int(ref)).first()
+    else:
+        try:
+            report = SpotterReport.objects.filter(public_id=ref).first()
+        except Exception:  # noqa: BLE001  not a UUID either
+            report = None
+    if report is None or report.moderation_status not in ("published", "approved"):
+        raise service.NetError("No storm report with that number.")
+    if service.attach_report(net, report, by=request.user, added="manual") is None:
+        raise service.NetError("That report is already in the queue.")
+
+
+@action("undo", disposition=True)
+def _undo(request, net):
+    service.undo_disposition(net, request.user, _int(request, "row"))
+
+
+@action("disposition", disposition=True)
+def _disposition(request, net):
+    reason_id = request.POST.get("reason", "")
+    reason = (
+        DispositionReason.objects.filter(pk=int(reason_id)).first() if reason_id.isdigit() else None
+    )
+    service.disposition(
+        net,
+        request.user,
+        _int(request, "row"),
+        request.POST.get("value", ""),
+        reason=reason,
+        note=request.POST.get("note", ""),
+    )
+
+
+@action("take_over")
+def _take_over(request, net):
+    service.take_over(net, request.user)
+
+
+@action("secure")
+def _secure(request, net):
+    service.secure(net, request.user)
+    messages.success(request, "Net secured. The net log is kept; dispositions can still be set.")
+    response = HttpResponse("")
+    response["HX-Redirect"] = reverse("net", args=[net.pk])
+    return response
+
+
+@never_cache
+@require_GET
+def net_map(request, pk):
+    """The net's own map layers (FR-130): queue reports (circles) and stations (squares)."""
+    if not access.can_view(request.user):
+        return HttpResponseForbidden()
+    net = get_object_or_404(Net, pk=pk)
+    from apps.core.mapdata import report_feature
+
+    rows = (
+        NetReport.objects.filter(net=net, report__location__isnull=False)
+        .exclude(disposition="rejected")
+        .select_related("report__hazard")
+        .prefetch_related("report__observations")
+    )
+    reports = []
+    for row in rows:
+        feature = report_feature(row.report)
+        feature["properties"]["state"] = row.state
+        reports.append(feature)
+    from apps.core.mapdata import add_reporters
+
+    add_reporters(reports)
+    stations = [
+        {
+            "type": "Feature",
+            "geometry": json.loads(s.location.geojson),
+            "properties": {
+                "callsign": s.callsign,
+                "status": s.status,
+                "kind": s.kind_label,
+                "telemetry": s.telemetry,
+                "place": s.location_text,
+                "located": s.location_source,
+                "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
+            },
+        }
+        for s in net.stations.filter(checked_out_at__isnull=True, location__isnull=False)
+    ]
+    return JsonResponse(
+        {
+            "reports": {"type": "FeatureCollection", "features": reports},
+            "stations": {"type": "FeatureCollection", "features": stations},
+        }
+    )
+
+
+@never_cache
+@require_GET
+def log_recent(request, pk):
+    """The last few net log lines, for the home page's Log panel."""
+    if not access.can_view(request.user):
+        return HttpResponseForbidden()
+    net = get_object_or_404(Net, pk=pk)
+    return render(request, "nets/_log.html", {"net": net, "log": list(net.log.all()[:10])})

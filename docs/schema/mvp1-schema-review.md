@@ -41,6 +41,19 @@ erDiagram
     alerts_alert_version |o--o{ slack_post : "version relayed"
     alerts_local_storm_report |o--o{ slack_post : subject
     reports_spotter_report |o--o{ slack_post : subject
+
+    nets_organization |o--o{ nets_net : sponsors
+    nets_organization |o--o{ nets_repeater : "runs"
+    nets_net }o--o{ nets_repeater : uses
+    nets_net }o--o{ alerts_office : "area (CWAs)"
+    nets_net ||--o{ nets_ncs_shift : "NCS history"
+    nets_net ||--o{ nets_station : "roster (check-ins)"
+    nets_net ||--o{ nets_log_entry : "net log"
+    nets_net ||--o{ nets_net_report : "report queue"
+    reports_spotter_report ||--o{ nets_net_report : "queued in"
+    nets_disposition_reason |o--o{ nets_net_report : "not relayed because"
+    nets_checklist_template ||--o{ nets_checklist_template_item : items
+    nets_net ||--o{ nets_task : checklist
 ```
 
 These stand alone: `slack_config` (single row), `core_site_setting` (key/value), `core_retention_policy` (one row per partitioned table), and the `*_archive` tables (no FKs, see §4).
@@ -154,7 +167,7 @@ The archive tables have the same columns and the **same CHECK constraint names**
 - **Profile fields:** affiliations, FCC license class/expiry (MVP3), avatar (MVP3), public/private field visibility (FR-96), moderator notes.
 - **Deactivation and purge** (FR-119/120, MVP2).
 - **Government role** (FR-80, MVP2): a group plus a `.gov`-verified rule.
-- **Net control:** nets, repeaters, net log, checklist templates (MVP2).
+- **Net control:** nets, repeaters, net log, checklist templates (MVP2). Added in round 13 (§18).
 - **Report extras:** disposition and flags (FR-67/68), photos and share tokens (FR-56/105/117).
 - **Map reference data:** NWR coverage, CWA boundaries load, river gauges.
 - **Retention for alerts and reports** (see the scope note in §4).
@@ -257,7 +270,7 @@ Owner decision: no anonymous reports; every account is approved by an administra
 | `accounts_user.approval_decided_by` (FK user, PROTECT, NULL), `approval_decided_at`, `approval_note text` | Who decided, when, and the rejection reason |
 | **Partial index `accounts_user_pending_idx` on `(date_joined) WHERE approval_status = 'pending'`** | The approval queue and the tab badge count |
 | **`slack_relay_stream.include_report_link boolean NOT NULL`** (existing rows filled `true`) | Per-stream switch for the "Report what you see" link on alert posts (FR-45) |
-| `core_site_setting` keys `accounts.notify` (Slack channel / encrypted webhook) and `accounts.auto_approve_our_slack` | Config → Accounts |
+| `core_site_setting` keys `accounts.notify` (Slack channel / encrypted webhook) and `accounts.slack_auto_approve` (trusted / ours / off; replaced `accounts.auto_approve_our_slack` in round 13) | Config → Accounts |
 | `reports_spotter_report`: unchanged. Rows from account holders are always `published`; the anonymous `pending/approved/rejected` path stays in the schema but is unused | The existing CHECK still holds; `client_submission_id` (unique) makes the offline resend idempotent |
 
 ## 16. Round 11: account removal, user attribution (2026-11-30)
@@ -282,16 +295,39 @@ Owner decision: no anonymous reports; every account is approved by an administra
 | **`category`** (CHECK `severe / non_severe / misc`), **`observed_tz`** (IANA zone the time was entered in), **`acknowledged_at`** | The report's group; times are entered in local time and stored in UTC; the reporter's accuracy acknowledgement |
 | `hazard` and `magnitude` are now **derived** from the observations (the "headline": tornado/funnel → `tornado_funnel`, hail → `hail` with size, wind → `wind_damage`, flooding → `flooding`, else the new `non_severe` / `misc` hazard rows) | Keeps the map colour, public list, filter and Slack title working off one column |
 | **New `reports_observation`**: report FK (CASCADE), `kind` (CHECK over 25 kinds), `value`, `value2`, `method` (CHECK `'' / chart / measured / estimated`), `beaufort` (≤ 12), `detail`, `qualifier`, `description`. UNIQUE (`report`, `kind`); CHECK that damage / lightning damage / safety / other have a description | One row per thing seen. Field meaning per kind is documented in `apps/reports/observations.py` (e.g. hail: value inches, method chart/measured, detail = hail-chart object) |
-| **New `reports_casualty_report`** (one-to-one with the report, CASCADE): `injuries`, `fatalities`, `notes` | Kept in its own table so it can't be serialized by accident: never in Slack, the feed or the map; administrators only for now |
+| **New `reports_casualty_report`** (one-to-one with the report, CASCADE): `injuries`, `fatalities`, `notes` | Kept in its own table so it can't be serialized by accident: never in Slack, the feed or the map. Shown only in the full report popup, to net control (role holders, administrators, the acting NCS) and the `public_safety` role (round 13) |
 | **`accounts_user.time_zone`** (varchar 64, blank = site default from Config → Reports) | Report times are entered in local time |
 | Data migration: existing reports get `location_mode` from `location_source` and one observation from their old hazard/magnitude; hazard rows `non_severe` and `misc` added | |
+
+## 18. Round 13: nets and net control (2026-12-01, MVP2)
+
+New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, `0004_net_frequency`, `0005_station_type_and_location`, `0006_disposition_rework`). Every editable table has the FR-65 audit columns; log-like tables (`nets_log_entry`, `nets_ncs_shift`, `nets_station`) record who and when themselves.
+
+| Change | Why |
+|---|---|
+| **`nets_organization`**: `name` (unique), `short_name`, `notes`, `is_active` | Sponsoring organization of a net or repeater (FR-52) |
+| **`nets_repeater`**: `callsign` (callsign CHECK), `frequency_mhz` numeric(8,4) (CHECK 1–3000), `offset_khz`, `tone_type` (CHECK `none / ctcss / dcs`) + `tone` (CHECK: given unless `none`), `location` point (NULL = not on map), `city`, `state`, organization FK (PROTECT, NULL), `notes`, `is_active`. UNIQUE (`callsign`, `frequency_mhz`) | The repeater table shared by nets and the map (FR-11). Field list per the requirements note; tone stored as text so `88.5` and DCS `023` both fit |
+| **`nets_net`**: `name`, organization FK, `status` (CHECK `active / secured`), `activated_at/by`, `secured_at/by` (CHECK: set exactly when secured), `opened_under` (FK alert, NULL), `notes`, `frequency_mhz` (numeric 8,4, NULL; CHECK 1–3000) and `frequency_repeater` (FK, SET NULL); M2M **`offices`** (the net's area) and **`repeaters`**. **Partial unique index `nets_net_one_active`** on `status` WHERE `status = 'active'` | One net record per activation (FR-52). At most one active net (owner decision 2026-12-01); the index makes "first person to start a net wins" safe under concurrency. `opened_under` records the watch or warning that let someone without the Net control role start it. The frequency is the one the net is on now (set to the first chosen repeater at activation; net control marks it or QSYs); every change is a `frequency` log line, so the log has the history |
+| **`nets_ncs_shift`**: net FK (CASCADE), user FK, `callsign`, `how` (CHECK `activated / took_over`), `started_at`, `ended_at`. Partial unique: one open shift per net | Who was net control station when; take-overs keep the history |
+| **`nets_station`**: net FK, `callsign` (CHECK), user FK (NULL; linked when the callsign matches an account), `name`, `status` (CHECK `mobile / fixed / standby`), `location_text`, `location` (geocoded, approximate), `checked_in_at`, `checked_out_at`. Partial unique (`net`, `callsign`) WHERE checked in | The roster (FR-15, FR-126). A station that checks out and back in gets a new row |
+| **`nets_log_entry`**: net FK, `at`, `kind` (CHECK over 14 kinds: activated, secured, ncs_change, check_in, check_out, status, note, traffic, report_received, report_verified, report_disposition, checklist, station_id, frequency), `station_callsign`, `text`, report FK (NULL), `created_by`. Index (`net`, `at` DESC) | The net log (FR-53, FR-129; ICS 214 equivalent). Append-only: every net action writes one line, so the newest id doubles as the "something changed" version the net screen polls |
+| **`nets_net_report`**: net FK, report FK (CASCADE), `added` (`auto / manual`), `added_at/by`, `disposition` (`'' / relayed / not_relayed / rejected`), reason FK, `disposition_note`, `disposition_at/by`. UNIQUE (`net`, `report`). CHECKs: `not_relayed` and `rejected` need a reason; only they have one. (`verified_at/by` and the verify-first CHECK were dropped in `nets/0006`: no separate Verify step) | The report queue (FR-14, FR-127) and disposition (FR-67). Reports join automatically by area and time (point inside the net's CWAs, or no point) or by hand |
+| **`nets_disposition_reason`**: `code` (unique), `applies_to` (CHECK `not_relayed / rejected`), `label`, `note_required`, `is_active`, `sort`. Seeded not relayed: duplicate, unverifiable, below criteria, outside area, retracted, no time, couldn't reach NWS, other (note required); rejected: low quality, false report, safety, spam, other (note required) | FR-67 reason codes, editable by administrators |
+| **`reports_spotter_report`**: `rejected_at`, `rejected_by` (FK, NULL), `rejected_reason` (`reports/0007`) | Set when net control rejects the report: the feed, map and Slack leave it out; *Undo* clears them |
+| **`nets_station`**: `telemetry` (`'' / aprs / spotter_network`; CHECK only when `mobile`), `location_source` (`'' / geocoded / pinned / previous`) (`nets/0005`) | Mobile + APRS / SpotterNetwork; how the station's point was found |
+| **New `core_place`**: `key` (normalized text, unique), `text`, `location` (point), `source` (CHECK `geocoder / pinned`), `provider`, `created_at`, `updated_at`, `uses` (`core/0003`) | Places typed for net check-ins and storm reports, geocoded once and reused; a pin replaces a geocoder's answer and is never overwritten by one |
+| **`nets_checklist_template`** (organization FK NULL = site default; UNIQUE NULLS NOT DISTINCT on organization) + **`nets_checklist_template_item`** (`label`, `sort`); **`nets_task`** (net FK, `label`, `sort`, `done_at/by`) | Activation checklist (FR-128). Copied into the net at activation, so editing a template doesn't change past nets. Station ID isn't a checklist item: `0003_station_id` removes it from the default template and adds the `station_id` log kind; the net header counts down from the latest one (or activation) |
+| Group **`net_control`** seeded | The Net control role: start a net any time and take over NCS |
+| Group **`public_safety`** seeded (`accounts/0009`) | Public safety / EMA / NWS: sees storm reports' injuries and fatalities |
+| **`accounts_user`**: `dmr_id`, `radio_id` (`NOT NULL DEFAULT ''`, CHECK digits only, 1–10) (`accounts/0010`) | Numeric radio IDs (DMR, public safety) shown with the person's reports to approved users; blanked when an account is removed |
+| Account removal: roster rows lose their user link and name; callsigns stay in net logs | The log is the record of what went out over the air; callsigns are public (FCC ULS) |
 
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
-  -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' \
+  -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
   -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
 ```
 

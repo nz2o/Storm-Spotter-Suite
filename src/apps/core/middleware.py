@@ -41,3 +41,30 @@ class LocalHttpCookieMiddleware:
         if ip.version == 6 and ip.ipv4_mapped:  # e.g. ::ffff:10.0.1.5
             ip = ip.ipv4_mapped
         return any(ip in net for net in self.networks)
+
+
+class UserTimeZoneMiddleware:
+    """Show times in the time zone on the person's profile (owner decision 2026-12-02).
+    With none set (or signed out), times stay in UTC, marked Z. Stored times are UTC
+    either way; this only changes what templates display."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from zoneinfo import ZoneInfo
+
+        from django.utils import timezone
+
+        from apps.core import timezones
+
+        user = getattr(request, "user", None)
+        zone = getattr(user, "time_zone", "") if user is not None and user.is_authenticated else ""
+        if zone and timezones.valid(zone):
+            timezone.activate(ZoneInfo(zone))
+        else:
+            timezone.deactivate()
+        try:
+            return self.get_response(request)
+        finally:
+            timezone.deactivate()

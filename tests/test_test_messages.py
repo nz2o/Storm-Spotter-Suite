@@ -145,7 +145,7 @@ def test_lsr_spotter_and_text_tests(setup):
     for post in (lsr_post, spotter_post, ftm_post):
         assert_marked(post)
     assert lsr_post["channel"] == "C0LSR" and "CORRECTED" in lsr_post["text"]
-    assert spotter_post["channel"] == "C0SPOT" and "UNCONFIRMED" in spotter_post["text"]
+    assert spotter_post["channel"] == "C0SPOT" and "Spotter report:" in spotter_post["text"]
     assert "Radar status message" in ftm_post["text"]
     assert "KBMX RADAR IS DOWN" in str(ftm_post["blocks"])  # canned sample when none exists
     assert not LocalStormReport.objects.exists() and not TextProduct.objects.exists()

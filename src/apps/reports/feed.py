@@ -1,7 +1,8 @@
 """Recent storm reports for the public view: spotter reports and NWS Local Storm Reports
 together, with one filter used by both the "Recent reports" panel and the live map.
 
-Spotter reports are unconfirmed; LSRs come from the NWS and are never labelled so.
+Spotter reports are user-submitted (marked when net control relayed them to the NWS);
+LSRs come from the NWS. Reports net control rejected are left out.
 """
 
 from dataclasses import dataclass, field
@@ -100,6 +101,7 @@ def spotter_item(report):
         "callsign": report.reporter_callsign,
         "trained": report.reporter_trained,
         "test": report.is_test,
+        "relayed": bool(getattr(report, "relayed_nws", False)),
         # Only the kind of source: third parties' names and phones are never public.
         "source": "" if report.source == "self" else SOURCE_SHORT.get(report.source, ""),
     }
@@ -122,6 +124,7 @@ def lsr_item(lsr):
         "callsign": "",
         "trained": False,
         "test": False,
+        "relayed": False,
         "source": lsr.source,
         "office": lsr.office_id,
         "approximate": False,
@@ -129,8 +132,16 @@ def lsr_item(lsr):
 
 
 def _spotter_reports(f, since):
+    from django.db.models import Exists, OuterRef
+
+    from apps.nets.models import NetReport
+
     qs = SpotterReport.objects.filter(
-        observed_at__gte=since, moderation_status__in=["published", "approved"]
+        observed_at__gte=since,
+        moderation_status__in=["published", "approved"],
+        rejected_at__isnull=True,
+    ).annotate(
+        relayed_nws=Exists(NetReport.objects.filter(report=OuterRef("pk"), disposition="relayed"))
     )
     if f.hazards is not None:
         qs = qs.filter(hazard_id__in=f.hazards)

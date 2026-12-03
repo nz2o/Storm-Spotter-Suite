@@ -258,13 +258,38 @@ def _social_signup(team):
     return SocialAccountAdapter().save_user(request, login, form=None)
 
 
-def test_auto_approve_off_by_default():
+def test_auto_approve_approved_workspaces_by_default():
+    from apps.accounts import signin
+
     SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
-    assert _social_signup("T0OURS").approval_status == "pending"
+    signin.add_trusted_workspace("T0FRIEND", "Friends", None)
+    assert _social_signup("T0OURS").is_approved
+    assert _social_signup("T0FRIEND").is_approved
+    assert _social_signup("T0OTHER").approval_status == "pending"
 
 
 def test_auto_approve_only_our_workspace():
+    from apps.accounts import signin
+
     SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
-    approval.set_auto_approve_our_slack(True, None)
+    signin.add_trusted_workspace("T0FRIEND", "Friends", None)
+    approval.set_slack_auto_approve_mode("ours", None)
     assert _social_signup("T0OURS").is_approved
     assert _social_signup("T0FRIEND").approval_status == "pending"
+
+
+def test_auto_approve_off():
+    SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
+    approval.set_slack_auto_approve_mode("off", None)
+    assert _social_signup("T0OURS").approval_status == "pending"
+
+
+def test_waiting_person_approved_on_next_slack_sign_in():
+    SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
+    approval.set_slack_auto_approve_mode("off", None)
+    user = _social_signup("T0OURS")
+    assert user.approval_status == "pending"
+    approval.set_slack_auto_approve_mode("trusted", None)
+    assert approval.auto_approve_from_slack(user, "T0OURS")
+    user.refresh_from_db()
+    assert user.is_approved

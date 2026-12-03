@@ -8,4 +8,5 @@ urlpatterns = [
     path("report/sw.js", views.service_worker, name="report-sw"),
     path("reports/recent/", views.recent, name="reports-recent"),
     path("reports/mine/", views.mine, name="reports-mine"),
+    path("reports/<uuid:public_id>/", views.detail, name="report-detail"),
 ]

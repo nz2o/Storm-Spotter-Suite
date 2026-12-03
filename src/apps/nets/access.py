@@ -1,0 +1,119 @@
+"""Who may do what with a net (owner decision 2026-12-01).
+
+- Anyone approved, with a complete profile and a callsign, may *start* a net when none is
+  active and a watch or warning is in effect for the site's CWAs (the rule is a Config →
+  Nets setting). The first to start it becomes NCS.
+- People with the Net control role (and administrators) may start a net at any time and
+  take over NCS from whoever is acting.
+- The acting NCS, role holders and administrators *operate* the net; other approved
+  users can watch it read-only.
+"""
+
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.alerts.models import Alert
+
+from . import config
+from .models import Net
+
+ROLE = "net_control"
+
+
+def is_admin(user):
+    return bool(
+        user.is_authenticated
+        and (user.is_superuser or user.groups.filter(name="administrator").exists())
+    )
+
+
+def has_role(user):
+    return bool(user.is_authenticated and user.groups.filter(name=ROLE).exists()) or is_admin(user)
+
+
+def can_view(user):
+    return bool(user.is_authenticated and user.is_active and user.is_approved)
+
+
+def why_not_ncs(user):
+    """Why this person can't act as NCS at all, or None."""
+    if not can_view(user):
+        return "Sign in with an approved account."
+    if not user.callsign:
+        return "Net control needs an amateur radio callsign on your profile."
+    missing = user.missing_profile_items()
+    if missing:
+        return "Add " + ", ".join(missing) + " to your profile first."
+    return None
+
+
+def active_net():
+    return Net.objects.filter(status=Net.Status.ACTIVE).first()
+
+
+def qualifying_alerts(now=None):
+    """Active watches and warnings for the selected CWAs, most important first."""
+    now = now or timezone.now()
+    return (
+        Alert.objects.filter(status=Alert.Status.ACTIVE, office__is_selected=True)
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        .filter(Q(event_type__name__iendswith=" warning") | Q(event_type__name__iendswith=" watch"))
+        .select_related("event_type")
+        .order_by("event_type__priority", "-last_sent_at")
+    )
+
+
+def start_check(user):
+    """(allowed, reason, opened_under_alert). opened_under is set when the person may start
+    only because of an active watch or warning."""
+    problem = why_not_ncs(user)
+    if problem:
+        return False, problem, None
+    if active_net() is not None:
+        return False, "A net is already active.", None
+    if has_role(user):
+        return True, "", None
+    rule = config.get()["start_rule"]
+    if rule == "anyone":
+        return True, "", None
+    if rule == "warning":
+        alert = qualifying_alerts().first()
+        if alert is not None:
+            return True, "", alert
+        return (
+            False,
+            "Without the Net control role, a net can be started only while a watch or warning "
+            "is in effect for this area.",
+            None,
+        )
+    return False, "Only people with the Net control role can start a net.", None
+
+
+def can_start(user):
+    return start_check(user)[0]
+
+
+def is_ncs(user, net):
+    shift = net.current_shift() if net.is_active else None
+    return bool(shift and user.is_authenticated and shift.user_id == user.pk)
+
+
+def can_take_over(user, net):
+    return net.is_active and has_role(user) and why_not_ncs(user) is None and not is_ncs(user, net)
+
+
+def can_operate(user, net):
+    """Check stations in and out, write the log, verify and disposition reports."""
+    if not can_view(user) or not net.is_active:
+        return False
+    return is_ncs(user, net) or has_role(user)
+
+
+def can_disposition(user, net):
+    """Verify and disposition reports: also after the net is secured (FR-66 note), by role
+    holders and anyone who was NCS on it."""
+    if not can_view(user):
+        return False
+    if net.is_active:
+        return can_operate(user, net)
+    return has_role(user) or net.shifts.filter(user=user).exists()

@@ -121,13 +121,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             link_slack_user(user, team_id, slack_user)
             from . import approval
 
-            ours, _ = signin.our_slack_team()
-            if ours and team_id == ours and approval.auto_approve_our_slack():
-                approval.approve(
-                    user,
-                    by=None,
-                    note="Auto-approved: signed in with Slack from this site's workspace",
-                )
+            approval.auto_approve_from_slack(user, team_id)
         return user
 
 

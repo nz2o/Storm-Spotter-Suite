@@ -17,8 +17,8 @@ ICS common terminology rests on a few principles, which we apply everywhere:
 | Term | Meaning | Notes |
 |---|---|---|
 | **Storm report** | Any report of observed weather or its effects. | The general term (the "Send a storm report" page). |
-| **Spotter report** | A storm report sent through this app by a spotter. Always marked **unconfirmed** until NWS acts on it. | Never call it an LSR or "official". |
-| **NWS Local Storm Report (LSR)** | An official NWS product listing reports the office has received and verified enough to publish. | Shown as "NWS LSR"; never marked unconfirmed. |
+| **Spotter report** | A storm report sent through this app by a spotter. Labelled "not an official NWS report"; marked **relayed to NWS** once net control passes it on. | Never call it an LSR or "official". |
+| **NWS Local Storm Report (LSR)** | An official NWS product listing reports the office has received and verified enough to publish. | Shown as "NWS LSR". |
 | **Test report** | A storm report filed from a test alert's link. Labelled TEST everywhere. | |
 | **Report source** | Who saw it and how the reporter knows: self, a 3rd party (via amateur radio, a member of the public, or a trained spotter), or heard from emergency management (EMA), radio, TV or social media. | |
 | **Trained spotter** | A person an administrator has marked as having completed spotter training (e.g. NWS SKYWARN®). | Their self-entered training dates alone don't count. |
@@ -34,22 +34,26 @@ ICS common terminology rests on a few principles, which we apply everywhere:
 | **Administrator** | Manages the site, accounts and settings. | App role. |
 | **Moderator** | Reviews and flags content. | App role. |
 | **Standard user** / **spotter** | An approved account that can send storm reports. | |
-| **Net control station (NCS)** | The station running a weather net. Use the callsign. | MVP2 (net control). |
-| **Net control operator** | The person operating as NCS. | MVP2. |
-| **Liaison** | The station or person passing information between the net and the NWS office or emergency management. | ICS term; MVP2. |
+| **Net control station (NCS)** | The station running a weather net. Use the callsign. | Shown in the net header. |
+| **Net control operator** | The person operating as NCS. | |
+| **Net control role** | An account an administrator has allowed to start a net at any time and take over as NCS. | Config → Accounts. |
+| **Liaison** | The station or person passing information between the net and the NWS office or emergency management. | ICS term. |
 
-## Nets (MVP2)
+## Nets
 
-These names are fixed now so net control is built with them:
+Used on the Net pages and in the net log:
 
 | Term | Meaning | ICS reference |
 |---|---|---|
 | **Net** | A scheduled or activated amateur radio weather net, with its sponsoring organization, repeater(s) and time period. | |
-| **Activate / secure the net** | Open / close the net. Use these words, not "start/stop". | Plain-language net practice. |
+| **Activate / secure the net** | Open / close the net. Use these words, not "start/stop" (the index page's heading "Start a net" is the one plain-language exception). | Plain-language net practice. |
 | **Check in / check out** | A station joining or leaving the net. The roster shows who is checked in. | ICS check-in. |
 | **Net log** | The timestamped, chronological record of everything in a net: check-ins and check-outs, storm reports, traffic passed, notes. | Equivalent to the ICS 214 *Activity Log*. |
 | **Traffic** | A message passed through the net. Formal written traffic follows the ICS 213 *General Message* form. | ICS 213. |
-| **Relayed to NWS / not relayed** | A storm report's disposition after net control acts on it. | |
+| **Reject** | Net control throws a report out (low quality, false report, safety concern, spam, other). It's hidden from the map, lists and Slack; *Undo* restores it. | Not "delete": the record stays. |
+| **QSY** | Move the net to another frequency. Logged "QSY from … to …". | |
+| **Relayed to NWS / not relayed** | A storm report's disposition after net control acts on it. Not relayed always has a reason. | |
+| **Station status: mobile / fixed / standby** | Moving, at a fixed location, or standing by (checked in and waiting until net control calls them). Standby rows are highlighted. | |
 | **Situation report** | A periodic summary of conditions during an active net. Write it out; don't use "SITREP" alone. | ICS situation report. |
 | **After-action report** | The review written after the net is secured. | ICS after-action report (AAR). |
 | **Operational period** | The time span a net covers. | ICS operational period. |
@@ -59,6 +63,6 @@ These names are fixed now so net control is built with them:
 | Avoid | Use instead |
 |---|---|
 | Ten-codes (10-4, 10-20…) | Plain language ("received", "location") |
-| "Official report" for spotter reports | "Spotter report (unconfirmed)" |
+| "Official report" for spotter reports | "Spotter report" |
 | "Incident" for ordinary weather events | "Event" or the NWS product name. "Incident" is reserved for an ICS incident that emergency management has declared. |
 | 12-hour times (9:02 PM) in operational displays | `21:02 CST`, `03:02Z` |

@@ -171,6 +171,8 @@ class ProfileForm(forms.ModelForm):
             "last_name",
             "callsign",
             "gmrs_callsign",
+            "dmr_id",
+            "radio_id",
             "emergency_contact_name",
             "emergency_contact_phone",
             "spotter_training_first",
@@ -180,6 +182,8 @@ class ProfileForm(forms.ModelForm):
         labels = {
             "callsign": "Amateur radio callsign",
             "gmrs_callsign": "GMRS callsign",
+            "dmr_id": "DMR ID",
+            "radio_id": "Public safety radio ID",
             "emergency_contact_name": "Emergency contact name",
             "emergency_contact_phone": "Emergency contact phone",
             "spotter_training_first": "First SKYWARN spotter training",
@@ -190,6 +194,12 @@ class ProfileForm(forms.ModelForm):
             "spotter_training_latest": DateInput(),
             "callsign": forms.TextInput(attrs={"style": "text-transform:uppercase"}),
             "gmrs_callsign": forms.TextInput(attrs={"style": "text-transform:uppercase"}),
+            "dmr_id": forms.TextInput(attrs={"inputmode": "numeric", "pattern": "[0-9]*"}),
+            "radio_id": forms.TextInput(attrs={"inputmode": "numeric", "pattern": "[0-9]*"}),
+        }
+        help_texts = {
+            "dmr_id": "Your RadioID.net number, if you have one.",
+            "radio_id": "Numeric unit or radio ID on a public safety system, if you have one.",
         }
 
     def __init__(self, *args, **kwargs):
@@ -211,11 +221,24 @@ class ProfileForm(forms.ModelForm):
             label="Time zone",
             required=False,
             choices=[("", f"Site default: {timezones.label(default)}"), *timezones.US_ZONES],
-            help_text="Storm report times are entered in this zone.",
+            help_text="The site shows times in this zone, and storm report times are "
+            "entered in it. Left on the site default, times are shown in UTC (Z).",
         )
 
     def clean_callsign(self):
         return clean_callsign(self.cleaned_data.get("callsign"), user=self.instance)
+
+    def _digits(self, name):
+        value = (self.cleaned_data.get(name) or "").strip()
+        if value and not value.isdigit():
+            raise forms.ValidationError("Numbers only.")
+        return value
+
+    def clean_dmr_id(self):
+        return self._digits("dmr_id")
+
+    def clean_radio_id(self):
+        return self._digits("radio_id")
 
     def clean_gmrs_callsign(self):
         return clean_callsign(

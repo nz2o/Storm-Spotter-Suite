@@ -4,7 +4,7 @@
 {% block main_class %}ops-grid{% endblock %}
 {% block content %}
   <section class="panel panel-left">
-    <h2>Active alerts</h2>
+    <h2>Active alerts <span class="refresh-in" data-countdown-for="alerts-list"></span></h2>
     <div id="alerts-list" hx-get="{% url 'alerts-active' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
@@ -17,7 +17,7 @@
     <div id="live-map" class="live-map" role="region" aria-label="Map of active alerts and spotter reports"></div>
   </section>
   <section class="panel panel-right">
-    <h2>Recent reports <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
+    <h2>Recent reports <span class="refresh-in" data-countdown-for="recent-list"></span> <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
     <details class="report-filter" id="report-filter-box">
       <summary>Filter: <span id="report-filter-summary">last {{ filter_default_hours }} h · everything</span></summary>
       <form id="report-filter" autocomplete="off">
@@ -42,8 +42,13 @@
     </div>
   </section>
   <section class="panel panel-bottom">
-    <h2>Log</h2>
-    <p class="muted">Nothing yet.</p>
+    {% if active_net %}
+    <h2>Net log · <a href="{% url 'net' active_net.pk %}">{{ active_net.name }}</a> <span class="chip net-active">ACTIVE</span>{% if active_ncs %} <span class="muted small">NCS <span class="mono">{{ active_ncs }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log"></span></h2>
+    <div id="home-net-log" hx-get="{% url 'net-log-recent' active_net.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
+    {% else %}
+    <h2>Net log</h2>
+    <p class="muted">No net is active.{% if show_net_link %} <a href="{% url 'nets' %}">Nets</a>{% endif %}</p>
+    {% endif %}
   </section>
   {{ map_config|json_script:"map-config" }}
 {% endblock %}
@@ -51,4 +56,5 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'js/report-filter.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
+<script src="{% static 'js/report-detail.js' %}"></script>
 {% endblock %}

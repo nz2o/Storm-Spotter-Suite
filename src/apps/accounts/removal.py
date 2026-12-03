@@ -119,6 +119,14 @@ def _clear_references(user):
             )
 
 
+def _net_roster(user):
+    """Their name on net rosters goes. The callsign stays in net logs: it's the record of
+    what went out over the air, and callsigns are public (FCC ULS)."""
+    from apps.nets.models import Station
+
+    Station.objects.filter(user=user).update(name="", user=None)
+
+
 def _delete_everything(user):
     from apps.reports.models import SpotterReport
     from apps.slack.models import SlackPost
@@ -139,6 +147,7 @@ def _delete_everything(user):
             LoginEvent.objects.filter(
                 user__isnull=True, attempted_identifier__iexact=email
             ).delete()
+    _net_roster(user)
     _clear_references(user)
     user.groups.clear()
     user.user_permissions.clear()
@@ -163,6 +172,7 @@ def _anonymize(user):
         ),
         source_phone="",
     )
+    _net_roster(user)
     _sign_in_data(user)
     LoginEvent.objects.filter(user=user).update(
         ip_address=None, user_agent="", attempted_identifier=""
@@ -173,6 +183,7 @@ def _anonymize(user):
     user.first_name = user.last_name = ""
     user.email = ""
     user.callsign = user.gmrs_callsign = user.slack_user_id = None
+    user.dmr_id = user.radio_id = ""
     user.emergency_contact_name = user.emergency_contact_phone = ""
     user.approval_note = ""
     user.spotter_training_first = user.spotter_training_latest = None

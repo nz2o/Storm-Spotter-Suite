@@ -109,12 +109,20 @@ def _mosaic_time():
 
 
 def _hhmmz(iso):
+    """HH:MMZ, or HH:MM CDT when a request shows times in the viewer's zone (the live map's
+    radar caption); background work (Slack) has no zone set and stays in UTC."""
+    from django.utils import timezone
+
     if not iso:
         return ""
     try:
-        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(UTC).strftime("%H:%MZ")
+        when = datetime.fromisoformat(iso.replace("Z", "+00:00"))
     except ValueError:
         return ""
+    zone = timezone.get_current_timezone()
+    if getattr(zone, "key", "UTC") in ("UTC", "Etc/UTC"):
+        return when.astimezone(UTC).strftime("%H:%MZ")
+    return when.astimezone(zone).strftime("%H:%M %Z")
 
 
 def radar_layer(event, storm_based, geom, now=None):

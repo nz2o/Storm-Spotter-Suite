@@ -30,6 +30,6 @@
       <button type="button" class="btn" hx-post="{% url 'console:stream-test' stream.code %}" hx-target="#stream-{{ stream.code }}" hx-swap="outerHTML">Send test</button>
     </div>
   </form>
-  {% if stream.baseline_at %}<p class="muted">Baselined at <span class="mono">{{ stream.baseline_at|date:"Y-m-d H:i\Z" }}</span></p>{% endif %}
+  {% if stream.baseline_at %}<p class="muted">Baselined at <span class="mono">{{ stream.baseline_at|local:"Y-m-d H:i" }}</span></p>{% endif %}
   {% if result %}{% include "console/_result.html" with ok=result.ok detail=result.detail %}{% endif %}
 </section>

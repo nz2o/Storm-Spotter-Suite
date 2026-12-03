@@ -1,0 +1,24 @@
+<div id="net-stations" {% if oob %}hx-swap-oob="true"{% endif %}>
+  {% if stations %}
+  <ul class="net-roster">
+    {% for s in stations %}
+    <li class="net-station status-{{ s.status }}">
+      <div><strong class="mono">{{ s.callsign }}</strong>{% if s.name %} <span class="muted small">{{ s.name }}</span>{% endif %}{% if s.telemetry %} <span class="chip telemetry-chip" title="Sending position by {{ s.get_telemetry_display }}">{{ s.get_telemetry_display }}</span>{% endif %}
+        <div class="muted small">in {{ s.checked_in_at|local:"H:i" }}{% if s.location_text %} · {{ s.location_text }}{% endif %}{% if s.location_source == "pinned" %} <span title="Pinned on the map">📍</span>{% elif s.location_source == "previous" %} <span title="Where this station last checked in from">(last known)</span>{% elif s.location_text and not s.location %} <span title="Not found on the map yet">(not on map)</span>{% endif %}</div>
+      </div>
+      {% if operate %}
+      <div class="net-station-actions" role="group" aria-label="{{ s.callsign }} type">
+        {% for code, label, short, key in kinds %}<button class="btn small{% if s.kind == code %} on{% endif %}" hx-post="{% url 'net-act' net.pk 'status' %}" hx-vals='{"station": "{{ s.pk }}", "kind": "{{ code }}"}' hx-swap="none" aria-pressed="{% if s.kind == code %}true{% else %}false{% endif %}" title="{{ label }}">{{ short }}</button>{% endfor %}
+        <button class="btn small" data-pin-station="{{ s.pk }}" data-callsign="{{ s.callsign }}" title="Pin {{ s.callsign }} on the map">📍</button>
+        <button class="btn small danger" hx-post="{% url 'net-act' net.pk 'check_out' %}" hx-vals='{"station": "{{ s.pk }}"}' hx-swap="none">Out</button>
+      </div>
+      {% else %}<span class="chip">{{ s.kind_label }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">{% if net.is_active %}No stations checked in.{% else %}Everyone was checked out when the net was secured.{% endif %}</p>{% endif %}
+  {% if recent_out %}
+  <h3 class="net-sub">Checked out</h3>
+  <ul class="net-out">{% for s in recent_out %}<li><span class="mono">{{ s.callsign }}</span> <span class="muted small">out {{ s.checked_out_at|local:"H:i" }}</span></li>{% endfor %}</ul>
+  {% endif %}
+</div>

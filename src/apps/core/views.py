@@ -41,6 +41,12 @@ def home(request):
         "refreshSeconds": MAP_REFRESH_SECONDS,
     }
     from apps.reports import feed
+    from apps.reports.access import can_see_details
+
+    if can_see_details(request.user):  # the full report popup (signed-in, approved)
+        config["reportDetailUrl"] = reverse(
+            "report-detail", args=["00000000-0000-0000-0000-000000000000"]
+        )
 
     return render(
         request,
@@ -69,9 +75,14 @@ def _home_center():
 @require_GET
 def map_data(request):
     """Everything the live map draws, as GeoJSON (FR-7, 8, 55)."""
+    from apps.reports.access import can_see_details
     from apps.reports.feed import ReportFilter
 
-    return JsonResponse(mapdata.map_payload(ReportFilter.from_query(request.GET)))
+    return JsonResponse(
+        mapdata.map_payload(
+            ReportFilter.from_query(request.GET), reporters=can_see_details(request.user)
+        )
+    )
 
 
 LEVEL3_KEY_RE = re.compile(r"^[A-Z]{3}_N0C_\d{4}(_\d\d){5}$")
