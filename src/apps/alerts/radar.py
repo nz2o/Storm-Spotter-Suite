@@ -109,8 +109,8 @@ def _mosaic_time():
 
 
 def _hhmmz(iso):
-    """HH:MMZ, or HH:MM CDT when a request shows times in the viewer's zone (the live map's
-    radar caption); background work (Slack) has no zone set and stays in UTC."""
+    """HH:MM CDT in a request (the live map's radar caption, in the viewer's zone); in
+    background work (Slack, no zone set) UTC plus the site's local time, "01:34Z (19:34 CST)"."""
     from django.utils import timezone
 
     if not iso:
@@ -121,7 +121,10 @@ def _hhmmz(iso):
         return ""
     zone = timezone.get_current_timezone()
     if getattr(zone, "key", "UTC") in ("UTC", "Etc/UTC"):
-        return when.astimezone(UTC).strftime("%H:%MZ")
+        # Background work (Slack): UTC and the site's local time.
+        from apps.slack.blocks import _z
+
+        return _z(when, with_date=False)
     return when.astimezone(zone).strftime("%H:%M %Z")
 
 

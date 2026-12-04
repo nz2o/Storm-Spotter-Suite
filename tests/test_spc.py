@@ -174,7 +174,7 @@ def test_update_to_same_valid_period_edits_and_always_replies(bmx, bot):
     assert bot.kinds() == ["upload", "update", "post"]
     reply = bot.calls[-1]
     assert reply[2].startswith(
-        "🔄 Updated by SPC (issued 20:12Z Nov 29): still Marginal Risk over BMX"
+        "🔄 Updated by SPC (issued 20:12Z Nov 29 (14:12 CST)): still Marginal Risk over BMX"
     )
     assert reply[4] is False  # not broadcast: nothing changed
 

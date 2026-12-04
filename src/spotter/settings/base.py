@@ -221,7 +221,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"  # operational times are UTC throughout (see UI Layout in requirements)
+TIME_ZONE = "UTC"  # stored and processed in UTC; pages show local time (UserTimeZoneMiddleware)
 USE_I18N = True
 USE_TZ = True
 

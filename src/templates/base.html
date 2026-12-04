@@ -45,7 +45,7 @@
     Not a life-safety tool. Follow official NWS warnings and local emergency management.
   </footer>
   <script>
-    /* Times in the viewer's zone (the profile's; none set: UTC, marked Z), for scripts:
+    /* Times in the viewer's local zone (the profile's, else the site default), for scripts:
        sssTime.hm(iso) "14:05Z" / "09:05 CDT", sssTime.dayHm(iso) adds MM-DD when not
        today, sssTime.hms(iso), sssTime.left(seconds) "1:05". */
     (function () {
@@ -87,7 +87,8 @@
       if (!el) return;
       function tick() {
         var now = new Date();
-        el.textContent = tz ? fmt(now, true, false) + " · " + now.toISOString().slice(11, 16) + "Z" : fmt(now, true, false);
+        el.textContent = fmt(now, true, false);
+        el.title = "UTC " + now.toISOString().slice(11, 16) + "Z";
       }
       tick(); setInterval(tick, 1000);
     })();

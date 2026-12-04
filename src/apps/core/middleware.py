@@ -44,9 +44,9 @@ class LocalHttpCookieMiddleware:
 
 
 class UserTimeZoneMiddleware:
-    """Show times in the time zone on the person's profile (owner decision 2026-12-02).
-    With none set (or signed out), times stay in UTC, marked Z. Stored times are UTC
-    either way; this only changes what templates display."""
+    """Show times in local time (owner decisions 2026-12-02/03: not Z): the zone on the
+    person's profile, else the site's default zone (Config → Reports), for signed-out
+    visitors too. Stored times are UTC either way; this only changes what is displayed."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -56,13 +56,13 @@ class UserTimeZoneMiddleware:
 
         from django.utils import timezone
 
-        from apps.core import timezones
+        from apps.reports.config import user_time_zone
 
         user = getattr(request, "user", None)
-        zone = getattr(user, "time_zone", "") if user is not None and user.is_authenticated else ""
-        if zone and timezones.valid(zone):
+        try:
+            zone = user_time_zone(user if user is not None and user.is_authenticated else None)
             timezone.activate(ZoneInfo(zone))
-        else:
+        except Exception:  # noqa: BLE001  a broken setting must not take pages down
             timezone.deactivate()
         try:
             return self.get_response(request)
