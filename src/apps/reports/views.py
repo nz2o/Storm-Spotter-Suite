@@ -10,6 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -65,8 +66,12 @@ def report_page(request):
             .filter(pk=int(request.GET["alert"]))
             .first()
         )
+    return _render_form(request, alert, request.GET.get("test", ""))
+
+
+def _render_form(request, alert, test_event, edit=None):
+    """The report form: new, or (edit = {...}) a sender's edit of their report (FR-66)."""
     alert_title = test_of = None
-    test_event = request.GET.get("test", "")
     if test_event.isdigit():
         alert = None
         test_of = test_title(test_event)
@@ -104,13 +109,24 @@ def report_page(request):
         },
         "csrfCookie": settings.CSRF_COOKIE_NAME,
         "swUrl": reverse("report-sw"),
+        # Leaflet guesses its pin images' folder from its CSS, which fails with hashed
+        # static files (the pin was a broken image): give it the real URLs.
+        "markerIcon": {
+            "iconUrl": static("vendor/leaflet/images/marker-icon.png"),
+            "iconRetinaUrl": static("vendor/leaflet/images/marker-icon-2x.png"),
+            "shadowUrl": static("vendor/leaflet/images/marker-shadow.png"),
+        },
     }
+    if edit:
+        config["edit"] = edit
+        config["swUrl"] = None
     beaufort = [
         {"force": f, "name": n, "mph": f"{lo}–{hi}" if hi else f"{lo}+", "sign": sign}
         for f, (n, lo, hi, sign) in O.BEAUFORT.items()
     ]
     context = {
         "config": config,
+        "edit": edit,
         "alert_title": alert_title,
         "test_of": test_of,
         "zone_label": timezones.label(zone),
@@ -270,18 +286,33 @@ def recent(request):
 def mine(request):
     from zoneinfo import ZoneInfo
 
+    from . import editing
     from .config import user_time_zone
     from .observations import CATEGORIES, SOURCE_SHORT, describe
 
     zone = user_time_zone(request.user)
+    tz = ZoneInfo(zone)
     reports = (
         SpotterReport.objects.filter(submitted_by=request.user)
         .select_related("hazard", "alert")
-        .prefetch_related("observations")
+        .prefetch_related("observations", "edits")
         .order_by("-observed_at")[:200]
     )
+    now = timezone.now()
+
+    def edit_info(r):
+        status = editing.edit_status(r, request.user, now)
+        edits = sorted(r.edits.all(), key=lambda e: e.edited_at)
+        return {
+            "can_edit": status.ok,
+            "edit_until": f"{status.until.astimezone(tz):%H:%M %Z}" if status.ok else "",
+            "edits": len(edits),
+            "last_edit": f"{edits[-1].edited_at.astimezone(tz):%Y-%m-%d %H:%M %Z}" if edits else "",
+        }
+
     rows = [
         {
+            **edit_info(r),
             "report": r,
             # Formatted here: the template's date filter would convert back to UTC.
             "local": f"{r.observed_at.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M %Z}",
@@ -338,8 +369,12 @@ def detail(request, public_id):
         public_id=public_id,
         moderation_status__in=["published", "approved"],
     )
+    from . import editing, moderation
+    from .models import ContentFlag
+
     privileged = access.can_see_casualties(request.user)
-    if report.rejected_at and not privileged:
+    moderator = moderation.can_moderate(request.user)
+    if report.rejected_at and not (privileged or moderator):
         from django.http import Http404
 
         raise Http404("No such report.")
@@ -375,6 +410,18 @@ def detail(request, public_id):
             "privileged": privileged,
             "casualties": casualties,
             "relayed": relayed,
+            "edit": editing.edit_status(report, request.user),
+            "edits": list(report.edits.order_by("-edited_at")[:20]),
+            "can_flag": moderation.can_flag(request.user, report),
+            "flag_reasons": ContentFlag.Reason.choices,
+            "moderator": moderator,
+            "flags": (
+                list(report.flags.filter(outcome="").select_related("flagged_by"))
+                if moderator
+                else []
+            ),
+            "hidden_by_moderation": moderation.hidden_by_moderation(report),
+            "next": request.GET.get("next", ""),
         },
     )
 
@@ -445,3 +492,173 @@ def report_log_export(request, fmt):
         response["Content-Disposition"] = f'attachment; filename="{name}.geojson"'
     response["Cache-Control"] = "no-store"
     return response
+
+
+def _own_report(request, public_id):
+    return get_object_or_404(
+        SpotterReport.objects.select_related("alert", "hazard"),
+        public_id=public_id,
+        submitted_by=request.user,
+    )
+
+
+@never_cache
+@login_required
+def edit_page(request, public_id):
+    """The report form filled in with the sender's report, to correct it (FR-66)."""
+    from zoneinfo import ZoneInfo
+
+    from . import editing
+    from .config import user_time_zone
+
+    report = _own_report(request, public_id)
+    status = editing.edit_status(report, request.user)
+    if not status.ok:
+        messages.warning(request, status.why)
+        return redirect("reports-mine")
+    until = status.until.astimezone(ZoneInfo(user_time_zone(request.user)))
+    edit = {
+        "saveUrl": reverse("report-edit-save", args=[report.public_id]),
+        "doneUrl": reverse("reports-mine"),
+        "item": editing.item_for(report),
+        "number": report.pk,
+        "until": f"{until:%H:%M %Z}",
+        "testOf": report.test_of if report.is_test else "",
+    }
+    return _render_form(request, report.alert, "", edit=edit)
+
+
+@require_POST
+@login_required
+def edit_save(request, public_id):
+    """JSON in, JSON out, like submit; not queued offline (an edit needs the server)."""
+    from . import editing
+
+    report = _own_report(request, public_id)
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"ok": False, "errors": {"__all__": "Bad data."}}, status=400)
+    try:
+        edit = editing.apply_edit(report, request.user, data)
+    except Invalid as exc:
+        return JsonResponse({"ok": False, "code": "invalid", "errors": exc.errors}, status=400)
+    except PermissionError as exc:
+        return JsonResponse({"ok": False, "code": "locked", "error": str(exc)}, status=403)
+    if edit is None:
+        messages.info(request, f"Report #{report.pk}: nothing changed.")
+    else:
+        messages.success(request, f"Report #{report.pk} updated.")
+    return JsonResponse({"ok": True, "changed": edit is not None, "next": reverse("reports-mine")})
+
+
+def _back(request, fallback="home"):
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    target = request.POST.get("next") or request.META.get("HTTP_REFERER") or ""
+    if target and url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(target)
+    return redirect(fallback)
+
+
+@require_POST
+@login_required
+def flag_report(request, public_id):
+    """Anyone approved flags someone else's report for a Code of Conduct problem (FR-106)."""
+    from . import moderation
+
+    report = get_object_or_404(SpotterReport, public_id=public_id)
+    try:
+        moderation.flag(
+            report, request.user, request.POST.get("reason", ""), request.POST.get("note", "")
+        )
+    except moderation.ModerationError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Thanks: report #{report.pk} was sent to the moderators.")
+    return _back(request)
+
+
+def _moderator_or_403(request):
+    from django.http import HttpResponseForbidden
+
+    from . import moderation
+
+    if not request.user.is_authenticated:
+        return redirect(f"{settings.LOGIN_URL}?next={request.get_full_path()}")
+    if not moderation.can_moderate(request.user):
+        return HttpResponseForbidden("Moderators only.")
+    return None
+
+
+@never_cache
+def moderation_page(request):
+    """Open Code of Conduct flags, and reports moderation has hidden (FR-107)."""
+    from collections import OrderedDict
+
+    from . import moderation
+    from .models import ContentFlag
+
+    denied = _moderator_or_403(request)
+    if denied:
+        return denied
+    flags = (
+        ContentFlag.objects.filter(outcome="")
+        .select_related("report__hazard", "flagged_by", "report__submitted_by")
+        .order_by("-flagged_at")
+    )
+    grouped = OrderedDict()
+    for f in flags:
+        grouped.setdefault(f.report_id, {"report": f.report, "flags": []})["flags"].append(f)
+    hidden = (
+        SpotterReport.objects.filter(rejected_reason__startswith=moderation.HIDDEN_PREFIX)
+        .exclude(rejected_at__isnull=True)
+        .select_related("hazard", "rejected_by")
+        .order_by("-rejected_at")[:50]
+    )
+    decided = (
+        ContentFlag.objects.exclude(outcome="")
+        .select_related("report", "decided_by")
+        .order_by("-decided_at")[:20]
+    )
+    return render(
+        request,
+        "reports/moderation.html",
+        {
+            "groups": list(grouped.values()),
+            "hidden": hidden,
+            "decided": decided,
+            "reasons": ContentFlag.Reason.choices,
+        },
+    )
+
+
+@require_POST
+def moderate(request, public_id, action):
+    from . import moderation
+
+    denied = _moderator_or_403(request)
+    if denied:
+        return denied
+    report = get_object_or_404(SpotterReport, public_id=public_id)
+    try:
+        if action == "hide":
+            moderation.hide(
+                report, request.user, request.POST.get("reason", ""), request.POST.get("note", "")
+            )
+            messages.success(request, f"Report #{report.pk} hidden.")
+        elif action == "unhide":
+            moderation.unhide(report, request.user)
+            messages.success(request, f"Report #{report.pk} is visible again.")
+        elif action == "dismiss":
+            moderation.dismiss(report, request.user, request.POST.get("note", ""))
+            messages.success(request, f"Flags on report #{report.pk} dismissed.")
+        else:
+            from django.http import Http404
+
+            raise Http404
+    except moderation.ModerationError as exc:
+        messages.error(request, str(exc))
+    return _back(request, "moderation")

@@ -623,3 +623,29 @@ def set_task(net, by, task_id, done):
         task.save(update_fields=["done_at", "done_by"])
         text = f"✓ {task.label}" if done else f"Unticked: {task.label}"
         return _log(net, K.CHECKLIST, text, by.callsign or "", by=by)
+
+
+def note_report_edit(report, edit):
+    """A sender edited a report in an active net's queue (FR-66): say so in the net log.
+    Only the public changes are spelled out (any approved user can read the log)."""
+    from apps.reports.editing import summary
+
+    public = summary(edit.changes, public_only=True)
+    private = [c["field"].lower() for c in edit.changes if not c.get("public")]
+    text = f"Report #{report.pk} edited by its sender"
+    if public:
+        text += f": {public}"
+    if private:
+        text += f"{'; ' if public else ': '}{' and '.join(private)} changed (see Details)"
+    rows = NetReport.objects.filter(report=report, net__status=Net.Status.ACTIVE).select_related(
+        "net"
+    )
+    for row in rows:
+        _log(
+            row.net,
+            LogEntry.Kind.REPORT_EDITED,
+            text[:1000],
+            callsign=report.reporter_callsign,
+            report=report,
+            by=edit.edited_by,
+        )

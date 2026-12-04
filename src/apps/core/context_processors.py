@@ -30,6 +30,10 @@ def active_net(request):
 
     # The report log (FR-81): public safety, net control, administrators, acting NCS.
     base = {"show_net_link": True, "show_report_log": can_see_casualties(user)}
+    from apps.reports import moderation
+
+    if moderation.can_moderate(user):  # FR-107: the Moderation tab, with open flags
+        base.update(show_moderation=True, open_flags=moderation.open_flag_count())
     net = Net.objects.filter(status=Net.Status.ACTIVE).first()
     if net is None:
         return base

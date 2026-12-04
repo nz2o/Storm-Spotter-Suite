@@ -288,6 +288,7 @@ LOG_KINDS = [
     "checklist",
     "station_id",
     "frequency",
+    "report_edited",
 ]
 
 
@@ -328,6 +329,7 @@ class LogEntry(models.Model):
         CHECKLIST = "checklist", "Checklist"
         STATION_ID = "station_id", "Station ID"
         FREQUENCY = "frequency", "Frequency"
+        REPORT_EDITED = "report_edited", "Storm report edited by its sender"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()

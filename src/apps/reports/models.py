@@ -320,3 +320,86 @@ class CasualtyReport(models.Model):
 
     def __str__(self):
         return f"{self.injuries} injured, {self.fatalities} killed"
+
+
+class ReportEdit(models.Model):
+    """A spotter's edit of their own report (FR-66): when, by whom and what changed.
+    `changes` is [{"field": label, "before": text, "after": text, "public": bool}]; only
+    public changes go to Slack (never sources' contacts or injuries / fatalities)."""
+
+    id = models.BigAutoField(primary_key=True)
+    report = models.ForeignKey(SpotterReport, on_delete=models.CASCADE, related_name="edits")
+    edited_at = models.DateTimeField()
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    changes = models.JSONField(default=list)
+
+    class Meta:
+        db_table = "reports_report_edit"
+        indexes = [models.Index(fields=["report", "-edited_at"], name="reports_edit_report_idx")]
+
+    def __str__(self):
+        return f"Edit of report {self.report_id} at {self.edited_at:%Y-%m-%d %H:%M}"
+
+
+class ContentFlag(models.Model):
+    """Someone reports a storm report as breaking the Code of Conduct (FR-106); a moderator
+    hides it or dismisses the flag (FR-107). Hiding works like net control's Reject."""
+
+    class Reason(models.TextChoices):
+        FALSE = "false", "False or misleading report"
+        MEDIA = "media", "Shows injured or deceased people, or other objectionable content"
+        PRIVACY = "privacy", "Personal or casualty details that shouldn't be shared"
+        ILLEGAL = "illegal", "Illegal content"
+        HARASSMENT = "harassment", "Harassment or targeting someone"
+        OTHER = "other", "Something else"
+
+    class Outcome(models.TextChoices):
+        OPEN = "", "Waiting for a moderator"
+        HIDDEN = "hidden", "Report hidden"
+        DISMISSED = "dismissed", "Dismissed"
+
+    id = models.BigAutoField(primary_key=True)
+    report = models.ForeignKey(SpotterReport, on_delete=models.CASCADE, related_name="flags")
+    flagged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    flagged_at = models.DateTimeField()
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    note = models.CharField(max_length=500, blank=True, default="")
+    outcome = models.CharField(max_length=9, choices=Outcome.choices, blank=True, default="")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    decision_note = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        db_table = "reports_content_flag"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    reason__in=["false", "media", "privacy", "illegal", "harassment", "other"]
+                ),
+                name="reports_content_flag_reason",
+            ),
+            models.CheckConstraint(
+                condition=Q(outcome__in=["", "hidden", "dismissed"]),
+                name="reports_content_flag_outcome",
+            ),
+            models.CheckConstraint(
+                condition=Q(outcome="") | Q(decided_at__isnull=False),
+                name="reports_content_flag_decided",
+            ),
+            # One open flag per person per report.
+            models.UniqueConstraint(
+                fields=["report", "flagged_by"],
+                condition=Q(outcome=""),
+                name="reports_content_flag_one_open",
+            ),
+        ]
+        indexes = [models.Index(fields=["outcome", "-flagged_at"], name="reports_flag_queue_idx")]
+
+    def __str__(self):
+        return f"Flag on report {self.report_id}: {self.get_reason_display()}"

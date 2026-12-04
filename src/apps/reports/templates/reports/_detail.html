@@ -68,6 +68,15 @@
   </section>
   {% endif %}
 
+  {% if edits %}
+  <section>
+    <h3>Edits by the sender</h3>
+    <ul class="plain report-edits">{% for e in edits %}
+      <li><span class="mono small">{{ e.edited_at|local:"Y-m-d H:i" }}</span>{% for c in e.changes %}{% if c.public or privileged %}<div class="small"><b>{{ c.field }}</b>: <span class="muted">{{ c.before|default:"(blank)" }}</span> → {{ c.after|default:"(blank)" }}</div>{% endif %}{% endfor %}</li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
+
   {% if privileged %}
   <section class="report-casualties">
     <h3>Injuries and fatalities <span class="muted small">(net control, public safety and administrators only)</span></h3>
@@ -77,4 +86,37 @@
     {% else %}<p class="muted">None reported.</p>{% endif %}
   </section>
   {% endif %}
+
+  {% if moderator and flags or moderator and hidden_by_moderation %}
+  <section class="report-moderation">
+    <h3>Moderation</h3>
+    {% for f in flags %}<p class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by.get_full_name|default:f.flagged_by.username|default:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></p>{% endfor %}
+    {% if hidden_by_moderation %}
+    <form method="post" action="{% url 'moderate' r.public_id 'unhide' %}">{% csrf_token %}<button class="btn small" type="submit">Unhide</button></form>
+    {% else %}
+    <div class="row">
+      <form method="post" action="{% url 'moderate' r.public_id 'hide' %}" class="row">{% csrf_token %}
+        <select name="reason" required aria-label="Why hide it">{% for value, label in flag_reasons %}<option value="{{ value }}"{% if flags and flags.0.reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="btn small danger" type="submit">Hide report</button>
+      </form>
+      {% if flags %}<form method="post" action="{% url 'moderate' r.public_id 'dismiss' %}">{% csrf_token %}<button class="btn small" type="submit">Dismiss flags</button></form>{% endif %}
+    </div>
+    <p class="muted small">Hiding takes it off the map and lists and replaces its Slack post with “removed”. Only administrators can delete a report.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <footer class="report-detail-actions">
+    {% if edit.ok %}<a class="btn small" href="{% url 'report-edit' r.public_id %}">Edit my report</a> <span class="muted small">until {{ edit.until|local:"H:i" }}</span>{% endif %}
+    {% if can_flag %}
+    <details class="report-flag"><summary class="btn small">🚩 Report a problem…</summary>
+      <form method="post" action="{% url 'report-flag' r.public_id %}" class="stack">{% csrf_token %}
+        <p class="muted small">Tell the moderators this report breaks the <a href="{% url 'policy' 'code-of-conduct' %}" target="_blank" rel="noopener">Code of Conduct</a>. They decide what happens; the sender isn't told who flagged it.</p>
+        <select name="reason" required aria-label="What's wrong"><option value="">What's wrong?</option>{% for value, label in flag_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+        <input type="text" name="note" maxlength="500" placeholder="Details (needed for “Something else”)" aria-label="Details">
+        <button class="btn small danger" type="submit">Send to moderators</button>
+      </form>
+    </details>
+    {% endif %}
+  </footer>
 </article>

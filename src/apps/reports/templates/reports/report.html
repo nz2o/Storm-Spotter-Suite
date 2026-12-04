@@ -5,10 +5,15 @@
 {% block main_class %}report-main{% endblock %}
 {% block content %}
 <section class="panel report-card">
+  {% if edit %}
+  <h1>Edit report #{{ edit.number }}</h1>
+  <p class="report-alert" role="note">You can change this report until <b>{{ edit.until }}</b>. The change is noted on the report{% if alert_title %} (filed for {{ alert_title }}){% endif %}, in net control's log and in Slack (never your source's contact details or injury details).{% if edit.testOf %} It stays a <b>TEST</b> report ({{ edit.testOf }}).{% endif %}</p>
+  {% else %}
   <h1>Storm report</h1>
-  {% if test_of %}<p class="report-test" role="note"><b>🧪 TEST — Reporting for: {{ test_of }}</b><br>This report will be saved and posted marked as a test report.</p>{% endif %}
-  {% if alert_title %}<p class="report-alert">Reporting for: <b>{{ alert_title }}</b></p>{% endif %}
-  <p class="muted small">Unconfirmed spotter reports go to the spotter channel marked as such. <b>In an emergency call 911 first.</b></p>
+  {% endif %}
+  {% if test_of and not edit %}<p class="report-test" role="note"><b>🧪 TEST — Reporting for: {{ test_of }}</b><br>This report will be saved and posted marked as a test report.</p>{% endif %}
+  {% if alert_title and not edit %}<p class="report-alert">Reporting for: <b>{{ alert_title }}</b></p>{% endif %}
+  <p class="muted small">Spotter reports go to the spotter channel marked as spotter reports, not official NWS reports. <b>In an emergency call 911 first.</b></p>
 
   <div id="queue-status" class="queue-status" aria-live="polite"></div>
 
@@ -226,8 +231,8 @@
     <p class="rf-ack">By submitting, you acknowledge this report is accurate and complete to the best of your knowledge.</p>
 
     <div class="report-actions">
-      <a class="btn big cancel" id="cancel-report" href="{% url 'home' %}">Cancel</a>
-      <button type="submit" class="btn primary big send">Send report</button>
+      <a class="btn big cancel" id="cancel-report" href="{% if edit %}{{ edit.doneUrl }}{% else %}{% url 'home' %}{% endif %}">Cancel</a>
+      <button type="submit" class="btn primary big send">{% if edit %}Save changes{% else %}Send report{% endif %}</button>
     </div>
   </form>
   <p class="muted small"><a href="{% url 'reports-mine' %}">My reports</a></p>

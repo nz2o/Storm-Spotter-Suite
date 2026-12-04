@@ -322,6 +322,15 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`accounts_user`**: `dmr_id`, `radio_id` (`NOT NULL DEFAULT ''`, CHECK digits only, 1–10) (`accounts/0010`) | Numeric radio IDs (DMR, public safety) shown with the person's reports to approved users; blanked when an account is removed |
 | Account removal: roster rows lose their user link and name; callsigns stay in net logs | The log is the record of what went out over the air; callsigns are public (FCC ULS) |
 
+## 19. Round 14: report edits and Code of Conduct flags (2026-12-04, MVP2)
+
+| Change | Why |
+|---|---|
+| **`reports_report_edit`** (`reports/0008`): `report_id` FK (cascade), `edited_at`, `edited_by_id` (SET NULL), `changes` jsonb `[{field, before, after, public}]`; index (`report_id`, `edited_at DESC`) | FR-66: a sender's edits, kept as history. `public` = may go to Slack and the net log (not sources' contacts or injuries / fatalities) |
+| **`reports_content_flag`** (`reports/0008`): `report_id` FK, `flagged_by_id`, `flagged_at`, `reason` (CHECK: false, media, privacy, illegal, harassment, other), `note`, `outcome` (CHECK '' / hidden / dismissed), `decided_at` (required once decided), `decided_by_id`, `decision_note`; partial UNIQUE (`report_id`, `flagged_by_id`) WHERE `outcome = ''`; index (`outcome`, `flagged_at DESC`) | FR-106/107: anyone flags, moderators decide. Hiding reuses `reports_spotter_report.rejected_*` with a "Code of Conduct: …" reason |
+| `nets_log_entry.kind` CHECK adds **`report_edited`** (`nets/0007`) | The net log notes a sender's edit of a queued report |
+| Edit window and after-disposition rule live in `core_site_setting` `reports.settings` (`edit_minutes`, `edit_after_disposition`) | Admin-set in Config → Reports; no schema |
+
 ## Regenerating the DDL
 
 ```

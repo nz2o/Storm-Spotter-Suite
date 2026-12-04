@@ -554,3 +554,17 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .report-log td:first-child { white-space: nowrap; }
 .report-log tr.is-rejected td { opacity: 0.6; }
 .chip.danger-chip { color: var(--danger); border-color: var(--danger); }
+
+/* --- Report edits, flags and moderation (FR-66, FR-106, FR-107) ---------------------------- */
+.chip.warn-chip { color: var(--warn); border-color: var(--warn); }
+.report-edits li { padding: 4px 0; border-bottom: 1px solid var(--panel-border); }
+.report-edits li:last-child { border-bottom: 0; }
+.report-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--panel-border); }
+.report-detail-actions:empty { display: none; }
+.report-flag { width: 100%; }
+.report-flag > summary { list-style: none; display: inline-block; cursor: pointer; }
+.report-flag > summary::-webkit-details-marker { display: none; }
+.report-flag form { margin-top: 8px; }
+.report-moderation { border: 1px solid var(--warn); border-radius: var(--radius); padding: 4px 10px 10px; margin-top: 12px; }
+.report-moderation form { margin: 0; }
+.moderation-queue td form { margin: 0 0 6px; }

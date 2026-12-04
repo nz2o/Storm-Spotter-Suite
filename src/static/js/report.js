@@ -149,6 +149,10 @@
   $("source-type").addEventListener("change", syncSource);
 
   // --- 1. location ----------------------------------------------------------------------------
+  if (cfg.markerIcon) {
+    L.Icon.Default.imagePath = "";
+    L.Icon.Default.mergeOptions(cfg.markerIcon);
+  }
   var map = L.map("report-map", { zoomControl: true }).setView(cfg.center, 9);
   // The site's Referrer-Policy is same-origin, which strips the Referer from cross-site tile
   // requests; OSM's tile policy blocks browser requests without one (403 "Blocked" tiles).
@@ -439,7 +443,7 @@
       else el.value = value == null ? "" : value;
     });
   }
-  function restoreToForm(item, errors) {
+  function restoreToForm(item, errors, quiet) {
     if (item.v !== VERSION) {
       lastProblem = "An older unsent report (" + (item.summary || "unknown") + ") couldn't be sent in the new format; please re-enter it.";
       return;
@@ -473,10 +477,39 @@
     syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
     openSection("sec-time"); openSection("sec-what");
     showErrors(errors);
+    if (quiet) return;
     var general = errors.__all__;
     $("form-error").hidden = false;
     $("form-error").textContent = general || "The server couldn't accept this report. Fix the marked fields and send again.";
     form.scrollIntoView({ behavior: "smooth" });
+  }
+
+  // Editing one's own report (FR-66): sent straight to the server, not queued offline.
+  var saving = false;
+  function saveEdit(item) {
+    if (saving) return;
+    saving = true;
+    var btn = q("button.send"); if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+    function done(text) {
+      saving = false;
+      if (btn) { btn.disabled = false; btn.textContent = "Save changes"; }
+      if (text) { $("form-error").hidden = false; $("form-error").textContent = text; form.scrollIntoView({ behavior: "smooth" }); }
+    }
+    fetch(cfg.edit.saveUrl, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+      body: JSON.stringify(item),
+    }).then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (body) {
+        if (resp.ok && body && body.ok) { window.location.assign(body.next || cfg.edit.doneUrl); return; }
+        if (resp.status === 400 && body && body.errors) {
+          showErrors(body.errors);
+          done(body.errors.__all__ || "Fix the marked fields and save again.");
+          return;
+        }
+        done(body && body.error ? body.error : "Couldn't save (HTTP " + resp.status + "). Try again.");
+      });
+    }).catch(function () { done("Couldn't reach the server. Check your connection and save again."); });
   }
 
   form.addEventListener("submit", function (e) {
@@ -490,6 +523,7 @@
       $("form-error").textContent = "Some details are missing — see the marked fields.";
       return;
     }
+    if (cfg.edit) { saveEdit(item); return; }
     item.summary = summarize(item);
     var q2 = loadQueue(); q2.push(item); saveQueue(q2);  // saved BEFORE sending
     awaiting[item.client_id] = true;
@@ -502,6 +536,10 @@
   // Cancel: back to the home page; ask first if something has been filled in. Reports
   // already sent or still waiting to send are not affected.
   $("cancel-report").addEventListener("click", function (ev) {
+    if (cfg.edit) {
+      if (!window.confirm("Leave without saving your changes?")) ev.preventDefault();
+      return;
+    }
     var started = state.lat != null || category() || val("loc-street1") || val("loc-landmark") || val("source-name");
     if (started && !window.confirm("Discard this report? It hasn't been sent.")) ev.preventDefault();
   });
@@ -509,6 +547,12 @@
   // --- start -------------------------------------------------------------------------------------
   $("observed-at").value = nowLocal();
   syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
+  if (cfg.edit) {
+    restoreToForm(cfg.edit.item, {}, true);
+    autoOpened = true;
+    window.scrollTo(0, 0);
+    return;  // nothing queued is sent from here; the report page does that
+  }
   renderStatus();
   flush();
   setInterval(flush, RETRY_MS);
