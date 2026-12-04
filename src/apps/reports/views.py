@@ -365,7 +365,7 @@ def detail(request, public_id):
         "reports/_detail.html",
         {
             "r": report,
-            "who": access.reporter(report),
+            "who": access.reporter(report, privileged=privileged),
             "color": hazard_color(report.hazard.code),
             "lines": [describe(o) for o in report.observations.all()],
             "category": CATEGORIES.get(report.category, ""),
@@ -377,3 +377,71 @@ def detail(request, public_id):
             "relayed": relayed,
         },
     )
+
+
+def _log_access(request):
+    from . import access
+
+    if not request.user.is_authenticated:
+        return redirect(f"{settings.LOGIN_URL}?next={request.get_full_path()}")
+    if not access.can_see_casualties(request.user):
+        from django.http import HttpResponseForbidden
+
+        return HttpResponseForbidden(
+            "The report log is for net control, public safety / EMA / NWS staff and administrators."
+        )
+    return None
+
+
+def report_log(request):
+    """Every spotter report in a date range with dispositions, contacts and injuries /
+    fatalities, for public safety, net control and administrators (FR-81)."""
+    from . import log
+    from .config import user_time_zone
+    from .models import HazardType
+
+    denied = _log_access(request)
+    if denied:
+        return denied
+    zone = user_time_zone(request.user)
+    f = log.LogFilter.from_query(request.GET, zone)
+    qs = log.reports(f)
+    total = qs.count()
+    rows = [log.row(r, zone) for r in qs[: log.PAGE_ROWS]]
+    return render(
+        request,
+        "reports/log.html",
+        {
+            "f": f,
+            "rows": rows,
+            "total": total,
+            "limited": total > len(rows),
+            "statuses": list(log.STATUSES.items()),
+            "hazards": HazardType.objects.filter(is_active=True).order_by("sort_order", "label"),
+            "qs": f.querystring(),
+            "zone": zone,
+        },
+    )
+
+
+def report_log_export(request, fmt):
+    from . import log
+    from .config import user_time_zone
+
+    denied = _log_access(request)
+    if denied:
+        return denied
+    zone = user_time_zone(request.user)
+    f = log.LogFilter.from_query(request.GET, zone)
+    rows = [log.row(r, zone) for r in log.reports(f).iterator(chunk_size=500)]
+    name = f"storm-reports-{f.start_date:%Y%m%d}-{f.end_date:%Y%m%d}"
+    if fmt == "csv":
+        response = HttpResponse(log.to_csv(rows), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
+    else:
+        response = HttpResponse(
+            json.dumps(log.to_geojson(rows)), content_type="application/geo+json"
+        )
+        response["Content-Disposition"] = f'attachment; filename="{name}.geojson"'
+    response["Cache-Control"] = "no-store"
+    return response

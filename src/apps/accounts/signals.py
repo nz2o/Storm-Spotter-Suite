@@ -85,9 +85,12 @@ def on_login_failed(sender, credentials, request=None, **kwargs):
 
 def _connected(request, sociallogin, **kwargs):
     from .adapters import link_slack_user
+    from .approval import auto_grant_public_safety
     from .signin import slack_ids
 
     account = sociallogin.account
+    # A provider-verified email in a trusted public safety domain (FR-80).
+    auto_grant_public_safety(sociallogin.user)
     if account.provider == "slack":
         team_id, slack_user = slack_ids(account.extra_data or {}, account.uid)
         link_slack_user(sociallogin.user, team_id, slack_user)
@@ -97,8 +100,17 @@ def _connected(request, sociallogin, **kwargs):
         auto_approve_from_slack(sociallogin.user, team_id)
 
 
+def _email_confirmed(request, email_address, **kwargs):
+    from .approval import auto_grant_public_safety
+
+    auto_grant_public_safety(email_address.user)
+
+
 def connect_allauth_signals():
+    from allauth.account.signals import email_confirmed
     from allauth.socialaccount.signals import social_account_added, social_account_updated
+
+    email_confirmed.connect(_email_confirmed, dispatch_uid="accounts_public_safety_email")
 
     social_account_added.connect(_connected, dispatch_uid="accounts_slack_link_added")
     social_account_updated.connect(_connected, dispatch_uid="accounts_slack_link_updated")

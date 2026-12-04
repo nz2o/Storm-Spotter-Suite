@@ -632,11 +632,22 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
     from apps.accounts.signin import our_slack_team
 
     rows = []
+    gov = approval.public_safety_auto()
     for user in approval.pending_users().prefetch_related("phones", "emailaddress_set"):
+        addresses = list(user.emailaddress_set.all())
         rows.append(
             {
                 "user": user,
-                "emails": [e.email for e in user.emailaddress_set.all()] or [user.email],
+                "emails": [e.email for e in addresses] or [user.email],
+                # A verified email in a trusted public safety domain (FR-80).
+                "public_safety_email": next(
+                    (
+                        e.email
+                        for e in addresses
+                        if e.verified and approval.domain_matches(e.email, gov["domains"])
+                    ),
+                    "",
+                ),
                 "phones": [p.number for p in user.phones.all()],
                 "via": approval.request_summary(user),
                 "reject_form": (reject_forms or {}).get(user.pk)
@@ -689,6 +700,9 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         "notify_form": notify_form
         or AccountNotifyForm(initial={"channel_id": cfg.get("channel_id", "")}),
         "has_webhook": bool(cfg.get("webhook")),
+        "gov_auto": gov,
+        "gov_auto_domains": "\n".join(gov["domains"]),
+        "gov_auto_modes": list(approval.GOV_AUTO_MODES.items()),
         "slack_auto_mode": approval.slack_auto_approve_mode(),
         "slack_auto_modes": list(approval.SLACK_AUTO_MODES.items()),
         "our_team": our_slack_team(),
@@ -758,6 +772,28 @@ def account_site_role(request, pk):
     else:
         messages.success(request, f"{name} is now {approval.SITE_ROLES[role].lower()}.")
     return _back_to_people(request)
+
+
+@staff_member_required
+@require_POST
+def account_public_safety_auto(request):
+    """Who gets the Public safety / EMA / NWS role automatically (FR-80)."""
+    from apps.accounts import approval
+
+    mode = request.POST.get("mode", "")
+    if mode not in approval.GOV_AUTO_MODES:
+        messages.error(request, "Choose what happens for trusted email domains.")
+        return redirect("console:accounts")
+    raw = request.POST.get("domains", "")
+    domains = approval.normalize_domains(raw)
+    if raw.strip() and not domains:
+        messages.error(
+            request, "None of those look like email domains (e.g. .gov or ema.example.org)."
+        )
+        return redirect("console:accounts")
+    approval.save_public_safety_auto(mode, domains, request.user)
+    messages.success(request, "Public safety role settings saved.")
+    return redirect(reverse("console:accounts") + "#public-safety-auto")
 
 
 @staff_member_required

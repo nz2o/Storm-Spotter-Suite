@@ -26,9 +26,12 @@ def active_net(request):
     if user is None or not user.is_authenticated or not getattr(user, "is_approved", False):
         return {}
     from apps.nets.models import Net
+    from apps.reports.access import can_see_casualties
 
+    # The report log (FR-81): public safety, net control, administrators, acting NCS.
+    base = {"show_net_link": True, "show_report_log": can_see_casualties(user)}
     net = Net.objects.filter(status=Net.Status.ACTIVE).first()
     if net is None:
-        return {"show_net_link": True}
+        return base
     shift = net.current_shift()
-    return {"show_net_link": True, "active_net": net, "active_ncs": shift.callsign if shift else ""}
+    return {**base, "active_net": net, "active_ncs": shift.callsign if shift else ""}

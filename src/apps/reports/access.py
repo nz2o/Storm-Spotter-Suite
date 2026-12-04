@@ -4,7 +4,9 @@
 - Approved, signed-in users: the full report and who sent it (name, callsigns, radio IDs),
   everything except the injuries / fatalities section.
 - Net control (the Net control role, administrators and whoever is acting NCS) and the
-  Public safety / EMA / NWS role: also injuries / fatalities, and third parties' phones.
+  Public safety / EMA / NWS role: also injuries / fatalities, the sender's phone and third
+  parties' phones, and the report log with exports (FR-81, FR-97). Administrators count as
+  net control.
 """
 
 PUBLIC_SAFETY_ROLE = "public_safety"
@@ -27,16 +29,21 @@ def can_see_casualties(user):
     return net is not None and net_access.is_ncs(user, net)
 
 
-def reporter(report):
+def reporter(report, privileged=False):
     """Who sent it, for people allowed to see details: the name and callsign the report
     recorded, plus the sender's current GMRS callsign and radio IDs (blank after an account
-    is removed)."""
+    is removed). privileged (net control, public safety, administrators) adds the sender's
+    phone numbers, primary first (FR-97)."""
     user = report.submitted_by
     name = report.reporter_name or (user.get_full_name() if user else "")
-    return {
+    who = {
         "name": name,
         "callsign": report.reporter_callsign or (user.callsign if user else "") or "",
         "gmrs": (user.gmrs_callsign or "") if user else "",
         "dmr_id": user.dmr_id if user else "",
         "radio_id": user.radio_id if user else "",
     }
+    if privileged:
+        phones = user.phones.all() if user is not None else []
+        who["phones"] = [p.number for p in sorted(phones, key=lambda p: (not p.is_primary, p.pk))]
+    return who

@@ -44,6 +44,7 @@
       {% if who.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ who.radio_id }}</dd>{% endif %}
     </dl>
     {% endif %}
+    {% if privileged and who.phones %}<p class="small">Phone: {% for n in who.phones %}<a class="mono" href="tel:{{ n }}">{{ n }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     {% if privileged and r.reporter_contact %}<p class="small">Contact: {{ r.reporter_contact }}</p>{% endif %}
   </section>
 
@@ -69,7 +70,7 @@
 
   {% if privileged %}
   <section class="report-casualties">
-    <h3>Injuries and fatalities <span class="muted small">(net control and public safety only)</span></h3>
+    <h3>Injuries and fatalities <span class="muted small">(net control, public safety and administrators only)</span></h3>
     {% if casualties %}
     <p><strong>{{ casualties.injuries }}</strong> injured · <strong>{{ casualties.fatalities }}</strong> killed</p>
     {% if casualties.notes %}<p class="small">{{ casualties.notes|linebreaksbr }}</p>{% endif %}
