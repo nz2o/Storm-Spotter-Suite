@@ -28,7 +28,13 @@
         if (!r.ok) throw new Error("Couldn't load the report (HTTP " + r.status + ").");
         return r.text();
       })
-      .then(function (html) { if (mine === seq) body.innerHTML = html; })
+      .then(function (html) {
+        if (mine !== seq) return;
+        body.innerHTML = html;
+        // An LSR's whole product text: bring the highlighted report into view.
+        var mark = body.querySelector(".lsr-this");
+        if (mark) mark.scrollIntoView({ block: "center" });
+      })
       .catch(function (e) {
         if (mine !== seq) return;
         body.innerHTML = "";
