@@ -8,7 +8,7 @@
   {% include "nets/_header.html" %}
   <p id="net-error" class="net-error" role="alert"></p>
 
-  <section class="panel net-stations" aria-labelledby="h-stations">
+  <section class="panel net-stations" aria-labelledby="h-stations" data-pane="stations" data-pane-title="Stations">
     <h2 id="h-stations">Stations</h2>
     {% if operate %}
     <form class="net-checkin" data-reset data-keep="kind" hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-swap="none" autocomplete="off">
@@ -31,7 +31,7 @@
     {% include "nets/_stations.html" %}
   </section>
 
-  <section class="panel panel-map net-map-panel">
+  <section class="panel panel-map net-map-panel" data-pane="map" data-pane-title="Map">
     <div class="map-head">
       <h2>Map</h2>
       <div class="net-map-tabs" role="group" aria-label="Map layers">
@@ -44,7 +44,7 @@
     <div id="live-map" class="live-map" role="region" aria-label="Map of warnings, the net's storm reports and stations"></div>
   </section>
 
-  <section class="panel net-queue" aria-labelledby="h-queue">
+  <section class="panel net-queue" aria-labelledby="h-queue" data-pane="queue" data-pane-title="Storm reports">
     <h2 id="h-queue">Storm reports</h2>
     {% if operate %}
     <details class="net-add-report"><summary class="muted small">Add a report by number…</summary>
@@ -57,11 +57,11 @@
     {% include "nets/_queue.html" %}
   </section>
 
-  <section class="panel net-tasks" aria-labelledby="h-tasks">
+  <section class="panel net-tasks" aria-labelledby="h-tasks" data-pane="tasks" data-pane-title="Checklist">
     {% include "nets/_tasks.html" %}
   </section>
 
-  <section class="panel net-log" aria-labelledby="h-log">
+  <section class="panel net-log" aria-labelledby="h-log" data-pane="log" data-pane-title="Net log">
     <h2 id="h-log">Net log <span class="muted small">newest first</span></h2>
     {% if operate %}
     <form class="net-log-entry" data-reset hx-post="{% url 'net-act' net.pk 'note' %}" hx-swap="none" autocomplete="off">
@@ -80,4 +80,5 @@
 <script src="{% static 'js/live-map.js' %}"></script>
 <script src="{% static 'js/report-detail.js' %}"></script>
 <script src="{% static 'js/net.js' %}"></script>
+<script src="{% static 'js/panes.js' %}"></script>
 {% endblock %}

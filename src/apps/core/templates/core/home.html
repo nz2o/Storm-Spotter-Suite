@@ -3,20 +3,20 @@
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
 {% block main_class %}ops-grid{% endblock %}
 {% block content %}
-  <section class="panel panel-left">
+  <section class="panel panel-left" data-pane="left" data-pane-title="Active alerts">
     <h2>Active alerts <span class="refresh-in" data-countdown-for="alerts-list"></span></h2>
     <div id="alerts-list" hx-get="{% url 'alerts-active' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
   </section>
-  <section class="panel panel-map">
+  <section class="panel panel-map" data-pane="map" data-pane-title="Map">
     <div class="map-head">
       <h2>Map</h2>
       <span class="muted small" id="map-status" aria-live="polite"></span>
     </div>
     <div id="live-map" class="live-map" role="region" aria-label="Map of active alerts and spotter reports"></div>
   </section>
-  <section class="panel panel-right">
+  <section class="panel panel-right" data-pane="right" data-pane-title="Recent reports">
     <h2>Recent reports <span class="refresh-in" data-countdown-for="recent-list"></span> <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
     <details class="report-filter" id="report-filter-box">
       <summary>Filter: <span id="report-filter-summary">last {{ filter_default_hours }} h · everything</span></summary>
@@ -41,7 +41,7 @@
       <p class="muted">Loading…</p>
     </div>
   </section>
-  <section class="panel panel-bottom">
+  <section class="panel panel-bottom" data-pane="bottom" data-pane-title="Net log">
     {% if active_net %}
     <h2>Net log · <a href="{% url 'net' active_net.pk %}">{{ active_net.name }}</a> <span class="chip net-active">ACTIVE</span>{% if active_ncs %} <span class="muted small">NCS <span class="mono">{{ active_ncs }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log"></span></h2>
     <div id="home-net-log" hx-get="{% url 'net-log-recent' active_net.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
@@ -57,4 +57,5 @@
 <script src="{% static 'js/report-filter.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
 <script src="{% static 'js/report-detail.js' %}"></script>
+<script src="{% static 'js/panes.js' %}"></script>
 {% endblock %}

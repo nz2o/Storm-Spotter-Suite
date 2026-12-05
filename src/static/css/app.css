@@ -614,3 +614,40 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .place-row .row input[type=text] { flex: 1 1 180px; min-width: 0; }
 .my-places { margin-top: 12px; }
 @media (max-width: 800px) { .places-grid { grid-template-columns: 1fr; } .places-map { height: 280px; } }
+
+/* Resizable panels with minimize / restore (panes.js) */
+.ops-grid, .net-grid { position: relative; }
+.ops-grid > .panel, .net-grid > .panel { position: relative; }
+.pane-tools { float: right; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 2px; margin: -6px -6px 0 6px; }
+.panel-map > .pane-tools { position: absolute; top: 6px; right: 8px; margin: 0; float: none; }
+.pane-btn { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 4px; font: inherit; font-size: 14px; line-height: 1; width: 22px; height: 22px; padding: 0; cursor: pointer; }
+.pane-btn:hover, .pane-btn:focus-visible { color: var(--text); border-color: var(--panel-border); background: #18202e; }
+.pane-strip-title { display: none; font-weight: 600; font-size: 13px; color: var(--muted); }
+/* Minimized: only the title and the restore button. */
+.panel.pane-min { overflow: hidden; cursor: pointer; padding: 6px 10px; min-height: 36px; }
+.panel.pane-min > :not(.pane-tools) { display: none !important; }
+.panel.pane-min > .pane-tools { float: none; position: static; margin: 0; justify-content: space-between; width: 100%; }
+.panel.pane-min .pane-strip-title { display: inline; }
+.panel.pane-min:hover { border-color: var(--accent); }
+/* A minimized side panel: a thin strip with its name written down it. */
+.panel.pane-col { padding: 6px 0; }
+.panel.pane-col > .pane-tools { flex-direction: column-reverse; justify-content: flex-end; gap: 8px; height: 100%; }
+.panel.pane-col .pane-strip-title { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+/* Borders you can drag. */
+.pane-gutter { position: absolute; z-index: 20; touch-action: none; }
+.pane-gutter-col { cursor: col-resize; }
+.pane-gutter-row { cursor: row-resize; }
+.pane-gutter::after { content: ""; position: absolute; inset: 0; border-radius: 3px; transition: background .15s; }
+.pane-gutter-col::after { inset: 0 -3px; }
+.pane-gutter-row::after { inset: -3px 0; }
+.pane-gutter:hover::after, .pane-gutter:focus-visible::after { background: rgba(124, 196, 250, .45); }
+.pane-gutter:focus-visible { outline: none; }
+.panes-dragging { user-select: none; }
+.panes-dragging-col, .panes-dragging-col * { cursor: col-resize !important; }
+.panes-dragging-row, .panes-dragging-row * { cursor: row-resize !important; }
+.panes-dragging .leaflet-container { pointer-events: none; }
+/* The map filling the page (⤢); the net header stays. */
+.panes-maxed > .panel:not(.pane-maxed):not(.net-header) { display: none; }
+.ops-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
+.net-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "header" "map"; }
+.panel-map .map-head { padding-right: 60px; }
