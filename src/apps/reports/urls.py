@@ -26,4 +26,5 @@ urlpatterns = [
         {"fmt": "geojson"},
         name="report-log-geojson",
     ),
+    path("reports/lsr/<int:pk>/", views.lsr_detail, name="lsr-detail"),
 ]

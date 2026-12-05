@@ -43,6 +43,7 @@ def home(request):
     from apps.reports import feed
     from apps.reports.access import can_see_details
 
+    config["lsrDetailUrl"] = reverse("lsr-detail", args=[0])  # NWS LSRs are public
     if can_see_details(request.user):  # the full report popup (signed-in, approved)
         config["reportDetailUrl"] = reverse(
             "report-detail", args=["00000000-0000-0000-0000-000000000000"]

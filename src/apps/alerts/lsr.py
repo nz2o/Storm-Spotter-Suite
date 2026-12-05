@@ -128,6 +128,33 @@ def parse_lsr(text):
     return reports
 
 
+def split_at_report(text, location, event_type=""):
+    """Split an LSR product's text around one report's block, for showing the whole
+    product with that report highlighted: (before, block, after). block is "" when the
+    report can't be found (then before is the whole text)."""
+    lines = text.splitlines()
+    want_place, want_event = location.strip().upper(), event_type.strip().upper()
+    for i, line in enumerate(lines):
+        if not _LINE1.match(line):
+            continue
+        padded = line.ljust(80)
+        if padded[29:53].strip().upper() != want_place:
+            continue
+        if want_event and padded[12:29].strip().upper() != want_event:
+            continue
+        j = i + 1
+        while j < len(lines) and not _LINE1.match(lines[j]) and not lines[j].startswith("&&"):
+            j += 1
+        while j > i + 1 and not lines[j - 1].strip():
+            j -= 1
+        return (
+            "\n".join(lines[:i]) + "\n",
+            "\n".join(lines[i:j]),
+            "\n" + "\n".join(lines[j:]),
+        )
+    return text, "", ""
+
+
 @dataclass(frozen=True)
 class ReportChange:
     report_id: int

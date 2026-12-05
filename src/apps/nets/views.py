@@ -228,6 +228,7 @@ def _map_config(net):
         "refreshSeconds": MAP_REFRESH_SECONDS,
         "prefsKey": "sss.netmap",
         "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
+        "lsrDetailUrl": reverse("lsr-detail", args=[0]),
         "net": {"dataUrl": reverse("net-map", args=[net.pk])},
     }
 
