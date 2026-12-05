@@ -154,6 +154,8 @@ The **Recent reports** panel lists the same reports. Its **Filter** sets which r
 
 **Legend:** lists the alert types, spotter-report hazards and LSR types currently on the map. Click a type to hide it (it's struck through), click again to show it; **Show all** brings everything back. Hidden types are remembered in the browser along with the other map choices, on the home page and the net control map separately. Clicking a hidden item in the Active alerts or Recent reports panel shows its type again.
 
+**Arranging the panels** (home page and net control): drag the border between two panels to resize them (or focus the border and use the arrow keys). **–** in a panel's corner minimizes it: a side panel becomes a thin labelled strip, a bottom one a title bar, and the map takes the space; click the strip (or **+**) to bring it back. **⤢** on the map fills the page with it (again, or Esc, to go back); **⟲** resets the layout. Each page's layout is remembered in that browser. On phones, where the panels are stacked, minimize folds a panel to its title. Minimized panels keep updating in the background.
+
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
 **Radar:** tick *Radar* and choose a product:
