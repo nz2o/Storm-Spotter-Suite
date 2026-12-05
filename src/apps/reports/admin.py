@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import CasualtyReport, HazardType, Observation, SpotterReport
+from .models import (
+    CasualtyReport,
+    ContentFlag,
+    HazardType,
+    Observation,
+    ReportEdit,
+    SpotterReport,
+)
 
 
 def _is_administrator(user):
@@ -30,9 +37,36 @@ class CasualtyInline(admin.StackedInline):
         return _is_administrator(request.user)
 
 
+class ReportEditInline(admin.TabularInline):
+    """The sender's edits (FR-66): read-only history."""
+
+    model = ReportEdit
+    extra = 0
+    can_delete = False
+    fields = ["edited_at", "edited_by", "changes"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class ContentFlagInline(admin.TabularInline):
+    """Code of Conduct flags (FR-106/107)."""
+
+    model = ContentFlag
+    fk_name = "report"
+    extra = 0
+    can_delete = False
+    fields = ["flagged_at", "flagged_by", "reason", "note", "outcome", "decided_at", "decided_by"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(SpotterReport)
 class SpotterReportAdmin(admin.ModelAdmin):
-    inlines = [ObservationInline, CasualtyInline]
+    inlines = [ObservationInline, CasualtyInline, ReportEditInline, ContentFlagInline]
     list_display = [
         "observed_at",
         "category",

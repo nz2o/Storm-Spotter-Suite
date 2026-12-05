@@ -415,6 +415,9 @@ def spotter_report_message(report, image=None, covering=(), now=None, relayed=No
         header = f"✅ *Spotter report — relayed to NWS*{by}" + (f" at {at}" if at else "")
     else:
         header = "🔭 *Spotter report* — not an official NWS report"
+    edited_at = _last_edit(report)
+    if edited_at:
+        header += f" · ✏️ _edited by the sender {_z(edited_at, with_date=False)}_"
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": header}},
         {"type": "section", "text": {"type": "plain_text", "text": _truncate(title, 2900)}},
@@ -590,6 +593,46 @@ def mark_test(text, blocks, what, sent_by):
         },
     }
     return f"TEST MESSAGE ONLY — {text}", [header, *blocks, footer]
+
+
+def _last_edit(report):
+    """When the sender last edited it (FR-66), or None."""
+    edits = getattr(report, "edits", None)
+    if edits is None or not getattr(report, "pk", None):
+        return None
+    try:
+        latest = edits.order_by("-edited_at").first()
+    except Exception:
+        return None
+    return latest.edited_at if latest else None
+
+
+def spotter_report_edit_message(report, edit, thread=True):
+    """What an edit changed, in public terms only (FR-66): a threaded reply under the post in
+    bot mode, a short correction post in webhook mode. Never sources' contacts or injuries /
+    fatalities."""
+    from apps.reports.editing import summary
+
+    changes = summary(edit.changes, public_only=True)
+    when = _z(edit.edited_at, with_date=False)
+    if thread:
+        text = f"✏️ Edited by the sender at {when}: {changes}"
+        return text, [_mrkdwn(f"✏️ *Edited by the sender* at {when}"), _plain(changes)]
+    who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "a spotter"
+    headline = report.location_text or ""
+    text = f"✏️ Correction to a spotter report from {who}: {changes}"
+    return text, [
+        _mrkdwn(
+            f"✏️ *Correction to a spotter report* from {_esc(who)}"
+            + (f" — {_esc(headline)}" if headline else "")
+            + f" · {when}"
+        ),
+        _plain(changes),
+    ]
+
+
+def _plain(text):
+    return {"type": "section", "text": {"type": "plain_text", "text": _truncate(text, 2900)}}
 
 
 def spotter_report_removed_message(report):

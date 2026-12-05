@@ -1006,7 +1006,14 @@ def reports_page(request):
         form = ReportSettingsForm(request.POST)
         if form.is_valid():
             config.save(
-                form.cleaned_data["geocoders"], form.cleaned_data["default_tz"], request.user
+                form.cleaned_data["geocoders"],
+                form.cleaned_data["default_tz"],
+                request.user,
+                **{  # left out of the POST: keep what's set
+                    k: form.cleaned_data[k]
+                    for k in ("edit_minutes", "edit_after_disposition")
+                    if form.cleaned_data[k] not in (None, "")
+                },
             )
             messages.success(request, "Report settings saved.")
             return redirect("console:reports")

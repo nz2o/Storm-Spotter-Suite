@@ -125,5 +125,6 @@ def test_config_reports_page(admin_client):
         "/config/reports/", {"geocoders": "nominatim", "default_tz": "America/Denver"}
     )
     assert response.status_code == 302
-    assert config.get() == {"geocoders": "nominatim", "default_tz": "America/Denver"}
+    cfg = config.get()
+    assert (cfg["geocoders"], cfg["default_tz"]) == ("nominatim", "America/Denver")
     assert config.geocoders() == ["nominatim"]

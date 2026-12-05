@@ -7,7 +7,7 @@
   <p><a class="btn primary" href="{% url 'report' %}">Send a report</a></p>
   {% if rows %}
   <table class="data">
-    <tr><th>When</th><th>What</th><th>Where</th><th>Source</th><th>Alert</th><th>Status</th></tr>
+    <tr><th>When</th><th>What</th><th>Where</th><th>Source</th><th>Alert</th><th>Status</th><th></th></tr>
     {% for row in rows %}{% with r=row.report %}
     <tr>
       <td class="mono">{{ row.local }}</td>
@@ -16,11 +16,12 @@
         {% if r.location_approximate %}<div class="muted small">approximate</div>{% elif r.geocode_status == "not_found" %}<div class="muted small">not found on the map</div>{% elif r.geocode_status == "pending" %}<div class="muted small">looking it up…</div>{% endif %}</td>
       <td class="small">{{ row.source }}</td>
       <td>{% if r.is_test %}<span class="chip test-chip">TEST</span> {{ r.test_of }}{% elif r.alert %}{{ r.alert.event_type.name }}{% if r.alert.warning_id %} <span class="mono small">{{ r.alert.warning_id }}</span>{% endif %}{% else %}—{% endif %}</td>
-      <td>{{ r.get_moderation_status_display }}</td>
+      <td>{% if r.rejected_at %}Removed{% else %}{{ r.get_moderation_status_display }}{% endif %}{% if row.edits %}<div class="muted small">✏️ edited{% if row.edits > 1 %} {{ row.edits }}×{% endif %}, last {{ row.last_edit }}</div>{% endif %}</td>
+      <td>{% if row.can_edit %}<a class="btn small" href="{% url 'report-edit' r.public_id %}">Edit</a><div class="muted small">until {{ row.edit_until }}</div>{% endif %}</td>
     </tr>
     {% endwith %}{% endfor %}
   </table>
-  <p class="muted small">Reports can't be deleted by their sender. If something is wrong, contact an administrator.</p>
+  <p class="muted small">You can correct a report for a while after sending it (and until net control secures the net it's in). Reports can't be deleted by their sender; if something else is wrong, contact an administrator.</p>
   {% else %}
   <p class="muted">You haven't sent any reports yet.</p>
   {% endif %}

@@ -1,0 +1,65 @@
+{% extends "allauth/layouts/base.html" %}
+{% load static %}
+{% block head_title %}Moderation{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Moderation</h1>
+  <p class="muted small">Storm reports people flagged as breaking the <a href="{% url 'policy' 'code-of-conduct' %}">Code of Conduct</a>. <b>Hide</b> takes a report off the map and lists and replaces its Slack post with “removed by net control/admin”; <b>Dismiss</b> closes the flags and leaves it as it is. Only administrators can delete a report, and suspend or remove an account for repeat or serious problems.</p>
+  {% if groups %}
+  <table class="data moderation-queue">
+    <tr><th>Report</th><th>Flags</th><th></th></tr>
+    {% for g in groups %}{% with r=g.report %}
+    <tr>
+      <td><b>#{{ r.pk }} {{ r.hazard.label }}</b>{% if r.is_test %} <span class="chip test-chip">TEST</span>{% endif %}
+        <div class="small">{{ r.location_text|default:"" }}</div>
+        <div class="muted small">{{ r.observed_at|local:"Y-m-d H:i" }} · {{ r.reporter_callsign|default:r.reporter_name|default:"—" }}{% if r.rejected_at %} · <b>already hidden</b>{% endif %}</div>
+        <button type="button" class="btn small" data-report-detail="{% url 'report-detail' r.public_id %}">Details…</button></td>
+      <td>{% for f in g.flags %}<div class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by.get_full_name|default:f.flagged_by.username|default:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></div>{% endfor %}</td>
+      <td>
+        {% if not r.rejected_at %}
+        <form method="post" action="{% url 'moderate' r.public_id 'hide' %}" class="stack">{% csrf_token %}
+          <select name="reason" required aria-label="Why hide it">{% for value, label in reasons %}<option value="{{ value }}"{% if g.flags.0.reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          <input type="text" name="note" maxlength="500" placeholder="Note (optional)" aria-label="Note">
+          <button class="btn small danger" type="submit">Hide report</button>
+        </form>
+        {% endif %}
+        <form method="post" action="{% url 'moderate' r.public_id 'dismiss' %}">{% csrf_token %}<button class="btn small" type="submit">Dismiss flags</button></form>
+      </td>
+    </tr>
+    {% endwith %}{% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No open flags.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Hidden by moderation</h2>
+  {% if hidden %}
+  <table class="data">
+    <tr><th>Report</th><th>Why</th><th>Hidden</th><th></th></tr>
+    {% for r in hidden %}
+    <tr>
+      <td>#{{ r.pk }} {{ r.hazard.label }} <span class="muted small">{{ r.location_text|default:"" }}</span></td>
+      <td class="small">{{ r.rejected_reason }}</td>
+      <td class="small"><span class="mono">{{ r.rejected_at|local:"Y-m-d H:i" }}</span> · {{ r.rejected_by.get_full_name|default:r.rejected_by.username|default:"—" }}</td>
+      <td><form method="post" action="{% url 'moderate' r.public_id 'unhide' %}">{% csrf_token %}<button class="btn small" type="submit">Unhide</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Nothing hidden.</p>{% endif %}
+</section>
+
+{% if decided %}
+<section class="panel">
+  <h2>Recent decisions</h2>
+  <table class="data">
+    {% for f in decided %}
+    <tr><td class="mono small">{{ f.decided_at|local:"m-d H:i" }}</td><td class="small">#{{ f.report_id }} · {{ f.get_reason_display }}</td><td class="small">{{ f.get_outcome_display }}{% if f.decided_by %} by {{ f.decided_by.get_full_name|default:f.decided_by.username }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+<script src="{% static 'js/report-detail.js' %}"></script>
+{% endblock %}

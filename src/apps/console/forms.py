@@ -311,7 +311,7 @@ class AccountNotifyForm(forms.Form):
 
 
 class ReportSettingsForm(forms.Form):
-    """Config → Reports: geocoding of typed locations, default time zone."""
+    """Config → Reports: geocoding of typed locations, default time zone, editing (FR-66)."""
 
     geocoders = forms.ChoiceField(
         label="Look up typed locations with",
@@ -325,11 +325,26 @@ class ReportSettingsForm(forms.Form):
         "unless a person sets their own on their profile. Signed-out visitors see it too.",
     )
 
+    edit_minutes = forms.TypedChoiceField(
+        label="Spotters can edit their own report for",
+        coerce=int,
+        required=False,
+        empty_value=None,
+        help_text="After sending it. A report in a net also locks when net control secures "
+        "the net, whichever comes first. Nobody can delete their own report.",
+    )
+    edit_after_disposition = forms.ChoiceField(
+        label="Once net control has relayed, not relayed or rejected a report",
+        required=False,
+    )
+
     def __init__(self, *args, **kwargs):
         from apps.core import timezones
         from apps.reports import config
 
         super().__init__(*args, **kwargs)
+        self.fields["edit_minutes"].choices = list(config.EDIT_MINUTES.items())
+        self.fields["edit_after_disposition"].choices = list(config.EDIT_AFTER_DISPOSITION.items())
         self.fields["geocoders"].choices = list(config.GEOCODER_ORDERS.items())
         self.fields["default_tz"].choices = [
             (name, timezones.label(name)) for name, _ in timezones.US_ZONES

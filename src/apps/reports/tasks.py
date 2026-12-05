@@ -48,3 +48,32 @@ def after_submit(report):
 
         _to_net(report)
         relay_spotter_report.delay(report.pk)
+
+
+@shared_task
+def after_edit(report_id, edit_id):
+    """After a sender edits their report (FR-66): look up a newly typed place, put it in the
+    active net's queue if it now belongs there, note it in the net log, and update Slack."""
+    from apps.slack.tasks import announce_report_edit
+
+    from .geocode import geocode_report
+    from .models import ReportEdit, SpotterReport
+
+    report = SpotterReport.objects.filter(pk=report_id).first()
+    edit = ReportEdit.objects.filter(pk=edit_id).first()
+    if report is None or edit is None:
+        return "gone"
+    if report.geocode_status == "pending":
+        try:
+            geocode_report(report)
+        except Exception:
+            logger.exception("Geocoding edited report %s failed", report_id)
+    _to_net(report)
+    try:
+        from apps.nets.service import note_report_edit
+
+        note_report_edit(report, edit)
+    except Exception:
+        logger.exception("Noting the edit of report %s in the net log failed", report_id)
+    announce_report_edit.delay(report_id, edit_id)
+    return "ok"

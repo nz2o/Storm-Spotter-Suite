@@ -636,6 +636,56 @@ def refresh_spotter_post(report_id, now=None):
         return Action.UPDATED
 
 
+def announce_report_edit(report_id, edit_id, now=None):
+    """A sender edited their report (FR-66; owner decision 2026-12-04). Bot mode: redraw the
+    post (it gets an "edited" mark) and reply in its thread with what changed. Webhook mode:
+    a short correction post. Nothing when only private details changed (sources' contacts,
+    injuries / fatalities) or the report was never posted."""
+    from apps.reports.models import ReportEdit, SpotterReport
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    edit = ReportEdit.objects.filter(pk=edit_id, report_id=report_id).first()
+    report = SpotterReport.objects.filter(pk=report_id).first()
+    if edit is None or report is None or report.rejected_at or not stream.is_enabled:
+        return Action.SKIP
+    if not any(c.get("public") for c in edit.changes):
+        return Action.SKIP
+    root = (
+        SlackPost.objects.filter(
+            stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
+        )
+        .order_by("posted_at")
+        .first()
+    )
+    if root is None:
+        return Action.SKIP
+    config = _config()
+    subject = {"spotter_report": report, "source_issued_at": report.observed_at}
+    try:
+        method, transport = _transport(stream, config)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
+        return Action.UPDATED
+    try:
+        if method == DeliveryMethod.BOT and root.ts:
+            refresh_spotter_post(report_id, now=now)
+            text, blocks_ = msg.spotter_report_edit_message(report, edit, thread=True)
+            posted = transport.post(root.channel_id, text, blocks_, root.ts, False)
+            _log(stream, method, Action.UPDATED, True, now, posted=posted, thread_ts=root.ts,
+                 **subject)  # fmt: skip
+        else:
+            text, blocks_ = msg.spotter_report_edit_message(report, edit, thread=False)
+            posted = _send(stream, method, transport, text, blocks_)
+            _log(stream, method, Action.UPDATED, True, now, posted=posted, **subject)
+        return Action.UPDATED
+    except DeliveryError as exc:
+        _log(stream, method, Action.UPDATED, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return Action.UPDATED
+
+
 # --- text products (HWO) -------------------------------------------------------------------
 
 

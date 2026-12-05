@@ -133,13 +133,19 @@ def _panels(request, net):
     queue = list(
         NetReport.objects.filter(net=net)
         .select_related("report__hazard", "reason")
-        .prefetch_related("report__observations")
+        .prefetch_related("report__observations", "report__edits")
         .order_by("-added_at")
     )
     from apps.reports.feed import spotter_item
 
     for row in queue:
         row.item = spotter_item(row.report)
+        # FR-66: the sender changed it; after net control acted on it, NCS should look again.
+        edits = [e.edited_at for e in row.report.edits.all()]
+        row.last_edit = max(edits) if edits else None
+        row.edited_after = bool(
+            row.last_edit and row.disposition_at and row.last_edit > row.disposition_at
+        )
     tasks = list(net.tasks.all())
     return {
         "net": net,
