@@ -121,6 +121,7 @@ def item_feature(item):
             "kind": item["kind"],
             "hazard": item["hazard"],
             "label": item["label"],
+            "group": item.get("hazard_label") or item["label"],
             "color": item["color"],
             "magnitude": item["magnitude"],
             "place": item["place"],

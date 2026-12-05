@@ -128,3 +128,9 @@ def test_alerts_panel_lists_active_alerts(client):
 
 def test_alerts_panel_empty(client):
     assert "No active alerts" in client.get("/alerts/active/").content.decode()
+
+
+def test_report_features_carry_their_legend_group(client):
+    make_report()
+    feature = client.get("/map/data/").json()["reports"]["features"][0]
+    assert feature["properties"]["group"] == "Hail"
