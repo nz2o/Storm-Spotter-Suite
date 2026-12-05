@@ -90,6 +90,7 @@ def spotter_item(report):
         "kind": "spotter",
         "id": str(report.public_id),
         "hazard": hazard.code,
+        "hazard_label": hazard.label,  # the map legend groups spotter reports by this
         "label": short_label(obs) if obs else hazard.label,
         "color": hazard_color(hazard.code),
         "magnitude": None if obs else _magnitude(report.magnitude, hazard.magnitude_unit),

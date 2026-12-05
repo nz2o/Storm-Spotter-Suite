@@ -21,6 +21,9 @@
   var prefs = Object.assign({}, defaults);
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { /* ignore */ }
   if (cfg.refreshSeconds.indexOf(prefs.refresh) < 0) prefs.refresh = 60;
+  // Types hidden from the legend ("a:Tornado Warning", "r:hail", "l:Hail"), kept like the
+  // other layer choices.
+  if (!prefs.hidden || typeof prefs.hidden !== "object") prefs.hidden = {};
   if (prefs.theme !== "light") prefs.theme = "dark";
   function productInfo(id) {
     for (var i = 0; i < cfg.radarProducts.length; i++) if (cfg.radarProducts[i].id === id) return cfg.radarProducts[i];
@@ -489,43 +492,79 @@
     L.DomEvent.disableClickPropagation(this._div);
     return this._div;
   };
+  // Each row is a button: click a type to hide it on the map, click again to show it.
+  function row(key, swatch, label) {
+    var off = !!prefs.hidden[key];
+    return '<button type="button" class="legend-row' + (off ? " off" : "") + '" data-legend-key="' + esc(key) +
+      '" aria-pressed="' + (off ? "false" : "true") + '" title="' + (off ? "Show " : "Hide ") + esc(label) + '">' +
+      swatch + '<span class="legend-label">' + esc(label) + "</span></button>";
+  }
   legend.update = function (data) {
     var seen = {}, rows = [];
     data.alerts.features.forEach(function (f) {
-      var p = f.properties;
-      if (seen["a" + p.event]) return;
-      seen["a" + p.event] = 1;
-      rows.push({ order: p.priority, html: '<span class="sw sw-area" style="border-color:' + esc(p.color) + ";background:" + esc(p.color) + '66"' + (p.dashed ? ' data-dashed' : '') + "></span>" + esc(p.event) });
+      var p = f.properties, key = keyOf(f);
+      if (seen[key]) return;
+      seen[key] = 1;
+      rows.push({ order: p.priority, html: row(key, '<span class="sw sw-area" style="border-color:' + esc(p.color) + ";background:" + esc(p.color) + '66"' + (p.dashed ? ' data-dashed' : '') + "></span>", p.event) });
     });
     rows.sort(function (a, b) { return a.order - b.order; });
     var hazards = [], lsrs = [];
     data.reports.features.forEach(function (f) {
-      var p = f.properties, lsr = p.kind === "lsr", key = (lsr ? "l" : "r") + (lsr ? p.label : p.hazard);
+      var p = f.properties, lsr = p.kind === "lsr", key = keyOf(f);
       if (seen[key]) return;
       seen[key] = 1;
-      (lsr ? lsrs : hazards).push(
-        '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>' + esc(p.label));
+      (lsr ? lsrs : hazards).push(row(key,
+        '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>', lsr ? p.label : p.group || p.label));
     });
-    var html = rows.map(function (r) { return "<div>" + r.html + "</div>"; }).join("");
-    if (hazards.length) html += '<div class="legend-sub">Spotter reports</div>' + hazards.map(function (h) { return "<div>" + h + "</div>"; }).join("");
-    if (lsrs.length) html += '<div class="legend-sub">NWS storm reports (LSR)</div>' + lsrs.map(function (h) { return "<div>" + h + "</div>"; }).join("");
+    var html = rows.map(function (r) { return r.html; }).join("");
+    if (hazards.length) html += '<div class="legend-sub">Spotter reports</div>' + hazards.join("");
+    if (lsrs.length) html += '<div class="legend-sub">NWS storm reports (LSR)</div>' + lsrs.join("");
+    var hidden = Object.keys(prefs.hidden).filter(function (k) { return seen[k]; }).length;
+    if (hidden) html += '<button type="button" class="linkish small legend-all" data-legend-all>Show all (' + hidden + " hidden)</button>";
     var d = this._div.querySelector("details");
     var wasOpen = d ? d.open : !narrow;
-    this._div.innerHTML = html ? '<details' + (wasOpen ? " open" : "") + '><summary>Legend</summary><div class="legend-rows">' + html + "</div></details>" : "";
+    this._div.innerHTML = html ? '<details' + (wasOpen ? " open" : "") + '><summary>Legend</summary>' +
+      '<div class="legend-hint small muted">Click a type to hide or show it</div><div class="legend-rows">' + html + "</div></details>" : "";
     this._div.hidden = !html;
   };
+  legend.onAdd = (function (orig) {
+    return function () {
+      var div = orig.call(this);
+      div.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-legend-key]");
+        if (b) {
+          var key = b.getAttribute("data-legend-key");
+          if (prefs.hidden[key]) delete prefs.hidden[key]; else prefs.hidden[key] = 1;
+        } else if (ev.target.closest("[data-legend-all]")) {
+          prefs.hidden = {};
+        } else return;
+        savePrefs();
+        if (lastData) render(lastData);
+      });
+      return div;
+    };
+  })(legend.onAdd);
   legend.addTo(map);
 
   // --- Data ---------------------------------------------------------------------------
   var fitted = false, timer = null, inflight = false;
 
+  var lastData = null;
+  function keyOf(f) {
+    var p = f.properties;
+    if (p.event !== undefined) return "a:" + p.event;  // alerts carry the event name; reports don't
+    return p.kind === "lsr" ? "l:" + p.label : "r:" + p.hazard;
+  }
+  function shown(f) { return !prefs.hidden[keyOf(f)]; }
+
   function render(data) {
+    lastData = data;
     alertLayers = {}; reportLayers = {};
     alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers(); repeaters.clearLayers();
-    // Highest priority last, so it draws on top.
-    var af = data.alerts.features.slice().sort(function (a, b) { return b.properties.priority - a.properties.priority; });
+    // Highest priority last, so it draws on top. Types hidden in the legend are left out.
+    var af = data.alerts.features.filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; });
     alerts.addData({ type: "FeatureCollection", features: af });
-    reports.addData(data.reports);
+    reports.addData({ type: "FeatureCollection", features: data.reports.features.filter(shown) });
     cwas.addData(data.cwas);
     if (data.repeaters) repeaters.addData(data.repeaters);
     netReports.eachLayer(function (l) { reportLayers[l.feature.properties.id] = l; });
@@ -592,7 +631,20 @@
   document.addEventListener("click", function (ev) {
     var a = ev.target.closest("[data-alert-id]");
     var r = ev.target.closest("[data-report-id]");
-    var layer = a ? alertLayers[a.getAttribute("data-alert-id")] : r ? reportLayers[r.getAttribute("data-report-id")] : null;
+    var id = a ? a.getAttribute("data-alert-id") : r ? r.getAttribute("data-report-id") : null;
+    if (id === null) return;
+    var layer = a ? alertLayers[id] : reportLayers[id];
+    if (!layer && lastData) {
+      // Its type is hidden in the legend: show that type again.
+      var all = (a ? lastData.alerts : lastData.reports).features;
+      for (var i = 0; i < all.length; i++) {
+        if (String(all[i].properties.id) === String(id) && prefs.hidden[keyOf(all[i])]) {
+          delete prefs.hidden[keyOf(all[i])]; savePrefs(); render(lastData);
+          layer = a ? alertLayers[id] : reportLayers[id];
+          break;
+        }
+      }
+    }
     if (!layer) return;
     if (a && !prefs.alerts) { prefs.alerts = true; syncControls(); applyLayers(); }
     if (r && !prefs.reports) { prefs.reports = true; syncControls(); applyLayers(); }

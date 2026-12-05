@@ -152,6 +152,8 @@ The home page shows a live map between the **Active alerts** and **Recent report
 
 The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
 
+**Legend:** lists the alert types, spotter-report hazards and LSR types currently on the map. Click a type to hide it (it's struck through), click again to show it; **Show all** brings everything back. Hidden types are remembered in the browser along with the other map choices, on the home page and the net control map separately. Clicking a hidden item in the Active alerts or Recent reports panel shows its type again.
+
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
 **Radar:** tick *Radar* and choose a product:

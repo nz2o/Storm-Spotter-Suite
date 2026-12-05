@@ -335,6 +335,12 @@ main.report-main { align-items: flex-start; }
 .map-control select { background: #0e1520; color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 2px 4px; }
 .map-legend { max-height: 40vh; overflow: auto; max-width: 240px; }
 .map-legend .legend-rows > div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.map-legend .legend-row { display: flex; align-items: center; gap: 6px; width: 100%; margin: 1px 0; padding: 2px 4px; background: none; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.map-legend .legend-row:hover, .map-legend .legend-row:focus-visible { border-color: var(--panel-border); background: rgba(255,255,255,.05); }
+.map-legend .legend-row.off .legend-label { text-decoration: line-through; opacity: .5; }
+.map-legend .legend-row.off .sw { opacity: .3; }
+.map-legend .legend-hint { margin: 2px 0 4px; }
+.map-legend .legend-all { margin-top: 6px; }
 .map-legend .legend-sub { color: var(--muted); margin-top: 6px; }
 .map-legend .sw { display: inline-block; flex: none; }
 .map-legend .sw-area { width: 16px; height: 10px; border: 2px solid; border-radius: 2px; }
