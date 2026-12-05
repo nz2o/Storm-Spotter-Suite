@@ -303,6 +303,7 @@ Fields explicitly requested, plus candidates worth considering — final field l
 | Avatar photo (per FR-94/95) | Requested | Purged (needs confirmation) — leans toward purge as a personal photo |
 | Notes (free text, moderator-visible) | Suggested | Retained (needs confirmation) — operational/moderation record |
 | Last seen (activity timeout, per FR-64) | Required by FR-64 | Retained — just a timestamp |
+| Home and Work places (My places; start of FR-90) | Optional | Hidden — kept, shown nowhere while inactive, back on reactivation; deleted only on account removal (owner decision 2026-12-05) |
 
 Login/logout history itself lives in its own event table (FR-63), not as columns on the user profile — "last login" is derivable from that table rather than stored redundantly on the user record. That event table's own retention on deactivation isn't decided — see Open Questions.
 
