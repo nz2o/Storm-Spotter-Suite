@@ -32,6 +32,7 @@
     {% if service_role != "admin" %}<nav class="tabs">
       <a href="{{ home_url|default:'/' }}" class="home-link{% if request.path == home_url %} on{% endif %}">Home</a>
       {% if show_net_link %}{% url "nets" as u %}<a href="{% if active_net %}{% url 'net' active_net.pk %}{% else %}{{ u }}{% endif %}" class="net-link{% if active_net %} live{% endif %}{% if request.resolver_match.url_name == 'nets' or request.resolver_match.url_name == 'net' %} on{% endif %}" title="{% if active_net %}Net active: {{ active_net.name }}{% if active_ncs %} · NCS {{ active_ncs }}{% endif %}{% else %}Nets{% endif %}">Net</a>{% endif %}
+      {% if show_report_log %}{% url "report-log" as u %}<a href="{{ u }}"{% if request.path == u %} class="on"{% endif %} title="All storm reports, dispositions and exports">Report log</a>{% endif %}
     </nav>{% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-clock>--:--:--Z</span>

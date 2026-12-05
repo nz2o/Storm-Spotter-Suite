@@ -39,6 +39,11 @@ urlpatterns = [
     path("accounts/<int:pk>/net-control/", views.account_net_control, name="account-net-control"),
     path("accounts/<int:pk>/role/", views.account_site_role, name="account-role"),
     path(
+        "accounts/public-safety-auto/",
+        views.account_public_safety_auto,
+        name="account-public-safety-auto",
+    ),
+    path(
         "accounts/<int:pk>/public-safety/",
         views.account_public_safety,
         name="account-public-safety",

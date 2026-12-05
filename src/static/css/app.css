@@ -550,3 +550,13 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 }
 .relayed-chip { color: var(--ok); border-color: var(--ok); }
 .report-rejected { color: var(--danger); border: 1px solid var(--danger); border-radius: 6px; padding: 4px 8px; margin: 6px 0; }
+
+/* --- Storm report log (FR-81) ------------------------------------------------------------- */
+.report-log-filter { flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 8px 0; }
+.report-log-filter label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.report-log-filter label.check { flex-direction: row; align-items: center; }
+.table-scroll { overflow-x: auto; }
+.report-log td { min-width: 0; }
+.report-log td:first-child { white-space: nowrap; }
+.report-log tr.is-rejected td { opacity: 0.6; }
+.chip.danger-chip { color: var(--danger); border-color: var(--danger); }

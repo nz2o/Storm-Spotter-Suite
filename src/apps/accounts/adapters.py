@@ -122,6 +122,9 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             from . import approval
 
             approval.auto_approve_from_slack(user, team_id)
+        from . import approval
+
+        approval.auto_grant_public_safety(user)
         return user
 
 

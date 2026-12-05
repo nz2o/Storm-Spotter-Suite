@@ -3,6 +3,7 @@ anonymous moderation queue). Signups start "pending"; an administrator approves 
 rejects them in Config -> Accounts, or creates the account themselves (approved)."""
 
 import logging
+import re
 
 from django.conf import settings
 from django.contrib.auth.models import Group
@@ -65,6 +66,7 @@ def approve(user, by, note="", trained=False):
         _add_standard_role(user)
         if trained:
             set_trained_spotter(user, by, True)
+        auto_grant_public_safety(user, may_approve=False)
     _email(
         user,
         "Your account is approved",
@@ -318,3 +320,105 @@ def set_public_safety(user, by, on):
         user.groups.remove(group)
     user.modified_by = by
     user.save(update_fields=["modified_by", "modified_at"])
+
+
+# --- automatic Public safety role by email domain (FR-80) ------------------------------------
+
+GOV_AUTO_KEY = "accounts.public_safety_auto"
+GOV_AUTO_MODES = {
+    "grant": "Give the role; an administrator still approves the account",
+    "grant_approve": "Give the role and approve the account",
+    "off": "Nobody: administrators give the role by hand",
+}
+DEFAULT_GOV_DOMAINS = [".gov"]
+
+
+def public_safety_auto():
+    """{"mode": one of GOV_AUTO_MODES, "domains": [".gov", "ema.example.org", ...]}."""
+    value = _get(GOV_AUTO_KEY, {}) or {}
+    mode = value.get("mode", "grant")
+    domains = value.get("domains")
+    return {
+        "mode": mode if mode in GOV_AUTO_MODES else "grant",
+        "domains": list(DEFAULT_GOV_DOMAINS if domains is None else domains),
+    }
+
+
+_DOMAIN = re.compile(r"^\.?[a-z0-9-]+(\.[a-z0-9-]+)*$")
+
+
+def normalize_domains(text):
+    """Domains from a textarea (one per line, or comma separated): lower case, no "@",
+    duplicates and junk dropped. ".gov" means any address ending in .gov;
+    "ema.example.org" means that domain and its subdomains."""
+    out = []
+    for part in text.replace(",", "\n").splitlines():
+        d = part.strip().lower().lstrip("@").rstrip(".")
+        if _DOMAIN.match(d) and (d.startswith(".") or "." in d) and d not in out:
+            out.append(d)
+    return out
+
+
+def save_public_safety_auto(mode, domains, by):
+    if mode not in GOV_AUTO_MODES:
+        raise ValueError(mode)
+    SiteSetting.objects.update_or_create(
+        key=GOV_AUTO_KEY, defaults={"value": {"mode": mode, "domains": domains}, "updated_by": by}
+    )
+
+
+def domain_matches(email, domains):
+    host = email.rpartition("@")[2].strip().lower().rstrip(".")
+    if not host:
+        return False
+    for d in domains:
+        if d.startswith("."):
+            if host.endswith(d):
+                return True
+        elif host == d or host.endswith("." + d):
+            return True
+    return False
+
+
+def qualifying_email(user):
+    """A verified email address of theirs in a trusted public safety domain, or ""."""
+    from allauth.account.models import EmailAddress
+
+    domains = public_safety_auto()["domains"]
+    if not domains or user is None or not user.pk:
+        return ""
+    for email in EmailAddress.objects.filter(user=user, verified=True).values_list(
+        "email", flat=True
+    ):
+        if domain_matches(email, domains):
+            return email
+    return ""
+
+
+def auto_grant_public_safety(user, may_approve=True):
+    """Give the Public safety / EMA / NWS role to someone with a verified email in a trusted
+    domain (FR-80), and approve a waiting account when Config says so. Called when an email
+    is confirmed, on social sign-up and sign-in, and on approval. Never removes the role."""
+    cfg = public_safety_auto()
+    if cfg["mode"] == "off" or user is None or not user.pk:
+        return False
+    if user.approval_status == User.Approval.REJECTED:
+        return False
+    email = qualifying_email(user)
+    if not email:
+        return False
+    if not user.groups.filter(name=PUBLIC_SAFETY_ROLE).exists():
+        group, _ = Group.objects.get_or_create(name=PUBLIC_SAFETY_ROLE)
+        user.groups.add(group)
+        logger.info(
+            "Public safety role given to user %s (verified %s address)",
+            user.pk,
+            email.rpartition("@")[2],
+        )
+    if (
+        may_approve
+        and cfg["mode"] == "grant_approve"
+        and user.approval_status == User.Approval.PENDING
+    ):
+        approve(user, by=None, note=f"Auto-approved: verified email at {email.rpartition('@')[2]}")
+    return True
