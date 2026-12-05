@@ -342,6 +342,12 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | Photo settings live in `core_site_setting` `reports.photos` (`is_secret`; the S3 secret key is Fernet-encrypted inside the value) | Admin-set in Config → Photos; no schema |
 | `mvp1-ddl.sql` regenerated | Now includes rounds 13–15 |
 
+## 21. Round 16: My places (2026-12-04, MVP2)
+
+| Change | Why |
+|---|---|
+| **`accounts_saved_place`** (`accounts/0011`): `user_id` FK (cascade), `kind` (CHECK home / work), `name`, `location` point(4326) NOT NULL, `address`, `updated_at`; UNIQUE (`user_id`, `kind`) | Home / Work on the person's own map (start of FR-90/91). Private: read only for the owner's own pages, never in shared map data, exports or Slack; deleted on account removal (both modes). `kind` widens and `name` gets used when FR-90's named places arrive |
+
 ## Regenerating the DDL
 
 ```
