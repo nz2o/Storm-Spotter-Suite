@@ -43,14 +43,14 @@
 
   var state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: {} };
   try {
-    var saved = JSON.parse(localStorage.getItem(spec.key) || "null");
+    var saved = window.sssPrefs.get(spec.key);
     if (saved && saved.cols && saved.cols.length === spec.cols.length) state.cols = saved.cols;
     if (saved && saved.rows && saved.rows.length === spec.rows.length) state.rows = saved.rows;
     if (saved && saved.min) Object.keys(saved.min).forEach(function (k) { if (panes[k]) state.min[k] = true; });
   } catch (e) { /* ignore */ }
   var maxed = null;
   function save() {
-    try { localStorage.setItem(spec.key, JSON.stringify({ cols: state.cols, rows: state.rows, min: state.min })); } catch (e) { /* ignore */ }
+    window.sssPrefs.set(spec.key, { cols: state.cols, rows: state.rows, min: state.min });
   }
   var stackQuery = window.matchMedia("(max-width: " + spec.stack + "px)");
   function stacked() { return stackQuery.matches; }

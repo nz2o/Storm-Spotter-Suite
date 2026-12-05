@@ -194,3 +194,49 @@ def _profile_center():
         return (33.5, -86.8)
     c = office.boundary.centroid
     return (c.y, c.x)
+
+
+@login_required
+def prefs_save(request):
+    """JSON {"changes": {name: value or null}} from static/js/prefs.js (FR-84)."""
+    import json
+
+    from django.http import JsonResponse
+
+    from . import prefs
+
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "POST only."}, status=405)
+    if len(request.body) > 6 * prefs.MAX_BYTES:
+        return JsonResponse({"ok": False, "error": "Too large."}, status=413)
+    try:
+        changes = json.loads(request.body or b"{}").get("changes")
+        if not isinstance(changes, dict) or not changes:
+            raise prefs.PrefError("Nothing to save.")
+        saved = prefs.save(request.user, changes)
+    except (ValueError, AttributeError) as exc:
+        msg = str(exc) if isinstance(exc, prefs.PrefError) else "Bad request."
+        return JsonResponse({"ok": False, "error": msg}, status=400)
+    return JsonResponse({"ok": True, "saved": saved})
+
+
+@login_required
+def prefs_manage(request):
+    """Profile → Display settings: keep them with the account or not, or reset them."""
+    from . import prefs
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "reset":
+            prefs.reset(request.user)
+            messages.success(request, "Display settings are back to their defaults.")
+        elif action == "sync":
+            on = request.POST.get("sync") == "1"
+            prefs.set_sync(request.user, on)
+            messages.success(
+                request,
+                "Display settings are saved with your account."
+                if on
+                else "Display settings are now kept on each device only.",
+            )
+    return redirect(reverse("account_profile") + "#display-settings")

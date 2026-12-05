@@ -1,6 +1,6 @@
 /* Filter for the home page's recent reports (spotter reports + NWS LSRs). The same
    filter drives the "Recent reports" list (htmx) and the map's report layer, and is kept
-   in localStorage. window.sssReportFilter.query() gives the query string. */
+   with the account (prefs.js, FR-84). window.sssReportFilter.query() gives the query string. */
 (function () {
   "use strict";
   var form = document.getElementById("report-filter");
@@ -18,7 +18,7 @@
   }
   function restore() {
     var s;
-    try { s = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { s = null; }
+    s = window.sssPrefs.get(KEY);
     if (!s) return;
     if (s.hours && form.querySelector('option[value="' + s.hours + '"]')) form.elements.hours.value = s.hours;
     form.querySelectorAll("input[type=checkbox]").forEach(function (i) {
@@ -27,7 +27,7 @@
     });
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state())); } catch (e) { /* ignore */ }
+    window.sssPrefs.set(KEY, state());
   }
   function checked(name) {
     return Array.prototype.filter.call(form.querySelectorAll('input[name="' + name + '"]'), function (i) { return i.checked; });
