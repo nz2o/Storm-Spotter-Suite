@@ -50,6 +50,8 @@ def profile(request):
         "lookupUrl": reverse("account_places_lookup"),
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "center": list(_profile_center()),
         "places": {
             k: {"lat": p.location.y, "lon": p.location.x, "address": p.address}

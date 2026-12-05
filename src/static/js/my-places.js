@@ -10,7 +10,17 @@
   var form = document.getElementById("places-form");
   L.Icon.Default.mergeOptions(cfg.markerIcon);
   var map = L.map(el).setView(cfg.center, 9);
-  L.tileLayer(cfg.tileUrl, { attribution: cfg.tileAttribution, maxZoom: 18 }).addTo(map);
+  // The site's Referrer-Policy is same-origin, which strips the Referer from cross-site tile
+  // requests; OSM's tile policy blocks browser requests without one (403 "Blocked" tiles).
+  // Send just our origin (no path), like the other maps. Dark like the rest of the site:
+  // the dark tile server if there is one, else the light tiles darkened.
+  var own = !!cfg.tileUrlDark;
+  L.tileLayer(own ? cfg.tileUrlDark : cfg.tileUrl, {
+    maxZoom: 18,
+    attribution: own ? cfg.tileAttributionDark : cfg.tileAttribution,
+    referrerPolicy: "strict-origin-when-cross-origin",
+    className: own ? "" : "basemap-darkened",
+  }).addTo(map);
   var markers = {};
 
   function row(kind) { return form.querySelector('[data-place="' + kind + '"]'); }
