@@ -314,13 +314,13 @@ PhoneFormSet = forms.inlineformset_factory(
 
 class OfficesForm(forms.Form):
     offices = forms.ModelMultipleChoiceField(
-        queryset=Office.objects.order_by("code"),
+        queryset=Office.objects.filter(is_listed=True).order_by("code"),
         required=False,
         widget=forms.CheckboxSelectMultiple,
         label="Your NWS offices (CWAs)",
     )
     primary = forms.ModelChoiceField(
-        queryset=Office.objects.order_by("code"),
+        queryset=Office.objects.filter(is_listed=True).order_by("code"),
         required=False,
         label="Primary CWA",
         empty_label="—",

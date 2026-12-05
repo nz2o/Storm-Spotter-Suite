@@ -84,3 +84,16 @@ def refire_everything():
 @shared_task
 def post_all_active():
     return {str(k): str(v) for k, v in relay.post_all_active().items()}
+
+
+@shared_task(bind=True, max_retries=5)
+def relay_spotter_photos(self, report_id):
+    try:
+        return str(relay.relay_spotter_photos(report_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task
+def delete_slack_files(file_ids):
+    return relay.delete_slack_files(file_ids)

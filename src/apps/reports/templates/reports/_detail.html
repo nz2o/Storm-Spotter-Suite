@@ -17,6 +17,13 @@
     {% if r.notes %}<p class="report-notes">{{ r.notes|linebreaksbr }}</p>{% endif %}
   </section>
 
+  {% if photo_items or photo_status %}
+  <section class="report-photos">
+    <h3>Photos</h3>
+    {% include "reports/_photos.html" %}
+  </section>
+  {% endif %}
+
   <section>
     <h3>When</h3>
     <p class="mono">{{ r.observed_at|local:"Y-m-d H:i" }}{% if entered %} <span class="muted small">(entered as {{ entered }})</span>{% endif %}</p>
@@ -108,6 +115,19 @@
 
   <footer class="report-detail-actions">
     {% if edit.ok %}<a class="btn small" href="{% url 'report-edit' r.public_id %}">Edit my report</a> <span class="muted small">until {{ edit.until|local:"H:i" }}</span>{% endif %}
+    {% if can_share %}
+    <div class="report-share" data-share-url="{% url 'report-share' r.public_id %}">{% csrf_token %}
+      <button type="button" class="btn small" data-share-make>🔗 Share link…</button>
+      <div class="report-share-out" hidden>
+        <input type="text" readonly aria-label="Share link" class="mono small">
+        <button type="button" class="btn small" data-share-copy>Copy</button>
+        <p class="muted small" data-share-note></p>
+      </div>
+    </div>
+    {% endif %}
+    {% if can_revoke_shares and live_shares %}
+    <form method="post" action="{% url 'report-share-revoke' r.public_id %}" onsubmit="return confirm('Stop all share links to this report from working?')">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn small" type="submit">Revoke share links ({{ live_shares }})</button></form>
+    {% endif %}
     {% if can_flag %}
     <details class="report-flag"><summary class="btn small">🚩 Report a problem…</summary>
       <form method="post" action="{% url 'report-flag' r.public_id %}" class="stack">{% csrf_token %}

@@ -40,6 +40,14 @@ LOCATION_MODES = {
 }
 TEXT_MODES = ("cross_streets", "landmark")
 
+# FR-56: photos are attached (uploads / links), or one of the no-photo answers.
+PHOTO_STATUSES = {
+    "attached": "Photos attached",
+    "slack": "Sent via Slack",
+    "on_request": "Available on request — contact me",
+    "none": "No photos",
+}
+
 # --- groups and kinds -------------------------------------------------------------------
 
 CATEGORIES = {"severe": "Severe", "non_severe": "Non-severe", "misc": "Misc"}

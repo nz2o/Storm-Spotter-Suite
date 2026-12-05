@@ -56,7 +56,7 @@ def add_office(code, client):
         states = [data["address"]["addressRegion"]]
 
     office, _ = Office.objects.update_or_create(
-        code=code, defaults={"name": data.get("name", code), "states": states}
+        code=code, defaults={"name": data.get("name", code), "states": states, "is_listed": True}
     )
     Zone.objects.bulk_create(zones, ignore_conflicts=True)
     return office

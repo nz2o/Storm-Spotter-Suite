@@ -50,6 +50,8 @@ def active_alerts(now=None):
     return (
         Alert.objects.filter(status=Alert.Status.ACTIVE)
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        # An office taken off Config → CWAs takes its still-active alerts with it.
+        .filter(Q(office__isnull=True) | Q(office__is_selected=True))
         .select_related("event_type", "office")
         .annotate(
             # Storm-based = the CAP message carried its own polygon (same test as the relay).

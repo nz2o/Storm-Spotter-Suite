@@ -238,8 +238,10 @@ def _cwa_table(request, form=None, result=None):
     zone_counts = (
         Zone.objects.filter(cwa=OuterRef("code")).values("cwa").annotate(n=Count("*")).values("n")
     )
-    offices = Office.objects.annotate(zone_count=Coalesce(Subquery(zone_counts), 0)).order_by(
-        "-is_primary", "-is_selected", "code"
+    offices = (
+        Office.objects.filter(is_listed=True)
+        .annotate(zone_count=Coalesce(Subquery(zone_counts), 0))
+        .order_by("-is_primary", "-is_selected", "code")
     )
     return render(
         request,
@@ -294,6 +296,39 @@ def cwa_primary(request, code):
         office.is_selected = office.is_primary = True
         office.save(update_fields=["is_selected", "is_primary"])
     return _cwa_table(request)
+
+
+@staff_member_required
+@require_POST
+def cwa_remove(request, code):
+    """Take an office off the list: deleted if nothing refers to it, otherwise unlisted
+    (deselected, history kept; adding it again brings it back). Its still-active alerts
+    leave the map and aren't posted any more. If it was primary, the next selected office
+    becomes primary."""
+    from django.db.models import ProtectedError, RestrictedError
+
+    with transaction.atomic():
+        office = get_object_or_404(Office.objects.select_for_update(), code=code)
+        was_primary = office.is_primary
+        how = "removed"
+        try:
+            with transaction.atomic():
+                if office.nets.exists():
+                    raise ProtectedError("used by nets", [])
+                office.delete()
+        except (ProtectedError, RestrictedError):
+            office.is_selected = office.is_primary = office.is_listed = False
+            office.save(update_fields=["is_selected", "is_primary", "is_listed"])
+            how = "removed from the list (its alerts and reports are kept for the record)"
+        if was_primary:
+            nxt = Office.objects.filter(is_selected=True).order_by("code").first()
+            if nxt is not None:
+                nxt.is_primary = True
+                nxt.save(update_fields=["is_primary"])
+    detail = f"{code} {how}. Add it again any time."
+    if was_primary:
+        detail += f" Primary is now {nxt.code}." if nxt else " No office is primary now."
+    return _cwa_table(request, result={"ok": True, "detail": detail})
 
 
 # --- Event types (emoji + map colour) --------------------------------------------------------
@@ -1029,3 +1064,63 @@ def reports_page(request):
         "pending": typed.filter(geocode_status="pending").count(),
     }
     return render(request, "console/reports.html", {"form": form, "stats": stats})
+
+
+@staff_member_required
+def photos_page(request):
+    """Config → Photos: storage (disk or S3), processing, photo links, share links."""
+    from django.db.models import Sum
+
+    from apps.reports import photo_config, photos
+    from apps.reports.models import ReportPhoto
+
+    from .forms import PhotoSettingsForm
+
+    cfg = photo_config.get()
+    has_secret = bool(cfg["s3_secret_encrypted"])
+    if request.method == "POST":
+        form = PhotoSettingsForm(request.POST, has_secret=has_secret)
+        if form.is_valid():
+            data = dict(form.cleaned_data)
+            secret = data.pop("s3_secret") or None
+            photo_config.save(by=request.user, s3_secret=secret, **data)
+            messages.success(request, "Photo settings saved.")
+            if data["storage"] == "s3":
+                problem = photos.check_storage("s3")
+                if problem:
+                    messages.error(request, f"S3 storage check failed: {problem}")
+                else:
+                    messages.success(request, "S3 storage check passed (wrote, read and deleted).")
+            return redirect("console:photos")
+    else:
+        form = PhotoSettingsForm(initial=cfg, has_secret=has_secret)
+    usage = (
+        ReportPhoto.objects.exclude(file_name="")
+        .values("storage")
+        .annotate(n=Count("id"), size=Sum("size_bytes"))
+        .order_by("storage")
+    )
+    stats = ReportPhoto.objects.aggregate(
+        links=Count("id", filter=Q(kind="link")),
+        hidden=Count("id", filter=Q(hidden_at__isnull=False)),
+        failed=Count("id", filter=Q(fetch_status="failed")),
+    )
+    return render(
+        request,
+        "console/photos.html",
+        {"form": form, "usage": usage, "stats": stats, "has_secret": has_secret},
+    )
+
+
+@staff_member_required
+@require_POST
+def photos_check(request):
+    from apps.reports import photo_config, photos
+
+    name = photo_config.get()["storage"]
+    problem = photos.check_storage(name)
+    if problem:
+        messages.error(request, f"Storage check failed ({name}): {problem}")
+    else:
+        messages.success(request, f"Storage check passed ({name}): wrote, read and deleted a file.")
+    return redirect("console:photos")

@@ -28,6 +28,39 @@ This document is not part of the [Apache License 2.0](../LICENSE) and is not leg
 - Location data (FR-85/86/87) is used to show distance to map items, in the context you gave it for — not for background tracking. See the open question in [requirements.md](requirements.md) on whether it persists server-side.
 - Login/activity data (FR-63/64) is used for rosters, audit trails, and account security — not behavioral profiling.
 
+## Photos and share links
+
+Photos are optional. On the storm report form you can attach photos, give links to photos hosted elsewhere, or answer *Sent via Slack*, *Available on request*, or *No photos* instead (FR-56). Photos you attach are released for use under the [disclaimer](disclaimer.md)'s photo terms (FR-108); if you don't want that, choose *Available on request* and share them yourself.
+
+**What happens to a photo you attach:**
+
+- **Metadata is removed from the image.** Phone photos usually carry hidden details: the exact GPS position where the photo was taken, the date and time, the camera or phone model, and sometimes a device serial number. The server re-saves every photo without any of it. Unless the operator has chosen full size, photos are also shrunk on your phone before sending, so less leaves your phone in the first place.
+- **The photo's time and position are kept separately, for net control only.** Before that metadata is removed, the time the photo was taken and its GPS position (if the photo has them) are saved with the report, so net control can check a photo matches the report. They are shown only to net control, the Public safety / EMA / NWS role (FR-80), and moderators. They aren't in the image file, aren't posted to Slack, and aren't shown on share links.
+- **The file exactly as you sent it is kept only if the operator turns that on.** If they do, that copy still has all its metadata, and only net control, the Public safety role and moderators can download it.
+- **Where photos are stored is the operator's choice:** on the deployment's own server, or with an S3-compatible storage provider they pick (see Third-Party Services). Either way, photos aren't public files; the app checks who's asking before handing one out.
+
+**Who can see photos (FR-105):**
+
+- Signed-in users whose accounts have been approved, in the report's details.
+- Anyone holding a share link to that report (below).
+- Members of the deployment's Slack channel for spotter reports: by default, uploaded photos are posted with the report there (the operator can switch this to just a count). With the Slack bot, the photos are uploaded to Slack; otherwise Slack shows them from an unlisted link that only works while the photo isn't hidden. Links you give to photos hosted elsewhere are posted to Slack too.
+- Not anonymous visitors otherwise, and not search engines.
+
+A moderator can hide one photo, or the whole report, for breaking the [Code of Conduct](code-of-conduct.md) (FR-106/107). You can remove your own photos while your report can still be edited. Hiding or removing a photo also takes the app's copy out of Slack. Only an administrator can delete a photo for good, which also deletes its files.
+
+**Photo links.** By default, links you give are only shown as links; the app never opens them. An operator can choose to have the app download one copy of each linked image, so it survives if the original is taken down. The copy is processed exactly like an uploaded photo: metadata removed, same visibility rules. In that case the site hosting the image sees a request from the deployment's server (not from you).
+
+**Share links (FR-117).** Any approved user can make a link that shows one storm report, with its photos, to someone who isn't signed in. Anyone the link is passed to can open it, so treat it like the report itself. What a share link shows and leaves out:
+
+- **Shows:** what was seen, when and where (including the map position), any notes, the photos, and the sender's name and callsign, the same attribution the Slack post carries.
+- **Leaves out:** phone numbers, email, third parties' contact details, injury and fatality details, and the photos' own time and position.
+- **Ends when:**
+  - it expires (the operator sets 7, 30 or 90 days, or never; the default is 30);
+  - the sender, a moderator or an administrator revokes it;
+  - the report is hidden or removed.
+
+  Share pages ask search engines not to index them. The app counts how often a link is opened and when it was last used; it doesn't record who opened it.
+
 ## Security
 
 - Every account requires an individual login — no shared credentials (FR-19); authentication supports Google OAuth and database accounts (FR-20/21); access is role-based (FR-23/80).
@@ -59,7 +92,9 @@ Data passing through this app may reach the following outside services, each gov
 | Service | What it sees | Why |
 |---|---|---|
 | Google (OAuth) | Whatever your Google account shares during sign-in (per FR-20) | Authentication |
-| Slack | Alerts, LSRs, and storm report links relayed by this app (FR-1, FR-32–37) | Team alerting/coordination |
+| Slack | Alerts, LSRs, and storm reports relayed by this app (FR-1, FR-32–37), including their photos (metadata removed) unless the operator chooses a count only, and any photo links the sender gave | Team alerting/coordination |
+| S3-compatible storage provider (only if the operator chooses it instead of the server's own disk) | Storm report photos, with their metadata removed, and the file exactly as sent if the operator keeps those | Photo storage |
+| Sites hosting linked photos (only if the operator turns on copying links) | A request from the deployment's server for the image at the link the sender gave | Keeping a copy of the linked photo |
 | A free geocoding service (candidate: US Census Bureau geocoder, FR-25) | Addresses from the FCC ULS bulk import | Turning ULS addresses into map coordinates |
 | `api.weather.gov` (NOAA/NWS) | Nothing of yours — this app only *reads* public alert/product data from it | Alerts, LSRs, forecasts |
 | Map tile providers (e.g. OpenStreetMap, FR-93) | Approximate map viewport, per normal tile-server behavior | Base map rendering |

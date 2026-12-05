@@ -85,6 +85,7 @@ def _render_form(request, alert, test_event, edit=None):
 
     from . import config as report_config
     from . import observations as O
+    from . import photo_config
 
     zone = report_config.user_time_zone(request.user)
     lat, lon = _map_center(alert)
@@ -107,6 +108,7 @@ def _render_form(request, alert, test_event, edit=None):
             k: {"label": label, "required": req, "phone": phone}
             for k, (label, req, phone) in O.SOURCES.items()
         },
+        "photos": photo_config.client_settings(),
         "csrfCookie": settings.CSRF_COOKIE_NAME,
         "swUrl": reverse("report-sw"),
         # Leaflet guesses its pin images' folder from its CSS, which fails with hashed
@@ -142,6 +144,8 @@ def _render_form(request, alert, test_event, edit=None):
         "outage_extent": O.OUTAGE_EXTENT,
         "road_causes": O.ROAD_CAUSES,
         "severe_mph": O.SEVERE_WIND_MPH,
+        "photo_statuses": list(O.PHOTO_STATUSES.items()),
+        "photo_cfg": photo_config.get(),
     }
     return render(request, "reports/report.html", context)
 
@@ -224,6 +228,11 @@ def _create(user, cleaned):
     from .observations import headline
 
     fields = dict(cleaned["fields"])
+    photo_input = cleaned.get("photos") or {"links": [], "files": 0, "remove": []}
+    if fields.get("photo_status") == "attached" and not (
+        photo_input["links"] or photo_input["files"]
+    ):
+        fields["photo_status"] = ""  # "attached", but nothing is coming
     observations = [Observation(**o) for o in cleaned["observations"]]
     code, magnitude, _title = headline(fields["category"], observations)
     report = SpotterReport.objects.create(
@@ -244,6 +253,10 @@ def _create(user, cleaned):
     Observation.objects.bulk_create(observations)
     if cleaned["casualties"]:
         CasualtyReport.objects.create(report=report, **cleaned["casualties"])
+    if photo_input["links"]:
+        from . import photos
+
+        photos.set_links(report, photo_input["links"], user)
     return report
 
 
@@ -256,7 +269,13 @@ def _existing(user, client_id):
 
 
 def _payload(report):
-    return {"ok": True, "id": str(report.public_id), "client_id": str(report.client_submission_id)}
+    return {
+        "ok": True,
+        "id": str(report.public_id),
+        "client_id": str(report.client_submission_id),
+        # Where the device sends the photos it queued with this report (FR-56).
+        "photos_url": reverse("report-photo-upload", args=[report.public_id]),
+    }
 
 
 def _relay(report_id):
@@ -422,8 +441,49 @@ def detail(request, public_id):
             ),
             "hidden_by_moderation": moderation.hidden_by_moderation(report),
             "next": request.GET.get("next", ""),
+            **_photo_context(report, request.user, privileged or moderator),
         },
     )
+
+
+def _photo_context(report, user, sees_hidden, share=None):
+    from . import photos
+    from .observations import PHOTO_STATUSES
+
+    rows = photos.photos_for(report, None if share else user, share=bool(share))
+    if share:
+
+        def url(p, variant):
+            return reverse("share-photo", args=[share, p.pk, variant])
+
+    else:
+
+        def url(p, variant):
+            return reverse("report-photo", args=[p.pk, variant])
+
+    items = [
+        {
+            "p": p,
+            "full": url(p, "full") if p.file_name else "",
+            "thumb": url(p, "thumb") if p.file_name else "",
+            "original": (
+                url(p, "original") if p.original_name and sees_hidden and not share else ""
+            ),
+        }
+        for p in rows
+    ]
+    context = {
+        "photo_items": items,
+        "photo_status": PHOTO_STATUSES.get(report.photo_status, ""),
+        "show_photo_meta": sees_hidden and not share,
+    }
+    if not share:
+        context.update(
+            can_share=photos.can_share(user, report),
+            can_revoke_shares=photos.can_revoke(user, report),
+            live_shares=photos.live_links(report).count(),
+        )
+    return context
 
 
 def _log_access(request):
@@ -524,6 +584,14 @@ def edit_page(request, public_id):
         "number": report.pk,
         "until": f"{until:%H:%M %Z}",
         "testOf": report.test_of if report.is_test else "",
+        "photos": [
+            {
+                "id": p.pk,
+                "thumb": reverse("report-photo", args=[p.pk, "thumb"]) if p.file_name else "",
+                "hidden": bool(p.hidden_at),
+            }
+            for p in report.photos.filter(kind="upload")
+        ],
     }
     return _render_form(request, report.alert, "", edit=edit)
 
@@ -535,12 +603,21 @@ def edit_save(request, public_id):
     from . import editing
 
     report = _own_report(request, public_id)
+    files = []
     try:
-        data = json.loads(request.body or b"{}")
+        if request.content_type == "multipart/form-data":  # with photos added (FR-56)
+            data = json.loads(request.POST.get("data") or "{}")
+            files = request.FILES.getlist("photo")
+            metas = json.loads(request.POST.get("photo_meta") or "[]")
+            if isinstance(metas, list):
+                for upload, meta in zip(files, metas, strict=False):
+                    upload.photo_meta = meta
+        else:
+            data = json.loads(request.body or b"{}")
     except ValueError:
         return JsonResponse({"ok": False, "errors": {"__all__": "Bad data."}}, status=400)
     try:
-        edit = editing.apply_edit(report, request.user, data)
+        edit = editing.apply_edit(report, request.user, data, files=files)
     except Invalid as exc:
         return JsonResponse({"ok": False, "code": "invalid", "errors": exc.errors}, status=400)
     except PermissionError as exc:
@@ -607,6 +684,7 @@ def moderation_page(request):
     flags = (
         ContentFlag.objects.filter(outcome="")
         .select_related("report__hazard", "flagged_by", "report__submitted_by")
+        .prefetch_related("report__photos")
         .order_by("-flagged_at")
     )
     grouped = OrderedDict()
@@ -696,3 +774,188 @@ def lsr_detail(request, pk):
             "after": after,
         },
     )
+
+
+# --- photos (FR-56, FR-105) ---------------------------------------------------------------------
+@require_POST
+def photo_upload(request, public_id):
+    """One photo from the sender's device, after its report arrived (multipart: photo, key)."""
+    from . import photos
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"ok": False, "error": "Sign in again to send photos."}, status=403)
+    report = get_object_or_404(SpotterReport, public_id=public_id, submitted_by=request.user)
+    upload = request.FILES.get("photo")
+    if upload is None:
+        return JsonResponse({"ok": False, "error": "No photo in the upload."}, status=400)
+    try:
+        try:
+            meta = json.loads(request.POST.get("meta") or "null")
+        except ValueError:
+            meta = None
+        photo = photos.add_upload(
+            report, request.user, upload, request.POST.get("key", ""), meta=meta
+        )
+    except PermissionError as exc:
+        return JsonResponse({"ok": False, "code": "closed", "error": str(exc)}, status=403)
+    except photos.PhotoError as exc:
+        return JsonResponse({"ok": False, "code": "invalid", "error": str(exc)}, status=400)
+    if request.POST.get("last", "1") == "1":
+        photos.photos_arrived(report.pk)
+    return JsonResponse({"ok": True, "id": photo.pk}, status=201)
+
+
+@never_cache
+@require_GET
+def photo_file(request, pk, variant):
+    """A photo, its thumbnail or (net control, public safety, moderators) the file as sent.
+    Approved, signed-in users only (FR-105); share links use share_photo."""
+    from django.http import Http404, HttpResponseForbidden
+
+    from . import access, photos
+    from .models import ReportPhoto
+
+    if not access.can_see_details(request.user):
+        return HttpResponseForbidden("Sign in with an approved account to see photos.")
+    photo = get_object_or_404(ReportPhoto.objects.select_related("report"), pk=pk)
+    if not photos.can_view(request.user, photo):
+        raise Http404("No such photo.")
+    if variant == "original" and not photos.sees_hidden(request.user):
+        raise Http404("No such photo.")
+    return photos.serve(photo, variant)
+
+
+@require_POST
+def photo_moderate(request, pk, action):
+    """A moderator hides one photo (or puts it back), leaving the rest of the report."""
+    from . import photos
+    from .models import ReportPhoto
+
+    denied = _moderator_or_403(request)
+    if denied:
+        return denied
+    photo = get_object_or_404(ReportPhoto.objects.select_related("report"), pk=pk)
+    if action == "hide":
+        photos.hide(photo, request.user, request.POST.get("reason", ""))
+        messages.success(request, f"Photo hidden on report #{photo.report_id}.")
+    elif action == "unhide":
+        photos.unhide(photo, request.user)
+        messages.success(request, f"Photo visible again on report #{photo.report_id}.")
+    else:
+        from django.http import Http404
+
+        raise Http404
+    return _back(request, "moderation")
+
+
+@never_cache
+@require_GET
+def slack_photo(request, token):
+    """Webhook mode: the photo Slack shows in a report post, from a signed, unlisted link.
+    Stops working once the photo is hidden or the report removed."""
+    from django.http import Http404
+
+    from . import photos
+
+    photo = photos.photo_for_slack_token(token)
+    if photo is None:
+        raise Http404("No such photo.")
+    response = photos.serve(photo, "full")
+    response["X-Robots-Tag"] = "noindex"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+# --- share links (FR-117) -----------------------------------------------------------------------
+@require_POST
+def share_create(request, public_id):
+    """JSON: the person's link to this report for someone who isn't signed in."""
+    from zoneinfo import ZoneInfo
+
+    from . import photos
+    from .config import user_time_zone
+
+    report = get_object_or_404(SpotterReport, public_id=public_id)
+    try:
+        link, token = photos.share_link(report, request.user)
+    except PermissionError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=403)
+    expires = ""
+    if link.expires_at:
+        zone = ZoneInfo(user_time_zone(request.user))
+        expires = f"{link.expires_at.astimezone(zone):%Y-%m-%d %H:%M %Z}"
+    return JsonResponse(
+        {
+            "ok": True,
+            "url": request.build_absolute_uri(reverse("share", args=[token])),
+            "expires": expires,
+        }
+    )
+
+
+@require_POST
+@login_required
+def share_revoke(request, public_id):
+    from . import photos
+
+    report = get_object_or_404(SpotterReport, public_id=public_id)
+    try:
+        count = photos.revoke_all(report, request.user)
+    except PermissionError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request, f"Report #{report.pk}: {count} share link{'s' if count != 1 else ''} revoked."
+        )
+    return _back(request)
+
+
+@never_cache
+@require_GET
+def share_view(request, token):
+    """One storm report, photos included, for someone holding its share link (FR-117)."""
+    from . import access, photos
+    from .feed import hazard_color
+    from .observations import CATEGORIES, SOURCE_SHORT, describe
+
+    link = photos.resolve(token)
+    if link is None:
+        return render(request, "reports/share_gone.html", status=404)
+    report = (
+        SpotterReport.objects.select_related("hazard", "submitted_by", "alert__event_type")
+        .prefetch_related("observations")
+        .get(pk=link.report_id)
+    )
+    who = access.reporter(report)
+    context = {
+        "r": report,
+        "who": {"name": who["name"], "callsign": who["callsign"]},
+        "color": hazard_color(report.hazard.code),
+        "lines": [describe(o) for o in report.observations.all()],
+        "category": CATEGORIES.get(report.category, ""),
+        "source": SOURCE_SHORT.get(report.source, report.source),
+        "link": link,
+        **_photo_context(report, None, False, share=token),
+    }
+    response = render(request, "reports/share.html", context)
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@never_cache
+@require_GET
+def share_photo(request, token, pk, variant):
+    from django.http import Http404
+
+    from . import photos
+
+    if variant not in ("full", "thumb"):
+        raise Http404
+    link = photos.resolve(token)
+    if link is None:
+        raise Http404("This link has expired or was revoked.")
+    photo = get_object_or_404(link.report.photos, pk=pk, hidden_at__isnull=True)
+    response = photos.serve(photo, variant)
+    response["Referrer-Policy"] = "no-referrer"
+    return response

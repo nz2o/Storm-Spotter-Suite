@@ -28,6 +28,8 @@ urlpatterns = [
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("accounts/", views.accounts_page, name="accounts"),
     path("reports/", views.reports_page, name="reports"),
+    path("photos/", views.photos_page, name="photos"),
+    path("photos/check/", views.photos_check, name="photos-check"),
     path("nets/", views.nets_page, name="nets"),
     path("nets/role/", views.nets_role_add, name="nets-role-add"),
     path("accounts/add/", views.account_add, name="account-add"),
@@ -61,4 +63,5 @@ urlpatterns = [
     path("cwas/add/", views.cwa_add, name="cwa-add"),
     path("cwas/<str:code>/toggle/", views.cwa_toggle, name="cwa-toggle"),
     path("cwas/<str:code>/primary/", views.cwa_primary, name="cwa-primary"),
+    path("cwas/<str:code>/remove/", views.cwa_remove, name="cwa-remove"),
 ]

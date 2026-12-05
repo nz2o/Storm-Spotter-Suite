@@ -129,6 +129,10 @@ def item_for(report):
         "category": report.category,
         "observations": observations,
         "notes": report.notes,
+        "photos": {
+            "status": report.photo_status,
+            "urls": [p.link_url for p in report.photos.all() if p.kind == "link"],
+        },
     }
     casualties = CasualtyReport.objects.filter(report=report).first()
     if casualties:
@@ -162,12 +166,20 @@ def snapshot(report):
         if cas
         else "none"
     )
+    from .photos import summary as photo_summary
+
+    photo_rows = list(report.photos.all())
+    pictures = photo_summary(report, photo_rows)
+    links = [p.link_url for p in photo_rows if p.kind == "link"]
+    if links:
+        pictures += ": " + " ".join(links)
     return {
         "Location": (where, True),
         "Time": (f"{local:%Y-%m-%d %H:%M %Z}", True),
         "Category": (O.CATEGORIES.get(report.category, report.category), True),
         "What": (what, True),
         "Notes": (report.notes, True),
+        "Photos": (pictures, True),
         "Source": (source, False),
         "Injuries / fatalities": (casualties, False),
     }
@@ -181,11 +193,77 @@ def _diff(before, after):
     ]
 
 
-def apply_edit(report, user, data, now=None):
-    """Validate and save the sender's edit. Returns the ReportEdit, or None when nothing
-    changed. Raises Invalid (field errors) or PermissionError (window closed / locked)."""
-    from .observations import headline
+def _prepare_photos(report, user, cleaned, files, now):
+    """Check and store the edit's new photos before the database work; returns their
+    ReportPhoto fields. Raises Invalid / PermissionError."""
+    from . import photo_config, photos
 
+    status = edit_status(report, user, now)
+    if not status.ok:
+        raise PermissionError(status.why)
+    if not files:
+        return []
+    if cleaned["photos"] is None:
+        raise Invalid({"photos": "Malformed photos."})
+    cfg = photo_config.get()
+    if not cfg["enabled"]:
+        raise Invalid({"photos": "Photos are turned off on this site."})
+    keep = photos.upload_count(report, exclude=cleaned["photos"]["remove"])
+    if keep + len(files) > cfg["max_photos"]:
+        raise Invalid({"photos": f"A report can have up to {cfg['max_photos']} photos."})
+    prepared = []
+    try:
+        for upload in files:
+            data = photos.read_upload(upload, cfg)
+            meta = getattr(upload, "photo_meta", None)
+            prepared.append(photos.prepare(report, data, cfg, meta))
+    except photos.PhotoError as exc:
+        _discard(prepared)
+        raise Invalid({"photos": f"{getattr(upload, 'name', 'A photo')}: {exc}"}) from exc
+    return prepared
+
+
+def _discard(prepared):
+    from .photos import _delete_files
+
+    for fields in prepared:
+        _delete_files(
+            fields["storage"], [fields["file_name"], fields["thumb_name"], fields["original_name"]]
+        )
+
+
+def _apply_photos(report, user, cleaned, prepared, now):
+    from . import photos
+    from .models import ReportPhoto
+
+    wanted = cleaned["photos"]
+    if wanted is None:
+        return report.photo_status, 0, 0  # the edit didn't touch photos
+    status = cleaned["fields"]["photo_status"]
+    uploads = report.photos.filter(kind="upload")
+    if status in ("slack", "on_request", "none"):
+        gone = uploads  # a no-photo answer replaces what was attached
+    else:
+        gone = uploads.filter(pk__in=wanted["remove"])
+    removed = 0
+    for photo in gone:
+        photo.delete()  # files go once committed (photos.photo_deleted)
+        removed += 1
+    photos.set_links(report, wanted["links"], user, now)
+    sort = photos._next_sort(report)
+    for i, fields in enumerate(prepared):
+        ReportPhoto.objects.create(
+            report=report, kind="upload", sort=sort + i, added_at=now, added_by=user, **fields
+        )
+    if report.photos.exists():
+        return "attached", len(prepared), removed
+    return ("" if status == "attached" else status), len(prepared), removed
+
+
+def apply_edit(report, user, data, now=None, files=()):
+    """Validate and save the sender's edit, with any photos added (`files`, uploaded files)
+    or removed. Returns the ReportEdit, or None when nothing changed. Raises Invalid (field
+    errors) or PermissionError (window closed / locked)."""
     now = now or timezone.now()
     if not isinstance(data, dict):
         raise Invalid({"__all__": "Malformed report."})
@@ -193,6 +271,20 @@ def apply_edit(report, user, data, now=None):
     data.update(client_id=str(uuid.uuid4()), acknowledged=True, alert_id=None, test_event=None)
     # Times are judged against when it was sent, as they were then.
     cleaned = clean_report(data, user=user, now=report.created_at)
+    prepared = _prepare_photos(report, user, cleaned, list(files), now)
+    try:
+        edit = _save_edit(report, user, cleaned, prepared, now)
+    except BaseException:
+        _discard(prepared)
+        raise
+    if edit is None:
+        _discard(prepared)
+    return edit
+
+
+def _save_edit(report, user, cleaned, prepared, now):
+    from .observations import headline
+
     fields = cleaned["fields"]
     with transaction.atomic():
         report = (
@@ -211,6 +303,7 @@ def apply_edit(report, user, data, now=None):
         if not keep_point:
             report.geocode_status = fields["geocode_status"]
             report.location_approximate = False
+        report.photo_status, added, removed = _apply_photos(report, user, cleaned, prepared, now)
         observations = [Observation(**o) for o in cleaned["observations"]]
         code, magnitude, _title = headline(fields["category"], observations)
         report.hazard_id, report.magnitude = code, magnitude
@@ -226,6 +319,14 @@ def apply_edit(report, user, data, now=None):
             CasualtyReport.objects.filter(report=report).delete()
         fresh = SpotterReport.objects.prefetch_related("observations").get(pk=report.pk)
         changes = _diff(before, snapshot(fresh))
+        if (added or removed) and not any(c["field"] == "Photos" for c in changes):
+            # Swapped one photo for another: the count alone doesn't show it.
+            text = before["Photos"][0]
+            what = ", ".join(
+                f"{n} {word}" for n, word in ((added, "added"), (removed, "removed")) if n
+            )
+            changes.append({"field": "Photos", "before": text, "after": f"{text} ({what})",
+                            "public": True})  # fmt: skip
         if not changes:
             transaction.set_rollback(True)
             return None

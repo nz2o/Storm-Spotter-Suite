@@ -6,6 +6,10 @@
  * 15 s and whenever the browser comes back online. The server ignores repeats of the same
  * id, so a resend after a lost reply can't create a duplicate. Nothing is dropped silently:
  * a report the server rejects as invalid is put back into the form with the reasons.
+ *
+ * Photos (FR-56) are shrunk on the device (to Config → Photos' size), kept in IndexedDB
+ * with the report's id, and uploaded one by one once the server has the report; they
+ * retry the same way. Edits send their new photos with the edit in one request.
  */
 (function () {
   "use strict";
@@ -42,6 +46,127 @@
   // page. While any is waiting (offline), stay here so it keeps retrying.
   var awaiting = {};
 
+  // --- photos waiting to upload (IndexedDB; memory if that's unavailable) ---------------------
+  var PKEY = "sss-photo-targets";  // report client id -> where its photos go
+  var photoDb = null, memPhotos = {}, photoSending = false, photoPending = 0, photoProblem = null;
+  function idb() {
+    if (photoDb) return photoDb;
+    photoDb = new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open("sss-report-photos", 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore("photos", { keyPath: "key" }); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return photoDb;
+  }
+  function photoPut(rec) {
+    return idb().then(function (db) {
+      if (!db) { memPhotos[rec.key] = rec; return; }
+      return new Promise(function (resolve) {
+        try {
+          var t = db.transaction("photos", "readwrite");
+          t.objectStore("photos").put(rec);
+          t.oncomplete = function () { resolve(); };
+          t.onerror = t.onabort = function () { memPhotos[rec.key] = rec; resolve(); };  // e.g. storage full
+        } catch (e) { memPhotos[rec.key] = rec; resolve(); }
+      });
+    });
+  }
+  function photoAll() {
+    return idb().then(function (db) {
+      var mem = Object.keys(memPhotos).map(function (k) { return memPhotos[k]; });
+      if (!db) return mem;
+      return new Promise(function (resolve) {
+        try {
+          var req = db.transaction("photos", "readonly").objectStore("photos").getAll();
+          req.onsuccess = function () { resolve(req.result.concat(mem)); };
+          req.onerror = function () { resolve(mem); };
+        } catch (e) { resolve(mem); }
+      });
+    });
+  }
+  function photoDel(key) {
+    delete memPhotos[key];
+    return idb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          var t = db.transaction("photos", "readwrite");
+          t.objectStore("photos").delete(key);
+          t.oncomplete = t.onerror = t.onabort = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    });
+  }
+  function loadTargets() { try { return JSON.parse(localStorage.getItem(PKEY) || "{}"); } catch (e) { return {}; } }
+  function saveTargets(t) { localStorage.setItem(PKEY, JSON.stringify(t)); }
+
+  function sendPhoto(rec, url, last) {
+    var fd = new FormData();
+    fd.append("photo", rec.blob, rec.name || "photo.jpg");
+    fd.append("key", rec.key);
+    fd.append("last", last ? "1" : "0");
+    if (rec.meta) fd.append("meta", JSON.stringify(rec.meta));
+    return fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": csrf() }, body: fd })
+      .then(function (resp) {
+        if (resp.status === 200 || resp.status === 201) return photoDel(rec.key).then(function () { return true; });
+        return resp.json().catch(function () { return null; }).then(function (body) {
+          var permanent = resp.status === 400 || resp.status === 404 || resp.status === 413 || (resp.status === 403 && body && body.code === "closed");
+          if (permanent) {
+            photoProblem = "A photo wasn't added (" + (rec.name || "photo") + "): " + (body && body.error ? body.error : "HTTP " + resp.status) + ".";
+            return photoDel(rec.key).then(function () { return true; });
+          }
+          if (resp.status === 403) photoProblem = body && body.error ? body.error : "Sign in again to send the photos (they stay saved).";
+          return false;  // server trouble or signed out: retry later
+        });
+      }).catch(function () { return false; });
+  }
+
+  function flushPhotos() {
+    if (photoSending) return;
+    photoSending = true;
+    photoAll().then(function (recs) {
+      recs = recs.filter(function (r) { return String(r.user) === String(cfg.userId); });
+      var targets = loadTargets();
+      var queued = {};
+      loadQueue().forEach(function (i) { queued[i.client_id] = true; });
+      var stale = recs.filter(function (r) { return !targets[r.client_id] && !queued[r.client_id]; });
+      recs = recs.filter(function (r) { return stale.indexOf(r) < 0; });
+      photoPending = recs.length;
+      var left = {};
+      recs.forEach(function (r) { left[r.client_id] = (left[r.client_id] || 0) + 1; });
+      var ready = recs.filter(function (r) { return targets[r.client_id]; });
+      return Promise.all(stale.map(function (r) { return photoDel(r.key); })).then(function () {
+        return ready.reduce(function (chain, rec) {
+          return chain.then(function (ok) {
+            if (!ok) return false;
+            return sendPhoto(rec, targets[rec.client_id], left[rec.client_id] === 1).then(function (done) {
+              if (done) { left[rec.client_id]--; photoPending--; }
+              return done;
+            });
+          });
+        }, Promise.resolve(true));
+      }).then(function () {
+        Object.keys(targets).forEach(function (cid) { if (!left[cid]) delete targets[cid]; });
+        saveTargets(targets);
+      });
+    }).catch(function () {}).then(function () {
+      photoSending = false;
+      renderStatus();
+      maybeGoHome();
+    });
+  }
+
+  // Reports from this page visit are in, and so are their photos: back to the home page.
+  function maybeGoHome() {
+    var waiting = Object.keys(awaiting).filter(function (k) { return k !== "done"; });
+    if (!awaiting.done || waiting.length || !cfg.homeUrl || photoProblem) return;
+    if (photoPending || photoSending) return;
+    window.location.assign(cfg.homeUrl);
+  }
+
   function renderStatus() {
     var box = $("queue-status");
     var q = loadQueue();
@@ -57,6 +182,8 @@
     var others = q.length - waiting.length;
     if (others) html += '<p class="muted small">' + others + " unsent report(s) saved for another account on this device; they send when that account signs in.</p>";
     if (lastSent) html += '<div class="result ok">✓ Sent: ' + escapeHtml(lastSent) + "</div>";
+    if (photoPending) html += '<div class="result warn">📷 Sending ' + photoPending + " photo" + (photoPending === 1 ? "" : "s") + "… keep this page open; they're saved and will retry.</div>";
+    if (photoProblem) html += '<div class="result err small">' + escapeHtml(photoProblem) + ' <a href="' + escapeHtml(cfg.homeUrl || "/") + '">Continue</a></div>';
     box.innerHTML = html;
   }
 
@@ -75,8 +202,7 @@
     var q = loadQueue().filter(mine);
     if (!q.length) {
       renderStatus();
-      var waiting = Object.keys(awaiting).filter(function (k) { return k !== "done"; });
-      if (awaiting.done && !waiting.length && cfg.homeUrl) window.location.assign(cfg.homeUrl);
+      flushPhotos();
       return;
     }
     sending = true;
@@ -90,6 +216,7 @@
       var isJson = (resp.headers.get("Content-Type") || "").indexOf("application/json") !== -1;
       return (isJson ? resp.json() : Promise.resolve(null)).then(function (body) {
         if (resp.status === 200 || resp.status === 201) {
+          if (body && body.photos_url) { var t = loadTargets(); t[item.client_id] = body.photos_url; saveTargets(t); }
           removeFromQueue(item.client_id);
           lastSent = item.summary; lastProblem = null;
           if (awaiting[item.client_id]) { delete awaiting[item.client_id]; awaiting.done = true; }
@@ -377,6 +504,7 @@
       category: c,
       observations: checkedKinds().map(observationPayload),
       notes: c ? (q('[data-notes="' + c + '"]').value || "").trim() : "",
+      photos: photoPayload(),
     };
     if (c === "severe" && (val("cas-injuries") || val("cas-fatalities") || val("cas-notes"))) {
       item.casualties = { injuries: val("cas-injuries"), fatalities: val("cas-fatalities"), notes: val("cas-notes") };
@@ -384,7 +512,7 @@
     return item;
   }
 
-  var SECTION_OF = { source: "", location: "sec-location", observed_at: "sec-time", category: "sec-what", observations: "sec-what" };
+  var SECTION_OF = { source: "", location: "sec-location", observed_at: "sec-time", category: "sec-what", observations: "sec-what", photos: "sec-photos", photo_urls: "sec-photos" };
   function showErrors(errors) {
     Object.keys(errors).forEach(function (k) {
       fieldError(k, errors[k]);
@@ -417,6 +545,10 @@
       var problem = checkObservation(o);
       if (problem) errors["obs_" + o.kind] = problem;
     });
+    var ph = item.photos;
+    if (ph.urls.length > P.maxLinks) errors.photo_urls = "Give up to " + P.maxLinks + " links.";
+    else if (ph.urls.some(function (u) { return !/^https?:\/\/\S+$/.test(u); })) errors.photo_urls = "Each link should be a full web address (https://…).";
+    if (keptExisting() + picked.length > P.maxPhotos) errors.photos = "Up to " + P.maxPhotos + " photos.";
     return errors;
   }
 
@@ -431,9 +563,11 @@
     clearPin();
     autoOpened = false;
     ["sec-time", "sec-what"].forEach(function (id) { $(id).open = false; });
+    if ($("sec-photos")) $("sec-photos").open = false;
     $("sec-location").open = true;
     $("observed-at").value = nowLocal();
-    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
+    picked = []; removeIds = {};
+    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged(); syncPhotos();
     clearErrors();
   }
 
@@ -474,7 +608,11 @@
     if (item.category) q('[data-notes="' + item.category + '"]').value = item.notes || "";
     var cas = item.casualties || {};
     $("cas-injuries").value = cas.injuries || ""; $("cas-fatalities").value = cas.fatalities || ""; $("cas-notes").value = cas.notes || "";
-    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
+    var ph = item.photos || {};
+    qa('input[name="photo-status"]').forEach(function (r) { r.checked = r.value === (ph.status || ""); });
+    if ($("photo-urls")) $("photo-urls").value = (ph.urls || []).join("\n");
+    if (!quiet && item.client_id) reclaimPhotos(item.client_id);
+    syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged(); syncPhotos();
     openSection("sec-time"); openSection("sec-what");
     showErrors(errors);
     if (quiet) return;
@@ -495,11 +633,19 @@
       if (btn) { btn.disabled = false; btn.textContent = "Save changes"; }
       if (text) { $("form-error").hidden = false; $("form-error").textContent = text; form.scrollIntoView({ behavior: "smooth" }); }
     }
-    fetch(cfg.edit.saveUrl, {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
-      body: JSON.stringify(item),
-    }).then(function (resp) {
+    var request = { method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": csrf() } };
+    if (picked.length) {
+      var fd = new FormData();
+      fd.append("data", JSON.stringify(item));
+      picked.forEach(function (p) { fd.append("photo", p.blob, p.name); });
+      fd.append("photo_meta", JSON.stringify(picked.map(function (p) { return p.meta || null; })));
+      request.body = fd;
+      if (btn) btn.textContent = "Saving (sending photos)…";
+    } else {
+      request.headers["Content-Type"] = "application/json";
+      request.body = JSON.stringify(item);
+    }
+    fetch(cfg.edit.saveUrl, request).then(function (resp) {
       return resp.json().catch(function () { return null; }).then(function (body) {
         if (resp.ok && body && body.ok) { window.location.assign(body.next || cfg.edit.doneUrl); return; }
         if (resp.status === 400 && body && body.errors) {
@@ -524,13 +670,18 @@
       return;
     }
     if (cfg.edit) { saveEdit(item); return; }
-    item.summary = summarize(item);
+    item.summary = summarize(item) + (picked.length ? " · 📷 " + picked.length : "");
+    var files = picked.slice();
     var q2 = loadQueue(); q2.push(item); saveQueue(q2);  // saved BEFORE sending
     awaiting[item.client_id] = true;
     lastSent = null;
+    photoProblem = null;
     resetForm();
     renderStatus();
-    flush();
+    // Photos are stored with the report's id first, so they survive a closed page too.
+    Promise.all(files.map(function (p, i) {
+      return photoPut({ key: item.client_id + ":" + i, client_id: item.client_id, user: cfg.userId, blob: p.blob, name: p.name, meta: p.meta || null });
+    })).then(function () { flush(); });
   });
 
   // Cancel: back to the home page; ask first if something has been filled in. Reports
@@ -544,6 +695,185 @@
     if (started && !window.confirm("Discard this report? It hasn't been sent.")) ev.preventDefault();
   });
 
+  // --- photos (FR-56) ------------------------------------------------------------------------------
+  var P = cfg.photos || { enabled: false, maxPx: 0, maxMb: 15, maxPhotos: 5, maxLinks: 5 };
+  var picked = [];     // [{blob, name, url}] chosen on this page, not sent yet
+  var removeIds = {};  // editing: uploaded photos to remove
+  function photoStatus() { var r = q('input[name="photo-status"]:checked'); return r ? r.value : ""; }
+  function photoUrls() {
+    var box = $("photo-urls");
+    if (!box || photoStatus() !== "attached") return [];
+    return box.value.split(/\s+/).map(function (u) { return u.trim(); }).filter(Boolean);
+  }
+  function existing() { return (cfg.edit && cfg.edit.photos) || []; }
+  function keptExisting() { return existing().filter(function (p) { return !removeIds[p.id]; }).length; }
+  function photoPayload() {
+    var status = photoStatus();
+    var attached = status === "attached";
+    return {
+      status: status,
+      urls: photoUrls(),
+      files: attached ? picked.length : 0,
+      remove: Object.keys(removeIds).filter(function (k) { return removeIds[k]; }).map(Number)
+        .concat(attached ? [] : existing().map(function (p) { return p.id; })),
+    };
+  }
+  function syncPhotos() {
+    var box = q("[data-photos-attach]");
+    if (!box) return;
+    var attached = photoStatus() === "attached";
+    box.hidden = !attached;
+    var n = keptExisting() + picked.length, links = photoUrls().length;
+    var recap = attached ? (n ? "📷 " + n : "") + (links ? (n ? ", " : "") + links + " link" + (links === 1 ? "" : "s") : "") : "";
+    var label = q('input[name="photo-status"]:checked');
+    setRecap("photos", recap ? "✓ " + recap : (label && !attached ? "✓ " + label.parentNode.textContent.trim() : ""), true);
+    var list = $("photo-picks");
+    list.innerHTML = "";
+    picked.forEach(function (p, i) {
+      var div = document.createElement("div"); div.className = "photo-pick-item";
+      var img = document.createElement("img"); img.src = p.url; img.alt = p.name; div.appendChild(img);
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small"; b.textContent = "Remove";
+      b.addEventListener("click", function () { URL.revokeObjectURL(p.url); picked.splice(i, 1); syncPhotos(); });
+      div.appendChild(b); list.appendChild(div);
+    });
+    var ex = $("photo-existing");
+    if (ex) {
+      ex.innerHTML = "";
+      ex.hidden = !existing().length;
+      existing().forEach(function (p) {
+        var div = document.createElement("div"); div.className = "photo-pick-item" + (removeIds[p.id] ? " removing" : "");
+        if (p.thumb) { var img = document.createElement("img"); img.src = p.thumb; img.alt = "Photo"; div.appendChild(img); }
+        if (p.hidden) { var h = document.createElement("span"); h.className = "small muted"; h.textContent = "Hidden by moderation"; div.appendChild(h); }
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn small";
+        b.textContent = removeIds[p.id] ? "Keep" : "Remove";
+        b.addEventListener("click", function () { removeIds[p.id] = !removeIds[p.id]; syncPhotos(); });
+        div.appendChild(b); ex.appendChild(div);
+      });
+    }
+  }
+  // Shrink on the device (saves mobile data; also turns HEIC into JPEG where the browser
+  // can read it). Anything it can't read is sent as it is, for the server to judge.
+  function shrink(file) {
+    if (!P.maxPx || !window.createImageBitmap) return Promise.resolve({ blob: file, name: file.name || "photo.jpg" });
+    return createImageBitmap(file, { imageOrientation: "from-image" }).then(function (bmp) {
+      var scale = Math.min(1, P.maxPx / Math.max(bmp.width, bmp.height));
+      var c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      var ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return new Promise(function (resolve) {
+        c.toBlob(function (blob) {
+          resolve(blob ? { blob: blob, name: (file.name || "photo").replace(/\.[^.]*$/, "") + ".jpg" } : { blob: file, name: file.name || "photo.jpg" });
+        }, "image/jpeg", 0.88);
+      });
+    }).catch(function () { return { blob: file, name: file.name || "photo.jpg" }; });
+  }
+  // The photo's own time and GPS, read before shrinking drops them, for net control
+  // (the server keeps them out of the files and shows them only to net control).
+  function readExif(file) {
+    if (!file || !file.slice || !/jpe?g/i.test((file.type || "") + (file.name || ""))) return Promise.resolve(null);
+    var part = file.slice(0, 262144);
+    var read = part.arrayBuffer ? part.arrayBuffer() : new Promise(function (resolve, reject) {
+      var fr = new FileReader(); fr.onload = function () { resolve(fr.result); }; fr.onerror = reject; fr.readAsArrayBuffer(part);
+    });
+    return read.then(parseExif).catch(function () { return null; });
+  }
+  function parseExif(buf) {
+    var v = new DataView(buf), n = v.byteLength, off = 2;
+    if (n < 4 || v.getUint16(0) !== 0xFFD8) return null;
+    while (off + 4 <= n) {
+      var marker = v.getUint16(off), len = v.getUint16(off + 2);
+      if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) return null;
+      if (marker === 0xFFE1 && off + 10 <= n && v.getUint32(off + 4) === 0x45786966) {
+        return readTiff(v, off + 10, Math.min(n, off + 2 + len));
+      }
+      off += 2 + len;
+    }
+    return null;
+  }
+  function readTiff(v, t, end) {
+    var le = v.getUint16(t) === 0x4949;
+    function u16(o) { return v.getUint16(o, le); }
+    function u32(o) { return v.getUint32(o, le); }
+    function entries(ifd) {
+      var out = {};
+      if (!ifd || t + ifd + 2 > end) return out;
+      var count = u16(t + ifd);
+      for (var i = 0; i < count; i++) {
+        var e = t + ifd + 2 + i * 12;
+        if (e + 12 > end) break;
+        out[u16(e)] = { type: u16(e + 2), count: u32(e + 4), at: e + 8 };
+      }
+      return out;
+    }
+    function ascii(en) {
+      if (!en) return "";
+      var o = en.count > 4 ? t + u32(en.at) : en.at, str = "";
+      for (var i = 0; i < en.count && o + i < end; i++) { var c = v.getUint8(o + i); if (!c) break; str += String.fromCharCode(c); }
+      return str;
+    }
+    function rationals(en) {
+      if (!en || en.type !== 5 || en.count !== 3) return null;
+      var o = t + u32(en.at), out = [];
+      for (var i = 0; i < 3; i++) { if (o + 8 > end) return null; var d = u32(o + 4); out.push(d ? u32(o) / d : 0); o += 8; }
+      return out;
+    }
+    var ifd0 = entries(u32(t + 4)), meta = {};
+    if (ifd0[0x8769]) {
+      var ex = entries(u32(ifd0[0x8769].at));
+      meta.at = ascii(ex[0x9003]) || ascii(ifd0[0x0132]);
+      meta.offset = ascii(ex[0x9011]);
+    }
+    if (ifd0[0x8825]) {
+      var g = entries(u32(ifd0[0x8825].at)), la = rationals(g[2]), lo = rationals(g[4]);
+      if (la && lo) {
+        meta.lat = (la[0] + la[1] / 60 + la[2] / 3600) * (ascii(g[1]) === "S" ? -1 : 1);
+        meta.lon = (lo[0] + lo[1] / 60 + lo[2] / 3600) * (ascii(g[3]) === "W" ? -1 : 1);
+      }
+    }
+    return meta.at || meta.lat != null ? meta : null;
+  }
+
+  function reclaimPhotos(clientId) {
+    // A report sent back to fix: its photos come back into the form.
+    photoAll().then(function (recs) {
+      recs.filter(function (r) { return r.client_id === clientId; }).forEach(function (r) {
+        picked.push({ blob: r.blob, name: r.name, meta: r.meta || null, url: URL.createObjectURL(r.blob) });
+        photoDel(r.key);
+      });
+      if (picked.length) {
+        qa('input[name="photo-status"]').forEach(function (r) { r.checked = r.value === "attached"; });
+        openSection("sec-photos");
+      }
+      syncPhotos();
+    });
+  }
+  if ($("photo-files")) {
+    $("photo-files").addEventListener("change", function (e) {
+      var files = Array.prototype.slice.call(e.target.files || []);
+      e.target.value = "";
+      fieldError("photos", "");
+      var room = P.maxPhotos - keptExisting() - picked.length;
+      if (files.length > room) fieldError("photos", "Up to " + P.maxPhotos + " photos; the extra ones weren't added.");
+      files.slice(0, Math.max(0, room)).reduce(function (chain, f) {
+        return chain.then(function () {
+          return Promise.all([shrink(f), readExif(f)]).then(function (both) {
+            var p = both[0];
+            p.meta = both[1];
+            if (p.blob.size > P.maxMb * 1048576) { fieldError("photos", p.name + " is over " + P.maxMb + " MB."); return; }
+            p.url = URL.createObjectURL(p.blob);
+            picked.push(p);
+            syncPhotos();
+          });
+        });
+      }, Promise.resolve());
+    });
+    qa('input[name="photo-status"]').forEach(function (r) { r.addEventListener("change", syncPhotos); });
+    $("photo-urls").addEventListener("input", syncPhotos);
+  }
+
   // --- start -------------------------------------------------------------------------------------
   $("observed-at").value = nowLocal();
   syncSource(); syncLocMode(); syncGroups(); syncDetails(); timeChanged();
@@ -556,6 +886,7 @@
   renderStatus();
   flush();
   setInterval(flush, RETRY_MS);
+  setInterval(flushPhotos, RETRY_MS);
   window.addEventListener("online", flush);
   window.addEventListener("offline", renderStatus);
   if ("serviceWorker" in navigator && cfg.swUrl) {

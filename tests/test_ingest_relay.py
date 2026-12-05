@@ -44,6 +44,13 @@ class FakeBot:
         self.calls.append(("upload", title))
         return "F0001"
 
+    def upload_file(self, content, filename, title):
+        self.calls.append(("upload_file", filename))
+        return f"F{len(self.calls):04d}"
+
+    def delete_file(self, file_id):
+        self.calls.append(("delete_file", file_id))
+
     def post(self, channel, text, blocks, thread_ts=None, reply_broadcast=False):
         self.n += 1
         self.calls.append(("post", channel, text, thread_ts, reply_broadcast))
@@ -61,10 +68,11 @@ class FakeBot:
 
 class FakeWebhook:
     def __init__(self):
-        self.posts = []
+        self.posts, self.blocks = [], []
 
     def post(self, text, blocks):
         self.posts.append(text)
+        self.blocks.append(blocks)
 
 
 @pytest.fixture

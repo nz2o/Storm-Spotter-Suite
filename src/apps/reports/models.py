@@ -162,10 +162,17 @@ class SpotterReport(AuditModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     rejected_reason = models.CharField(max_length=300, blank=True, default="")
+    # FR-56: photos attached (uploads and / or links, in ReportPhoto), or one of the
+    # no-photo answers; blank = the sender didn't say.
+    photo_status = models.CharField(max_length=10, blank=True, default="")
 
     class Meta:
         db_table = "reports_spotter_report"
         constraints = [
+            models.CheckConstraint(
+                condition=Q(photo_status__in=["", "attached", "slack", "on_request", "none"]),
+                name="reports_spotter_report_photo_status",
+            ),
             models.CheckConstraint(
                 condition=Q(location_source__in=["", "device", "map_tap", "geocoded"]),
                 name="reports_spotter_report_location_source",
@@ -403,3 +410,131 @@ class ContentFlag(models.Model):
 
     def __str__(self):
         return f"Flag on report {self.report_id}: {self.get_reason_display()}"
+
+
+class ReportPhoto(models.Model):
+    """A photo with a storm report (FR-56): an uploaded image, or a link the sender gave
+    (with a stored copy when Config → Photos fetches links). Image files live in the photo
+    storage the photo was saved to (`storage`: local disk or S3), so changing the setting
+    later doesn't lose older photos. Files are re-encoded without their metadata; the
+    photo's own time and GPS are kept here for net control (FR-97 privileged view)."""
+
+    class Kind(models.TextChoices):
+        UPLOAD = "upload", "Uploaded"
+        LINK = "link", "Link"
+
+    class Fetch(models.TextChoices):
+        NONE = "", "Not fetched"
+        PENDING = "pending", "Copy pending"
+        COPIED = "copied", "Copied"
+        FAILED = "failed", "Couldn't copy"
+
+    id = models.BigAutoField(primary_key=True)
+    report = models.ForeignKey(SpotterReport, on_delete=models.CASCADE, related_name="photos")
+    kind = models.CharField(max_length=6, choices=Kind.choices)
+    sort = models.PositiveSmallIntegerField(default=0)
+    link_url = models.URLField(max_length=500, blank=True, default="")
+    fetch_status = models.CharField(max_length=7, choices=Fetch.choices, blank=True, default="")
+    fetch_error = models.CharField(max_length=200, blank=True, default="")
+    storage = models.CharField(max_length=5, blank=True, default="", help_text="local or s3")
+    file_name = models.CharField(max_length=255, blank=True, default="")
+    thumb_name = models.CharField(max_length=255, blank=True, default="")
+    original_name = models.CharField(max_length=255, blank=True, default="")
+    original_type = models.CharField(max_length=50, blank=True, default="")
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
+    size_bytes = models.PositiveIntegerField(null=True, blank=True)
+    taken_at = models.DateTimeField(null=True, blank=True, help_text="From the photo's metadata")
+    taken_location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    client_key = models.CharField(
+        max_length=80, blank=True, default="", help_text="The device's id for a retried upload"
+    )
+    added_at = models.DateTimeField()
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    hidden_at = models.DateTimeField(null=True, blank=True)
+    hidden_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    hidden_reason = models.CharField(max_length=300, blank=True, default="")
+    # Slack (Config → Photos: post photos): the bot's upload, reused on every redraw and
+    # deleted when the photo is hidden or removed; webhook mode notes it was posted.
+    slack_file_id = models.CharField(max_length=20, blank=True, default="")
+    slack_posted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "reports_report_photo"
+        ordering = ["sort", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=["upload", "link"]), name="reports_report_photo_kind"
+            ),
+            models.CheckConstraint(
+                condition=Q(fetch_status__in=["", "pending", "copied", "failed"]),
+                name="reports_report_photo_fetch_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(storage__in=["", "local", "s3"]),
+                name="reports_report_photo_storage",
+            ),
+            # An upload has its file; a link has its URL.
+            models.CheckConstraint(
+                condition=Q(kind="upload") & ~Q(file_name="") & ~Q(storage="")
+                | Q(kind="link") & ~Q(link_url=""),
+                name="reports_report_photo_has_content",
+            ),
+            models.CheckConstraint(
+                condition=Q(file_name="") | ~Q(storage=""),
+                name="reports_report_photo_file_storage",
+            ),
+            models.UniqueConstraint(
+                fields=["report", "client_key"],
+                condition=~Q(client_key=""),
+                name="reports_report_photo_client_key",
+            ),
+        ]
+        indexes = [models.Index(fields=["report", "sort"], name="reports_photo_report_idx")]
+
+    def __str__(self):
+        return f"Photo {self.pk} of report {self.report_id}"
+
+    @property
+    def has_image(self):
+        return bool(self.file_name)
+
+
+class ShareLink(models.Model):
+    """A link that shows one storm report, photos included, to someone who isn't signed in
+    (FR-117). The URL carries `nonce` plus a signature made with the site's secret key, so
+    the database alone can't produce working links. One live link per person per report;
+    it expires after Config → Photos' share-link lifetime (none = never) and the sender,
+    moderators and administrators can revoke it."""
+
+    id = models.BigAutoField(primary_key=True)
+    report = models.ForeignKey(SpotterReport, on_delete=models.CASCADE, related_name="share_links")
+    nonce = models.CharField(max_length=32, unique=True)
+    created_at = models.DateTimeField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    uses = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "reports_share_link"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(expires_at__isnull=True) | Q(expires_at__gt=models.F("created_at")),
+                name="reports_share_link_expiry_after_creation",
+            ),
+        ]
+        indexes = [models.Index(fields=["report", "created_by"], name="reports_share_report_idx")]
+
+    def __str__(self):
+        return f"Share link {self.pk} for report {self.report_id}"

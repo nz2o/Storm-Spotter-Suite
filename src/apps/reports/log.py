@@ -120,6 +120,7 @@ def reports(f):
         .select_related("hazard", "submitted_by", "alert__event_type", "casualties")
         .prefetch_related(
             "observations",
+            "photos",
             Prefetch(
                 "submitted_by__phones",
                 queryset=UserPhone.objects.order_by("-is_primary", "pk"),
@@ -146,6 +147,7 @@ def row(report, zone):
     """One report as a flat dict: the table, CSV and GeoJSON properties all use it."""
     from .access import reporter
     from .observations import CATEGORIES, SOURCE_SHORT, describe
+    from .photos import summary as photo_summary
 
     casualties = None
     try:
@@ -176,6 +178,7 @@ def row(report, zone):
         "category": CATEGORIES.get(report.category, ""),
         "what": "; ".join(lines),
         "notes": report.notes,
+        "photos": photo_summary(report, [p for p in report.photos.all() if p.hidden_at is None]),
         "location": report.location_text,
         "lat": round(report.location.y, 5) if report.location else None,
         "lon": round(report.location.x, 5) if report.location else None,
@@ -219,6 +222,7 @@ CSV_FIELDS = [
     ("category", "Category"),
     ("what", "Observations"),
     ("notes", "Notes"),
+    ("photos", "Photos"),
     ("location", "Location"),
     ("lat", "Latitude"),
     ("lon", "Longitude"),

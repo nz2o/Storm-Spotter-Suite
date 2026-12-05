@@ -1,0 +1,10 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Link not available{% endblock %}
+{% block extra_head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>This link isn't available</h1>
+  <p>The share link has expired or was revoked, or the report was removed. Ask the person who sent it for a new link, or <a href="{% url 'account_login' %}">sign in</a> to see storm reports.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "console/page.html" %}
+{% block page_title %}Photos{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel">
+    <h2>Storm report photos</h2>
+    <form method="post" class="stack" id="photo-settings">{% csrf_token %}
+      {% for field in form %}
+      {% if field.name == "s3_bucket" %}<fieldset class="stack s3-fields" data-s3><legend>S3-compatible storage</legend>{% if has_secret %}<p class="muted small">A secret key is stored.</p>{% endif %}{% endif %}
+      <label{% if field.field.widget.input_type == "checkbox" %} class="check"{% endif %}>
+        {% if field.field.widget.input_type == "checkbox" %}{{ field }} <span>{{ field.label }}</span>{% else %}<span>{{ field.label }}</span>{{ field }}{% endif %}
+        {% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}
+        {% for e in field.errors %}<span class="field-error">{{ e }}</span>{% endfor %}
+      </label>
+      {% if field.name == "serve" %}</fieldset>{% endif %}
+      {% endfor %}
+      {% for e in form.non_field_errors %}<p class="field-error">{{ e }}</p>{% endfor %}
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>Stored photos</h2>
+    <table class="data">
+      {% for u in usage %}<tr><th>{% if u.storage == "s3" %}S3{% else %}This server's disk{% endif %}</th><td class="mono">{{ u.n }} photo{{ u.n|pluralize }} · {{ u.size|default:0|filesizeformat }}</td></tr>
+      {% empty %}<tr><td class="muted">No photos stored yet.</td></tr>{% endfor %}
+      <tr><th>Photo links</th><td class="mono">{{ stats.links }}{% if stats.failed %} ({{ stats.failed }} couldn't be copied){% endif %}</td></tr>
+      <tr><th>Hidden by moderators</th><td class="mono">{{ stats.hidden }}</td></tr>
+    </table>
+    <form method="post" action="{% url 'console:photos-check' %}">{% csrf_token %}<button class="btn small" type="submit">Check the storage now</button></form>
+    <p class="muted small">Sizes are the stored photos (thumbnails and kept originals not counted). Who sees photos: approved, signed-in users, and anyone with that report's share link. Only administrators can delete a photo (Data admin → the report); moderators hide them.</p>
+  </section>
+</div>
+<script>
+(function () {
+  var sel = document.getElementById("id_storage"), box = document.querySelector("[data-s3]");
+  function sync() { if (box) box.hidden = sel.value !== "s3"; }
+  if (sel) { sel.addEventListener("change", sync); sync(); }
+})();
+</script>
+{% endblock %}
