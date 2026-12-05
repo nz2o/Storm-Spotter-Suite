@@ -536,6 +536,12 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .popup-reporter { margin-top: 2px; }
 .popup-actions { margin-top: 6px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; }
+.report-detail .sw-diamond { display: inline-block; width: 10px; height: 10px; transform: rotate(45deg); border: 2px solid #f1f5f9; flex: none; margin: 0 2px; }
+.lsr-text {
+  font-size: 12px; line-height: 1.35; white-space: pre; overflow: auto;
+  max-height: 50vh; margin: 4px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--panel-border); border-radius: 6px;
+}
+.lsr-text .lsr-this { display: inline-block; min-width: 100%; background: rgba(250, 204, 21, 0.18); color: inherit; outline: 1px solid rgba(250, 204, 21, 0.55); }
 .report-detail .sw-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0b0f17; flex: none; }
 .map-pick-hint {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 1000;
