@@ -598,3 +598,13 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .report-share-out input { flex: 1 1 260px; min-width: 0; }
 .report-share-out p { flex-basis: 100%; margin: 0; }
 .share-page { max-width: 820px; margin: 0 auto; }
+
+/* My places (Home / Work) */
+.place-icon { background: none; border: none; }
+.place-icon span { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; font-size: 16px; border-radius: 50%; background: #111723; border: 2px solid var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.places-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.3fr); gap: 12px; align-items: start; }
+.places-map { height: 340px; border-radius: var(--radius); border: 1px solid var(--panel-border); }
+.place-row { border: 1px solid var(--panel-border); border-radius: var(--radius); padding: 8px; margin: 0; }
+.place-row .row input[type=text] { flex: 1 1 180px; min-width: 0; }
+.my-places { margin-top: 12px; }
+@media (max-width: 800px) { .places-grid { grid-template-columns: 1fr; } .places-map { height: 280px; } }

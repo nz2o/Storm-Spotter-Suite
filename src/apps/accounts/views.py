@@ -40,10 +40,36 @@ def profile(request):
         form = ProfileForm(instance=user, prefix="p")
         phones = PhoneFormSet(instance=user, prefix="phones")
         offices = OfficesForm(user=user, prefix="o")
+    from django.conf import settings
+    from django.templatetags.static import static
+
+    from . import places
+
+    saved = places.for_user(user)
+    places_config = {
+        "lookupUrl": reverse("account_places_lookup"),
+        "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
+        "center": list(_profile_center()),
+        "places": {
+            k: {"lat": p.location.y, "lon": p.location.x, "address": p.address}
+            for k, p in saved.items()
+        },
+        "icons": places.ICONS,
+        "markerIcon": {
+            "iconUrl": static("vendor/leaflet/images/marker-icon.png"),
+            "iconRetinaUrl": static("vendor/leaflet/images/marker-icon-2x.png"),
+            "shadowUrl": static("vendor/leaflet/images/marker-shadow.png"),
+        },
+    }
     return render(
         request,
         "accounts/profile.html",
         {
+            "places_config": places_config,
+            "place_kinds": [(k, label, saved.get(k)) for k, label in places.KINDS],
             "form": form,
             "phones": phones,
             "offices": offices,
@@ -51,6 +77,52 @@ def profile(request):
             "next": request.GET.get("next", ""),
         },
     )
+
+
+@login_required
+def places_save(request):
+    """Profile → My places: set or clear Home and Work (private to the person)."""
+    from . import places
+
+    if request.method != "POST":
+        return redirect(reverse("account_profile") + "#my-places")
+    problems = []
+    for kind, label in places.KINDS:
+        if request.POST.get(f"{kind}_clear"):
+            places.save(request.user, kind, clear=True)
+            continue
+        lat, lon = request.POST.get(f"{kind}_lat", ""), request.POST.get(f"{kind}_lon", "")
+        if not lat and not lon:
+            continue  # not set, leave as it is
+        try:
+            places.save(request.user, kind, lat, lon, request.POST.get(f"{kind}_address", ""))
+        except places.PlaceError as exc:
+            problems.append(f"{label}: {exc}")
+    if problems:
+        messages.error(request, " ".join(problems))
+    else:
+        messages.success(request, "Your places are saved. Only you see them, on your map.")
+    return redirect(reverse("account_profile") + "#my-places")
+
+
+@login_required
+def places_lookup(request):
+    """JSON: an address on the map, for the My places picker. Not cached or kept."""
+    from django.core.cache import cache
+    from django.http import JsonResponse
+
+    from . import places
+
+    key = f"places-lookup:{request.user.pk}"
+    count = cache.get(key, 0)
+    if count >= 20:
+        return JsonResponse({"ok": False, "error": "Too many lookups; wait a minute."}, status=429)
+    cache.set(key, count + 1, 60)
+    try:
+        lat, lon = places.lookup(request.GET.get("q", ""))
+    except places.PlaceError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "lat": lat, "lon": lon})
 
 
 @login_required
@@ -112,3 +184,13 @@ def admin_login(request, extra_context=None):
     if request.user.is_authenticated:
         return redirect(target)
     return redirect_to_login(target, reverse("account_login"))
+
+
+def _profile_center():
+    from apps.alerts.models import Office
+
+    office = Office.objects.filter(is_primary=True).exclude(boundary__isnull=True).first()
+    if office is None:
+        return (33.5, -86.8)
+    c = office.boundary.centroid
+    return (c.y, c.x)

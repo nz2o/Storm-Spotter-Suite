@@ -23,6 +23,7 @@ from django.utils import timezone
 from .models import (
     LoginEvent,
     PolicyAcceptance,
+    SavedPlace,
     User,
     UserOffice,
     UserPhone,
@@ -82,6 +83,7 @@ def _sign_in_data(user):
     Authenticator.objects.filter(user=user).delete()
     UserPhone.objects.filter(user=user).delete()
     UserOffice.objects.filter(user=user).delete()
+    SavedPlace.objects.filter(user=user).delete()  # Home / Work: private, never kept
 
 
 def _slack_posts_to_delete(reports):

@@ -7,6 +7,7 @@ Roles (FR-23): Django auth groups "administrator", "moderator", "standard" (seed
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Upper
@@ -189,6 +190,41 @@ class UserOffice(models.Model):
                 name="accounts_user_office_one_primary",
             ),
         ]
+
+
+class SavedPlace(models.Model):
+    """A person's own places on the map: Home and Work (owner request 2026-12-04; the start
+    of FR-90/91's private named locations). Private: shown only to that person, on their
+    own map; never in reports, exports, Slack or anyone else's view, and deleted when the
+    account is removed or deactivated."""
+
+    class Kind(models.TextChoices):
+        HOME = "home", "Home"
+        WORK = "work", "Work"
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_places"
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    name = models.CharField(max_length=60, blank=True, default="")
+    location = gis.PointField(srid=4326, spatial_index=False)
+    address = models.CharField(
+        max_length=200, blank=True, default="", help_text="What the person typed, if anything"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_saved_place"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=["home", "work"]), name="accounts_saved_place_kind"
+            ),
+            models.UniqueConstraint(fields=["user", "kind"], name="accounts_saved_place_one_each"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} of user {self.user_id}"
 
 
 class UserPhone(AuditModel):

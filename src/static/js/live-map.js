@@ -15,7 +15,7 @@
 
   var defaults = {
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
-    netReports: true, stations: true,
+    netReports: true, stations: true, myPlaces: true,
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
   };
   var prefs = Object.assign({}, defaults);
@@ -88,6 +88,7 @@
   map.createPane("repeaterPane").style.zIndex = 600;
   map.createPane("reportPane").style.zIndex = 620;
   map.createPane("pickPane").style.zIndex = 650;
+  map.createPane("myPlacePane").style.zIndex = 610;
 
   // --- Radar: product + site ----------------------------------------------------------
   // The server says what to draw (/map/radar/): IEM tiles for reflectivity and velocity,
@@ -337,6 +338,25 @@
     },
   });
 
+  // The viewer's own Home / Work (profile → My places): private, only in their own page.
+  var myPlaces = L.geoJSON(cfg.myPlaces || null, {
+    pointToLayer: function (f, latlng) {
+      return L.marker(latlng, {
+        pane: "myPlacePane", keyboard: false,
+        icon: L.divIcon({ className: "place-icon", iconSize: [26, 26], html: "<span>" + esc(f.properties.icon) + "</span>" }),
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      layer.bindTooltip(esc(p.label), { direction: "top" });
+      layer.bindPopup('<div class="map-popup"><b>' + esc(p.icon) + " " + esc(p.label) + "</b>" +
+        (p.address ? '<div class="small">' + esc(p.address) + "</div>" : "") +
+        '<div class="small muted">Only you see this. ' +
+        (cfg.myPlacesUrl ? '<a href="' + esc(cfg.myPlacesUrl) + '">Change</a>' : "") + "</div></div>");
+    },
+  });
+  var hasPlaces = !!(cfg.myPlaces && cfg.myPlaces.features && cfg.myPlaces.features.length);
+
   // Net control page only: the net's queue (circles) and stations (squares).
   var STATE_TEXT = { "new": "NEW", relayed: "RELAYED TO NWS", not_relayed: "NOT RELAYED", rejected: "REJECTED" };
   var netReports = L.geoJSON(null, {
@@ -389,6 +409,7 @@
   function applyLayers() {
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations]);
+    if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
         pair[0].addTo(map);
@@ -422,6 +443,8 @@
         '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
         check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
+        (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
+          cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
         check("radar", "Radar") +
         '<div class="radar-opts">' +
           '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +

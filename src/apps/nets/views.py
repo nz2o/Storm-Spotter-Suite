@@ -193,19 +193,19 @@ def net_page(request, pk):
         return blocked
     net = get_object_or_404(Net, pk=pk)
     context = _panels(request, net)
-    context["map_config"] = _map_config(net)
+    context["map_config"] = _map_config(net, request.user)
     return render(request, "nets/net.html", context)
 
 
 REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 
 
-def _map_config(net):
+def _map_config(net, user=None):
     from django.conf import settings
 
     from apps.alerts.radar import MAP_PRODUCTS
     from apps.core import mapdata
-    from apps.core.views import MAP_REFRESH_SECONDS, _home_center
+    from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config
 
     from .attach import area
 
@@ -231,6 +231,7 @@ def _map_config(net):
         "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
         "lsrDetailUrl": reverse("lsr-detail", args=[0]),
         "net": {"dataUrl": reverse("net-map", args=[net.pk])},
+        **my_places_config(user),
     }
 
 
