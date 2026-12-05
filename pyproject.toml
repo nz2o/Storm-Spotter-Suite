@@ -19,6 +19,7 @@ dependencies = [
     "pillow>=11",
     "cryptography>=44",
     "numpy>=2",
+    "django-storages[s3]>=1.14",
 ]
 
 [dependency-groups]

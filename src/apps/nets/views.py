@@ -133,7 +133,7 @@ def _panels(request, net):
     queue = list(
         NetReport.objects.filter(net=net)
         .select_related("report__hazard", "reason")
-        .prefetch_related("report__observations", "report__edits")
+        .prefetch_related("report__observations", "report__edits", "report__photos")
         .order_by("-added_at")
     )
     from apps.reports.feed import spotter_item
@@ -146,6 +146,7 @@ def _panels(request, net):
         row.edited_after = bool(
             row.last_edit and row.disposition_at and row.last_edit > row.disposition_at
         )
+        row.photos = sum(1 for p in row.report.photos.all() if p.hidden_at is None)
     tasks = list(net.tasks.all())
     return {
         "net": net,

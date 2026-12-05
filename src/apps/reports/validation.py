@@ -11,8 +11,9 @@ Payload (all strings unless noted):
     observations: [{kind, value, value2, method, beaufort, detail, qualifier, description}]
     notes
     casualties: {injuries, fatalities, notes}       (severe only; never published)
+    photos: {status, urls: [..], files: n, remove: [photo ids]}   (FR-56; optional)
 
-clean_report() returns {"fields", "observations", "casualties"} or raises Invalid with
+clean_report() returns {"fields", "observations", "casualties", "photos"} or raises Invalid with
 {field: message}. The browser checks the same rules first; this is the authority.
 """
 
@@ -350,6 +351,7 @@ def clean_report(data, user=None, now=None):
     _time(data, errors, out, user, now)
     observations = _what(data, errors, out)
     casualties = _casualties(data, out.get("category"), errors)
+    photos = _photos(data, errors, out)
 
     out["alert"] = None
     alert_id = data.get("alert_id")
@@ -364,4 +366,57 @@ def clean_report(data, user=None, now=None):
         out["test_of"] = test_title(data["test_event"])
     if errors:
         raise Invalid(errors)
-    return {"fields": out, "observations": observations, "casualties": casualties}
+    return {
+        "fields": out,
+        "observations": observations,
+        "casualties": casualties,
+        "photos": photos,
+    }
+
+
+def _photos(data, errors, out):
+    """Photo links and the photo answer (FR-56). Uploaded files come separately; `files` is
+    how many the device is about to send, `remove` (editing) which uploads to drop."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import URLValidator
+
+    from .photo_config import MAX_LINKS
+
+    raw = data.get("photos")
+    if raw is None:
+        out["photo_status"] = ""
+        return None  # not mentioned (an older page): leave the report's photos alone
+    raw = raw if isinstance(raw, dict) else {}
+    status = raw.get("status") or ""
+    if status not in O.PHOTO_STATUSES:
+        if status:
+            errors["photos"] = "Pick one of the photo options."
+        status = ""
+    check = URLValidator(schemes=["http", "https"])
+    urls = []
+    for url in raw.get("urls") or []:
+        url = _text(url, 500) if isinstance(url, str) else ""
+        if not url or url in urls:
+            continue
+        try:
+            check(url)
+        except ValidationError:
+            errors["photo_urls"] = "Each photo link should be a full web address (https://…)."
+            continue
+        urls.append(url)
+    if len(urls) > MAX_LINKS:
+        errors["photo_urls"] = f"Give up to {MAX_LINKS} photo links."
+    try:
+        files = max(0, min(int(raw.get("files") or 0), 50))
+    except (TypeError, ValueError):
+        files = 0
+    remove = []
+    for pk in raw.get("remove") or []:
+        try:
+            remove.append(int(pk))
+        except (TypeError, ValueError):
+            continue
+    if urls or files:
+        status = "attached"
+    out["photo_status"] = status
+    return {"links": urls, "files": files, "remove": remove}

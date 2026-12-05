@@ -384,3 +384,103 @@ class NetSettingsForm(forms.Form):
         self.fields["id_minutes"].choices = [
             (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES
         ]
+
+
+class PhotoSettingsForm(forms.Form):
+    """Config → Photos (FR-56, FR-105, FR-117; owner decisions 2026-12-04)."""
+
+    enabled = forms.BooleanField(
+        required=False,
+        label="Spotters can attach photos and photo links to storm reports",
+        help_text="Off: the report form has no photo section; existing photos stay visible.",
+    )
+    storage = forms.ChoiceField(
+        label="Store uploaded photos on",
+        help_text="Each photo remembers where it was stored, so switching later keeps older "
+        "photos working as long as the old storage stays available.",
+    )
+    s3_bucket = forms.CharField(required=False, max_length=63, label="Bucket")
+    s3_region = forms.CharField(
+        required=False, max_length=40, label="Region", help_text="e.g. us-east-1; blank for MinIO."
+    )
+    s3_endpoint = forms.RegexField(
+        regex=r"^https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$",
+        error_messages={"invalid": "Enter http(s)://host or http(s)://host:port."},
+        required=False,
+        max_length=300,
+        label="Endpoint URL",
+        help_text="Blank for AWS. For others, e.g. https://s3.us-west-004.backblazeb2.com or "
+        "http://minio:9000.",
+    )
+    s3_prefix = forms.CharField(
+        required=False, max_length=100, label="Folder (key prefix) in the bucket"
+    )
+    s3_addressing = forms.ChoiceField(label="Addressing style")
+    s3_access_key = forms.CharField(required=False, max_length=128, label="Access key ID")
+    s3_secret = forms.CharField(
+        required=False,
+        label="Secret access key",
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+        help_text=SECRET_HELP,
+    )
+    serve = forms.ChoiceField(
+        label="Show S3 photos to people",
+        help_text="Either way, the site checks who may see a photo first. The bucket should "
+        "stay private.",
+    )
+    max_px = forms.TypedChoiceField(
+        label="Shrink photos to at most",
+        coerce=int,
+        help_text="Every photo is turned upright and has its metadata (location, camera, "
+        "serial number) removed. Its own time and location are kept for net control and "
+        "public safety.",
+    )
+    keep_original = forms.BooleanField(
+        required=False,
+        label="Also keep the file exactly as sent",
+        help_text="Metadata included, so only net control, public safety and moderators can "
+        "download it. Uses more storage.",
+    )
+    max_mb = forms.TypedChoiceField(label="Largest photo accepted", coerce=int)
+    max_photos = forms.TypedChoiceField(label="Photos per report", coerce=int)
+    url_mode = forms.ChoiceField(
+        label="Photo links (up to 5 a report)",
+        help_text="Copies are only fetched from public internet addresses, up to the size "
+        "above, and processed like uploads.",
+    )
+    slack_photos = forms.ChoiceField(
+        label="Photos in Slack",
+        help_text="Uploaded photos (not links) appear in the report's Slack post. With the bot, "
+        "they're uploaded to Slack and removed again if a moderator hides them. With a "
+        "webhook, Slack shows them from an unlisted link on this site that stops working "
+        "when a photo is hidden; photos arriving after the post come in one follow-up "
+        "message.",
+    )
+    share_days = forms.TypedChoiceField(
+        label="Share links work for",
+        coerce=int,
+        help_text="Any approved user can make a link that shows one report and its photos "
+        "without signing in. Applies to new links.",
+    )
+
+    def __init__(self, *args, has_secret=False, **kwargs):
+        from apps.reports import photo_config as pc
+
+        super().__init__(*args, **kwargs)
+        self.has_secret = has_secret
+        for name, choices in pc.CHOICES.items():
+            self.fields[name].choices = list(choices.items())
+
+    def clean_s3_prefix(self):
+        return self.cleaned_data["s3_prefix"].strip().strip("/")
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("storage") == "s3":
+            if not cleaned.get("s3_bucket"):
+                self.add_error("s3_bucket", "Needed for S3 storage.")
+            if not cleaned.get("s3_access_key"):
+                self.add_error("s3_access_key", "Needed for S3 storage.")
+            if not cleaned.get("s3_secret") and not self.has_secret:
+                self.add_error("s3_secret", "Needed for S3 storage.")
+        return cleaned

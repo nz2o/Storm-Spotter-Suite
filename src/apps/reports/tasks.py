@@ -77,3 +77,20 @@ def after_edit(report_id, edit_id):
         logger.exception("Noting the edit of report %s in the net log failed", report_id)
     announce_report_edit.delay(report_id, edit_id)
     return "ok"
+
+
+@shared_task(ignore_result=True)
+def fetch_photo_link(photo_id):
+    """Store a copy of a photo link's image (Config → Photos: fetch copies)."""
+    from . import photos
+
+    status = photos.fetch_link(photo_id)
+    if status == "copied":
+        from .models import ReportPhoto
+
+        report_id = ReportPhoto.objects.filter(pk=photo_id).values_list("report_id", flat=True)
+        for pk in report_id:
+            from apps.slack.tasks import refresh_spotter_post
+
+            refresh_spotter_post.delay(pk)
+    return status

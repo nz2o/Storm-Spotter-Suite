@@ -331,6 +331,17 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | `nets_log_entry.kind` CHECK adds **`report_edited`** (`nets/0007`) | The net log notes a sender's edit of a queued report |
 | Edit window and after-disposition rule live in `core_site_setting` `reports.settings` (`edit_minutes`, `edit_after_disposition`) | Admin-set in Config → Reports; no schema |
 
+## 20. Round 15: photos and share links (2026-12-04, MVP2)
+
+| Change | Why |
+|---|---|
+| `reports_spotter_report.photo_status` varchar(10) (CHECK '' / attached / slack / on_request / none) (`reports/0009`) | FR-56: photos attached, or the sender's no-photo answer; blank = not said |
+| **`reports_report_photo`** (`reports/0009`): `report_id` FK (cascade), `kind` (CHECK upload / link), `sort`, `link_url`, `fetch_status` (CHECK '' / pending / copied / failed), `fetch_error`, `storage` (CHECK '' / local / s3), `file_name`, `thumb_name`, `original_name`, `original_type`, `width`, `height`, `size_bytes`, `taken_at`, `taken_location` point(4326), `client_key`, `added_at`, `added_by_id` (SET NULL), `hidden_at`, `hidden_by_id`, `hidden_reason`, `slack_file_id`, `slack_posted_at`; CHECK an upload has its file and storage and a link its URL; partial UNIQUE (`report_id`, `client_key`) WHERE `client_key <> ''`; index (`report_id`, `sort`) | FR-56/105. Files live in the storage named on each row, so a later storage change doesn't strand older photos. `client_key` makes a retried upload from the phone's queue idempotent. `taken_*` come from the photo's metadata (removed from the files) and are shown to net control / public safety only. Deleting a row deletes its files (post_delete, after commit) |
+| **`reports_share_link`** (`reports/0009`): `report_id` FK (cascade), `nonce` UNIQUE, `created_at`, `created_by_id`, `expires_at` (null = never; CHECK after `created_at`), `revoked_at`, `revoked_by_id`, `uses`, `last_used_at`; index (`report_id`, `created_by_id`) | FR-117. The URL is `nonce` plus an HMAC of it made with the site's secret key; the signature isn't stored, so database contents alone can't produce a working link |
+| `alerts_office.is_listed` boolean default true; CHECK selected ⇒ listed (`alerts/0009`) | Config → CWAs **Remove**: an office with history (PROTECTed by alerts, products, LSRs, profiles) is unlisted instead of deleted |
+| Photo settings live in `core_site_setting` `reports.photos` (`is_secret`; the S3 secret key is Fernet-encrypted inside the value) | Admin-set in Config → Photos; no schema |
+| `mvp1-ddl.sql` regenerated | Now includes rounds 13–15 |
+
 ## Regenerating the DDL
 
 ```

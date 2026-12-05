@@ -9,6 +9,7 @@ import zlib
 
 from django.conf import settings
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.alerts.models import Alert, LocalStormReport, Office, SpcProduct, TextProduct
@@ -199,10 +200,14 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
     stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
     with transaction.atomic():
         advisory_lock(LOCK_ALERT, alert_id)
-        alert = Alert.objects.select_related("event_type", "latest_version").get(id=alert_id)
+        alert = Alert.objects.select_related("event_type", "latest_version", "office").get(
+            id=alert_id
+        )
         version = alert.latest_version
         if version is None:
             return Action.SKIP
+        if alert.office is not None and not alert.office.is_selected and not expiring:
+            return Action.SKIP  # office taken off Config → CWAs: only close out old posts
         if refire:
             if not stream.is_enabled or alert.status != Alert.Status.ACTIVE:
                 return Action.SKIP
@@ -403,7 +408,10 @@ def post_all_active(now=None):
     from apps.core import status
 
     results, lines = {}, []
-    for alert_id in Alert.objects.filter(status=Alert.Status.ACTIVE).values_list("id", flat=True):
+    active = Alert.objects.filter(status=Alert.Status.ACTIVE).filter(
+        Q(office__isnull=True) | Q(office__is_selected=True)
+    )
+    for alert_id in active.values_list("id", flat=True):
         try:
             results[f"alert:{alert_id}"] = relay_alert(alert_id, force=True, now=now)
         except Exception as exc:
@@ -501,6 +509,37 @@ def _covering_warnings(report, now, limit=3):
         return []
 
 
+def _photo_images(transport, method, report, now):
+    """Image blocks for the report's photos (Config → Photos: post them). Bot: each photo
+    is uploaded once and its Slack file reused on later redraws. Webhook: Slack fetches it
+    from a signed, unlisted link on this site; those photos are marked as posted."""
+    from apps.reports import photos as photo_mod
+    from apps.reports.models import ReportPhoto
+
+    images = []
+    for photo in photo_mod.slack_photos(report):
+        if method == DeliveryMethod.BOT:
+            if not photo.slack_file_id:
+                try:
+                    data = photo_mod.read_bytes(photo)
+                except (OSError, photo_mod.PhotoError):
+                    logger.warning("Photo %s file unreadable; not posted", photo.pk)
+                    continue
+                file_id = transport.upload_file(
+                    data, f"report-{report.pk}-photo-{photo.pk}.jpg", f"Report #{report.pk} photo"
+                )
+                if not file_id:
+                    continue
+                ReportPhoto.objects.filter(pk=photo.pk).update(slack_file_id=file_id)
+                photo.slack_file_id = file_id
+            images.append({"slack_file_id": photo.slack_file_id})
+        else:
+            images.append({"image_url": photo_mod.slack_url(photo)})
+            if photo.slack_posted_at is None:
+                ReportPhoto.objects.filter(pk=photo.pk).update(slack_posted_at=now)
+    return images
+
+
 def relay_spotter_report(report_id, now=None):
     """Post a spotter report to the spotter stream, once."""
     from apps.reports.models import SpotterReport
@@ -509,7 +548,7 @@ def relay_spotter_report(report_id, now=None):
     stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
     report = (
         SpotterReport.objects.select_related("hazard", "alert")
-        .prefetch_related("observations")
+        .prefetch_related("observations", "photos")
         .get(id=report_id)
     )
     if not stream.is_enabled or report.moderation_status not in ("published", "approved"):
@@ -533,20 +572,96 @@ def relay_spotter_report(report_id, now=None):
             if report.is_test:
                 png = maps.stamp_test(png)
         image = _image(transport, method, png, f"{report.hazard.label} report")
+        photos = _photo_images(transport, method, report, now)
         text, blocks_ = msg.spotter_report_message(
-            report, image=image, covering=_covering_warnings(report, now), now=now
+            report,
+            image=image,
+            covering=_covering_warnings(report, now),
+            now=now,
+            photos=photos,
         )
         if report.is_test:
             who = report.reporter_callsign or report.reporter_name or "a spotter"
             text, blocks_ = msg.mark_test(text, blocks_, "spotter report", who)
         posted = _send(stream, method, transport, text, blocks_)
         _log(stream, method, action, True, now, posted=posted, **subject)
+        # Photos that arrived from the phone while this was being posted.
+        if method == DeliveryMethod.BOT and len(_visible_photo_ids(report)) > len(photos):
+            refresh_spotter_post(report_id, now=now)
         return action
     except DeliveryError as exc:
         _log(stream, method, action, False, now, error=str(exc), **subject)
         if exc.retry_after is not None:
             raise
         return action
+
+
+def _visible_photo_ids(report):
+    from apps.reports import photos as photo_mod
+
+    report = type(report).objects.prefetch_related("photos").get(pk=report.pk)
+    return [p.pk for p in photo_mod.slack_photos(report)]
+
+
+def relay_spotter_photos(report_id, now=None):
+    """The sender's phone finished uploading photos after the report was posted. Bot: the
+    post is redrawn with them. Webhook (posts can't be edited): one follow-up message with
+    the photos not posted yet."""
+    from apps.reports import photos as photo_mod
+    from apps.reports.models import SpotterReport
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    config = _config()
+    if not stream.is_enabled:
+        return Action.SKIP
+    if config.delivery_method == DeliveryMethod.BOT:
+        return refresh_spotter_post(report_id, now=now)
+    report = (
+        SpotterReport.objects.select_related("hazard")
+        .prefetch_related("photos", "observations")
+        .get(id=report_id)
+    )
+    posted_before = SlackPost.objects.filter(
+        stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
+    ).exists()
+    waiting = [p for p in photo_mod.slack_photos(report) if p.slack_posted_at is None]
+    if not posted_before or not waiting:
+        return Action.SKIP  # the first post will carry them
+    subject = {"spotter_report": report, "source_issued_at": report.observed_at}
+    try:
+        method, transport = _transport(stream, config)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
+        return Action.UPDATED
+    try:
+        images = [{"image_url": photo_mod.slack_url(p)} for p in waiting]
+        text, blocks_ = msg.spotter_report_photos_message(report, images)
+        posted = _send(stream, method, transport, text, blocks_)
+        from apps.reports.models import ReportPhoto
+
+        ReportPhoto.objects.filter(pk__in=[p.pk for p in waiting]).update(slack_posted_at=now)
+        _log(stream, method, Action.UPDATED, True, now, posted=posted, **subject)
+        return Action.UPDATED
+    except DeliveryError as exc:
+        _log(stream, method, Action.UPDATED, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return Action.UPDATED
+
+
+def delete_slack_files(file_ids):
+    """Take the bot's uploads of hidden / removed photos back out of Slack."""
+    config = _config()
+    if config.delivery_method != DeliveryMethod.BOT or not config.bot_token_encrypted:
+        return 0
+    try:
+        bot = make_bot(decrypt(config.bot_token_encrypted))
+    except SecretUnavailable:
+        return 0
+    for file_id in file_ids:
+        bot.delete_file(file_id)
+    return len(file_ids)
 
 
 def _relayed(report):
@@ -577,7 +692,7 @@ def refresh_spotter_post(report_id, now=None):
     stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
     report = (
         SpotterReport.objects.select_related("hazard", "alert")
-        .prefetch_related("observations")
+        .prefetch_related("observations", "photos")
         .get(id=report_id)
     )
     if not stream.is_enabled:
@@ -609,6 +724,12 @@ def refresh_spotter_post(report_id, now=None):
             return Action.UPDATED
         if report.rejected_at:
             text, blocks_ = msg.spotter_report_removed_message(report)
+            from apps.reports import photos as photo_mod
+
+            in_slack = report.photos.exclude(slack_file_id="")
+            uploaded = list(in_slack.values_list("slack_file_id", flat=True))
+            report.photos.update(slack_file_id="")
+            photo_mod.forget_in_slack(uploaded)
         else:
             png = None
             if report.location is not None:
@@ -622,6 +743,7 @@ def refresh_spotter_post(report_id, now=None):
                 covering=_covering_warnings(report, now),
                 now=now,
                 relayed=relayed,
+                photos=_photo_images(transport, method, report, now),
             )
             if report.is_test:
                 who = report.reporter_callsign or report.reporter_name or "a spotter"

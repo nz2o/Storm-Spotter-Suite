@@ -28,6 +28,11 @@ class Office(models.Model):
     boundary = gis.MultiPolygonField(srid=4326, spatial_index=False, null=True, blank=True)
     is_selected = models.BooleanField(default=False, help_text="Poll and relay this CWA.")
     is_primary = models.BooleanField(default=False, help_text="Exactly one selected CWA.")
+    is_listed = models.BooleanField(
+        default=True,
+        help_text="Shown in Config → CWAs. Removing an office that has history (alerts, "
+        "products, reports) unlists it instead of deleting it; adding it again relists it.",
+    )
 
     class Meta:
         db_table = "alerts_office"
@@ -40,6 +45,10 @@ class Office(models.Model):
             models.CheckConstraint(
                 condition=Q(is_primary=False) | Q(is_selected=True),
                 name="alerts_office_primary_is_selected",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_listed=True) | Q(is_selected=False),
+                name="alerts_office_selected_is_listed",
             ),
         ]
         indexes = [GistIndex(fields=["boundary"], name="alerts_office_boundary_gist")]

@@ -6,6 +6,8 @@ from .models import (
     HazardType,
     Observation,
     ReportEdit,
+    ReportPhoto,
+    ShareLink,
     SpotterReport,
 )
 
@@ -64,9 +66,48 @@ class ContentFlagInline(admin.TabularInline):
         return False
 
 
+class ReportPhotoInline(admin.TabularInline):
+    """Photos (FR-56). Deleting one here also deletes its files from photo storage."""
+
+    model = ReportPhoto
+    extra = 0
+    fields = [
+        "kind", "link_url", "fetch_status", "storage", "file_name", "width", "height",
+        "size_bytes", "taken_at", "added_at", "hidden_at", "hidden_by", "hidden_reason",
+    ]  # fmt: skip
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return _is_administrator(request.user)
+
+
+class ShareLinkInline(admin.TabularInline):
+    """Share links (FR-117); the link itself isn't stored, only its id."""
+
+    model = ShareLink
+    extra = 0
+    can_delete = False
+    fields = ["created_at", "created_by", "expires_at", "revoked_at", "revoked_by", "uses",
+              "last_used_at"]  # fmt: skip
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(SpotterReport)
 class SpotterReportAdmin(admin.ModelAdmin):
-    inlines = [ObservationInline, CasualtyInline, ReportEditInline, ContentFlagInline]
+    inlines = [
+        ObservationInline,
+        CasualtyInline,
+        ReportPhotoInline,
+        ReportEditInline,
+        ContentFlagInline,
+        ShareLinkInline,
+    ]
     list_display = [
         "observed_at",
         "category",

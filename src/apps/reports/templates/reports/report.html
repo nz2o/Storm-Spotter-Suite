@@ -228,6 +228,30 @@
       </div>
     </details>
 
+    {# --- 4. Photos (FR-56) ------------------------------------------------------------ #}
+    {% if photo_cfg.enabled %}
+    <details class="rf-section" id="sec-photos">
+      <summary><span class="rf-title">4. Photos</span> <span class="muted small">(optional)</span> <span class="rf-recap" data-recap="photos"></span></summary>
+      <div class="stack">
+        <div class="rf-modes rf-photo-modes" role="radiogroup" aria-label="Photos">
+          {% for code, label in photo_statuses %}<label class="rf-mode"><input type="radio" name="photo-status" value="{{ code }}"> <span>{% if code == "attached" %}Add photos or links{% else %}{{ label }}{% endif %}</span></label>{% endfor %}
+        </div>
+        <div data-photos-attach hidden class="stack">
+          <p class="muted small">Damage only: no injured or deceased people (see the <a href="{% url 'policy' 'code-of-conduct' %}" target="_blank" rel="noopener">Code of Conduct</a>). Up to {{ photo_cfg.max_photos }} photos{% if photo_cfg.max_px %}; they're shrunk on your device before sending{% endif %}. Location and camera details are removed from the files.</p>
+          <div id="photo-existing" class="photo-picks" hidden></div>
+          <label class="btn photo-pick"><input type="file" id="photo-files" accept="image/*" multiple hidden> 📷 Choose photos…</label>
+          <div id="photo-picks" class="photo-picks"></div>
+          <span class="field-error" data-for="photos"></span>
+          <label><span>Links to photos <span class="muted">(optional, one per line, up to 5)</span></span>
+            <textarea id="photo-urls" rows="2" inputmode="url" placeholder="https://…"></textarea>
+            <span class="field-error" data-for="photo_urls"></span>
+          </label>
+          <p class="muted small">Photos you send may be shared with the NWS, emergency managers and the media, credited to you, as the <a href="{% url 'policy' 'disclaimer' %}" target="_blank" rel="noopener">Disclaimer</a> says. If you'd rather not, choose “Available on request” instead.</p>
+        </div>
+      </div>
+    </details>
+    {% endif %}
+
     <p class="rf-ack">By submitting, you acknowledge this report is accurate and complete to the best of your knowledge.</p>
 
     <div class="report-actions">

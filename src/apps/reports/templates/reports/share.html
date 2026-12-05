@@ -1,0 +1,44 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Storm report #{{ r.pk }}{% endblock %}
+{% block extra_head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+{# FR-117: one report, shared by link. Public parts only: no contacts, no injuries / fatalities. #}
+<section class="panel share-page">
+  <article class="report-detail" aria-labelledby="rd-title">
+    <header>
+      <h1 id="rd-title">
+        {% if r.is_test %}<span class="chip test-chip">TEST</span> {% endif %}
+        <span class="sw sw-dot" style="background:{{ color }}"></span>
+        {% if lines %}{{ lines.0 }}{% else %}{{ r.hazard.label }}{% endif %}
+      </h1>
+      <p class="muted small">Storm report #{{ r.pk }} · {{ category }} · sent by a spotter, not an official National Weather Service report</p>
+    </header>
+    <section>
+      <h3>What</h3>
+      <ul class="plain">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+      {% if r.notes %}<p class="report-notes">{{ r.notes|linebreaksbr }}</p>{% endif %}
+    </section>
+    {% if photo_items or photo_status %}
+    <section class="report-photos">
+      <h3>Photos</h3>
+      {% include "reports/_photos.html" with share=True %}
+    </section>
+    {% endif %}
+    <section>
+      <h3>When</h3>
+      <p class="mono">{{ r.observed_at|local:"Y-m-d H:i" }}</p>
+    </section>
+    <section>
+      <h3>Where</h3>
+      {% if r.location_text %}<p>{{ r.location_text }}</p>{% endif %}
+      {% if r.location %}<p class="{% if r.location_text %}small muted {% endif %}mono">{{ r.location.y|floatformat:3 }}, {{ r.location.x|floatformat:3 }}{% if r.location_approximate %} (approximate){% endif %}</p>{% elif not r.location_text %}<p class="muted">Not given</p>{% endif %}
+    </section>
+    <section>
+      <h3>Reported by</h3>
+      <p>{{ who.name|default:"A registered spotter" }}{% if who.callsign %} <span class="mono">{{ who.callsign }}</span>{% endif %}{% if r.reporter_trained %} <span class="trained-badge small">🎓 Trained spotter</span>{% endif %} · <span class="muted">{{ source }}</span></p>
+    </section>
+  </article>
+  <p class="muted small">Shared with you by link{% if link.expires_at %}; the link works until {{ link.expires_at|local:"Y-m-d H:i" }}{% endif %}. Photos are credited to the person who sent the report. <a href="{% url 'home' %}">Storm spotter site</a></p>
+</section>
+{% endblock %}

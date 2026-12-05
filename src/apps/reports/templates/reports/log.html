@@ -32,7 +32,7 @@
       <td class="mono">{{ r.observed_local }}</td>
       <td>{% if r.test %}<span class="chip test-chip">TEST</span> {% endif %}<b>{{ r.hazard }}{% if r.magnitude %} {{ r.magnitude }} {{ r.unit }}{% endif %}</b>
         {% if r.what %}<div class="small">{{ r.what }}</div>{% endif %}
-        {% if r.notes %}<div class="small muted">{{ r.notes|truncatechars:160 }}</div>{% endif %}</td>
+        {% if r.notes %}<div class="small muted">{{ r.notes|truncatechars:160 }}</div>{% endif %}{% if r.photos %}<div class="small">📷 {{ r.photos }} <button type="button" class="linkish small" data-report-detail="{% url 'report-detail' r.id %}">see</button></div>{% endif %}</td>
       <td>{{ r.location|default:"" }}{% if r.lat is not None %} <span class="muted mono small">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% endif %}{% if r.approximate %} <span class="muted small">(approx.)</span>{% endif %}</td>
       <td>{{ r.reporter|default:"—" }}{% if r.callsign %} <span class="mono">{{ r.callsign }}</span>{% endif %}{% if r.trained %} <span class="trained-badge small">🎓</span>{% endif %}
         {% if r.phone %}<div class="small mono">{{ r.phone }}</div>{% endif %}

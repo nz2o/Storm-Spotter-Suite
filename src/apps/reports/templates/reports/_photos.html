@@ -1,0 +1,24 @@
+{# Photos of a report: thumbnails (click for full size), links, or the sender's no-photo answer. Used by the popup and the share page. #}
+{% if photo_items %}
+<ul class="photo-grid">
+  {% for item in photo_items %}{% with p=item.p %}
+  <li class="photo-item{% if p.hidden_at %} photo-hidden{% endif %}">
+    {% if item.thumb %}
+    <a href="{{ item.full }}" target="_blank" rel="noopener"><img src="{{ item.thumb }}" alt="Photo {{ forloop.counter }} with report #{{ r.pk }}" loading="lazy"{% if p.width %} width="{{ p.width }}" height="{{ p.height }}"{% endif %}></a>
+    {% endif %}
+    {% if p.kind == "link" %}
+    <div class="small photo-link"><a href="{{ p.link_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ p.link_url|truncatechars:48 }}</a>{% if p.fetch_status == "pending" %} <span class="muted">· copying…</span>{% elif p.fetch_status == "failed" and show_photo_meta %} <span class="muted" title="{{ p.fetch_error }}">· not copied</span>{% endif %}</div>
+    {% endif %}
+    {% if p.hidden_at %}<div class="small report-rejected">Hidden by moderation{% if p.hidden_reason %}: {{ p.hidden_reason }}{% endif %}</div>{% endif %}
+    {% if show_photo_meta and p.taken_at or show_photo_meta and p.taken_location %}
+    <div class="muted small photo-meta">{% if p.taken_at %}Taken {{ p.taken_at|local:"Y-m-d H:i" }}{% endif %}{% if p.taken_location %}{% if p.taken_at %} · {% endif %}<span class="mono">{{ p.taken_location.y|floatformat:4 }}, {{ p.taken_location.x|floatformat:4 }}</span>{% endif %} <span title="From the photo's own metadata; only net control, public safety and moderators see this">ⓘ</span></div>
+    {% endif %}
+    {% if item.original %}<div class="small"><a href="{{ item.original }}">File as sent</a></div>{% endif %}
+    {% if moderator and p.kind == "upload" or moderator and p.file_name %}
+    <form method="post" action="{% url 'photo-moderate' p.pk p.hidden_at|yesno:'unhide,hide' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn small{% if not p.hidden_at %} danger{% endif %}" type="submit">{% if p.hidden_at %}Unhide photo{% else %}Hide photo{% endif %}</button></form>
+    {% endif %}
+  </li>
+  {% endwith %}{% endfor %}
+</ul>
+{% endif %}
+{% if photo_status and photo_status != "Photos attached" %}<p class="small">📷 {{ photo_status }}{% if photo_status == "Available on request — contact me" and not share %} <span class="muted">(see Reported by)</span>{% endif %}</p>{% elif photo_status and not photo_items %}<p class="muted small">Photos are still on their way.</p>{% endif %}

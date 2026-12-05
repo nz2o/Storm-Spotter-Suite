@@ -386,7 +386,7 @@ def spc_md_message(product, image=None):
 # --- spotter reports (FR-4) -----------------------------------------------------------------
 
 
-def spotter_report_message(report, image=None, covering=(), now=None, relayed=None):
+def spotter_report_message(report, image=None, covering=(), now=None, relayed=None, photos=()):
     """Spotter report, clearly distinct from official NWS/LSR products (FR-4). `relayed`
     ({"by": callsign, "at": datetime}) marks it relayed to the NWS by net control.
 
@@ -439,6 +439,9 @@ def spotter_report_message(report, image=None, covering=(), now=None, relayed=No
                 "text": {"type": "plain_text", "text": _truncate(report.notes, 2900)},
             }
         )
+    photo_line = _photo_line(report, shown=len(photos))
+    if photo_line:
+        blocks.append(_mrkdwn(photo_line))
     alert = getattr(report, "alert", None)
     regarding = ""
     if getattr(report, "is_test", False):
@@ -492,6 +495,8 @@ def spotter_report_message(report, image=None, covering=(), now=None, relayed=No
         }
     )
     blocks.extend(_image_block(image, f"Map of {hazard.label} report"))
+    for i, photo in enumerate(photos, start=1):
+        blocks.extend(_image_block(photo, f"Spotter's photo {i} of {hazard.label}"))
     text = ("Spotter report (relayed to NWS): " if relayed else "Spotter report: ") + title
     if regarding:
         text += f" (re: {regarding})"
@@ -518,6 +523,56 @@ def _observed(report):
         except ZoneInfoNotFoundError:
             pass
     return text
+
+
+def spotter_report_photos_message(report, images):
+    """Webhook mode: photos that arrived after the report was posted (posts can't be
+    edited), as one follow-up message."""
+    where = report.location_text or (
+        f"{report.location.y:.3f}, {report.location.x:.3f}" if report.location else ""
+    )
+    who = " ".join(filter(None, [report.reporter_callsign, report.reporter_name])) or "a spotter"
+    count = len(images)
+    head = f"📷 *{count} photo{'s' if count != 1 else ''}* for the spotter report from {_esc(who)}"
+    if where:
+        head += f" — {_esc(where)}"
+    blocks = [_mrkdwn(head)]
+    for i, image in enumerate(images, start=1):
+        blocks.extend(_image_block(image, f"Spotter's photo {i}"))
+    return f"Photos for spotter report #{report.pk}", blocks
+
+
+def _photo_line(report, shown=0):
+    """FR-56/105: the photos (shown below the post, or on the site for signed-in users),
+    the sender's photo links, or the no-photo answer they gave."""
+    from django.conf import settings
+
+    from apps.reports.observations import PHOTO_STATUSES
+
+    status = getattr(report, "photo_status", "")
+    manager = getattr(report, "photos", None)
+    if manager is None or getattr(report, "pk", None) is None:
+        return ""
+    rows = [p for p in manager.all() if p.hidden_at is None]
+    images = sum(1 for p in rows if p.file_name)
+    links = [p.link_url for p in rows if p.kind == "link"]
+    lines = []
+    if images and shown >= images:
+        lines.append(f"📷 *{images} photo{'s' if images != 1 else ''}* below")
+    elif images:
+        site = (getattr(settings, "PUBLIC_BASE_URL", "") or "").rstrip("/")
+        where = f"<{site}/|the storm spotter site>" if site.startswith("http") else "the site"
+        lines.append(
+            f"📷 *{images} photo{'s' if images != 1 else ''}* on {where} (sign in to see them)"
+        )
+    safe = [u for u in links if not any(c in u for c in "<>| ")]
+    if safe:
+        lines.append(
+            "🔗 Photo links: " + " · ".join(f"<{u}|link {i}>" for i, u in enumerate(safe, start=1))
+        )
+    if not lines and status in ("slack", "on_request"):
+        lines.append(f"📷 {PHOTO_STATUSES[status]}")
+    return "\n".join(lines)
 
 
 def _source_text(report):

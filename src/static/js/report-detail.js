@@ -42,7 +42,37 @@
       });
   }
 
+  // Share link (FR-117): ask the server for this person's link, then offer to copy it.
+  function share(box) {
+    var out = box.querySelector(".report-share-out"), note = box.querySelector("[data-share-note]");
+    var token = box.querySelector("input[name=csrfmiddlewaretoken]");
+    fetch(box.getAttribute("data-share-url"), {
+      method: "POST", credentials: "same-origin",
+      headers: { "X-CSRFToken": token ? token.value : "", Accept: "application/json" },
+    }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+      .then(function (res) {
+        out.hidden = false;
+        if (!res.ok || !res.body.ok) { note.textContent = (res.body && res.body.error) || "Couldn't make a link."; return; }
+        var input = out.querySelector("input[type=text]");
+        input.value = res.body.url;
+        input.select();
+        note.textContent = "Anyone with this link can see this report and its photos without signing in" +
+          (res.body.expires ? ", until " + res.body.expires : "") + ". The sender, moderators and administrators can revoke it.";
+      })
+      .catch(function () { out.hidden = false; note.textContent = "Couldn't reach the server."; });
+  }
+
   document.addEventListener("click", function (ev) {
+    var make = ev.target.closest && ev.target.closest("[data-share-make]");
+    if (make) { ev.preventDefault(); share(make.closest("[data-share-url]")); return; }
+    var copy = ev.target.closest && ev.target.closest("[data-share-copy]");
+    if (copy) {
+      var input = copy.parentNode.querySelector("input[type=text]");
+      if (navigator.clipboard && input.value) {
+        navigator.clipboard.writeText(input.value).then(function () { copy.textContent = "Copied ✓"; }, function () { input.select(); });
+      } else { input.select(); document.execCommand && document.execCommand("copy"); }
+      return;
+    }
     var btn = ev.target.closest && ev.target.closest("[data-report-detail]");
     if (!btn) return;
     ev.preventDefault();

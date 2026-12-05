@@ -1,6 +1,6 @@
 {% extends "console/page.html" %}
 {% block page_title %}CWAs{% endblock %}
 {% block page %}
-<p class="muted">Selected offices are polled and relayed. Exactly one selected office is primary (default map centre and spotter criteria later).</p>
+<p class="muted">Offices that are <b>on</b> are polled and relayed; pause one to stop it for now, or <b>Remove</b> it. Either way its still-active alerts leave the map and aren't posted any more (existing Slack posts are still marked when they expire). One office that's on is primary (default map centre).</p>
 {{ table|safe }}
 {% endblock %}

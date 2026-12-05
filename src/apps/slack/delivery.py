@@ -58,12 +58,24 @@ class SlackBot:
 
     def upload_png(self, png, title):
         """Upload privately (no channel) so the image can be referenced from blocks."""
+        return self.upload_file(png, "map.png", title)
+
+    def upload_file(self, content, filename, title):
+        """Upload privately (no channel); returns the file id for an image block, or None."""
         try:
-            response = self.client.files_upload_v2(content=png, filename="map.png", title=title)
+            response = self.client.files_upload_v2(content=content, filename=filename, title=title)
             return response["file"]["id"]
         except SlackApiError as exc:
-            logger.warning("Map upload failed: %s", exc)
+            logger.warning("Upload of %s failed: %s", filename, exc)
             return None
+
+    def delete_file(self, file_id):
+        """files.delete for a file the bot uploaded; one that's already gone is fine."""
+        try:
+            self.client.files_delete(file=file_id)
+        except SlackApiError as exc:
+            if exc.response.get("error") not in ("file_not_found", "file_deleted"):
+                logger.warning("Couldn't delete Slack file %s: %s", file_id, exc)
 
     def _send_blocks(self, method, kwargs):
         """Call chat.postMessage / chat.update, tolerating a just-uploaded map image.
