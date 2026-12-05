@@ -9,4 +9,5 @@ urlpatterns = [
     path("reports/recent/", views.recent, name="reports-recent"),
     path("reports/mine/", views.mine, name="reports-mine"),
     path("reports/<uuid:public_id>/", views.detail, name="report-detail"),
+    path("reports/lsr/<int:pk>/", views.lsr_detail, name="lsr-detail"),
 ]

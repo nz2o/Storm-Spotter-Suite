@@ -53,6 +53,10 @@
   }
   // "Full report" opens the whole report in a popup (report-detail.js).
   function detailButton(p) {
+    if (p.kind === "lsr" && cfg.lsrDetailUrl) {
+      var lsrUrl = cfg.lsrDetailUrl.replace("/0/", "/" + encodeURIComponent(String(p.id).replace(/^lsr-/, "")) + "/");
+      return '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(lsrUrl) + '">Full LSR text…</button></div>';
+    }
     if (p.kind !== "spotter" || !cfg.reportDetailUrl) return "";
     var url = cfg.reportDetailUrl.replace("00000000-0000-0000-0000-000000000000", encodeURIComponent(p.id));
     return '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(url) + '">Full report…</button></div>';

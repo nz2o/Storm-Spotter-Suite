@@ -377,3 +377,37 @@ def detail(request, public_id):
             "relayed": relayed,
         },
     )
+
+
+def lsr_detail(request, pk):
+    """An NWS Local Storm Report with its whole LSR product text, as a fragment for the
+    map's report popup. LSRs are public NWS products, so anyone can see them."""
+    from apps.alerts.lsr import split_at_report
+    from apps.alerts.models import LocalStormReport
+
+    from .feed import OTHER, OTHER_COLOR, hazard_color, lsr_hazard
+
+    lsr = get_object_or_404(
+        LocalStormReport.objects.select_related("text_product", "office"), pk=pk
+    )
+    product = lsr.text_product
+    before, block, after = split_at_report(product.product_text, lsr.location, lsr.event_type)
+    code = lsr_hazard(lsr.event_type)
+    qualifier = {"E": "estimated", "M": "measured", "U": ""}.get(lsr.magnitude_qualifier, "")
+    magnitude = ""
+    if lsr.magnitude is not None:
+        magnitude = f"{lsr.magnitude.normalize():f} {lsr.magnitude_units}".strip()
+    return render(
+        request,
+        "reports/_lsr_detail.html",
+        {
+            "lsr": lsr,
+            "product": product,
+            "color": hazard_color(code) if code != OTHER else OTHER_COLOR,
+            "magnitude": magnitude,
+            "qualifier": qualifier,
+            "before": before,
+            "block": block,
+            "after": after,
+        },
+    )
