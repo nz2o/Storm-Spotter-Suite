@@ -125,6 +125,17 @@ class _NoaaClient:
                 self._sleep(2**attempt)
         raise last_error
 
+    def forget_etag(self, path, params=None):
+        """Drop the remembered ETag for a URL, so the next use_etag request fetches it in
+        full. Call it when a fetched response couldn't be processed: otherwise every later
+        poll gets 304 and that version is never processed (it would wait for the next
+        change upstream)."""
+        cache_key = f"{self.base_url}{path}?{httpx.QueryParams(params or {})}"
+        try:
+            self._etags().hdel(_ETAGS, cache_key)
+        except redis.RedisError:
+            logger.warning("Could not forget the ETag for %s", cache_key)
+
     def get_json(self, path, params=None, use_etag=False):
         response = self._get(path, params, use_etag)
         return None if response is None else response.json()
