@@ -217,7 +217,11 @@ def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
             continue
         primary = next(iter(paths))
         try:
-            first = spc_client.get_json(f"/products/{paths[primary]}.lyr.geojson", use_etag=True)
+            # The ETag is saved only once this issuance is stored (commit_etag below), so
+            # a crash or a killed worker can't leave it marked as seen but never stored.
+            first = spc_client.get_json(
+                f"/products/{paths[primary]}.lyr.geojson", use_etag=True, remember=False
+            )
         except NWSError as exc:
             notes.append(f"{kind}: {exc}")
             continue
@@ -226,13 +230,13 @@ def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
         try:
             product_id = _store_outlook(spc_client, kind, paths, primary, first, boundaries, now)
         except Exception as exc:
-            # One bad product mustn't stop the others, and must be retried next poll:
-            # its ETag was saved when it was fetched, so without forgetting it every later
-            # poll would get 304 and this issuance would never be stored.
+            # One bad product mustn't stop the others. Its new ETag isn't saved, so the
+            # next poll fetches it again; dropping any older one makes sure of that.
             logger.exception("SPC %s outlook could not be processed", kind)
             spc_client.forget_etag(f"/products/{paths[primary]}.lyr.geojson")
             notes.append(f"{kind}: {type(exc).__name__}: {exc}"[:200])
             continue
+        spc_client.commit_etag(f"/products/{paths[primary]}.lyr.geojson")
         if product_id:
             new_ids.append(product_id)
     status.set_feed(
@@ -354,7 +358,8 @@ def parse_md(page_html):
 def ingest_mds(spc_client, boundaries, now=None):
     """Store MDs listed in the RSS feed that aren't stored yet. Returns new SpcProduct ids."""
     now = now or timezone.now()
-    feed = spc_client.get_text("/products/spcmdrss.xml", use_etag=True)
+    # ETag saved only when every listed MD was stored (or is gone), as for outlooks.
+    feed = spc_client.get_text("/products/spcmdrss.xml", use_etag=True, remember=False)
     if feed is None:
         status.set_feed("spc:md", True, "Unchanged (ETag)", now=now)
         return []
@@ -390,6 +395,7 @@ def ingest_mds(spc_client, boundaries, now=None):
             now=now,
         )
         return new_ids
+    spc_client.commit_etag("/products/spcmdrss.xml")
     status.set_feed("spc:md", True, f"{len(numbers)} current, {len(new_ids)} new", now=now)
     return new_ids
 
