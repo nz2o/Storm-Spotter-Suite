@@ -13,7 +13,10 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-_ETAGS = "sss:nws:etag"
+# Remembered ETags (URL -> ETag). Versioned: v2 (2026-12-06) dropped ETags that older
+# releases saved before a crash, which left SPC outlooks stuck at 304 and never stored;
+# the first poll after upgrading fetches each feed in full once.
+_ETAGS = "sss:nws:etag:v2"
 _RETRYABLE = {429, 500, 502, 503, 504}
 
 
@@ -64,8 +67,12 @@ class _NoaaClient:
     def host(self):
         return httpx.URL(self.base_url).host
 
-    def _get(self, path, params=None, use_etag=False, attempts=3):
+    def _get(self, path, params=None, use_etag=False, attempts=3, remember=True):
         """The 200 response, or None for 304 Not Modified (only with use_etag).
+
+        remember=False: the new ETag is held back until commit_etag(path), so a caller
+        that fails (or is killed) before it has stored what it fetched doesn't mark that
+        version as seen; the next poll fetches it again.
 
         Every attempt is recorded in the upstream monitor. HTTP 429 honours Retry-After;
         while the host is cooling down after a 429, no request is made at all.
@@ -104,7 +111,10 @@ class _NoaaClient:
                     return None
                 if response.status_code == 200:
                     if etags is not None and response.headers.get("etag"):
-                        etags.hset(_ETAGS, cache_key, response.headers["etag"])
+                        if remember:
+                            etags.hset(_ETAGS, cache_key, response.headers["etag"])
+                        else:
+                            self._pending_etags[cache_key] = response.headers["etag"]
                     return response
                 if response.status_code == 429:
                     wait = upstream.parse_retry_after(response.headers.get("retry-after"))
@@ -125,6 +135,19 @@ class _NoaaClient:
                 self._sleep(2**attempt)
         raise last_error
 
+    @property
+    def _pending_etags(self):
+        if not hasattr(self, "_held"):
+            self._held = {}
+        return self._held
+
+    def commit_etag(self, path, params=None):
+        """Save the ETag held back by a remember=False fetch of this URL (if any)."""
+        cache_key = f"{self.base_url}{path}?{httpx.QueryParams(params or {})}"
+        etag = self._pending_etags.pop(cache_key, None)
+        if etag:
+            self._etags().hset(_ETAGS, cache_key, etag)
+
     def forget_etag(self, path, params=None):
         """Drop the remembered ETag for a URL, so the next use_etag request fetches it in
         full. Call it when a fetched response couldn't be processed: otherwise every later
@@ -136,12 +159,12 @@ class _NoaaClient:
         except redis.RedisError:
             logger.warning("Could not forget the ETag for %s", cache_key)
 
-    def get_json(self, path, params=None, use_etag=False):
-        response = self._get(path, params, use_etag)
+    def get_json(self, path, params=None, use_etag=False, remember=True):
+        response = self._get(path, params, use_etag, remember=remember)
         return None if response is None else response.json()
 
-    def get_text(self, path, params=None, use_etag=False):
-        response = self._get(path, params, use_etag)
+    def get_text(self, path, params=None, use_etag=False, remember=True):
+        response = self._get(path, params, use_etag, remember=remember)
         return None if response is None else response.text
 
     def get_bytes(self, path):

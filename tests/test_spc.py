@@ -497,3 +497,41 @@ def test_an_md_that_fails_is_retried_next_poll(monkeypatch):
         assert SpcProduct.objects.get(id=pid).md_number == 2475
         assert spc.ingest_mds(SpcClient(sleep=lambda s: None), {"PAH": kentucky}) == []
     assert calls == [None, None, '"f1"']  # full fetch again after the failure, then 304
+
+
+def test_outlook_etag_is_saved_only_once_stored(bmx, monkeypatch):
+    """A worker killed (or any crash) between fetching and storing must not leave the
+    issuance marked as seen: the next poll has to fetch it again."""
+    import redis
+    from django.conf import settings
+
+    from apps.alerts import nws
+
+    boundaries = {"BMX": bmx.boundary}
+    layers = day1_layers()
+
+    def respond(request):
+        if request.headers.get("If-None-Match") == '"v1"':
+            return respx.MockResponse(304)
+        return respx.MockResponse(200, json=layers["cat"], headers={"ETag": '"v1"'})
+
+    def killed(*args, **kwargs):
+        raise SystemExit("worker killed")  # not an Exception: skips the error handling
+
+    store = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    with respx.mock(base_url=SPC, assert_all_called=False) as mock:
+        mock.get("/products/outlook/day1otlk_cat.lyr.geojson").mock(side_effect=respond)
+        for name in ("torn", "hail", "wind"):
+            mock.get(f"/products/outlook/day1otlk_{name}.lyr.geojson").respond(
+                200, json=layers[name]
+            )
+        real = spc._store_outlook
+        monkeypatch.setattr(spc, "_store_outlook", killed)
+        with pytest.raises(SystemExit):
+            spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"])
+        assert not store.hgetall(nws._ETAGS)  # nothing marked as seen
+        monkeypatch.setattr(spc, "_store_outlook", real)
+        (stored,) = spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"])
+        assert SpcProduct.objects.get(id=stored).kind == "D1"
+        assert list(store.hgetall(nws._ETAGS).values()) == ['"v1"']
+        assert spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"]) == []  # 304 now

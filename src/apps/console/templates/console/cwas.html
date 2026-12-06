@@ -3,4 +3,15 @@
 {% block page %}
 <p class="muted">Offices that are <b>on</b> are polled and relayed; pause one to stop it for now, or <b>Remove</b> it. Either way its still-active alerts leave the map and aren't posted any more (existing Slack posts are still marked when they expire). One office that's on is primary (default map centre).</p>
 {{ table|safe }}
+<section class="panel" id="map-reach">
+  <h2>Alerts on the live map</h2>
+  <p class="muted small">How far the map's alerts reach. Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in history, whatever you pick here; the others are drawn on the map only, and only the part of the country in view is sent to each browser. Shapes for zone-based alerts (watches, advisories) are fetched a few at a time, so with a wider reach some may take a few minutes to appear the first time.</p>
+  <form method="post" action="{% url 'console:cwa-reach' %}" class="stack">{% csrf_token %}
+    {% for value, label in reach_choices %}
+    <label class="check"><input type="radio" name="reach" value="{{ value }}"{% if value == reach %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+  {% if reach != "cwas" %}<p class="small muted">Right now: {{ wide.count }} alert{{ wide.count|pluralize }} beyond your CWAs on the map{% if wide.waiting_zones %}, {{ wide.waiting_zones }} zone shape{{ wide.waiting_zones|pluralize }} still to fetch{% endif %}{% if wide.generated %} · updated {{ wide.generated|local:"H:i" }}{% endif %}.</p>{% endif %}
+</section>
 {% endblock %}

@@ -205,7 +205,11 @@ def add_reporters(features):
     return features
 
 
-def map_payload(report_filter=None, now=None, reporters=False):
+def map_payload(report_filter=None, now=None, reporters=False, bbox=None):
+    """bbox (west, south, east, north): the visible area, for alerts beyond the selected
+    CWAs (Config → CWAs "map reach"); those are sent only for what's in view."""
+    from apps.alerts import wide
+
     now = now or timezone.now()
     report_filter = report_filter or feed.ReportFilter()
     report_features = [
@@ -215,6 +219,7 @@ def map_payload(report_filter=None, now=None, reporters=False):
     ]
     if reporters:
         add_reporters(report_features)
+    reach = wide.reach()
     return {
         "generated": _iso(now),
         "reportHours": report_filter.hours,
@@ -222,7 +227,127 @@ def map_payload(report_filter=None, now=None, reporters=False):
             "type": "FeatureCollection",
             "features": [alert_feature(a) for a in active_alerts(now) if a.geom is not None],
         },
+        "alertReach": reach,
+        "wideAlerts": {
+            "type": "FeatureCollection",
+            "features": wide.features_for(bbox, now) if reach != "cwas" else [],
+        },
         "reports": {"type": "FeatureCollection", "features": report_features},
         "cwas": {"type": "FeatureCollection", "features": cwa_outlines()},
         "repeaters": {"type": "FeatureCollection", "features": repeater_features()},
     }
+
+
+# --- SPC outlooks and Mesoscale Discussions (owner request 2026-12-06) ----------------------
+
+# (view id, kind, layer in SpcProduct.raw, label) for the map's SPC picker.
+SPC_VIEWS = [
+    ("D1:cat", "D1", "cat", "Day 1 categorical"),
+    ("D1:torn", "D1", "torn", "Day 1 tornado"),
+    ("D1:wind", "D1", "wind", "Day 1 wind"),
+    ("D1:hail", "D1", "hail", "Day 1 hail"),
+    ("D2:cat", "D2", "cat", "Day 2 categorical"),
+    ("D2:torn", "D2", "torn", "Day 2 tornado"),
+    ("D2:wind", "D2", "wind", "Day 2 wind"),
+    ("D2:hail", "D2", "hail", "Day 2 hail"),
+    ("D3:cat", "D3", "cat", "Day 3 categorical"),
+    *[(f"D48:d{n}", "D48", f"d{n}", f"Day {n} severe") for n in range(4, 9)],
+    ("FW1:windrh", "FW1", "windrh", "Fire weather day 1 (wind/RH)"),
+    ("FW1:dryt", "FW1", "dryt", "Fire weather day 1 (dry thunder)"),
+    ("FW2:windrh", "FW2", "windrh", "Fire weather day 2 (wind/RH)"),
+    ("FW2:dryt", "FW2", "dryt", "Fire weather day 2 (dry thunder)"),
+]
+SPC_VIEWS_BY_ID = {v[0]: v for v in SPC_VIEWS}
+
+
+def current_spc(kind, now=None):
+    """The latest issuance of an outlook that hasn't expired (what SPC's own page shows:
+    e.g. the 06Z Day 1 as soon as it's out, though it's valid from 12Z)."""
+    from apps.alerts.models import SpcProduct
+
+    now = now or timezone.now()
+    return (
+        SpcProduct.objects.filter(kind=kind)
+        .filter(Q(valid_to__isnull=True) | Q(valid_to__gt=now))
+        .order_by("-issued_at")
+        .first()
+    )
+
+
+def spc_outlook(view_id, now=None):
+    """One SPC outlook layer as styled GeoJSON (SPC's own colours), or None if unknown."""
+    from apps.alerts import spc
+
+    view = SPC_VIEWS_BY_ID.get(view_id)
+    if view is None:
+        return None
+    _, kind, layer, label = view
+    product = current_spc(kind, now)
+    if product is None:
+        return {"view": view_id, "label": label, "product": None, "features": []}
+
+    def produce():
+        features = []
+        source = (product.raw or {}).get(layer) or {}
+        for props, geom in spc.layer_features(source):
+            what, value = spc.hazard_label(props.get("LABEL"))
+            cig = what in ("cig", "sign")
+            name = props.get("LABEL2") or props.get("LABEL") or ""
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": _geometry(geom),
+                    "properties": {
+                        "label": props.get("LABEL", ""),
+                        "name": name,
+                        "rank": props.get("DN", 0),
+                        "fill": props.get("fill") or "#888888",
+                        "stroke": props.get("stroke") or "#000000",
+                        # Intensity groups / significant areas: hatched outline, no fill.
+                        "hatched": cig,
+                    },
+                }
+            )
+        features.sort(key=lambda f: (f["properties"]["hatched"], f["properties"]["rank"]))
+        return {
+            "view": view_id,
+            "label": label,
+            "product": {
+                "issued": _iso(product.issued_at),
+                "validFrom": _iso(product.valid_from),
+                "validTo": _iso(product.valid_to),
+                "forecaster": product.forecaster,
+                "url": product.source_url,
+            },
+            "features": features,
+        }
+
+    return cached_json(f"map:spc:{product.pk}:{layer}", 600, produce)
+
+
+def spc_mds(now=None):
+    """Mesoscale Discussions in effect, as outlines with their summary."""
+    from apps.alerts.models import SpcProduct
+
+    now = now or timezone.now()
+    features = []
+    for md in SpcProduct.objects.filter(
+        kind=SpcProduct.Kind.MD, valid_to__gt=now, geom__isnull=False
+    ).order_by("-issued_at"):
+        details = md.details or {}
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": _geometry(md.geom),
+                "properties": {
+                    "number": md.md_number,
+                    "concerning": details.get("concerning", ""),
+                    "areas": details.get("areas", ""),
+                    "watch": details.get("watch_probability"),
+                    "issued": _iso(md.issued_at),
+                    "validTo": _iso(md.valid_to),
+                    "url": md.source_url,
+                },
+            }
+        )
+    return {"type": "FeatureCollection", "features": features}

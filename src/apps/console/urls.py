@@ -61,6 +61,7 @@ urlpatterns = [
     path("signin/<str:provider_id>/", views.signin_provider_save, name="signin-provider"),
     path("cwas/", views.cwas_page, name="cwas"),
     path("cwas/add/", views.cwa_add, name="cwa-add"),
+    path("cwas/map-reach/", views.cwa_reach, name="cwa-reach"),
     path("cwas/<str:code>/toggle/", views.cwa_toggle, name="cwa-toggle"),
     path("cwas/<str:code>/primary/", views.cwa_primary, name="cwa-primary"),
     path("cwas/<str:code>/remove/", views.cwa_remove, name="cwa-remove"),

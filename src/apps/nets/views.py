@@ -218,6 +218,8 @@ def _map_config(net, user=None):
         "tileUrlDark": settings.MAP_TILE_URL_DARK,
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "radarInfoUrl": reverse("map-radar"),
+        "spcUrl": reverse("map-spc"),
+        "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()

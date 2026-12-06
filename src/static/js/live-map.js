@@ -16,6 +16,7 @@
   var defaults = {
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
     netReports: true, stations: true, myPlaces: true,
+    spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
   };
   var prefs = Object.assign({}, defaults);
@@ -31,6 +32,8 @@
     return null;
   }
   if (!productInfo(prefs.radarProduct)) prefs.radarProduct = cfg.radarProducts[0].id;
+  var spcViews = cfg.spcViews || [];
+  if (!spcViews.some(function (v) { return v[0] === prefs.spcView; })) prefs.spcView = spcViews.length ? spcViews[0][0] : "";
   function savePrefs() {
     window.sssPrefs.set(PREFS_KEY, prefs);
   }
@@ -88,6 +91,7 @@
 
   map.createPane("cwaPane").style.zIndex = 390;
   map.createPane("radarPane").style.zIndex = 395;
+  map.createPane("spcPane").style.zIndex = 400;  // under alerts: the outlook is context
   map.createPane("alertPane").style.zIndex = 410;
   map.createPane("repeaterPane").style.zIndex = 600;
   map.createPane("reportPane").style.zIndex = 620;
@@ -250,6 +254,66 @@
     },
   });
 
+  // --- SPC outlook and Mesoscale Discussions (fetched only while turned on) ---------------
+  var spcData = null, spcSeq = 0, mdSeq = 0;
+  var spc = L.geoJSON(null, {
+    pane: "spcPane",
+    style: function (f) {
+      var p = f.properties;
+      if (p.hatched) return { color: p.stroke === "#000000" ? "#f8fafc" : p.stroke, weight: 2, dashArray: "2 5", fill: false };
+      return { color: p.stroke, weight: 1.5, opacity: 0.9, fillColor: p.fill, fillOpacity: 0.3 };
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties, d = spcData && spcData.product;
+      layer.bindPopup('<div class="map-popup"><b>SPC ' + esc(spcData ? spcData.label : "") + '</b>' +
+        '<div>' + esc(p.name) + '</div>' +
+        (d ? '<div class="small mono">Issued ' + esc(dayHhmmz(d.issued)) + (d.validTo ? ' · until ' + esc(dayHhmmz(d.validTo)) : '') + '</div>' +
+          (d.url ? '<a class="small" href="' + esc(d.url) + '" target="_blank" rel="noopener">SPC page ↗</a>' : '') : '') +
+        '</div>', { maxWidth: 280 });
+    },
+  });
+  function loadSpc() {
+    if (!cfg.spcUrl || !prefs.spc) return;
+    var seq = ++spcSeq;
+    fetch(cfg.spcUrl + "?view=" + encodeURIComponent(prefs.spcView), { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== spcSeq) return;
+        spcData = data;
+        spc.clearLayers();
+        spc.addData({ type: "FeatureCollection", features: data.features });
+        if (lastData) legend.update(lastData);
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
+  var mds = L.geoJSON(null, {
+    pane: "spcPane",
+    style: function () { return { color: "#60a5fa", weight: 2.5, dashArray: "6 4", fillColor: "#60a5fa", fillOpacity: 0.08 }; },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      layer.bindPopup('<div class="map-popup"><b>SPC Mesoscale Discussion #' + esc(p.number) + '</b>' +
+        (p.concerning ? '<div class="small">' + esc(p.concerning) + '</div>' : '') +
+        (p.areas ? '<div class="small muted">' + esc(p.areas) + '</div>' : '') +
+        (p.watch !== null && p.watch !== undefined ? '<div class="small">Watch issuance: ' + esc(p.watch) + '%</div>' : '') +
+        '<div class="small mono">Until ' + esc(dayHhmmz(p.validTo)) + '</div>' +
+        (p.url ? '<a class="small" href="' + esc(p.url) + '" target="_blank" rel="noopener">SPC page ↗</a>' : '') +
+        '</div>', { maxWidth: 300 });
+    },
+  });
+  function loadMds() {
+    if (!cfg.spcUrl || !prefs.mds) return;
+    var seq = ++mdSeq;
+    fetch(cfg.spcUrl + "?view=md", { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== mdSeq) return;
+        mds.clearLayers();
+        mds.addData(data);
+        if (lastData) legend.update(lastData);
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
+
   var alertLayers = {};
   var alerts = L.geoJSON(null, {
     pane: "alertPane",
@@ -270,7 +334,8 @@
           '<div class="small">' + esc(p.area) + (p.office ? ' (' + esc(p.office) + ')' : '') + '</div>' +
           (p.headline ? '<div class="small muted">' + esc(p.headline) + '</div>' : '') +
           '<div class="small mono">' + (p.expires ? 'Until ' + esc(dayHhmmz(p.expires)) : 'No end time') + '</div>' +
-          '<a class="btn small primary" href="' + esc(p.reportUrl) + '">📝 Report what you see</a>' +
+          (p.wide ? '<div class="small muted">Outside your CWAs: shown for context, not posted to Slack</div>' :
+            '<a class="btn small primary" href="' + esc(p.reportUrl) + '">📝 Report what you see</a>') +
         '</div>',
         { maxWidth: 300 }
       );
@@ -412,19 +477,28 @@
 
   function applyLayers() {
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
+    if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
         pair[0].addTo(map);
         if (pair[0] === radar) loadRadar();
+        if (pair[0] === spc) loadSpc();
+        if (pair[0] === mds) loadMds();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
     if (!prefs.radar) { radarSeq++; setCaption(""); }
+    if (lastData) legend.update(lastData);
   }
 
   // --- Controls -----------------------------------------------------------------------
+  // The Layers box scrolls when it's taller than the map (owner request 2026-12-06).
+  var controlBox = null;
+  function fitControls() {
+    if (controlBox) controlBox.style.maxHeight = Math.max(120, el.clientHeight - 20) + "px";
+  }
   var Controls = L.Control.extend({
     options: { position: "topright" },
     onAdd: function () {
@@ -449,6 +523,10 @@
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
           cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
+        (cfg.spcUrl ?
+          check("spc", "SPC outlook") +
+          '<label class="spc-opts">' + choose("spcView", spcViews) + "</label>" +
+          check("mds", "SPC mesoscale discussions") : "") +
         check("radar", "Radar") +
         '<div class="radar-opts">' +
           '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
@@ -460,6 +538,8 @@
         "</details>";
       L.DomEvent.disableClickPropagation(div);
       L.DomEvent.disableScrollPropagation(div);
+      controlBox = div;
+      fitControls();
       div.addEventListener("change", function (ev) {
         var key = ev.target.getAttribute("data-pref");
         if (!key) return;
@@ -471,6 +551,11 @@
           if (key === "theme") setBase();
           if (key === "radarProduct") {
             prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
+          }
+          if (key === "spcView") {
+            var was = prefs.spc;
+            prefs.spc = true; applyLayers();
+            if (was) loadSpc();
           }
         } else {
           prefs[key] = parseInt(ev.target.value, 10);
@@ -500,9 +585,26 @@
       '" aria-pressed="' + (off ? "false" : "true") + '" title="' + (off ? "Show " : "Hide ") + esc(label) + '">' +
       swatch + '<span class="legend-label">' + esc(label) + "</span></button>";
   }
+  // The legend lists only what's in the visible part of the map (owner request 2026-12-06).
+  function fbounds(f) {
+    if (f._bb) return f._bb;
+    var minx = 180, miny = 90, maxx = -180, maxy = -90;
+    (function walk(c) {
+      if (typeof c[0] === "number") {
+        if (c[0] < minx) minx = c[0]; if (c[0] > maxx) maxx = c[0];
+        if (c[1] < miny) miny = c[1]; if (c[1] > maxy) maxy = c[1];
+      } else c.forEach(walk);
+    })(f.geometry.coordinates);
+    f._bb = L.latLngBounds([miny, minx], [maxy, maxx]);
+    return f._bb;
+  }
+  function inView(f) { return f.geometry && map.getBounds().intersects(fbounds(f)); }
+  function allAlerts(data) {
+    return data.alerts.features.concat(data.wideAlerts ? data.wideAlerts.features : []);
+  }
   legend.update = function (data) {
     var seen = {}, rows = [];
-    data.alerts.features.forEach(function (f) {
+    allAlerts(data).filter(inView).forEach(function (f) {
       var p = f.properties, key = keyOf(f);
       if (seen[key]) return;
       seen[key] = 1;
@@ -510,7 +612,7 @@
     });
     rows.sort(function (a, b) { return a.order - b.order; });
     var hazards = [], lsrs = [];
-    data.reports.features.forEach(function (f) {
+    data.reports.features.filter(inView).forEach(function (f) {
       var p = f.properties, lsr = p.kind === "lsr", key = keyOf(f);
       if (seen[key]) return;
       seen[key] = 1;
@@ -520,6 +622,25 @@
     var html = rows.map(function (r) { return r.html; }).join("");
     if (hazards.length) html += '<div class="legend-sub">Spotter reports</div>' + hazards.join("");
     if (lsrs.length) html += '<div class="legend-sub">NWS storm reports (LSR)</div>' + lsrs.join("");
+    if (map.hasLayer(spc) && spcData) {
+      var cats = {}, spcRows = [];
+      spc.eachLayer(function (l) {
+        var p = l.feature.properties;
+        if (cats[p.name] || !map.getBounds().intersects(l.getBounds())) return;
+        cats[p.name] = 1;
+        spcRows.push({ rank: (p.hatched ? 1000 : 0) + p.rank, html: '<div class="legend-static"><span class="sw sw-area" style="border-color:' +
+          esc(p.hatched ? "#f8fafc" : p.stroke) + ";background:" + (p.hatched ? "transparent" : esc(p.fill) + "99") + '"' +
+          (p.hatched ? " data-dashed" : "") + '></span><span class="legend-label">' + esc(p.name) + "</span></div>" });
+      });
+      spcRows.sort(function (a, b) { return a.rank - b.rank; });
+      html += '<div class="legend-sub">SPC ' + esc(spcData.label) + "</div>" +
+        (spcRows.length ? spcRows.map(function (r) { return r.html; }).join("") : '<div class="legend-static small muted">Nothing in view</div>');
+    }
+    if (map.hasLayer(mds)) {
+      var anyMd = false;
+      mds.eachLayer(function (l) { if (map.getBounds().intersects(l.getBounds())) anyMd = true; });
+      if (anyMd) html += '<div class="legend-static"><span class="sw sw-area" style="border-color:#60a5fa;background:#60a5fa22" data-dashed></span><span class="legend-label">SPC mesoscale discussion</span></div>';
+    }
     var hidden = Object.keys(prefs.hidden).filter(function (k) { return seen[k]; }).length;
     if (hidden) html += '<button type="button" class="linkish small legend-all" data-legend-all>Show all (' + hidden + " hidden)</button>";
     var d = this._div.querySelector("details");
@@ -563,7 +684,7 @@
     alertLayers = {}; reportLayers = {};
     alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers(); repeaters.clearLayers();
     // Highest priority last, so it draws on top. Types hidden in the legend are left out.
-    var af = data.alerts.features.filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; });
+    var af = allAlerts(data).filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; });
     alerts.addData({ type: "FeatureCollection", features: af });
     reports.addData({ type: "FeatureCollection", features: data.reports.features.filter(shown) });
     cwas.addData(data.cwas);
@@ -576,7 +697,9 @@
       if (b.isValid()) map.fitBounds(b, { padding: [10, 10] });
     }
     var n = data.alerts.features.length, r = data.reports.features.length;
-    statusBase = n + " alert" + (n === 1 ? "" : "s") + " · " + r + " report" + (r === 1 ? "" : "s") +
+    var w = data.wideAlerts ? data.wideAlerts.features.length : 0;
+    statusBase = n + " alert" + (n === 1 ? "" : "s") + (w ? " (+" + w + " beyond your CWAs in view)" : "") +
+      " · " + r + " report" + (r === 1 ? "" : "s") +
       " · updated " + window.sssTime.hms(data.generated);
     countdown();
   }
@@ -597,7 +720,16 @@
     if (inflight) { if (force) again = true; return; }  // a filter change waits its turn
     inflight = true;
     if (map.hasLayer(radar)) loadRadar();
+    if (map.hasLayer(spc)) loadSpc();
+    if (map.hasLayer(mds)) loadMds();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
+    // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
+    var v = map.getBounds().pad(0.5);
+    var box = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].map(function (n, i) {
+      var lim = i % 2 ? 90 : 180;
+      return Math.max(-lim, Math.min(lim, n)).toFixed(2);
+    }).join(",");
+    query = (query ? query + "&" : "") + "bbox=" + box;
     fetch(cfg.dataUrl + (query ? "?" + query : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(render)
@@ -626,6 +758,15 @@
     countdown();
   }
   document.addEventListener("sss:report-filter", function () { refresh(true); });
+  var moved = null;
+  map.on("moveend", function () {
+    if (moved) clearTimeout(moved);
+    moved = setTimeout(function () {
+      if (!lastData) return;
+      legend.update(lastData);
+      if (lastData.alertReach && lastData.alertReach !== "cwas") refresh(true);
+    }, 600);
+  });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
 
   // Clicking an alert or report in the side panels shows it on the map.
@@ -637,7 +778,7 @@
     var layer = a ? alertLayers[id] : reportLayers[id];
     if (!layer && lastData) {
       // Its type is hidden in the legend: show that type again.
-      var all = (a ? lastData.alerts : lastData.reports).features;
+      var all = a ? allAlerts(lastData) : lastData.reports.features;
       for (var i = 0; i < all.length; i++) {
         if (String(all[i].properties.id) === String(id) && prefs.hidden[keyOf(all[i])]) {
           delete prefs.hidden[keyOf(all[i])]; savePrefs(); render(lastData);
@@ -665,7 +806,7 @@
   }
 
   // The grid can resize the map's box without a window resize.
-  if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(el);
+  if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); fitControls(); }).observe(el);
 
   syncControls();
   applyLayers();

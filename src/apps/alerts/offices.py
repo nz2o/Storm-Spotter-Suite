@@ -70,33 +70,56 @@ def _zone_paths(ugc):
     ]
 
 
-def ensure_zone_geometries(ugcs, client):
-    """Fetch and cache shapes for zones that don't have one yet. Failures are logged."""
+def zone_paths_from(props):
+    """{ugc: API path} from an alert's affectedZones URLs, so a zone's shape is fetched
+    from the right place first time (marine and fire zones aren't at /zones/forecast/)."""
+    paths = {}
+    for url in props.get("affectedZones") or []:
+        marker = url.find("/zones/")
+        if marker >= 0:
+            paths[url.rstrip("/").rsplit("/", 1)[-1]] = url[marker:]
+    return paths
+
+
+def ensure_zone_geometries(ugcs, client, paths=None):
+    """Fetch and cache shapes for zones that don't have one yet. Failures are logged, and
+    one bad zone never stops the others. paths: {ugc: API path} when the caller knows it
+    (see zone_paths_from); otherwise the path is guessed from the UGC."""
     have = set(Zone.objects.filter(ugc__in=ugcs, geom__isnull=False).values_list("ugc", flat=True))
+    paths = paths or {}
     for ugc in sorted(set(ugcs) - have):
-        for path in _zone_paths(ugc):
+        candidates = [paths[ugc]] if ugc in paths else _zone_paths(ugc)
+        for path in candidates:
             try:
                 data = client.get_json(path)
             except NWSError:
                 continue
             props = data.get("properties", {})
             cwa = props.get("cwa") or [""]
-            Zone.objects.update_or_create(
-                ugc=ugc,
-                defaults={
-                    "name": props.get("name", ""),
-                    "zone_type": props.get("type", "forecast")
-                    if props.get("type") in Zone.ZoneType.values
-                    else Zone.ZoneType.FORECAST,
-                    "state": props.get("state") or ugc[:2],
-                    "cwa": (cwa[0] if isinstance(cwa, list) else cwa)[:4],
-                    "geom": to_multipolygon(data.get("geometry")),
-                    "fetched_at": timezone.now(),
-                },
-            )
+            try:
+                _save_zone(ugc, props, cwa, data)
+            except Exception:
+                logger.exception("Could not save the shape of zone %s", ugc)
             break
         else:
             logger.warning("No zone shape found for %s", ugc)
+
+
+def _save_zone(ugc, props, cwa, data):
+    with transaction.atomic():  # a failed save mustn't break the caller's transaction
+        Zone.objects.update_or_create(
+            ugc=ugc,
+            defaults={
+                "name": (props.get("name") or "")[:100],
+                "zone_type": props.get("type", "forecast")
+                if props.get("type") in Zone.ZoneType.values
+                else Zone.ZoneType.FORECAST,
+                "state": (props.get("state") or ugc[:2])[:2],
+                "cwa": (cwa[0] if isinstance(cwa, list) else cwa)[:4],
+                "geom": to_multipolygon(data.get("geometry")),
+                "fetched_at": timezone.now(),
+            },
+        )
 
 
 def zones_union(ugcs):

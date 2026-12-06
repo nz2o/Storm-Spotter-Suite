@@ -23,7 +23,7 @@ from apps.slack.models import RelayStream
 
 from . import vtec as vtec_mod
 from .models import Alert, AlertVersion, EventType, Office
-from .offices import ensure_zone_geometries, to_multipolygon, zones_union
+from .offices import ensure_zone_geometries, to_multipolygon, zone_paths_from, zones_union
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ def process_feature(feature, selected_offices, client, now):
     zones = props.get("geocode", {}).get("UGC", []) or []
     geom = to_multipolygon(feature.get("geometry"))
     if geom is None and zones:
-        ensure_zone_geometries(zones, client)
+        ensure_zone_geometries(zones, client, zone_paths_from(props))
         geom = zones_union(zones)
 
     headline = (props.get("parameters", {}).get("NWSheadline") or [props.get("headline") or ""])[0]
@@ -222,11 +222,19 @@ def ingest_alerts(client, now=None):
         return []
     states = sorted({state for office in offices for state in office.states})
     selected = {office.code for office in offices}
+    from . import wide
+
+    map_reach = wide.reach()
 
     _check_downtime(now)
-    data = client.get_json("/alerts/active", {"area": ",".join(states)}, use_etag=True)
+    # Nationwide map: one request for every US alert (only the selected CWAs' are kept as
+    # alerts; the rest feed the map-only snapshot, see apps.alerts.wide).
+    params = {} if map_reach == "national" else {"area": ",".join(states)}
+    data = client.get_json("/alerts/active", params, use_etag=True)
     status.set_alerts_last_ok(now)
     if data is None:
+        if map_reach != "cwas":
+            wide.keep()  # nothing changed: keep the map snapshot alive
         status.set_feed("alerts", True, "Unchanged (ETag)", now=now)
         return []
 
@@ -242,12 +250,18 @@ def ingest_alerts(client, now=None):
             changes.extend(process_feature(feature, selected, client, now))
         except Exception:
             logger.exception("Failed to ingest alert %s", feature.get("id"))
+    if map_reach != "cwas":
+        try:
+            wide.update_snapshot(features, selected, client, now)
+        except Exception:
+            logger.exception("Updating the wide map snapshot failed")
     # The API can only filter by state, so the first count includes neighbouring offices'
     # alerts for the same states; only the selected CWAs' alerts are kept.
     status.set_feed(
         "alerts",
         True,
-        f"{len(features)} active in {','.join(states)} (all offices); {mine} from your CWAs "
+        f"{len(features)} active in {'the US' if not params else ','.join(states)} "
+        f"(all offices); {mine} from your CWAs "
         f"({','.join(sorted(selected))}); {len(changes)} changed",
         now=now,
     )
