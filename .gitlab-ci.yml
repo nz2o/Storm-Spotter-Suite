@@ -9,8 +9,13 @@
 # templates) run in the test stage of MR pipelines too.
 #
 # Tagging (every build also gets an immutable :<commit sha> tag):
-#   MR pipeline       -> :dev            (always overwritten: one shared dev image)
-#   vX.Y.Z git tag    -> :vX.Y.Z and :latest
+#   MR pipeline       -> :dev            (always overwritten: one shared dev image), moved
+#                                         by deploy-dev only once tests pass and dev runs it
+#   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by deploy-release, after tests)
+#
+# Speed: build jobs start at once (needs: []), alongside lint and tests, and reuse the
+# previous image's layers (--cache-from), so the GDAL and Python dependency layers are
+# only rebuilt when the Dockerfile or uv.lock changes. Deploys still wait for the tests.
 #
 # Deploy targets (docker-compose.deploy.yml, NOT docker-compose.yml, which is
 # local-dev-only: it builds from source and bind-mounts src/):
@@ -135,24 +140,25 @@ test:
 
 build-dev:
   extends: .build_template
+  # Start right away, in parallel with lint and tests: only deploy-dev waits for tests.
+  needs: []
   script:
-    - docker build --pull -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
+    # Layers from the last dev image: unchanged steps (GDAL, dependencies) are reused.
+    - docker build --pull --cache-from "$IMAGE:dev" --build-arg BUILDKIT_INLINE_CACHE=1
+      -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
     - docker push "$IMAGE:$CI_COMMIT_SHA"
-    - docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:dev"
-    - docker push "$IMAGE:dev"
+    # :dev moves in deploy-dev, once tests have passed.
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 build-release:
   extends: .build_template
+  needs: []
   script:
-    - docker build --pull -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
+    - docker build --pull --cache-from "$IMAGE:latest" --build-arg BUILDKIT_INLINE_CACHE=1
+      -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
     - docker push "$IMAGE:$CI_COMMIT_SHA"
-    - |
-      for tag in "$CI_COMMIT_TAG" latest; do
-        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$tag"
-        docker push "$IMAGE:$tag"
-      done
+    # :vX.Y.Z and :latest are pushed by deploy-release, once tests have passed.
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
@@ -180,6 +186,16 @@ build-release:
 
 deploy-dev:
   extends: .deploy_template
+  # Only tested images reach dev and the :dev tag.
+  needs: [build-dev, test]
+  # One dev deploy at a time: two MR pipelines deploying at once collide on container
+  # names (the later one waits instead).
+  resource_group: dev
+  script:
+    - !reference [.deploy_template, script]
+    # Point :dev at what dev now runs (servers that pull :dev get tested code).
+    - docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:dev"
+    - docker push "$CI_REGISTRY_IMAGE:dev"
   tags:
     - dev-runner
   variables:
@@ -198,6 +214,15 @@ deploy-dev:
 
 deploy-release:
   extends: .deploy_template
+  needs: [build-release, test]
+  resource_group: production
+  script:
+    - !reference [.deploy_template, script]
+    - |
+      for tag in "$CI_COMMIT_TAG" latest; do
+        docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:$tag"
+        docker push "$CI_REGISTRY_IMAGE:$tag"
+      done
   tags:
     - release-runner
   variables:
@@ -215,6 +240,7 @@ stop-dev:
   tags:
     - dev-runner
   image: docker:27
+  resource_group: dev
   allow_failure: true
   variables:
     DOCKER_HOST: "unix:///var/run/docker-host.sock"
