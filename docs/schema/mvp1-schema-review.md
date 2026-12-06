@@ -348,6 +348,12 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 |---|---|
 | **`accounts_saved_place`** (`accounts/0011`): `user_id` FK (cascade), `kind` (CHECK home / work), `name`, `location` point(4326) NOT NULL, `address`, `updated_at`; UNIQUE (`user_id`, `kind`) | Home / Work on the person's own map (start of FR-90/91). Private: read only for the owner's own pages, never in shared map data, exports or Slack; deleted on account removal (both modes). `kind` widens and `name` gets used when FR-90's named places arrive |
 
+## 22. Round 17: display settings (2026-12-05, MVP2)
+
+| Change | Why |
+|---|---|
+| **`accounts_user_preferences`** (`accounts/0012`): `user_id` PK and FK (cascade), `sync` boolean, `data` jsonb, `reset_at` nullable, `updated_at` | FR-84: display settings follow the person between devices. One row per person; `data` maps a setting name to the page's JSON, accepted only for the names in `apps.accounts.prefs.KEYS` and at most 8 KB each. `reset_at` makes browsers drop their copies once after a reset. jsonb rather than a row per setting: always read and written whole, never queried inside. Deleted on account removal (both modes) |
+
 ## Regenerating the DDL
 
 ```

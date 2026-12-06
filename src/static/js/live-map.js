@@ -1,6 +1,6 @@
 /* Live map on the home page (FR-6/7/8/27/55/88): active alerts, spotter reports, CWA
-   outlines, repeaters, optional radar. One JSON request per refresh; preferences kept in
-   localStorage. On the net control page (cfg.net) it also draws the net's own storm reports
+   outlines, repeaters, optional radar. One JSON request per refresh; preferences kept with
+   the account (prefs.js, FR-84). On the net control page (cfg.net) it also draws the net's own storm reports
    (circles) and checked-in stations (squares), FR-130, and exposes window.sssNetMap. */
 (function () {
   "use strict";
@@ -19,7 +19,8 @@
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
   };
   var prefs = Object.assign({}, defaults);
-  try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { /* ignore */ }
+  var savedPrefs = window.sssPrefs.get(PREFS_KEY);
+  if (savedPrefs && typeof savedPrefs === "object") Object.assign(prefs, savedPrefs);
   if (cfg.refreshSeconds.indexOf(prefs.refresh) < 0) prefs.refresh = 60;
   // Types hidden from the legend ("a:Tornado Warning", "r:hail", "l:Hail"), kept like the
   // other layer choices.
@@ -31,7 +32,7 @@
   }
   if (!productInfo(prefs.radarProduct)) prefs.radarProduct = cfg.radarProducts[0].id;
   function savePrefs() {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
+    window.sssPrefs.set(PREFS_KEY, prefs);
   }
 
   function esc(s) {

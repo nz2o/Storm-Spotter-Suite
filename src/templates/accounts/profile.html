@@ -88,6 +88,27 @@
     </div>
   </form>
 </section>
+<section class="panel" id="display-settings">
+  <h2>Display settings</h2>
+  <p class="muted small">Your map layers and theme, legend choices, recent-reports filter and panel sizes.
+  {% if user_prefs.sync %}They're <b>saved with your account</b>, so they follow you to your other devices.{% else %}They're <b>kept on each device</b> separately.{% endif %}</p>
+  <div class="row">
+    <form method="post" action="{% url 'account_prefs_manage' %}">{% csrf_token %}
+      <input type="hidden" name="action" value="sync">
+      {% if user_prefs.sync %}
+      <input type="hidden" name="sync" value="0">
+      <button class="btn small" type="submit">Keep them on each device instead</button>
+      {% else %}
+      <input type="hidden" name="sync" value="1">
+      <button class="btn small" type="submit">Save them with my account</button>
+      {% endif %}
+    </form>
+    <form method="post" action="{% url 'account_prefs_manage' %}" onsubmit="return confirm('Put the map, filter and panels back to their defaults on all your devices?')">{% csrf_token %}
+      <input type="hidden" name="action" value="reset">
+      <button class="btn small" type="submit">Reset to defaults</button>
+    </form>
+  </div>
+</section>
 {{ places_config|json_script:"places-config" }}
 {% endblock %}
 {% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}

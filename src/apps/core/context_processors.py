@@ -39,3 +39,17 @@ def active_net(request):
         return base
     shift = net.current_shift()
     return {**base, "active_net": net, "active_ncs": shift.callsign if shift else ""}
+
+
+def user_prefs(request):
+    """Display settings kept with the account (FR-84), for static/js/prefs.js."""
+    if settings.SERVICE_ROLE == "admin":
+        return {}
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return {}
+    from django.urls import reverse
+
+    from apps.accounts import prefs
+
+    return {"user_prefs": {**prefs.for_user(user), "url": reverse("account_prefs")}}

@@ -227,6 +227,34 @@ class SavedPlace(models.Model):
         return f"{self.get_kind_display()} of user {self.user_id}"
 
 
+class UserPreferences(models.Model):
+    """A person's display settings, kept with the account so they follow them to other
+    devices (FR-84): map layers and theme, the recent-reports filter, panel sizes. One row
+    per person, made the first time anything is saved; ``data`` maps a setting name (see
+    apps.accounts.prefs.KEYS) to the JSON the page stored. ``sync`` off means the person
+    chose to keep settings on each device only, and ``data`` is then empty."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        primary_key=True,
+        on_delete=models.CASCADE,
+        related_name="preferences",
+    )
+    sync = models.BooleanField(default=True)
+    data = models.JSONField(default=dict, blank=True)
+    reset_at = models.DateTimeField(
+        null=True, blank=True, help_text="Last 'Reset display settings': browsers drop their copies"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_user_preferences"
+        verbose_name_plural = "user preferences"
+
+    def __str__(self):
+        return f"Preferences of user {self.user_id}"
+
+
 class UserPhone(AuditModel):
     """A user's phone numbers (FR-51: multiple, at least one required at the form level)."""
 

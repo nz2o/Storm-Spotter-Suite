@@ -121,6 +121,7 @@ TEMPLATES = [
                 "apps.core.context_processors.service",
                 "apps.core.context_processors.pending_accounts",
                 "apps.core.context_processors.active_net",
+                "apps.core.context_processors.user_prefs",
             ],
         },
     },

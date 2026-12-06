@@ -27,6 +27,7 @@ from .models import (
     User,
     UserOffice,
     UserPhone,
+    UserPreferences,
     UserRemoval,
     UserSuspension,
 )
@@ -84,6 +85,7 @@ def _sign_in_data(user):
     UserPhone.objects.filter(user=user).delete()
     UserOffice.objects.filter(user=user).delete()
     SavedPlace.objects.filter(user=user).delete()  # Home / Work: private, never kept
+    UserPreferences.objects.filter(user=user).delete()  # display settings (FR-84)
 
 
 def _slack_posts_to_delete(reports):
