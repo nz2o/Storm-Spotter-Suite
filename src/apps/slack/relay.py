@@ -187,6 +187,18 @@ def _alert_context(stream, alert, version, expiring, force):
         ),
         expiring=expiring,
         force=force,
+        twin_posted=_twin_posted(stream, alert, version),
+    )
+
+
+def _twin_posted(stream, alert, version):
+    """Was the other feed's copy of this message (NWWS-OI / API) already posted?"""
+    from apps.alerts.ingest import find_twin
+
+    twin = find_twin(alert, version.vtec, version.sent_at, version.source)
+    return bool(
+        twin
+        and SlackPost.objects.filter(stream=stream, alert_version=twin, succeeded=True).exists()
     )
 
 
@@ -218,12 +230,27 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
             return action
 
         config = _config()
+        if action == Action.REFRESH and config.delivery_method != DeliveryMethod.BOT:
+            return Action.SKIP  # webhook posts can't be edited; the first copy stands
         subject = {"alert": alert, "alert_version": version, "source_issued_at": version.sent_at}
         try:
             method, transport = _transport(stream, config)
         except NotConfigured as exc:
             _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
             return action
+        shown = action
+        if action == Action.REFRESH:
+            # The other feed's copy of a message already posted (NWWS-OI first, then the
+            # API's fuller text): edit the post in place, as it last read. Webhook posts
+            # can't be edited (checked above).
+            last = (
+                SlackPost.objects.filter(
+                    stream=stream, alert=alert, succeeded=True, action__in=CONTENT_ACTIONS
+                )
+                .order_by("-posted_at")
+                .first()
+            )
+            shown = Action.UPDATED if last and last.action == Action.UPDATED else Action.NEW
 
         try:
             storm_based = bool((version.raw or {}).get("geometry"))
@@ -235,13 +262,22 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
             )  # fmt: skip
             image = _image(transport, method, png, alert.event_type.name)
             text, blocks_ = msg.alert_message(
-                alert, version, action, image, nws_url=_nws_hazards_url(alert),
+                alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                 temperatures=temperatures, report_url=_report_url(stream, alert),
             )  # fmt: skip
             threads = list(
                 SlackThread.objects.filter(stream=stream, alert=alert).order_by("-created_at")
             )
             initial = action in (Action.NEW, Action.MANUAL)
+
+            if action == Action.REFRESH:
+                if not threads:
+                    return Action.SKIP
+                edited, stale = _edit_copies(transport, threads, text, blocks_)
+                _log(
+                    stream, method, Action.UPDATED, bool(edited), now, error=stale, **subject
+                )  # fmt: skip
+                return action
 
             if method == DeliveryMethod.BOT and not initial and threads:
                 # Keep every copy current; reply only on the most recent one. If no copy could

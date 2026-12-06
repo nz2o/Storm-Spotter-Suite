@@ -33,6 +33,7 @@ from .forms import (
     AccountNotifyForm,
     AddOfficeForm,
     EventTypeForm,
+    NwwsConfigForm,
     SigninProviderForm,
     SlackConfigForm,
     StreamForm,
@@ -546,6 +547,63 @@ def _polling_rows():
         }
         for feed in polling.FEEDS
     ]
+
+
+@staff_member_required
+def nwws_page(request):
+    from apps.alerts.models import AlertVersion, NwwsConfig
+
+    config = NwwsConfig.get()
+    if request.method == "POST":
+        form = NwwsConfigForm(request.POST)
+        if form.is_valid():
+            form.save(config, request.user)
+            messages.success(
+                request, "NWWS-OI settings saved; the listener picks them up within a minute."
+            )
+            return redirect("console:nwws")
+    else:
+        form = NwwsConfigForm(
+            initial={
+                "is_enabled": config.is_enabled,
+                "username": config.username,
+                "server": config.server,
+            }
+        )
+    try:
+        feed = status.feeds().get("nwws")
+    except Exception:
+        feed = None
+    since = timezone.now() - timedelta(days=7)
+    recent = (
+        AlertVersion.objects.filter(source=AlertVersion.Source.NWWS, received_at__gte=since)
+        .select_related("alert__event_type")
+        .order_by("-received_at")[:15]
+    )
+    rows = []
+    for version in recent:
+        from apps.alerts.ingest import find_twin
+
+        twin = find_twin(version.alert, version.vtec, version.sent_at, version.source)
+        rows.append(
+            {
+                "version": version,
+                "api_after": (
+                    int((twin.received_at - version.received_at).total_seconds()) if twin else None
+                ),
+            }
+        )
+    return render(
+        request,
+        "console/nwws.html",
+        {
+            "form": form,
+            "config": config,
+            "has_password": bool(config.password_encrypted),
+            "feed": feed,
+            "rows": rows,
+        },
+    )
 
 
 @staff_member_required

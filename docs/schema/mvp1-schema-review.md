@@ -354,6 +354,13 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 |---|---|
 | **`accounts_user_preferences`** (`accounts/0012`): `user_id` PK and FK (cascade), `sync` boolean, `data` jsonb, `reset_at` nullable, `updated_at` | FR-84: display settings follow the person between devices. One row per person; `data` maps a setting name to the page's JSON, accepted only for the names in `apps.accounts.prefs.KEYS` and at most 8 KB each. `reset_at` makes browsers drop their copies once after a reset. jsonb rather than a row per setting: always read and written whole, never queried inside. Deleted on account removal (both modes) |
 
+## 23. Round 18: NWWS-OI (2026-12-06, MVP2)
+
+| Change | Why |
+|---|---|
+| **`alerts_alert_version.source`** varchar(4) NOT NULL, CHECK in (`api`, `nwws`); existing rows become `api` (`alerts/0010`) | FR-143: a warning can now arrive twice, from NWWS-OI and later from api.weather.gov. Both copies are kept as versions of the same alert; the relay finds a version's twin (same alert, same P-VTEC string, sent within 5 minutes, other source) through the existing `(alert, -sent_at)` index, so no new index. NWWS versions have `cap_id` `nwws:<stanza id>:<segment>`, keeping it unique |
+| **`alerts_nwws_config`** (`alerts/0010`): singleton (`id` = 1, CHECK), `is_enabled`, `username`, `password_encrypted` text, `server`, audit columns | FR-143: the NWWS-OI login, set in the admin console. The password is Fernet ciphertext with `FIELD_ENCRYPTION_KEY`, as `slack_config.bot_token_encrypted` |
+
 ## Regenerating the DDL
 
 ```

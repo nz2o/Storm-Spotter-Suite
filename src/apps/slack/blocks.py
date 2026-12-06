@@ -142,9 +142,14 @@ def alert_message(
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
-    if not links or links[-1].endswith("Report what you see>"):
+    if (not links or links[-1].endswith("Report what you see>")) and not version.cap_id.startswith(
+        "nwws:"
+    ):
         links.append(f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert data>")
-    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]})
+    if links:
+        blocks.append(
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]}
+        )
     prefix = {
         Action.CANCELLED: "CANCELLED: ",
         Action.EXPIRED: "EXPIRED: ",

@@ -93,8 +93,36 @@ def _status_after(props, primary):
     return Alert.Status.ACTIVE
 
 
+def find_twin(alert_or_key, vtec_strings, sent, source):
+    """The other feed's copy of this message (see apps.alerts.nwws), or None."""
+    from .nwws import TWIN_WINDOW
+
+    primary = vtec_mod.primary(vtec_mod.parse_all(vtec_strings))
+    if primary is None:
+        return None
+    raw = next((v for v in vtec_strings if vtec_mod.parse(v) == primary), None)
+    lookup = (
+        {"alert": alert_or_key}
+        if isinstance(alert_or_key, Alert)
+        else {"alert__event_key": alert_or_key}
+    )
+    candidates = AlertVersion.objects.filter(
+        **lookup,
+        source=AlertVersion.Source.NWWS
+        if source == AlertVersion.Source.API
+        else AlertVersion.Source.API,
+        vtec__contains=[raw],
+        sent_at__gte=sent - TWIN_WINDOW,
+        sent_at__lte=sent + TWIN_WINDOW,
+    ).defer("raw")
+    # Two statements minutes apart can carry the same VTEC string: take the closest in time.
+    return min(
+        candidates, key=lambda v: (abs((v.sent_at - sent).total_seconds()), -v.id), default=None
+    )
+
+
 @transaction.atomic
-def process_feature(feature, selected_offices, client, now):
+def process_feature(feature, selected_offices, client, now, source="api"):
     props = feature.get("properties", {})
     cap_id = props.get("id")
     if not cap_id or props.get("messageType") not in MESSAGE_TYPES:
@@ -118,6 +146,10 @@ def process_feature(feature, selected_offices, client, now):
         },
     )
     key = _resolve_vtec_alert_key(primary, sent) if primary else _resolve_plain_alert(props)
+    vtec_strings = props.get("parameters", {}).get("VTEC") or []
+    twin = find_twin(key, vtec_strings, sent, source) if primary else None
+    if twin is not None and source == AlertVersion.Source.NWWS:
+        return []  # the API already brought this message
 
     zones = props.get("geocode", {}).get("UGC", []) or []
     geom = to_multipolygon(feature.get("geometry"))
@@ -163,17 +195,19 @@ def process_feature(feature, selected_offices, client, now):
         content_sha256=content_hash(props, geom),
         raw=feature,
         received_at=now,
+        source=source,
     )
 
     changes = []
-    # A late-arriving older message is stored but doesn't change the current state.
-    if created or sent >= alert.last_sent_at:
+    # A late-arriving older message is stored but doesn't change the current state. The
+    # API copy of the NWWS message that is current replaces it (fuller text, CAP id).
+    if created or sent >= alert.last_sent_at or (twin and alert.latest_version_id == twin.id):
         alert.event_type = event_type
         alert.status = _status_after(props, primary)
         alert.headline = headline
         alert.area_desc = version.area_desc
         alert.geom = geom or alert.geom
-        alert.last_sent_at = sent
+        alert.last_sent_at = max(sent, alert.last_sent_at)
         alert.first_sent_at = min(alert.first_sent_at, sent)
         alert.expires_at = version.expires_at
         alert.ends_at = ends
