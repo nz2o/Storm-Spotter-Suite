@@ -13,9 +13,9 @@ This document is not part of the [Apache License 2.0](../LICENSE) and is not leg
 - You choose, per field, which parts of your profile are public and which stay private (FR-96) — with the phone-number exception above.
 - Your custom private map overlays (e.g. addresses of loved ones, FR-90/91) are visible only to you. They are never included in reports, exports, or any other user's view.
 - **Display settings.** Your map layers and theme, legend choices, report filter and panel sizes are saved with your account so they follow you between devices (FR-84), with a copy in each browser. They're only display choices, seen by nobody else. On your profile you can keep them on each device only (which deletes the account's copy) or reset them. They're deleted when your account is removed.
-- **Home and Work.** If you put your Home and Work on your profile, they appear only on your own map, as a layer you can turn on or off. Nobody else sees them, including administrators in the app (they can technically reach the database, as with any data). They are never put in reports, exports or Slack. An address you look up to place them is sent to the site's address lookup service (see Third-Party Services) but isn't saved anywhere except as your place. Both are deleted when your account is removed or deactivated, and you can clear them any time.
-- You can edit your own submitted storm reports until the net event they belong to concludes (FR-66); after that they're read-only for everyone.
-- **There is no self-service deletion**, for either a storm report or an account, by design. You can't delete your own submitted report — only an administrator can (FR-118); moderators can flag or hide one (FR-68/107), not delete it. You can't delete your own account either — you can deactivate it (FR-119), which purges sensitive/private fields (phone, email, emergency contact — see the User Profile Data table's "On Deactivation" column) but retains public-facing attribution (name, callsign) so your past reports and net logs keep their record intact. **Data export** (downloading a copy of your own data) is a separate, still-unaddressed question — see Open Questions in [requirements.md](requirements.md).
+- **Home and Work.** If you put your Home and Work on your profile, they appear only on your own map, as a layer you can turn on or off. Nobody else sees them, including administrators in the app (they can technically reach the database, as with any data). They are never put in reports, exports or Slack. An address you look up to place them is sent to the site's address lookup service (see Third-Party Services) but isn't saved anywhere except as your place. If your account is deactivated they're kept but hidden: they stop appearing anywhere, and come back if the account is reactivated. They're deleted when an administrator removes your account, and you can clear them any time.
+- You can edit your own submitted storm reports for a while after sending them: 2 hours by default, set by the site operator (FR-66). A report that's part of a weather net also locks when that net is secured, whichever comes first. After that it's read-only for you.
+- **There is no self-service deletion**, for either a storm report or an account, by design. You can't delete your own submitted report — only an administrator can (FR-118); moderators can flag or hide one (FR-68/107), not delete it. You can't delete your own account either — you can deactivate it (FR-119), which turns off your access. Your contact details (phone numbers, emails, emergency contact) are **kept but hidden**: once deactivated, only administrators can see them, and they're never shown publicly, to other users, or to moderators or net control. Your name and callsign stay on your past reports and net logs so the record stays intact. See the User Profile Data table's "On Deactivation" column. **Data export** (downloading a copy of your own data) is a separate, still-unaddressed question — see Open Questions in [requirements.md](requirements.md).
 
 ## Transparency
 
@@ -73,13 +73,14 @@ A moderator can hide one photo, or the whole report, for breaking the [Code of C
 ## Access and Accuracy
 
 - You can view and edit your own profile information.
-- You can edit your own storm reports up until the owning net event concludes (FR-66).
+- You can edit your own storm reports for a limited time after sending them, as described under Individual Control (FR-66).
 - There's no formal correction/appeals process defined yet beyond that — flagged as an open item.
 
 ## Focused Collection
 
 - The [User Profile Data](requirements.md#user-profile-data) table in the requirements doc marks each field **Required**, **Requested**, or **Suggested** specifically so collection stays deliberate — "Suggested" fields exist for the project owner to confirm or cut, not as defaults to just build.
-- Historical data (alerts, reports, net logs) is retained for a tunable period, at least one year by default, not indefinitely — see the Data Retention non-functional requirement. A deployment operator can tune this shorter or longer for their own needs.
+- **Storm reports, nets and net logs, and alerts are kept indefinitely.** They're the historical record of each event, so they aren't deleted on a schedule. Only an administrator can delete a storm report (FR-118).
+- Sign-in history and the Slack relay log are kept for a set time and then removed: by default each month moves to an archive after 12 months and is deleted 24 months after that. A site operator can change both periods in the admin panel. See the Data Retention non-functional requirement.
 
 ## Accountability
 
