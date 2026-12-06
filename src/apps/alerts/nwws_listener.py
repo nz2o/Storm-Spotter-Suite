@@ -1,9 +1,11 @@
 """The `nwws` service: stays logged in to NWWS-OI and feeds warnings to apps.alerts.nwws.
 
 NWWS-OI is an XMPP chat room (nwws@conference.<server>) where every NWS text product is
-posted as it's issued. This process joins the room with the login from Config → NWWS-OI,
+posted as it's issued. This process joins the room with the login from Config → Polling,
 keeps the products from the selected CWAs whose type is in nwws.PILS, ingests each one on a
-worker thread (the Django ORM is synchronous) and queues the Slack relay.
+worker thread (the Django ORM is synchronous) and posts it to Slack itself, on a small pool
+of its own threads, rather than queueing it behind the Celery worker's polls. A post that
+fails (Slack down, rate limit) is handed to the worker's relay queue, which retries it.
 
 It never stops on its own: while switched off or without a login it idles and re-reads the
 config every minute; a dropped connection reconnects with back-off; a rejected login (wrong
@@ -33,7 +35,7 @@ NS = "nwws-oi"
 
 
 def _load_config():
-    """(enabled, username, password, server, fingerprint) from Config → NWWS-OI."""
+    """(enabled, username, password, server, fingerprint) from Config → Polling → NWWS-OI."""
     from apps.core.crypto import SecretUnavailable, decrypt
 
     from .models import NwwsConfig
@@ -65,9 +67,8 @@ def _set_status(ok, detail):
 
 
 def _handle(text, meta):
-    """Worker thread: ingest one product, then queue its Slack posts."""
-    from apps.slack.tasks import relay_alert
-
+    """Ingest thread: store one product. Returns (alert ids changed, text_first)."""
+    from .models import NwwsConfig
     from .nws import NWSClient, NWSNotConfigured
     from .nwws import ingest_product
 
@@ -77,14 +78,34 @@ def _handle(text, meta):
     except NWSNotConfigured:
         client = None
     changes = ingest_product(text, meta, client, now=timezone.now())
-    for change in changes:
-        relay_alert.delay(change.alert_id)
-    return len(changes)
+    return [change.alert_id for change in changes], NwwsConfig.get().text_first
+
+
+def _post(alert_id, text_first):
+    """Relay thread: post straight to Slack; on failure leave it to the worker's retries."""
+    from apps.slack import relay
+    from apps.slack.delivery import DeliveryError
+    from apps.slack.tasks import relay_alert
+
+    close_old_connections()
+    try:
+        action = relay.relay_alert(alert_id, text_first=text_first)
+        logger.info("NWWS-OI: alert %s relayed (%s)", alert_id, action)
+    except DeliveryError as exc:
+        logger.warning("NWWS-OI: Slack post for alert %s failed (%s); queued", alert_id, exc)
+        relay_alert.apply_async((alert_id,), countdown=exc.retry_after or 2)
+    except Exception:
+        logger.exception("NWWS-OI: Slack post for alert %s failed; queued", alert_id)
+        relay_alert.delay(alert_id)
+    finally:
+        close_old_connections()
 
 
 class Listener:
     def __init__(self):
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nwws")
+        # Posts run apart from ingest so drawing one map doesn't hold up the next product.
+        self.relay_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="nwws-relay")
         self.selected = set()
         self.last_product = None
         self.taken = 0
@@ -101,7 +122,7 @@ class Listener:
                 await asyncio.sleep(CONFIG_CHECK_SECONDS)
                 continue
             if not enabled:
-                _set_status(True, "Off (Config → NWWS-OI); api.weather.gov only")
+                _set_status(True, "Off (Config → Polling → NWWS-OI); api.weather.gov only")
                 await asyncio.sleep(CONFIG_CHECK_SECONDS)
                 continue
             if not (user and password and server):
@@ -163,7 +184,7 @@ class Listener:
         def on_failed_auth(_event):
             outcome.update(
                 wait=AUTH_FAILED_WAIT,
-                why="login rejected: check the username/password in Config → NWWS-OI "
+                why="login rejected: check the username/password in Config → Polling → NWWS-OI "
                 "(NWWS accounts can expire if unused; the NWS can renew them)",
             )
             xmpp.disconnect()
@@ -249,13 +270,15 @@ class Listener:
 
     def _done(self, future, awips):
         try:
-            count = future.result()
+            alert_ids, text_first = future.result()
         except Exception:
             logger.exception("NWWS product %s failed", awips)
             return
-        if count:
-            self.taken += count
-            logger.info("NWWS-OI %s: %s alert change(s) queued for Slack", awips, count)
+        for alert_id in alert_ids:
+            self.relay_executor.submit(_post, alert_id, text_first)
+        if alert_ids:
+            self.taken += len(alert_ids)
+            logger.info("NWWS-OI %s: %s alert change(s) going to Slack", awips, len(alert_ids))
 
 
 def run():

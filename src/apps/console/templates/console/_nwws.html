@@ -1,0 +1,43 @@
+{% load sss_time %}
+{% with form=nwws.form %}
+<p class="muted">api.weather.gov usually shows a warning a minute or more after the office issues it. NWWS-OI, the NWS's real-time wire, pushes it within seconds. With this on, short-duration warnings from your CWAs (tornado, severe thunderstorm, flash flood, extreme wind, snow squall, dust storm and special marine warnings, and the statements that update them) are posted from NWWS-OI as they arrive.</p>
+<p class="muted"><b>The API stays the fallback.</b> It keeps polling either way: when it brings a message NWWS-OI already posted, the Slack post is just edited in place with the API's fuller text (no second post). Anything NWWS-OI misses, or everything while it's off or down, is posted from the API as before.</p>
+<div class="console-grid">
+  <div>
+    <h3>Login</h3>
+    <form method="post" action="{% url 'console:nwws' %}" class="stack">{% csrf_token %}
+      {{ form.non_field_errors }}
+      <label class="check">{{ form.is_enabled }} {{ form.is_enabled.label }}</label>
+      <label>{{ form.username.label }}{{ form.username }}</label>{{ form.username.errors }}
+      <label><span>{{ form.password.label }}{% if nwws.has_password %} <span class="chip">saved</span>{% endif %}</span>{{ form.password }}</label>
+      <small class="muted">{{ form.password.help_text }}</small>{{ form.password.errors }}
+      <label>Server{{ form.server }}</label>
+      <small class="muted">{{ form.server.help_text }}</small>{{ form.server.errors }}
+      <label class="check">{{ form.text_first }} {{ form.text_first.label }}</label>
+      <small class="muted">{{ form.text_first.help_text }}</small>
+      <div class="row"><button type="submit" class="btn primary">Save</button></div>
+    </form>
+  </div>
+  <div>
+    <h3>Connection</h3>
+    {% if nwws.feed %}
+      <p>{% if nwws.feed.ok %}<span class="ok">OK</span>{% else %}<span class="err">Problem</span>{% endif %} {{ nwws.feed.detail }}</p>
+    {% else %}
+      <p class="muted">The listener hasn't reported yet. It runs as the <span class="mono">nwws</span> service in the compose stack: after updating, run <span class="mono">docker compose … up -d</span> so it starts.</p>
+    {% endif %}
+    <p class="small muted">Refresh this page to update. A rejected login (wrong password, or an account expired from disuse) is retried every 15 minutes, or straight away when you save a new password; the NWS can renew an expired account. Get an account from the NWS's NWWS-OI page (weather.gov/nwws).</p>
+    <h3>Recent warnings from NWWS-OI</h3>
+    <table class="data">
+      <tr><th>Received</th><th>Event</th><th>Office</th><th>API copy</th></tr>
+      {% for r in nwws.rows %}
+      <tr>
+        <td class="mono">{{ r.version.received_at|local:"M j H:i:s" }}</td>
+        <td>{{ r.version.alert.event_type.name }}</td>
+        <td class="mono">{{ r.version.alert.office_id }}</td>
+        <td>{% if r.api_after is None %}<span class="muted">not yet</span>{% elif r.api_after >= 0 %}{{ r.api_after }} s later{% else %}API was first{% endif %}</td>
+      </tr>
+      {% empty %}<tr><td colspan="4" class="muted">None in the last 7 days.</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endwith %}

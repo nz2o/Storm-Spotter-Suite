@@ -360,6 +360,7 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 |---|---|
 | **`alerts_alert_version.source`** varchar(4) NOT NULL, CHECK in (`api`, `nwws`); existing rows become `api` (`alerts/0010`) | FR-143: a warning can now arrive twice, from NWWS-OI and later from api.weather.gov. Both copies are kept as versions of the same alert; the relay finds a version's twin (same alert, same P-VTEC string, sent within 5 minutes, other source) through the existing `(alert, -sent_at)` index, so no new index. NWWS versions have `cap_id` `nwws:<stanza id>:<segment>`, keeping it unique |
 | **`alerts_nwws_config`** (`alerts/0010`): singleton (`id` = 1, CHECK), `is_enabled`, `username`, `password_encrypted` text, `server`, audit columns | FR-143: the NWWS-OI login, set in the admin console. The password is Fernet ciphertext with `FIELD_ENCRYPTION_KEY`, as `slack_config.bot_token_encrypted` |
+| **`alerts_nwws_config.text_first`** boolean NOT NULL default false (`alerts/0011`) | Admin option: post a new NWWS-OI warning's text at once and edit the map in afterwards (bot delivery), instead of holding the post 2–3 s for the map |
 
 ## Regenerating the DDL
 

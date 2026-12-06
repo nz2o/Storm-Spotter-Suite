@@ -15,7 +15,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `web` | Public map app (spotters, net control) | `PUBLIC_BIND:HOST_PORT`, default `0.0.0.0:8000` |
 | `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_HOST_PORT`, default **`127.0.0.1`**`:8001` |
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
-| `nwws` | NWWS-OI listener: warnings within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → NWWS-OI. | none |
+| `nwws` | NWWS-OI listener: warnings within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 17 + PostGIS | none (internal only) |
 | `redis` | Celery broker | none (internal only) |
@@ -223,7 +223,7 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 ## NWS alerts and Slack relay
 
-Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams**, **CWAs** and **NWWS-OI**.
+Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams**, **CWAs** and **Polling**.
 
 1. **CWAs:** add each NWS office by its 3-letter code. The app checks the code against api.weather.gov and loads its counties and zones. Turn on the offices to poll and relay, and make one primary. **Pause** an office to stop it for now, or **Remove** it: an office nothing has used yet is deleted; one with alerts, products or reports on record is taken off the list with its history kept, and adding the code again brings it back. Either way its still-active alerts leave the map and home page right away and nothing new is posted for it (existing Slack posts still get marked when they expire). Removing the primary office makes the next one primary.
 2. **Slack:** choose the delivery method:
@@ -247,10 +247,13 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
 6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
-**NWWS-OI (faster warnings):** api.weather.gov usually shows a warning a minute or more after the office issues it (one to three minutes measured on QA, 2026-12-06). NWWS-OI, the NWS's real-time wire, pushes it within seconds. In **Config → NWWS-OI**, tick *Use NWWS-OI*, enter your NWWS-OI username and password (stored encrypted, like the Slack token) and save. The `nwws` service picks the change up within a minute; the same page shows whether it's connected and, for recent warnings, how much sooner they came than the API's copy.
+**NWWS-OI (faster warnings):** api.weather.gov usually shows a warning a minute or more after the office issues it (one to three minutes measured on QA, 2026-12-06). NWWS-OI, the NWS's real-time wire, pushes it within seconds. In **Config → Polling**, open the **NWWS-OI** section, tick *Use NWWS-OI*, enter your NWWS-OI username and password (stored encrypted, like the Slack token) and save. The `nwws` service picks the change up within a minute; the same page shows whether it's connected and, for recent warnings, how much sooner they came than the API's copy.
 - **What comes from NWWS-OI:** tornado, severe thunderstorm, flash flood, extreme wind, snow squall, dust storm and special marine warnings from your CWAs, and the statements that update or cancel them. Everything else (watches, advisories, winter, heat…) stays on the API.
 - **The API is the fallback.** It keeps polling either way. When it brings a message NWWS-OI already posted, that post is edited in place with the API's fuller text: no second post, no thread reply (with webhooks, which can't edit, the first post just stands). Anything NWWS-OI misses, and everything while it's off, down, or the login doesn't work, is posted from the API as before.
 - **Accounts:** apply on the NWS's NWWS-OI page (weather.gov/nwws). An account unused for a long time can expire; the page then says *login rejected* and the listener tries again every 15 minutes, or straight away when you save a new password. Ask the NWS to renew it.
+- **Straight to Slack:** the `nwws` service posts these itself instead of queueing them behind the worker's polls; a post that fails (Slack down, rate limit) goes to the worker's queue, which retries it. From arrival to Slack takes about 2–3 s, nearly all of it drawing the map with radar.
+- **Post the text first, add the map a few seconds later** (off by default, bot delivery only): a new warning posts the moment it arrives and the map is edited in after. Updates still wait for their map, so an existing post's map never blinks out. Webhooks can't edit, so they always wait.
+- **Where each post came from:** every alert post (and update reply) has a line such as *📡 Via NWWS-OI, 6 s after issue* or *📡 Via the NWS alerts API, 1 min 35 s after issue*, so a late post explains itself. Once the API's copy has edited an NWWS-OI post, the line credits both.
 - Only the selected CWAs' products are used; the server can be left at `nwws-oi.weather.gov`.
 
 **Test messages:** **Config → Test messages** sends a sample of any message type to its stream (or another you choose), for checking layout, maps, radar and destinations without waiting for real weather:

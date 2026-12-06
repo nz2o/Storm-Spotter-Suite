@@ -182,6 +182,7 @@ def build_alert_test(event_type, variant="new", now=None):
     text, blocks_ = msg.alert_message(
         alert, version, action, None, nws_url=relay._nws_hazards_url(alert),
         temperatures=temperatures, report_url=_test_report_url(event_type),
+        source="📡 Via NWWS-OI, 4 s after issue (sample line)",
     )  # fmt: skip
     return TestMessage(text, blocks_, png, event_type.name)
 

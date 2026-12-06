@@ -20,7 +20,6 @@
       {% url "console:streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Streams</a>
       {% url "console:cwas" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>CWAs</a>
       {% url "console:polling" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Polling</a>
-      {% url "console:nwws" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>NWWS-OI</a>
       {% url "console:event-types" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Event types</a>
       {% url "console:accounts" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Accounts{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</a>
       {% url "console:reports" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Reports</a>

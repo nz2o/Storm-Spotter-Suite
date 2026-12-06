@@ -421,7 +421,7 @@ class SpcProduct(models.Model):
 
 class NwwsConfig(AuditModel):
     """NWWS-OI login (single row, id = 1). NWWS-OI pushes NWS products seconds after issue;
-    api.weather.gov keeps polling as the fallback. Set in Config → NWWS-OI."""
+    api.weather.gov keeps polling as the fallback. Set in Config → Polling → NWWS-OI."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     is_enabled = models.BooleanField(default=False)
@@ -429,6 +429,9 @@ class NwwsConfig(AuditModel):
     # Ciphertext, encrypted by the application with FIELD_ENCRYPTION_KEY. Never plain text.
     password_encrypted = models.TextField(blank=True, default="")
     server = models.CharField(max_length=100, default="nwws-oi.weather.gov")
+    # Bot delivery: post a new warning's text at once and edit its map in a few seconds
+    # later, instead of holding the post until the map is drawn.
+    text_first = models.BooleanField(default=False)
 
     class Meta:
         db_table = "alerts_nwws_config"

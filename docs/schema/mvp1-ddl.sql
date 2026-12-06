@@ -529,6 +529,7 @@ CREATE TABLE public.alerts_nwws_config (
     server character varying(100) NOT NULL,
     created_by_id bigint,
     modified_by_id bigint,
+    text_first boolean NOT NULL,
     CONSTRAINT alerts_nwws_config_id_check CHECK ((id >= 0)),
     CONSTRAINT alerts_nwws_config_singleton CHECK ((id = 1))
 );

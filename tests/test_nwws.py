@@ -203,6 +203,86 @@ def test_nwws_posts_then_the_api_copy_only_edits(bmx, bot):  # noqa: F811
     assert relay.relay_alert(alert.id) == Action.SKIP  # nothing more to do
 
 
+def test_text_first_posts_before_drawing_the_map(bmx, bot):  # noqa: F811
+    take()
+    alert = Alert.objects.get()
+    assert relay.relay_alert(alert.id, text_first=True) == Action.NEW
+    assert bot.kinds() == ["post", "upload", "update"]  # text out first, map edited in
+    assert [p.action for p in SlackPost.objects.filter(alert=alert)] == ["new"]
+
+
+def test_text_first_is_only_for_the_first_post(bmx, bot):  # noqa: F811
+    take()
+    alert = Alert.objects.get()
+    relay.relay_alert(alert.id)
+    meta = {**META, "awipsid": "SVSBMX", "issue": "2026-12-06T15:30:00Z", "id": "1300.2"}
+    take(SVS, meta, now=ISSUED + timedelta(minutes=14, seconds=5))
+    bot.calls.clear()
+    assert relay.relay_alert(alert.id, text_first=True) == Action.UPDATED
+    # An edit keeps its map (drawn before, not after), then the thread reply.
+    assert bot.kinds() == ["upload", "update", "post"]
+
+
+def test_listener_posts_directly_and_falls_back_to_the_queue(bmx, monkeypatch):
+    from apps.alerts import nwws_listener
+    from apps.slack import tasks
+    from apps.slack.delivery import DeliveryError
+
+    NwwsConfig.objects.update_or_create(id=1, defaults={"text_first": True})
+    monkeypatch.setattr(nwws_listener, "close_old_connections", lambda: None)  # test's own
+    monkeypatch.setattr(nwws_listener.timezone, "now", lambda: ISSUED + timedelta(seconds=8))
+    alert_ids, text_first = nwws_listener._handle(TOR, META)
+    assert alert_ids == [Alert.objects.get().id] and text_first is True
+
+    direct, queued = [], []
+    monkeypatch.setattr(relay, "relay_alert", lambda i, text_first: direct.append((i, text_first)))
+    monkeypatch.setattr(tasks.relay_alert, "apply_async", lambda a, countdown: queued.append(a))
+    monkeypatch.setattr(tasks.relay_alert, "delay", lambda *a: queued.append(a))
+    nwws_listener._post(alert_ids[0], True)
+    assert direct == [(alert_ids[0], True)] and queued == []
+
+    def rate_limited(i, text_first):
+        raise DeliveryError("ratelimited", retry_after=5)
+
+    monkeypatch.setattr(relay, "relay_alert", rate_limited)
+    nwws_listener._post(alert_ids[0], True)
+    assert queued == [(alert_ids[0],)]  # the worker retries it
+
+
+def test_posts_say_which_feed_brought_them(bmx):
+    from apps.slack import blocks
+
+    take()  # received 8 s after issue
+    alert = Alert.objects.get()
+    note = blocks.source_note(alert, alert.latest_version)
+    assert note == "📡 Via NWWS-OI, 8 s after issue"
+    _, message = blocks.alert_message(alert, alert.latest_version, "new", source=note)
+    assert note in str(message)
+
+    feature, later = api_copy(alert.latest_version)  # 70 s after the NWWS copy
+    process_feature(feature, {"BMX"}, None, later)
+    alert.refresh_from_db()
+    assert blocks.source_note(alert, alert.latest_version) == (
+        "📡 Via NWWS-OI, 8 s after issue · "
+        "full text from the NWS alerts API, 1 min 18 s after issue"
+    )
+
+
+def test_api_only_posts_say_so(bmx):
+    from apps.slack import blocks
+
+    product = nwws.parse_product(TOR, awips_id="TORBMX", issued=ISSUED)
+    (feature,) = nwws.to_features(product, "x")
+    feature["id"] = feature["properties"]["id"] = "urn:oid:2.49.0.1.840.0.abc.001.1"
+    process_feature(feature, {"BMX"}, None, ISSUED + timedelta(seconds=95))
+    alert = Alert.objects.get()
+    assert blocks.source_note(alert, alert.latest_version) == (
+        "📡 Via the NWS alerts API, 1 min 35 s after issue"
+    )
+    _, reply = blocks.alert_thread_reply(alert, alert.latest_version, "expired", "x")
+    assert len(reply) == 1  # no source line on an expiry: that's our clock, not a message
+
+
 def test_api_first_then_nwws_is_ignored(bmx, bot):  # noqa: F811
     product = nwws.parse_product(TOR, awips_id="TORBMX", issued=ISSUED)
     (feature,) = nwws.to_features(product, "x")
@@ -287,15 +367,16 @@ def test_decide_refresh_only_for_a_posted_twin():
     assert decide(AlertRelayContext(**closed, twin_posted=True)) == Action.CANCELLED
 
 
-# --- Config → NWWS-OI --------------------------------------------------------------------
+# --- Config → Polling → NWWS-OI ----------------------------------------------------------------
 
 
 @pytest.mark.urls("spotter.urls_admin")
 def test_config_page_saves_an_encrypted_login(client, admin_user, settings):
     settings.SERVICE_ROLE = "admin"
     client.force_login(admin_user)
-    page = client.get("/config/nwws/").content.decode()
-    assert "NWWS-OI login" in page and "fallback" in page
+    page = client.get("/config/polling/").content.decode()
+    assert 'id="nwws"' in page and "fallback" in page and "Post the text first" in page
+    assert client.get("/config/nwws/")["Location"].startswith("/config/polling/")
     response = client.post("/config/nwws/", {"is_enabled": "on", "server": "nwws-oi.weather.gov"})
     assert "Enter the NWWS-OI username and password" in response.content.decode()
     client.post(
@@ -305,10 +386,11 @@ def test_config_page_saves_an_encrypted_login(client, admin_user, settings):
             "username": "jdoe@nwws-oi.weather.gov",
             "password": "s3cret",
             "server": "nwws-oi.weather.gov",
+            "text_first": "on",
         },
     )
     config = NwwsConfig.get()
-    assert config.is_enabled and config.username == "jdoe"
+    assert config.is_enabled and config.username == "jdoe" and config.text_first
     assert config.password_encrypted != "s3cret" and decrypt(config.password_encrypted) == "s3cret"
     client.post("/config/nwws/", {"username": "jdoe", "server": "nwws-oi.weather.gov"})
     config.refresh_from_db()

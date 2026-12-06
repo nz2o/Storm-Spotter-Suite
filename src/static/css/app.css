@@ -654,3 +654,12 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .ops-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
 .net-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "header" "map"; }
 .panel-map .map-head { padding-right: 60px; }
+
+/* Collapsible console section (Config → Polling → NWWS-OI) */
+details.panel.fold { margin-top: 12px; }
+details.panel.fold > summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; list-style: none; }
+details.panel.fold > summary::-webkit-details-marker { display: none; }
+details.panel.fold > summary::before { content: "▸"; color: var(--muted); }
+details.panel.fold[open] > summary::before { content: "▾"; }
+details.panel.fold > summary h2 { display: inline; margin: 0; }
+details.panel.fold[open] > summary { margin-bottom: 10px; }

@@ -50,6 +50,13 @@ class NwwsConfigForm(forms.Form):
         help_text="nwws-oi.weather.gov (either site), or nwws-oi-md.weather.gov / "
         "nwws-oi-co.weather.gov to pin one.",
     )
+    text_first = forms.BooleanField(
+        required=False,
+        label="Post the text first, add the map a few seconds later",
+        help_text="Bot delivery: a new warning from NWWS-OI is posted the moment it arrives "
+        "and its map (2–3 s to draw) is edited in after. Off: the post waits for the map. "
+        "Webhooks can't edit, so they always wait.",
+    )
 
     def clean_username(self):
         value = self.cleaned_data["username"].strip()
@@ -75,6 +82,7 @@ class NwwsConfigForm(forms.Form):
         config.is_enabled = self.cleaned_data["is_enabled"]
         config.username = self.cleaned_data["username"]
         config.server = self.cleaned_data["server"]
+        config.text_first = self.cleaned_data["text_first"]
         if self.cleaned_data["password"]:
             config.password_encrypted = encrypt(self.cleaned_data["password"])
         config.modified_by = user
