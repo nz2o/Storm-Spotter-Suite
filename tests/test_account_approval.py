@@ -293,3 +293,25 @@ def test_waiting_person_approved_on_next_slack_sign_in():
     assert approval.auto_approve_from_slack(user, "T0OURS")
     user.refresh_from_db()
     assert user.is_approved
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_accounts_page_shows_automatic_decisions(client, admin_user, settings):
+    """An auto-approved Slack sign-up has no approval_decided_by; Recent decisions used to
+    crash the page on it (2026-12-06)."""
+    settings.SERVICE_ROLE = "admin"
+    SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
+    user = _social_signup("T0OURS")
+    assert user.is_approved and user.approval_decided_by is None
+    client.force_login(admin_user)
+    response = client.get("/config/accounts/")
+    assert response.status_code == 200
+    assert "automatic" in response.content.decode()
+
+
+def test_person_filter():
+    from apps.core.templatetags.sss_time import person
+
+    assert person(None) == "—" and person(None, "automatic") == "automatic"
+    assert person(User(username="kd4x", first_name="Kim", last_name="Doe")) == "Kim Doe"
+    assert person(User(username="kd4x")) == "kd4x"

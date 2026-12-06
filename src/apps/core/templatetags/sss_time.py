@@ -39,3 +39,13 @@ def zone_name():
     """The IANA name of the zone times are shown in ('' for UTC), for scripts."""
     key = getattr(timezone.get_current_timezone(), "key", "")
     return "" if key in ("UTC", "Etc/UTC") else key
+
+
+@register.filter
+def person(user, fallback="—"):
+    """A user's full name, else their username; ``fallback`` when there is no user (an
+    automatic decision, or a removed account). Safe on empty ForeignKeys, unlike
+    ``x.by.get_full_name|default:x.by.username``, which raises when ``x.by`` is None."""
+    if user is None or user == "":
+        return fallback
+    return user.get_full_name() or user.username
