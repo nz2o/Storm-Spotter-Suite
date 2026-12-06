@@ -165,7 +165,7 @@ The archive tables have the same columns and the **same CHECK constraint names**
 ## 6. Deliberately not in MVP1
 
 - **Profile fields:** affiliations, FCC license class/expiry (MVP3), avatar (MVP3), public/private field visibility (FR-96), moderator notes.
-- **Deactivation and purge** (FR-119/120, MVP2).
+- **Deactivation** (FR-119/120, MVP2): contact details are kept but hidden to administrators only, not purged (owner decision 2026-12-05).
 - **Government role** (FR-80, MVP2): a group plus a `.gov`-verified rule.
 - **Net control:** nets, repeaters, net log, checklist templates (MVP2). Added in round 13 (§18).
 - **Report extras:** disposition and flags (FR-67/68), photos and share tokens (FR-56/105/117).
