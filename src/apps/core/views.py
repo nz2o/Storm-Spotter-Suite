@@ -42,6 +42,8 @@ def home(request):
         "tileUrlDark": settings.MAP_TILE_URL_DARK,
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "radarInfoUrl": reverse("map-radar"),
+        "spcUrl": reverse("map-spc"),
+        "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
@@ -94,9 +96,38 @@ def map_data(request):
 
     return JsonResponse(
         mapdata.map_payload(
-            ReportFilter.from_query(request.GET), reporters=can_see_details(request.user)
+            ReportFilter.from_query(request.GET),
+            reporters=can_see_details(request.user),
+            bbox=_bbox(request.GET.get("bbox")),
         )
     )
+
+
+def _bbox(value):
+    """'west,south,east,north' in degrees, or None if missing or not sensible."""
+    try:
+        west, south, east, north = (float(v) for v in (value or "").split(","))
+    except ValueError:
+        return None
+    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
+        return None
+    return west, south, east, north
+
+
+@require_GET
+def map_spc(request):
+    """One SPC outlook layer (?view=D1:cat, see mapdata.SPC_VIEWS) or, with ?view=md, the
+    Mesoscale Discussions in effect. Public, like the rest of the map."""
+    view = request.GET.get("view", "D1:cat")
+    if view == "md":
+        data = mapdata.spc_mds()
+    else:
+        data = mapdata.spc_outlook(view)
+        if data is None:
+            return JsonResponse({"error": "Unknown view."}, status=400)
+    response = JsonResponse(data)
+    response["Cache-Control"] = "max-age=60"
+    return response
 
 
 LEVEL3_KEY_RE = re.compile(r"^[A-Z]{3}_N0C_\d{4}(_\d\d){5}$")

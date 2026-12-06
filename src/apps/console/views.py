@@ -252,7 +252,33 @@ def _cwa_table(request, form=None, result=None):
 
 @staff_member_required
 def cwas_page(request):
-    return render(request, "console/cwas.html", {"table": _cwa_table(request).content.decode()})
+    from apps.alerts import wide
+
+    return render(
+        request,
+        "console/cwas.html",
+        {
+            "table": _cwa_table(request).content.decode(),
+            "reach": wide.reach(),
+            "reach_choices": list(wide.REACH_CHOICES.items()),
+            "wide": wide.summary(),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def cwa_reach(request):
+    """How far the live map's alerts reach (Slack and history stay the selected CWAs)."""
+    from apps.alerts import wide
+
+    value = request.POST.get("reach", "")
+    if value not in wide.REACH_CHOICES:
+        messages.error(request, "Choose one of the options.")
+    else:
+        wide.set_reach(value, request.user)
+        messages.success(request, f"Map alerts: {wide.REACH_CHOICES[value]}.")
+    return redirect(reverse("console:cwas") + "#map-reach")
 
 
 @staff_member_required

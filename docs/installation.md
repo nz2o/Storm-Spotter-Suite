@@ -152,11 +152,20 @@ The home page shows a live map between the **Active alerts** and **Recent report
 
 The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
 
-**Legend:** lists the alert types, spotter-report hazards and LSR types currently on the map. Click a type to hide it (it's struck through), click again to show it; **Show all** brings everything back. Hidden types are remembered along with the other map choices (see *Display settings* below), on the home page and the net control map separately. Clicking a hidden item in the Active alerts or Recent reports panel shows its type again.
+**Legend:** lists the alert types, spotter-report hazards and LSR types in the part of the map you're looking at (it updates as you pan and zoom), plus the SPC outlook's categories when that layer is on. Click a type to hide it (it's struck through), click again to show it; **Show all** brings everything back. Hidden types are remembered along with the other map choices (see *Display settings* below), on the home page and the net control map separately. Clicking a hidden item in the Active alerts or Recent reports panel shows its type again.
 
 **Arranging the panels** (home page and net control): drag the border between two panels to resize them (or focus the border and use the arrow keys). **–** in a panel's corner minimizes it: a side panel becomes a thin labelled strip, a bottom one a title bar, and the map takes the space; click the strip (or **+**) to bring it back. **⤢** on the map fills the page with it (again, or Esc, to go back); **⟲** resets the layout. Each page's layout is remembered (see *Display settings* below). On phones, where the panels are stacked, minimize folds a panel to its title. Minimized panels keep updating in the background.
 
 **Display settings** (FR-84): map layers and style, radar choice, hidden legend types, the Recent reports filter and panel layouts are saved with the person's account, so they follow them to another phone or computer. A copy is also kept in each browser so pages draw at once. On their profile, under *Display settings*, a person can switch to keeping them on each device only, or **Reset to defaults**, which clears them on every device the next time each one loads a page. Nothing to configure.
+
+**SPC outlook:** tick *SPC outlook* in the Layers box and pick a view: Day 1, 2 or 3 categorical; Day 1 and 2 tornado, wind and hail probabilities (Conditional Intensity Group areas are drawn as dashed outlines); Day 4 to 8; or fire weather Day 1 and 2. Colours are SPC's own, and the latest issuance is shown as soon as SPC publishes it. *SPC mesoscale discussions* adds the MDs in effect, with a link to each. Both are fetched only while ticked. The Layers box scrolls when it's taller than the map.
+
+**Alerts beyond your CWAs** (Config → CWAs, *Alerts on the live map*): the map can also show alerts from outside your selected CWAs, for context:
+- *Selected CWAs only* (default): as before.
+- *Everything in your CWAs' states*: no extra download (the NWS query is already by state).
+- *Nationwide*: one bigger request every poll (1 to 20 MB on busy days).
+
+Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in history; the others are drawn on the map only (their popup says so), and each browser gets just the part of the country in view. Zone-based alerts (watches, advisories) need zone shapes, fetched about 60 per poll, so after switching to *Nationwide* the full picture takes roughly 15 minutes the first time; shapes are kept after that.
 
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 

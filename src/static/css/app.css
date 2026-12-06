@@ -334,6 +334,9 @@ main.report-main { align-items: flex-start; }
 .map-control label { flex-direction: row; align-items: center; gap: 6px; margin: 4px 0; white-space: nowrap; }
 .map-control select { background: #0e1520; color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 2px 4px; }
 .map-legend { max-height: 40vh; overflow: auto; max-width: 240px; }
+.map-control { overflow-y: auto; overscroll-behavior: contain; }
+.map-control .spc-opts select { max-width: 200px; }
+.map-legend .legend-static { display: flex; align-items: center; gap: 6px; margin: 1px 0; padding: 2px 4px; }
 .map-legend .legend-rows > div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
 .map-legend .legend-row { display: flex; align-items: center; gap: 6px; width: 100%; margin: 1px 0; padding: 2px 4px; background: none; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .map-legend .legend-row:hover, .map-legend .legend-row:focus-visible { border-color: var(--panel-border); background: rgba(255,255,255,.05); }
