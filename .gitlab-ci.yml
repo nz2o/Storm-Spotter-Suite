@@ -9,8 +9,13 @@
 # templates) run in the test stage of MR pipelines too.
 #
 # Tagging (every build also gets an immutable :<commit sha> tag):
-#   MR pipeline       -> :dev            (always overwritten: one shared dev image)
-#   vX.Y.Z git tag    -> :vX.Y.Z and :latest
+#   MR pipeline       -> :dev            (always overwritten: one shared dev image), moved
+#                                         by deploy-dev only once tests pass and dev runs it
+#   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by deploy-release, after tests)
+#
+# Speed: build jobs start at once (needs: []), alongside lint and tests, and reuse the
+# previous image's layers (--cache-from), so the GDAL and Python dependency layers are
+# only rebuilt when the Dockerfile or uv.lock changes. Deploys still wait for the tests.
 #
 # Deploy targets (docker-compose.deploy.yml, NOT docker-compose.yml, which is
 # local-dev-only: it builds from source and bind-mounts src/):
@@ -63,6 +68,9 @@ variables:
   # pipelines this project has).
   AST_ENABLE_MR_PIPELINES: "true"
   UV_IMAGE: ghcr.io/astral-sh/uv:0.9-python3.13-trixie-slim
+  # The test job's image: UV_IMAGE plus GDAL (docker/ci-test.Dockerfile), kept current by
+  # the ci-image job.
+  CI_TEST_IMAGE: $CI_REGISTRY_IMAGE/ci-test:latest
   UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
 
 sast:
@@ -74,6 +82,28 @@ secret_detection:
 # ---------------------------------------------------------------------------
 # lint / test
 # ---------------------------------------------------------------------------
+
+# Keeps $CI_TEST_IMAGE current. Uses the host's Docker (no dind to start), so when the
+# image is already up to date this takes seconds: it compares the image's label with a
+# hash of docker/ci-test.Dockerfile and rebuilds only if they differ (or it's missing).
+ci-image:
+  stage: lint
+  needs: []
+  image: docker:27
+  variables:
+    DOCKER_HOST: "unix:///var/run/docker-host.sock"
+  script:
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
+    - want=$(sha256sum docker/ci-test.Dockerfile | cut -c1-16)
+    - docker pull -q "$CI_TEST_IMAGE" >/dev/null 2>&1 || true
+    - have=$(docker inspect --format '{{ index .Config.Labels "ci.dockerfile" }}' "$CI_TEST_IMAGE" 2>/dev/null || true)
+    - |
+      if [ "$have" = "$want" ]; then
+        echo "CI test image is current ($want)"
+      else
+        docker build --pull --label "ci.dockerfile=$want" -f docker/ci-test.Dockerfile -t "$CI_TEST_IMAGE" docker
+        docker push "$CI_TEST_IMAGE"
+      fi
 
 .python_template:
   image: $UV_IMAGE
@@ -92,6 +122,9 @@ lint:
 
 test:
   extends: .python_template
+  # GDAL is already in this image (see ci-image), so no apt-get here.
+  image: $CI_TEST_IMAGE
+  needs: [ci-image]
   stage: test
   services:
     - name: postgis/postgis:17-3.5
@@ -104,10 +137,6 @@ test:
     POSTGRES_PASSWORD: ci-only-password
     POSTGRES_HOST: db
     REDIS_URL: redis://redis:6379/0
-    DEBIAN_FRONTEND: noninteractive
-  before_script:
-    # GeoDjango needs GDAL/GEOS/PROJ.
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends gdal-bin
   script:
     - uv sync --frozen
     # Fail if a model change is missing its migration.
@@ -135,24 +164,25 @@ test:
 
 build-dev:
   extends: .build_template
+  # Start right away, in parallel with lint and tests: only deploy-dev waits for tests.
+  needs: []
   script:
-    - docker build --pull -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
+    # Layers from the last dev image: unchanged steps (GDAL, dependencies) are reused.
+    - docker build --pull --cache-from "$IMAGE:dev" --build-arg BUILDKIT_INLINE_CACHE=1
+      -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
     - docker push "$IMAGE:$CI_COMMIT_SHA"
-    - docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:dev"
-    - docker push "$IMAGE:dev"
+    # :dev moves in deploy-dev, once tests have passed.
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 build-release:
   extends: .build_template
+  needs: []
   script:
-    - docker build --pull -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
+    - docker build --pull --cache-from "$IMAGE:latest" --build-arg BUILDKIT_INLINE_CACHE=1
+      -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
     - docker push "$IMAGE:$CI_COMMIT_SHA"
-    - |
-      for tag in "$CI_COMMIT_TAG" latest; do
-        docker tag "$IMAGE:$CI_COMMIT_SHA" "$IMAGE:$tag"
-        docker push "$IMAGE:$tag"
-      done
+    # :vX.Y.Z and :latest are pushed by deploy-release, once tests have passed.
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
@@ -180,6 +210,16 @@ build-release:
 
 deploy-dev:
   extends: .deploy_template
+  # Only tested images reach dev and the :dev tag.
+  needs: [build-dev, test]
+  # One dev deploy at a time: two MR pipelines deploying at once collide on container
+  # names (the later one waits instead).
+  resource_group: dev
+  script:
+    - !reference [.deploy_template, script]
+    # Point :dev at what dev now runs (servers that pull :dev get tested code).
+    - docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:dev"
+    - docker push "$CI_REGISTRY_IMAGE:dev"
   tags:
     - dev-runner
   variables:
@@ -198,6 +238,15 @@ deploy-dev:
 
 deploy-release:
   extends: .deploy_template
+  needs: [build-release, test]
+  resource_group: production
+  script:
+    - !reference [.deploy_template, script]
+    - |
+      for tag in "$CI_COMMIT_TAG" latest; do
+        docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:$tag"
+        docker push "$CI_REGISTRY_IMAGE:$tag"
+      done
   tags:
     - release-runner
   variables:
@@ -215,6 +264,7 @@ stop-dev:
   tags:
     - dev-runner
   image: docker:27
+  resource_group: dev
   allow_failure: true
   variables:
     DOCKER_HOST: "unix:///var/run/docker-host.sock"
