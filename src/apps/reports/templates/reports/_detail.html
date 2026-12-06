@@ -97,7 +97,7 @@
   {% if moderator and flags or moderator and hidden_by_moderation %}
   <section class="report-moderation">
     <h3>Moderation</h3>
-    {% for f in flags %}<p class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by.get_full_name|default:f.flagged_by.username|default:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></p>{% endfor %}
+    {% for f in flags %}<p class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by|person:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></p>{% endfor %}
     {% if hidden_by_moderation %}
     <form method="post" action="{% url 'moderate' r.public_id 'unhide' %}">{% csrf_token %}<button class="btn small" type="submit">Unhide</button></form>
     {% else %}

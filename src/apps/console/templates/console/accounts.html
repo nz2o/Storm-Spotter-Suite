@@ -92,7 +92,7 @@
       <tr>
         <td>{{ p.get_full_name|default:p.username }}{% if p.callsign %} <span class="chip">{{ p.callsign }}</span>{% endif %}</td>
         <td class="mono small">{% if p.spotter_training_first or p.spotter_training_latest %}first {{ p.spotter_training_first|date:"Y-m-d"|default:"?" }} · latest {{ p.spotter_training_latest|date:"Y-m-d"|default:"?" }}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td>{% if p.is_trained_spotter %}<span class="chip ok">🎓 trained</span> <span class="muted small">by {{ p.trained_spotter_by.get_full_name|default:p.trained_spotter_by.username }}, {{ p.trained_spotter_at|date:"Y-m-d" }}</span>{% else %}<span class="muted">not marked</span>{% endif %}</td>
+        <td>{% if p.is_trained_spotter %}<span class="chip ok">🎓 trained</span> <span class="muted small">by {{ p.trained_spotter_by|person:"(removed account)" }}, {{ p.trained_spotter_at|date:"Y-m-d" }}</span>{% else %}<span class="muted">not marked</span>{% endif %}</td>
         <td>
           <form method="post" action="{% url 'console:account-trained' p.pk %}">{% csrf_token %}
             <input type="hidden" name="q" value="{{ query }}">
@@ -138,7 +138,7 @@
       <tr>
         <td>{{ u.get_full_name|default:u.username }}</td>
         <td>{% if u.approval_status == "approved" %}<span class="chip ok">approved</span>{% elif u.approval_status == "rejected" %}<span class="chip err">rejected</span>{% else %}<span class="chip">{{ u.approval_status }}</span>{% endif %}</td>
-        <td>{{ u.approval_decided_by.get_full_name|default:u.approval_decided_by.username|default:"automatic" }}</td>
+        <td>{{ u.approval_decided_by|person:"automatic" }}</td>
         <td class="mono">{{ u.approval_decided_at|local:"Y-m-d H:i" }}</td>
         <td class="muted">{{ u.approval_note }}</td>
       </tr>
