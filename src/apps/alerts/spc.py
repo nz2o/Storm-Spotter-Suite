@@ -1,7 +1,7 @@
 """SPC outlooks and Mesoscale Discussions (FR-57), from spc.noaa.gov.
 
 Outlooks: one GeoJSON layer per product/hazard (e.g. day1otlk_cat.lyr.geojson). Each
-feature is one risk area with DN (rank), LABEL ("SLGT", "0.05", "SIGN", "CRIT", ...),
+feature is one risk area with DN (rank), LABEL ("SLGT", "0.05", "SIGN", "CIG1", "CRIT", ...),
 SPC's own fill/stroke colours and ISSUE/VALID/EXPIRE times. Empty layers carry a single
 DN=0 placeholder ("No Areas") with an empty GeometryCollection.
 
@@ -65,6 +65,27 @@ PAGES = {
     "FW1": "/products/fire_wx/fwdy1.html",
     "FW2": "/products/fire_wx/fwdy2.html",
 }
+
+
+_INTENSITY_GROUP = re.compile(r"CIG(\d)")
+
+
+def hazard_label(label):
+    """What a Day 1-3 tornado / hail / wind area's LABEL means:
+    ("prob", 0.05) for a probability; ("cig", 2) for a Conditional Intensity Group (SPC's
+    replacement for the "SIGN" hatched area: CIG1-CIG3); ("sign", None) for the old
+    significant-severe hatching; (None, None) for anything else, so a new kind of label
+    is skipped rather than stopping the outlook."""
+    label = (label or "").strip().upper()
+    if label == "SIGN":
+        return "sign", None
+    match = _INTENSITY_GROUP.fullmatch(label)
+    if match:
+        return "cig", int(match.group(1))
+    try:
+        return "prob", float(label)
+    except ValueError:
+        return None, None
 
 
 def category_rank(label):
@@ -135,17 +156,23 @@ def summarize_outlook(kind, layers, boundaries):
         details["categories"] = per_office
         probs = {}
         for hazard in ("torn", "hail", "wind"):
-            best, significant = None, False
+            best, significant, group = None, False, 0
             for props, geom in layer_features(layers.get(hazard)):
                 if not _overlapping(geom, boundaries):
                     continue
                 label = props.get("LABEL", "")
-                if label == "SIGN":
+                what, value = hazard_label(label)
+                if what == "sign":
                     significant = True
-                elif best is None or float(label) > float(best):
-                    best = label
-            if best or significant:
-                probs[hazard] = {"max": best, "significant": significant}
+                elif what == "cig":
+                    group = max(group, value)
+                elif what == "prob":
+                    if best is None or value > float(best):
+                        best = label
+                else:
+                    logger.warning("SPC %s %s: unknown label %r skipped", kind, hazard, label)
+            if best or significant or group:
+                probs[hazard] = {"max": best, "significant": significant, "intensity": group}
         details["probabilities"] = probs
         top = max(per_office.values(), key=category_rank, default="")
         return sorted(offices), top, details
@@ -196,36 +223,18 @@ def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
             continue
         if first is None:
             continue  # unchanged since last poll
-        layers = {primary: first}
-        for name, path in list(paths.items())[1:]:
-            try:
-                layers[name] = spc_client.get_json(f"/products/{path}.lyr.geojson")
-            except NWSError:
-                layers[name] = None  # optional hazard layers may be missing
-        meta = _first_props(first)
-        issued = parse_datetime(meta.get("ISSUE_ISO") or "")
-        if issued is None:
+        try:
+            product_id = _store_outlook(spc_client, kind, paths, primary, first, boundaries, now)
+        except Exception as exc:
+            # One bad product mustn't stop the others, and must be retried next poll:
+            # its ETag was saved when it was fetched, so without forgetting it every later
+            # poll would get 304 and this issuance would never be stored.
+            logger.exception("SPC %s outlook could not be processed", kind)
+            spc_client.forget_etag(f"/products/{paths[primary]}.lyr.geojson")
+            notes.append(f"{kind}: {type(exc).__name__}: {exc}"[:200])
             continue
-        series_key = _series_key(kind, meta)
-        if SpcProduct.objects.filter(kind=kind, series_key=series_key, issued_at=issued).exists():
-            continue
-        offices, top, details = summarize_outlook(kind, layers, boundaries)
-        product = SpcProduct.objects.create(
-            kind=kind,
-            series_key=series_key,
-            issued_at=issued,
-            valid_from=parse_datetime(meta.get("VALID_ISO") or ""),
-            valid_to=parse_datetime(meta.get("EXPIRE_ISO") or ""),
-            forecaster=(meta.get("FORECASTER") or "")[:100],
-            geom=_footprint(layers, primary),
-            overlap_offices=offices,
-            max_category=top[:10],
-            details=details,
-            raw={name: layer for name, layer in layers.items() if layer},
-            source_url=f"{spc_client.base_url}{PAGES[kind]}",
-            received_at=now,
-        )
-        new_ids.append(product.id)
+        if product_id:
+            new_ids.append(product_id)
     status.set_feed(
         "spc:outlooks",
         not notes,
@@ -233,6 +242,40 @@ def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
         now=now,
     )
     return new_ids
+
+
+def _store_outlook(spc_client, kind, paths, primary, first, boundaries, now):
+    """Store one fetched outlook issuance; its id, or None if it's already stored."""
+    layers = {primary: first}
+    for name, path in list(paths.items())[1:]:
+        try:
+            layers[name] = spc_client.get_json(f"/products/{path}.lyr.geojson")
+        except NWSError:
+            layers[name] = None  # optional hazard layers may be missing
+    meta = _first_props(first)
+    issued = parse_datetime(meta.get("ISSUE_ISO") or "")
+    if issued is None:
+        return None
+    series_key = _series_key(kind, meta)
+    if SpcProduct.objects.filter(kind=kind, series_key=series_key, issued_at=issued).exists():
+        return None
+    offices, top, details = summarize_outlook(kind, layers, boundaries)
+    product = SpcProduct.objects.create(
+        kind=kind,
+        series_key=series_key,
+        issued_at=issued,
+        valid_from=parse_datetime(meta.get("VALID_ISO") or ""),
+        valid_to=parse_datetime(meta.get("EXPIRE_ISO") or ""),
+        forecaster=(meta.get("FORECASTER") or "")[:100],
+        geom=_footprint(layers, primary),
+        overlap_offices=offices,
+        max_category=top[:10],
+        details=details,
+        raw={name: layer for name, layer in layers.items() if layer},
+        source_url=f"{spc_client.base_url}{PAGES[kind]}",
+        received_at=now,
+    )
+    return product.id
 
 
 # --- Mesoscale Discussions ------------------------------------------------------------------
@@ -321,46 +364,76 @@ def ingest_mds(spc_client, boundaries, now=None):
             "md_number", flat=True
         )
     )
-    new_ids = []
+    new_ids, missed = [], []
     for number in numbers:
         if number in known:
             continue
-        path = f"/products/md/md{number:04d}.html"
         try:
-            md = parse_md(spc_client.get_text(path))
-        except NWSError as exc:
-            logger.warning("Could not fetch SPC MD %s: %s", number, exc)
+            product_id = _store_md(spc_client, number, boundaries, now)
+        except Exception:
+            logger.exception("SPC MD %s could not be processed", number)
+            product_id = None
+        if product_id == _GONE:
             continue
-        if md is None:
-            logger.warning("Could not parse SPC MD %s", number)
-            continue
-        if md["polygon"] is not None:
-            offices = _overlapping(md["polygon"], boundaries)
+        if product_id:
+            new_ids.append(product_id)
         else:
-            offices = sorted(set(md["attn_wfos"]) & set(boundaries))
-        with transaction.atomic():
-            product = SpcProduct.objects.create(
-                kind=SpcProduct.Kind.MD,
-                series_key=f"MD-{md['number']}",
-                issued_at=md["issued_at"],
-                valid_from=md["valid_from"],
-                valid_to=md["valid_to"],
-                md_number=md["number"],
-                forecaster=md["forecasters"][:100],
-                geom=md["polygon"],
-                overlap_offices=offices,
-                max_category="",
-                details={
-                    k: md[k]
-                    for k in ("areas", "concerning", "summary", "watch_probability", "attn_wfos")
-                },
-                raw={"text": md["text"]},
-                source_url=f"{spc_client.base_url}{path}",
-                received_at=now,
-            )
-        new_ids.append(product.id)
+            missed.append(number)
+    if missed:
+        # Retry them next poll: the feed's ETag was saved, so without this they'd wait
+        # for the next change to the feed.
+        spc_client.forget_etag("/products/spcmdrss.xml")
+        status.set_feed(
+            "spc:md",
+            False,
+            f"{len(new_ids)} new; couldn't read MD {', '.join(map(str, missed))} (retrying)",
+            now=now,
+        )
+        return new_ids
     status.set_feed("spc:md", True, f"{len(numbers)} current, {len(new_ids)} new", now=now)
     return new_ids
+
+
+_GONE = "gone"
+
+
+def _store_md(spc_client, number, boundaries, now):
+    """Fetch, parse and store one MD: its id; _GONE if SPC no longer has the page (404,
+    not worth retrying); None if it couldn't be fetched or read this time."""
+    path = f"/products/md/md{number:04d}.html"
+    try:
+        md = parse_md(spc_client.get_text(path))
+    except NWSError as exc:
+        logger.warning("Could not fetch SPC MD %s: %s", number, exc)
+        return _GONE if getattr(exc, "status_code", None) == 404 else None
+    if md is None:
+        logger.warning("Could not parse SPC MD %s", number)
+        return None
+    if md["polygon"] is not None:
+        offices = _overlapping(md["polygon"], boundaries)
+    else:
+        offices = sorted(set(md["attn_wfos"]) & set(boundaries))
+    with transaction.atomic():
+        product = SpcProduct.objects.create(
+            kind=SpcProduct.Kind.MD,
+            series_key=f"MD-{md['number']}",
+            issued_at=md["issued_at"],
+            valid_from=md["valid_from"],
+            valid_to=md["valid_to"],
+            md_number=md["number"],
+            forecaster=md["forecasters"][:100],
+            geom=md["polygon"],
+            overlap_offices=offices,
+            max_category="",
+            details={
+                k: md[k]
+                for k in ("areas", "concerning", "summary", "watch_probability", "attn_wfos")
+            },
+            raw={"text": md["text"]},
+            source_url=f"{spc_client.base_url}{path}",
+            received_at=now,
+        )
+    return product.id
 
 
 def current_products(now=None):

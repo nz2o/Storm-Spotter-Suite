@@ -386,3 +386,114 @@ def test_spc_and_everything_refire_buttons(bmx, bot, admin_client):
     admin_client.post("/config/refire-everything/")
     assert "Re-post SPC as new: 1 of 1 posted" in status.events()[0]["message"]
     assert SlackPost.objects.filter(spc_product_id=pid, action="manual").count() == 2
+
+
+# --- Conditional Intensity Groups and stuck ETags (2026-12-06) ----------------------------
+
+
+def test_hazard_labels():
+    assert spc.hazard_label("0.05") == ("prob", 0.05)
+    assert spc.hazard_label("SIGN") == ("sign", None)
+    assert spc.hazard_label("CIG1") == ("cig", 1) and spc.hazard_label("cig3") == ("cig", 3)
+    assert spc.hazard_label("SOMETHING NEW") == (None, None)
+
+
+def _area(label, dn, geom):
+    import json
+
+    props = {
+        "DN": dn, "LABEL": label, "ISSUE_ISO": "2026-12-05T17:40:00+00:00",
+        "VALID_ISO": "2026-12-06T12:00:00+00:00", "EXPIRE_ISO": "2026-12-07T12:00:00+00:00",
+    }  # fmt: skip
+    return {"type": "Feature", "properties": props, "geometry": json.loads(geom.geojson)}
+
+
+def test_intensity_groups_and_unknown_labels_dont_stop_the_outlook(bmx, bot):
+    """SPC's CIG1-3 areas (which replaced SIGN) sit in the same layers as the
+    probabilities; one over the CWA used to crash the whole outlook (Day 2, 2026-12-05)."""
+    over = bmx.boundary.buffer(0.1)
+    layers = {
+        "cat": {"features": [_area("SLGT", 4, over)]},
+        "torn": {"features": [_area("0.05", 5, over), _area("CIG1", 2, over)]},
+        "wind": {"features": [_area("0.15", 15, over), _area("CIG2", 3, over)]},
+        "hail": {"features": [_area("0.05", 5, over), _area("NEWTHING", 9, over)]},
+    }
+    offices, top, details = spc.summarize_outlook("D2", layers, {"BMX": bmx.boundary})
+    assert offices == ["BMX"] and top == "SLGT"
+    probs = details["probabilities"]
+    assert probs["torn"] == {"max": "0.05", "significant": False, "intensity": 1}
+    assert probs["wind"]["intensity"] == 2 and probs["hail"]["max"] == "0.05"
+
+    product = SpcProduct.objects.create(
+        kind="D2", series_key="D2-x", issued_at=timezone.now(), overlap_offices=offices,
+        max_category=top, details=details, raw={}, source_url=SPC, received_at=timezone.now(),
+    )  # fmt: skip
+    assert relay.relay_spc_product(product.id) == Action.NEW
+    from apps.slack import blocks
+
+    text = str(blocks.spc_outlook_message(product, True, "BMX"))
+    assert "Tornado 5% (intensity group 1)" in text and "Wind 15% (intensity group 2)" in text
+
+
+def test_a_failed_outlook_is_retried_and_doesnt_stop_the_others(bmx, monkeypatch):
+    """The ETag is saved when the file is fetched. If processing then fails it must be
+    forgotten, or every later poll gets 304 and that issuance is never stored."""
+    boundaries = {"BMX": bmx.boundary}
+    real = spc.summarize_outlook
+    fail = {"D1"}
+
+    def flaky(kind, layers, bounds):
+        if kind in fail:
+            raise ValueError("boom")
+        return real(kind, layers, bounds)
+
+    monkeypatch.setattr(spc, "summarize_outlook", flaky)
+    layers = day1_layers()
+
+    def respond(request):
+        if request.headers.get("If-None-Match") == '"v1"':
+            return respx.MockResponse(304)
+        return respx.MockResponse(200, json=layers["cat"], headers={"ETag": '"v1"'})
+
+    with respx.mock(base_url=SPC, assert_all_called=False) as mock:
+        mock.get("/products/outlook/day1otlk_cat.lyr.geojson").mock(side_effect=respond)
+        for name in ("torn", "hail", "wind"):
+            mock.get(f"/products/outlook/day1otlk_{name}.lyr.geojson").respond(
+                200, json=layers[name]
+            )
+        mock.get("/products/outlook/day3otlk_cat.lyr.geojson").respond(
+            200, json=day1_layers(valid="2026-12-07T12:00:00+00:00")["cat"]
+        )
+        new = spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1", "D3"])
+        assert [SpcProduct.objects.get(id=i).kind for i in new] == ["D3"]  # D3 still stored
+        from apps.core import status
+
+        assert "D1: ValueError: boom" in str(status.feeds())
+        fail.clear()
+        (retried,) = spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"])
+        assert SpcProduct.objects.get(id=retried).kind == "D1"
+        assert spc.ingest_outlooks(SpcClient(), boundaries, kinds=["D1"]) == []  # now 304
+
+
+def test_an_md_that_fails_is_retried_next_poll(monkeypatch):
+    kentucky = boundary_at(Point(-87.0, 37.5, srid=4326))
+    calls = []
+
+    def feed(request):
+        calls.append(request.headers.get("If-None-Match"))
+        if request.headers.get("If-None-Match") == '"f1"':
+            return respx.MockResponse(304)
+        text = (FIXTURES / "spc" / "spcmdrss.xml").read_text()
+        return respx.MockResponse(200, text=text, headers={"ETag": '"f1"'})
+
+    with respx.mock(base_url=SPC, assert_all_called=False) as mock:
+        mock.get("/products/spcmdrss.xml").mock(side_effect=feed)
+        page = mock.get("/products/md/md2475.html")
+        page.respond(500)
+        mock.get("/products/md/md2474.html").respond(404)  # gone: skipped, not retried
+        assert spc.ingest_mds(SpcClient(sleep=lambda s: None), {"PAH": kentucky}) == []
+        page.respond(200, text=md_html())
+        (pid,) = spc.ingest_mds(SpcClient(sleep=lambda s: None), {"PAH": kentucky})
+        assert SpcProduct.objects.get(id=pid).md_number == 2475
+        assert spc.ingest_mds(SpcClient(sleep=lambda s: None), {"PAH": kentucky}) == []
+    assert calls == [None, None, '"f1"']  # full fetch again after the failure, then 304

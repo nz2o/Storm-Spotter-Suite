@@ -291,8 +291,12 @@ def spc_outlook_message(product, relevant, offices, image=None):
     if relevant and probabilities:
         parts = []
         for hazard, value in probabilities.items():
-            text = f"{HAZARD_NAMES.get(hazard, hazard)} {_pct(value.get('max'))}"
-            if value.get("significant"):
+            text = HAZARD_NAMES.get(hazard, hazard)
+            if value.get("max"):
+                text += f" {_pct(value['max'])}"
+            if value.get("intensity"):  # SPC Conditional Intensity Group 1-3
+                text += f" (intensity group {value['intensity']})"
+            elif value.get("significant"):  # the older hatched area
                 text += " (significant)"
             parts.append(text)
         lines.append("Peak probabilities over your CWA: " + " · ".join(parts))
