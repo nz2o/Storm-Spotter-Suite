@@ -203,7 +203,7 @@ REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 def _map_config(net, user=None):
     from django.conf import settings
 
-    from apps.alerts.radar import MAP_PRODUCTS
+    from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
     from apps.core import mapdata
     from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config
 
@@ -224,6 +224,7 @@ def _map_config(net, user=None):
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
+        "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
         "radarOpacity": settings.RADAR_OPACITY,
         "center": [round(center[0], 4), round(center[1], 4)],
         "reportHours": list(mapdata.REPORT_HOURS),

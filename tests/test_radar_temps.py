@@ -1,7 +1,7 @@
 """Radar under alert polygons and city temperatures for heat/cold alerts."""
 
 import io
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import respx
@@ -15,6 +15,11 @@ from tests.conftest import load_fixture
 
 IEM = "https://mesonet.agron.iastate.edu"
 BIRMINGHAM = Point(-86.75, 33.56, srid=4326)
+NOW = datetime(2026, 11, 30, 0, 5, tzinfo=UTC)  # just after the fixtures' scans
+CAPS = (
+    '<WMS_Capabilities><Layer><Dimension name="time" default="2026-11-30T00:02:00Z" '
+    'units="ISO8601">2026-11-30T00:02:00Z</Dimension></Layer></WMS_Capabilities>'
+)
 
 
 def area(point=BIRMINGHAM, size=0.3):
@@ -23,15 +28,18 @@ def area(point=BIRMINGHAM, size=0.3):
 
 @pytest.fixture
 def iem():
-    with respx.mock(base_url=IEM, assert_all_called=False) as mock:
-        mock.get("/json/radar.py", params={"operation": "available"}).respond(
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(f"{IEM}/json/radar.py", params={"operation": "available"}).respond(
             200, json=load_fixture("radar/iem_radars.json")
         )
-        mock.get("/json/radar.py", params={"operation": "list"}).respond(
+        mock.get(f"{IEM}/json/radar.py", params={"operation": "list"}).respond(
             200, json=load_fixture("radar/iem_scans_BMX_N0S.json")
         )
-        mock.get("/data/gis/images/4326/USCOMP/n0q_0.json").respond(
+        mock.get(f"{IEM}/data/gis/images/4326/USCOMP/n0q_0.json").respond(
             200, json=load_fixture("radar/iem_n0q_mosaic.json")
+        )
+        mock.get(url__regex=r"https://opengeo\.ncep\.noaa\.gov/.*GetCapabilities").respond(
+            200, text=CAPS
         )
         yield mock
 
@@ -54,17 +62,42 @@ def test_nearest_site_is_birmingham(iem):
     ],
 )
 def test_radar_product_choice(iem, event, storm_based, expect):
-    layer = radar.radar_layer(event, storm_based, area())
+    layer = radar.radar_layer(event, storm_based, area(), now=NOW)
     assert expect in layer.tile_url and "{z}/{x}/{y}" in layer.tile_url
+    assert "opengeo.ncep.noaa.gov" in layer.fallback.tile_url  # if IEM's tiles don't come
 
 
 def test_captions_carry_scan_time(iem):
-    assert radar.radar_layer("Tornado Warning", True, area()).caption == (
+    assert radar.radar_layer("Tornado Warning", True, area(), now=NOW).caption == (
         "KBMX storm-relative velocity 23:59Z"
     )
-    assert radar.radar_layer("Wind Advisory", False, area()).caption == (
+    assert radar.radar_layer("Wind Advisory", False, area(), now=NOW).caption == (
         "Radar mosaic, base reflectivity 00:00Z"
     )
+
+
+def test_iem_behind_uses_the_nws_geoserver(iem):
+    later = NOW + timedelta(minutes=30)  # IEM's newest scan is now 30 min old
+    tornado = radar.radar_layer("Tornado Warning", True, area(), now=later)
+    assert "kbmx/ows?service=WMS" in tornado.tile_url and "layers=kbmx_sr_bvel" in tornado.tile_url
+    assert "{bbox}" in tornado.tile_url and tornado.fallback is None
+    assert tornado.caption == "KBMX base velocity 00:02Z"  # no storm-relative there
+    assert tornado.attribution.startswith("Radar: NOAA / NWS")
+    mosaic = radar.radar_layer("Wind Advisory", False, area(), now=later)
+    assert "layers=conus_bref_qcd" in mosaic.tile_url
+    assert mosaic.caption.startswith("Radar mosaic (MRMS)")
+
+
+def test_iem_down_uses_the_built_in_site_list(monkeypatch):
+    def down(path, params=None):
+        raise radar.httpx.ConnectError("down")
+
+    monkeypatch.setattr(radar, "_get_json", down)
+    monkeypatch.setattr(radar, "cached_json", lambda key, ttl, produce: produce())
+    sites = radar.radar_sites()
+    assert len(sites) > 150 and {"BMX", "JUA", "HKI"} <= {s["id"] for s in sites}
+    assert radar.icao("BMX") == "KBMX" and radar.icao("JUA") == "TJUA"
+    assert radar.icao("HKI") == "PHKI" and radar.icao("ODN") == "RODN"
 
 
 def test_heat_and_cold_get_no_radar(iem):
@@ -190,6 +223,21 @@ def test_radar_shows_through_under_the_polygon(offline_base):
     assert max(corner) < 80
 
 
+def test_radar_falls_back_when_no_tile_comes(offline_base):
+    noaa = radar.RadarLayer(
+        "https://wms.example/ows?bbox={bbox}&width=256", "KBMX reflectivity", "Radar: NOAA"
+    )
+    layer = radar.RadarLayer("https://tiles.example/{z}/{x}/{y}.png", "x", fallback=noaa)
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(url__regex=r"https://tiles\.example/").respond(503)
+        wms = mock.get(url__regex=r"https://wms\.example/").respond(200, content=red_tile())
+        image = render(layer)
+    assert wms.called
+    bbox = wms.calls[0].request.url.params["bbox"].split(",")
+    assert len(bbox) == 4 and float(bbox[0]) < float(bbox[2])  # Web Mercator metres
+    assert image.getpixel((400, 250))[0] > 180  # the fallback's radar is drawn
+
+
 def test_radar_failure_still_renders_a_map(offline_base):
     layer = radar.RadarLayer("https://tiles.example/{z}/{x}/{y}.png", "x")
     with respx.mock(assert_all_called=False) as mock:
@@ -264,14 +312,15 @@ def test_map_mode_setting_overrides_defaults(iem):
     from apps.alerts.models import EventType
 
     advisory = EventType.objects.get(name="Wind Advisory")
-    assert radar.radar_layer(advisory, False, area()) is not None  # auto -> mosaic
+    assert radar.radar_layer(advisory, False, area(), now=NOW) is not None  # auto -> mosaic
     advisory.map_mode = "plain"
     assert radar.radar_layer(advisory, False, area()) is None and temps.kind(advisory) is None
     advisory.map_mode = "heat"
     assert temps.kind(advisory) == "heat" and radar.radar_layer(advisory, False, area()) is None
     freeze = EventType.objects.get(name="Freeze Warning")
     freeze.map_mode = "auto"  # admin chose radar for freezes
-    assert temps.kind(freeze) is None and radar.radar_layer(freeze, False, area()) is not None
+    assert temps.kind(freeze) is None
+    assert radar.radar_layer(freeze, False, area(), now=NOW) is not None
 
 
 def test_name_only_fallback_still_knows_freeze():

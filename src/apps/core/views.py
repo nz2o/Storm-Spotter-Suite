@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from apps.alerts.models import Office
-from apps.alerts.radar import MAP_PRODUCTS
+from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
 
 from . import mapdata
 from .partitions import missing_partitions
@@ -48,6 +48,7 @@ def home(request):
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
+        "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),
         "reportHours": list(mapdata.REPORT_HOURS),
@@ -130,7 +131,8 @@ def map_spc(request):
     return response
 
 
-LEVEL3_KEY_RE = re.compile(r"^[A-Z]{3}_N0C_\d{4}(_\d\d){5}$")
+LEVEL3_KEY_RE = re.compile(r"^[A-Z]{3}_N0[CX]_\d{4}(_\d\d){5}$")
+L2_STAMP_RE = re.compile(r"^\d{8}-\d{6}$")
 
 
 @require_GET
@@ -138,7 +140,11 @@ def map_radar(request):
     """What the live map's radar layer should show for a product (and site)."""
     from apps.alerts import radar
 
-    info = radar.map_radar(request.GET.get("product", "mosaic"), request.GET.get("site"))
+    info = radar.map_radar(
+        request.GET.get("product", "mosaic"),
+        request.GET.get("site"),
+        source=request.GET.get("source", "auto"),
+    )
     response = JsonResponse(
         info, status=400 if "error" in info and "Unknown" in info["error"] else 200
     )
@@ -158,6 +164,27 @@ def map_radar_sites(request):
         sites = []
     response = JsonResponse({"sites": sites})
     response["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
+@require_GET
+def map_radar_l2_tile(request, site, stamp, moment, z, x, y):
+    """One map tile of a Level II sweep (decoded when /map/radar/ chose it)."""
+    from apps.alerts import radar
+
+    if (
+        moment not in radar.L2_COLORMAPS
+        or not L2_STAMP_RE.match(stamp)
+        or radar.valid_site(site) is None
+        or not 0 <= z <= 16
+        or not (0 <= x < 2**z and 0 <= y < 2**z)
+    ):
+        raise Http404
+    png = radar.l2_tile(site, stamp, moment, z, x, y)
+    if png is None:
+        raise Http404  # sweep no longer cached; the map asks /map/radar/ again
+    response = HttpResponse(png, content_type="image/png")
+    response["Cache-Control"] = "public, max-age=3600"  # a scan never changes
     return response
 
 

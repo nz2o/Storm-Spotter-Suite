@@ -9,8 +9,13 @@
 - Everything else (watches, county/zone products, large areas): the national base
   reflectivity mosaic (N0Q).
 
-Imagery comes from the Iowa Environmental Mesonet's NEXRAD tile service (RIDGE). NWS's own
-RIDGE2 GeoServer offers reflectivity and base velocity but no storm-relative velocity.
+Imagery comes from the Iowa Environmental Mesonet's NEXRAD tile service (RIDGE) while its
+data are current; when IEM stops updating (as in a busy outbreak) or can't be reached, from
+the NWS's own GeoServer (opengeo.ncep.noaa.gov: the MRMS mosaic and each radar's super-res
+reflectivity; it has base velocity but no storm-relative velocity).
+
+The live map (map_radar, further down) prefers Level II, the radar's full-resolution data,
+drawn here from NOAA's real-time feed on AWS (level2.py), and falls back to Level III.
 """
 
 import logging
@@ -38,8 +43,32 @@ USER_AGENT = "storm-spotter-suite/0.1 (radar)"
 
 @dataclass(frozen=True)
 class RadarLayer:
-    tile_url: str  # XYZ template with {z}/{x}/{y}
+    tile_url: str  # XYZ template with {z}/{x}/{y}, or a WMS GetMap URL with {bbox}
     caption: str
+    attribution: str = "Radar: IEM / NWS NEXRAD"
+    fallback: "RadarLayer | None" = None  # tried when no tile of this one could be fetched
+
+
+# The radar's ICAO id: most are K + the 3-letter id; Alaska, Hawaii and Guam use P, Puerto
+# Rico T, and the sites in Korea and Okinawa R.
+_ICAO_PREFIX = {
+    **dict.fromkeys(("ABC", "ACG", "AEC", "AHG", "AIH", "AKC", "APD"), "P"),
+    **dict.fromkeys(("HKI", "HKM", "HMO", "HWA", "GUA"), "P"),
+    "JUA": "T",
+    **dict.fromkeys(("KJK", "KSG", "ODN"), "R"),
+}
+
+
+def icao(site):
+    return _ICAO_PREFIX.get(site, "K") + site
+
+
+# Radar age limits (scan time to now). A source whose newest scan is older than RADAR_FRESH
+# is passed over for the next; if none has a scan that recent (clear-air scans can be ~10
+# minutes apart), the live map shows the newest scan up to RADAR_USABLE old, labelled with
+# its age.
+RADAR_FRESH = timedelta(minutes=7)
+RADAR_USABLE = timedelta(minutes=30)
 
 
 def _get_json(path, params=None):
@@ -75,7 +104,21 @@ def radar_sites():
             if r.get("type") == "NEXRAD"
         ]
 
-    return cached_json("radar:sites", 86400, produce) or []
+    try:
+        sites = cached_json("radar:sites", 86400, produce)
+    except (httpx.HTTPError, ValueError, KeyError):
+        logger.info("IEM radar site list unavailable; using the built-in list", exc_info=True)
+        sites = None
+    return sites or _builtin_sites()
+
+
+def _builtin_sites():
+    """The NEXRAD network as shipped (data/nexrad_sites.json), for when IEM is down."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).parent / "data" / "nexrad_sites.json"
+    return json.loads(path.read_text())
 
 
 def nearest_site(point):
@@ -128,9 +171,72 @@ def _hhmmz(iso):
     return when.astimezone(zone).strftime("%H:%M %Z")
 
 
+def _fresh(iso, now, limit=RADAR_FRESH):
+    if not iso:
+        return False
+    try:
+        when = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return now - when <= limit
+
+
+def _iem_mosaic_ok(now, max_age=RADAR_FRESH):
+    try:
+        return _fresh(_mosaic_time(), now, max_age)
+    except httpx.HTTPError:
+        return False
+
+
+def _iem_scan(site, product, now, max_age=RADAR_FRESH):
+    """IEM's newest scan time for a site/product if it's current, else None."""
+    try:
+        scan = _latest_scan(site, product, now)
+    except httpx.HTTPError:
+        return None
+    return scan if _fresh(scan, now, max_age) else None
+
+
+# --- NWS GeoServer (opengeo.ncep.noaa.gov) ------------------------------------------------
+
+NOAA_ATTRIBUTION = "Radar: NOAA / NWS (opengeo.ncep.noaa.gov)"
+NOAA_LAYERS = {"N0B": "sr_bref", "N0U": "sr_bvel"}
+
+
+def _noaa_workspace_layer(site, product):
+    """(workspace, layer) on the NWS GeoServer; site None = the CONUS MRMS mosaic."""
+    if site is None:
+        return "conus", "conus_bref_qcd"
+    ws = icao(site).lower()
+    return ws, f"{ws}_{NOAA_LAYERS[product]}"
+
+
+def _noaa_time(workspace, layer):
+    """Newest image time the GeoServer has for a layer (its WMS time default), cached."""
+
+    def produce():
+        url = f"{settings.RADAR_NOAA_WMS_BASE}/{workspace}/{layer}/ows"
+        text = _archive_get(url, {"service": "WMS", "request": "GetCapabilities"}).text
+        found = re.search(r'<Dimension[^>]*name="time"[^>]*default="([^"]+)"', text)
+        return found.group(1) if found else None
+
+    return cached_json(f"radar:noaa:{layer}", 90, produce)
+
+
+def _noaa_wms_template(workspace, layer):
+    return (
+        f"{settings.RADAR_NOAA_WMS_BASE}/{workspace}/ows?service=WMS&request=GetMap"
+        f"&version=1.3.0&layers={layer}&styles=&crs=EPSG:3857&bbox={{bbox}}"
+        "&width=256&height=256&format=image/png&transparent=true"
+    )
+
+
 def radar_layer(event, storm_based, geom, now=None):
     """RadarLayer for an alert's map, or None (temperatures / plain map, or nothing to show).
-    event: EventType (uses its admin-editable map_mode) or an event name."""
+    event: EventType (uses its admin-editable map_mode) or an event name.
+
+    IEM while it's current, else (or if its tiles can't be fetched) the NWS GeoServer. The
+    GeoServer has no storm-relative velocity: a tornado map then shows base velocity."""
     if geom is None or temps.map_mode(event) != "auto":
         return None
     event_name = getattr(event, "name", event)
@@ -142,35 +248,88 @@ def radar_layer(event, storm_based, geom, now=None):
         site = nearest_site(geom.point_on_surface)
         if site is None:
             return None
+        sid = site["id"]
+        noaa_product = "N0U" if tornado else "N0B"
+        ws, layer = _noaa_workspace_layer(sid, noaa_product)
         try:
-            scan = _hhmmz(_latest_scan(site["id"], product, now))
+            noaa_scan = _hhmmz(_noaa_time(ws, layer))
         except httpx.HTTPError:
-            scan = ""
-        caption = f"K{site['id']} {PRODUCT_NAMES[product]}" + (f" {scan}" if scan else "")
-        return RadarLayer(f"{base}/ridge::{site['id']}-{product}-0/{{z}}/{{x}}/{{y}}.png", caption)
+            noaa_scan = ""
+        noaa_name = "base velocity" if tornado else PRODUCT_NAMES["N0B"]
+        noaa = RadarLayer(
+            _noaa_wms_template(ws, layer),
+            f"{icao(sid)} {noaa_name}" + (f" {noaa_scan}" if noaa_scan else ""),
+            NOAA_ATTRIBUTION,
+        )
+        scan = _iem_scan(sid, product, now)
+        if scan is None:
+            return noaa  # IEM behind or down
+        caption = f"{icao(sid)} {PRODUCT_NAMES[product]} {_hhmmz(scan)}".rstrip()
+        return RadarLayer(
+            f"{base}/ridge::{sid}-{product}-0/{{z}}/{{x}}/{{y}}.png", caption, fallback=noaa
+        )
     try:
-        valid = _hhmmz(_mosaic_time())
+        noaa_valid = _hhmmz(_noaa_time("conus", "conus_bref_qcd"))
     except httpx.HTTPError:
-        valid = ""
-    caption = "Radar mosaic, base reflectivity" + (f" {valid}" if valid else "")
-    return RadarLayer(f"{base}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png", caption)
+        noaa_valid = ""
+    noaa = RadarLayer(
+        _noaa_wms_template("conus", "conus_bref_qcd"),
+        "Radar mosaic (MRMS), base reflectivity" + (f" {noaa_valid}" if noaa_valid else ""),
+        NOAA_ATTRIBUTION,
+    )
+    if not _iem_mosaic_ok(now):
+        return noaa
+    caption = f"Radar mosaic, base reflectivity {_hhmmz(_mosaic_time())}".rstrip()
+    return RadarLayer(f"{base}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png", caption, fallback=noaa)
 
 
 # --- live map radar (home page) ---------------------------------------------------------
 #
-# The viewer picks a product; per-site products also need a radar site (picked on the
-# map). Reflectivity and storm-relative velocity are IEM tile layers. Correlation
-# coefficient isn't served as tiles anywhere, so the latest Level III N0C file for the
-# site comes from NOAA's public archive and is drawn here as one image (level3.py).
+# The viewer picks a product and, for per-site products, a radar site (picked on the map),
+# and optionally a source. Each product has an order of sources; the first that has current
+# data is drawn, and the caption says which one it was:
+#
+# - "l2": Level II from NOAA's real-time chunks on AWS, else its complete volume files,
+#   decoded here (level2.py) and served as our own map tiles (map_radar_tile);
+# - "iem": Level III tiles from the Iowa Environmental Mesonet, while they're current;
+# - "noaa": Level III from NOAA: the NWS GeoServer's WMS (reflectivity, base velocity,
+#   the MRMS mosaic), or a Level III file from NOAA's archive on AWS drawn here as one
+#   image (correlation coefficient, differential reflectivity; level3.py).
+#
+# "auto" (the default) goes Level II first; choosing a source moves it to the front.
 
 MAP_PRODUCTS = {
     "mosaic": {"label": "Reflectivity (national mosaic)", "site": False},
     "N0B": {"label": "Reflectivity (single site)", "site": True},
+    "N0U": {"label": "Base velocity", "site": True},
     "N0S": {"label": "Storm-relative velocity", "site": True},
     "N0C": {"label": "Correlation coefficient", "site": True},
+    "N0X": {"label": "Differential reflectivity (ZDR)", "site": True},
 }
-LEVEL3_IMAGE_PRODUCTS = {"N0C"}
+MAP_SOURCES = {
+    "auto": "Best available (Level II first)",
+    "l2": "Level II (NOAA real-time)",
+    "iem": "Level III (Iowa Environmental Mesonet)",
+    "noaa": "Level III (NOAA / NWS)",
+}
+# Per product: the sources in default order, as (source, method) pairs.
+SOURCE_ORDER = {
+    "mosaic": [("iem", "iem"), ("noaa", "wms")],
+    "N0B": [("l2", "REF"), ("iem", "iem"), ("noaa", "wms")],
+    "N0U": [("l2", "VEL"), ("iem", "iem"), ("noaa", "wms")],
+    # Storm-relative velocity is a Level III product; without it, base velocity (labelled).
+    "N0S": [("iem", "iem"), ("l2", "VEL"), ("noaa", "wms")],
+    "N0C": [("l2", "RHO"), ("noaa", "archive")],
+    "N0X": [("l2", "ZDR"), ("noaa", "archive")],
+}
+LEVEL3_IMAGE_PRODUCTS = {"N0C", "N0X"}
 SITE_RE = re.compile(r"^[A-Z]{3}$")
+L2_MOMENT_NAMES = {
+    "REF": "reflectivity",
+    "VEL": "base velocity",
+    "RHO": "correlation coefficient",
+    "ZDR": "differential reflectivity",
+}
 
 
 def valid_site(site):
@@ -181,7 +340,7 @@ def valid_site(site):
     return site if not known or site in known else None
 
 
-def _archive_get(url, params=None):
+def _archive_get(url, params=None, detail="radar data"):
     from apps.core import upstream
 
     host = httpx.URL(url).host
@@ -190,13 +349,13 @@ def _archive_get(url, params=None):
     try:
         response = httpx.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=20)
     except httpx.TransportError:
-        upstream.record(host, "timeout", detail="Level III archive")
+        upstream.record(host, "timeout", detail=detail)
         raise
     upstream.record(
         host,
         upstream.outcome_for_status(response.status_code),
         retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
-        detail="Level III archive",
+        detail=detail,
     )
     response.raise_for_status()
     return response
@@ -237,7 +396,8 @@ def level3_png(key):
     png = cached_bytes(png_key, 3600, lambda: None)
     if meta is None or png is None:
         product = level3.parse(_archive_get(f"{settings.LEVEL3_ARCHIVE_BASE}/{key}").content)
-        png = level3.render(product, level3.cc_colormap)
+        colormap = level3.zdr_colormap if "_N0X_" in key else level3.cc_colormap
+        png = level3.render(product, colormap)
         south, west, north, east = level3.bounds(product)
         meta = {
             "bounds": [[south, west], [north, east]],
@@ -249,59 +409,361 @@ def level3_png(key):
     return png, meta
 
 
-def map_radar(product, site=None, now=None):
-    """What the live map should draw for a radar product: {kind, url, ...} or {error}."""
+# --- Level II (real-time chunks, else complete volumes) -----------------------------------
+
+
+def _s3_list(base, prefix, delimiter=None):
+    """(keys, common prefixes) of a public S3 bucket listing."""
+    params = {"list-type": "2", "prefix": prefix, "max-keys": "1000"}
+    if delimiter:
+        params["delimiter"] = delimiter
+    text = _archive_get(base + "/", params, detail="Level II").text
+    keys = re.findall(r"<Key>([^<]+)</Key>", text)
+    prefixes = re.findall(r"<Prefix>([^<]+)</Prefix>", text)
+    return keys, [p for p in prefixes if p != prefix]
+
+
+def l2_volumes(site, now=None, max_age=RADAR_USABLE):
+    """The newest two real-time volumes of a radar, newest first: [{"stamp", "keys"}].
+
+    The chunk bucket keeps one folder per volume, numbered 1–999 and wrapping, plus a few
+    stale leftovers; the newest is at the end of a run of consecutive numbers, so only the
+    folders that end a run are looked into."""
+    now = now or datetime.now(UTC)
+    base, radar = settings.LEVEL2_CHUNKS_BASE, icao(site)
+
+    def produce():
+        _keys, folders = _s3_list(base, f"{radar}/", "/")
+        numbers = {int(f.split("/")[1]) for f in folders if f.split("/")[1].isdigit()}
+        candidates = []
+        for n in numbers:
+            if (n % 999) + 1 in numbers:
+                continue  # not the end of a run
+            keys, _ = _s3_list(base, f"{radar}/{n}/")
+            if keys:
+                candidates.append((keys[0].split("/")[2][:15], n, keys))
+        if not candidates:
+            return []
+        stamp, n, keys = max(candidates)
+        volumes = [{"stamp": stamp, "keys": keys}]
+        previous = n - 1 if n > 1 else 999
+        if previous in numbers:
+            keys, _ = _s3_list(base, f"{radar}/{previous}/")
+            if keys:
+                volumes.append({"stamp": keys[0].split("/")[2][:15], "keys": keys})
+        return volumes
+
+    volumes = cached_json(f"radar:l2vols:{radar}", 20, produce) or []
+    fresh = []
+    for volume in volumes:
+        when = datetime.strptime(volume["stamp"], "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+        if now - when <= max_age:
+            fresh.append(volume)
+    return fresh
+
+
+def _l2_sweep_key(site, stamp, moment):
+    return f"radar:l2sweep:{icao(site)}:{stamp}:{moment.strip()}"
+
+
+_SWEEPS = {}  # this process's recently decoded sweeps, so map tiles don't reload them
+
+
+def l2_cached_sweep(site, stamp, moment):
+    """A decoded sweep from the cache (for drawing tiles), or None."""
+    from . import level2
+
+    key = _l2_sweep_key(site, stamp, moment)
+    if key in _SWEEPS:
+        return _SWEEPS[key]
+    blob = cached_bytes(key, 3600, lambda: None)
+    if blob is None:
+        return None
+    sweep = level2.loads(blob)
+    if len(_SWEEPS) >= 12:
+        _SWEEPS.pop(next(iter(_SWEEPS)))
+    _SWEEPS[key] = sweep
+    return sweep
+
+
+def _l2_decode(site, stamp, moment, raw_chunks, pending_key):
+    """Decode the lowest sweep; cache it (an hour) or that it isn't there yet (briefly)."""
+    from . import level2
+
+    key = _l2_sweep_key(site, stamp, moment)
+    if cached_json(pending_key, 60, lambda: None):
+        return None
+    sweep = level2.lowest_sweep(raw_chunks, moment)
+    if sweep is None:
+        cached_json(pending_key, 60, lambda: True)
+        return None
+    cached_bytes(key, 3600, lambda: level2.dumps(sweep))
+    return sweep
+
+
+def l2_latest(site, moment, now=None, max_age=RADAR_USABLE):
+    """(stamp, sweep, "real-time" | "archive") of the newest complete lowest tilt with
+    `moment`, or None.
+
+    Real-time chunks first: the newest volume if its lowest tilt is in, else the one before.
+    If the chunk feed has nothing current, the newest complete volume file."""
+    now = now or datetime.now(UTC)
+    base = settings.LEVEL2_CHUNKS_BASE
+    for volume in l2_volumes(site, now, max_age):
+        stamp = volume["stamp"]
+        sweep = l2_cached_sweep(site, stamp, moment)
+        if sweep is None:
+            keys = sorted(volume["keys"], key=lambda k: k.rsplit("-", 2)[-2])
+            chunks = (_archive_get(f"{base}/{k}", detail="Level II").content for k in keys)
+            pending = f"radar:l2pending:{icao(site)}:{stamp}:{moment.strip()}:{len(keys)}"
+            sweep = _l2_decode(site, stamp, moment, chunks, pending)
+        if sweep is not None:
+            return stamp, sweep, "real-time"
+    return _l2_archive_latest(site, moment, now, max_age)
+
+
+def _l2_archive_latest(site, moment, now, max_age=RADAR_USABLE):
+    """The lowest tilt from the newest complete volume file (NOAA's Level II archive)."""
+    base, radar = settings.LEVEL2_ARCHIVE_BASE, icao(site)
+
+    def newest():
+        keys = []
+        for day in sorted({now.date(), (now - timedelta(hours=1)).date()}):
+            listed, _ = _s3_list(base, f"{day:%Y/%m/%d}/{radar}/")
+            keys += [k for k in listed if not k.endswith("_MDM")]
+        return max(keys, key=lambda k: k.rsplit("/", 1)[-1]) if keys else None
+
+    key = cached_json(f"radar:l2file:{radar}", 60, newest)
+    if not key:
+        return None
+    name = key.rsplit("/", 1)[-1]  # KBMX20261207_002046_V06
+    try:
+        when = datetime.strptime(name[4:19], "%Y%m%d_%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    if now - when > max_age:
+        return None
+    stamp = when.strftime("%Y%m%d-%H%M%S")
+    sweep = l2_cached_sweep(site, stamp, moment)
+    if sweep is None:
+        raw = [_archive_get(f"{base}/{key}", detail="Level II archive").content]
+        sweep = _l2_decode(site, stamp, moment, raw, f"radar:l2pending:{radar}:{stamp}:file")
+    return (stamp, sweep, "archive") if sweep is not None else None
+
+
+L2_COLORMAPS = {"REF": "ref", "VEL": "vel", "RHO": "cc", "ZDR": "zdr"}
+
+
+def l2_tile(site, stamp, moment, z, x, y):
+    """PNG of one map tile of a cached Level II sweep; None if the sweep isn't cached."""
+    from . import level3
+
+    sweep = l2_cached_sweep(site, stamp, moment)
+    if sweep is None:
+        return None
+    south, west, north, east = level3.tile_box(z, x, y)
+    s_south, s_west, s_north, s_east = level3.bounds(sweep)
+    if south > s_north or north < s_south or west > s_east or east < s_west:
+        return EMPTY_TILE
+    colormap = getattr(level3, f"{L2_COLORMAPS[moment]}_colormap")
+    return level3.render(sweep, colormap, size=256, box=(south, west, north, east))
+
+
+def _empty_tile():
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGBA", (1, 1), (0, 0, 0, 0)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+EMPTY_TILE = _empty_tile()
+
+
+# --- choosing a source ----------------------------------------------------------------
+
+
+def _from_l2(product, site, moment, now, max_age):
+    from django.urls import reverse
+
+    from . import level3
+
+    try:
+        found = l2_latest(site, moment, now, max_age)
+    except Exception as exc:  # noqa: BLE001  any failure here just means "try the next"
+        logger.info("Level II %s %s unavailable: %s", site, moment, exc)
+        return None
+    if found is None:
+        return None
+    stamp, sweep, feed = found
+    if now - sweep.scan_time > max_age:
+        return None  # the newest complete tilt is from an older volume
+    name = L2_MOMENT_NAMES[moment]
+    if product == "N0S":
+        name += " (storm-relative not available)"
+    url = reverse("map-radar-l2-tile", args=[site, stamp, moment, 0, 0, 0])
+    url = url.rsplit("/0/0/0.png", 1)[0] + "/{z}/{x}/{y}.png"
+    return {
+        "kind": "tiles",
+        "url": url,
+        "maxNativeZoom": 12,
+        "caption": f"{icao(site)} {name} {sweep.elevation:.1f}° "
+        f"{_hhmmz(sweep.scan_time.isoformat().replace('+00:00', 'Z'))}",
+        "sourceLabel": "Level II · NOAA "
+        + ("real-time feed" if feed == "real-time" else "volume file (real-time feed down)"),
+        "attribution": "Radar: NOAA NEXRAD Level II (Unidata / AWS)",
+        "scale": getattr(level3, f"{L2_COLORMAPS[moment]}_scale")(),
+        "site": site,
+        "source": "l2",
+        "scan": sweep.scan_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+    }
+
+
+def _from_iem(product, site, now, max_age):
+    base = settings.RADAR_TILE_BASE
+    bucket = int(now.timestamp() // 300)
+    attribution = "Radar: Iowa Environmental Mesonet / NWS NEXRAD"
+    if site is None:
+        if not _iem_mosaic_ok(now, max_age):
+            return None
+        return {
+            "kind": "tiles",
+            "url": f"{base}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png?t={bucket}",
+            "caption": f"Radar mosaic, base reflectivity {_hhmmz(_mosaic_time())}",
+            "sourceLabel": "Level III · Iowa Environmental Mesonet",
+            "attribution": attribution,
+            "source": "iem",
+            "scan": _mosaic_time(),
+        }
+    scan = _iem_scan(site, product, now, max_age)
+    if scan is None:
+        return None
+    name = MAP_PRODUCTS[product]["label"].lower().replace(" (single site)", "")
+    return {
+        "kind": "tiles",
+        "url": f"{base}/ridge::{site}-{product}-0/{{z}}/{{x}}/{{y}}.png?t={bucket}",
+        "caption": f"{icao(site)} {name} {_hhmmz(scan)}",
+        "sourceLabel": "Level III · Iowa Environmental Mesonet",
+        "attribution": attribution,
+        "site": site,
+        "source": "iem",
+        "scan": scan,
+    }
+
+
+def _from_noaa_wms(product, site, now, max_age):
+    noaa_product = "N0U" if product == "N0S" else product
+    ws, layer = _noaa_workspace_layer(site, noaa_product)
+    try:
+        when = _noaa_time(ws, layer)
+    except httpx.HTTPError:
+        return None
+    if not _fresh(when, now, max_age):
+        return None
+    if site is None:
+        caption = f"Radar mosaic (MRMS), base reflectivity {_hhmmz(when)}"
+        label = "MRMS · NOAA / NWS GeoServer"
+    else:
+        name = "base velocity" if noaa_product == "N0U" else "reflectivity"
+        if product == "N0S":
+            name += " (storm-relative not available)"
+        caption = f"{icao(site)} {name} {_hhmmz(when)}"
+        label = "Level III · NOAA / NWS GeoServer"
+    return {
+        "kind": "wms",
+        "url": f"{settings.RADAR_NOAA_WMS_BASE}/{ws}/ows",
+        "layers": layer,
+        "time": when,
+        "caption": caption,
+        "sourceLabel": label,
+        "attribution": NOAA_ATTRIBUTION,
+        "site": site,
+        "source": "noaa",
+        "scan": when,
+    }
+
+
+def _from_level3_archive(product, site, now, max_age):
+    from django.urls import reverse
+
+    from . import level3
+
+    name = MAP_PRODUCTS[product]["label"].lower()
+    try:
+        key = latest_level3_key(site, product, now)
+        if key is None:
+            return None
+        _png, meta = level3_png(key)
+    except (httpx.HTTPError, ValueError, level3.Level3Error) as exc:
+        logger.warning("Level III %s %s unavailable: %s", site, product, exc)
+        return None
+    if not _fresh(meta["scan"], now, max_age):
+        return None
+    return {
+        "kind": "image",
+        "url": reverse("map-radar-image", args=[key]),
+        "bounds": meta["bounds"],
+        "caption": f"{icao(site)} {name} {_hhmmz(meta['scan'])}",
+        "sourceLabel": "Level III · NOAA archive file",
+        "attribution": "Radar: NOAA NEXRAD Level III (Unidata archive)",
+        "scale": level3.zdr_scale() if product == "N0X" else level3.cc_scale(),
+        "site": site,
+        "source": "noaa",
+        "scan": meta["scan"],
+    }
+
+
+def _age_minutes(iso, now):
+    try:
+        when = datetime.fromisoformat((iso or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int((now - when).total_seconds() // 60)
+
+
+def map_radar(product, site=None, now=None, source="auto"):
+    """What the live map should draw for a radar product: {kind, url, ...} or {error}.
+    kind: "tiles" (XYZ url template), "wms" (url + layers + time) or "image" (url +
+    bounds). The caption names the data's level and source, and says when the chosen
+    source had nothing current."""
     now = now or datetime.now(UTC)
     info = MAP_PRODUCTS.get(product)
     if info is None:
         return {"error": "Unknown radar product."}
-    base = settings.RADAR_TILE_BASE
-    bucket = int(now.timestamp() // 300)
-    if not info["site"]:
-        try:
-            valid = _hhmmz(_mosaic_time())
-        except httpx.HTTPError:
-            valid = ""
-        return {
-            "kind": "tiles",
-            "url": f"{base}/nexrad-n0q-900913/{{z}}/{{x}}/{{y}}.png?t={bucket}",
-            "caption": "Radar mosaic, base reflectivity" + (f" {valid}" if valid else ""),
-            "attribution": "Radar: Iowa Environmental Mesonet / NWS NEXRAD",
-        }
-    site = valid_site(site)
-    if site is None:
-        return {"error": "Pick a radar site."}
-    name = info["label"].lower()
-    if product in LEVEL3_IMAGE_PRODUCTS:
-        from . import level3
-
-        try:
-            key = latest_level3_key(site, product, now)
-            if key is None:
-                return {"error": f"No recent {name} from K{site}."}
-            _png, meta = level3_png(key)
-        except (httpx.HTTPError, ValueError, level3.Level3Error) as exc:
-            logger.warning("Level III %s %s unavailable: %s", site, product, exc)
-            return {"error": f"Couldn't get {name} from K{site} just now."}
-        from django.urls import reverse
-
-        return {
-            "kind": "image",
-            "url": reverse("map-radar-image", args=[key]),
-            "bounds": meta["bounds"],
-            "caption": f"K{site} {name} {_hhmmz(meta['scan'])}",
-            "attribution": "Radar: NOAA NEXRAD Level III (Unidata archive)",
-            "scale": level3.cc_scale(),
-            "site": site,
-        }
-    try:
-        scan = _hhmmz(_latest_scan(site, product, now))
-    except httpx.HTTPError:
-        scan = ""
-    return {
-        "kind": "tiles",
-        "url": f"{base}/ridge::{site}-{product}-0/{{z}}/{{x}}/{{y}}.png?t={bucket}",
-        "caption": f"K{site} {name}" + (f" {scan}" if scan else ""),
-        "attribution": "Radar: Iowa Environmental Mesonet / NWS NEXRAD",
-        "site": site,
-    }
+    if source not in MAP_SOURCES:
+        source = "auto"
+    if info["site"]:
+        site = valid_site(site)
+        if site is None:
+            return {"error": "Pick a radar site."}
+    else:
+        site = None
+    order = list(SOURCE_ORDER[product])
+    if source != "auto":
+        order.sort(key=lambda pair: pair[0] != source)  # the chosen source first
+    # A scan under RADAR_FRESH old from the first source that has one; failing that (e.g.
+    # clear-air scans ~10 min apart), the first with one under RADAR_USABLE, its age shown.
+    for max_age in (RADAR_FRESH, RADAR_USABLE):
+        for name, method in order:
+            if name == "l2":
+                result = _from_l2(product, site, method, now, max_age)
+            elif method == "iem":
+                result = _from_iem(product, site, now, max_age)
+            elif method == "wms":
+                result = _from_noaa_wms(product, site, now, max_age)
+            else:
+                result = _from_level3_archive(product, site, now, max_age)
+            if result is None:
+                continue
+            if source != "auto" and result["source"] != source:
+                result["caption"] += f" — {MAP_SOURCES[source]} has nothing current"
+            if max_age is RADAR_USABLE:
+                age = _age_minutes(result.get("scan"), now)
+                if age is not None:
+                    result["caption"] += f" — {age} min old, no newer scan from any source"
+                result["stale"] = True
+            return result
+    where = f" from {icao(site)}" if site else ""
+    return {"error": f"No current {info['label'].lower()}{where} from any source just now."}

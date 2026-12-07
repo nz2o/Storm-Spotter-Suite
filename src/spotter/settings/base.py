@@ -278,6 +278,19 @@ RADAR_TILE_BASE = env(
 ).rstrip("/")
 RADAR_INFO_BASE = env("RADAR_INFO_BASE", "https://mesonet.agron.iastate.edu").rstrip("/")
 RADAR_OPACITY = float(env("RADAR_OPACITY", "0.8"))
+# NWS GeoServer (WMS): the radar fallback when IEM isn't current (MRMS mosaic, each
+# radar's super-res reflectivity and base velocity).
+RADAR_NOAA_WMS_BASE = env("RADAR_NOAA_WMS_BASE", "https://opengeo.ncep.noaa.gov/geoserver").rstrip(
+    "/"
+)
+# NOAA Level II on AWS: real-time chunks, and complete volume files (the live map's first
+# choice for single-site radar).
+LEVEL2_CHUNKS_BASE = env(
+    "LEVEL2_CHUNKS_BASE", "https://unidata-nexrad-level2-chunks.s3.amazonaws.com"
+).rstrip("/")
+LEVEL2_ARCHIVE_BASE = env(
+    "LEVEL2_ARCHIVE_BASE", "https://unidata-nexrad-level2.s3.amazonaws.com"
+).rstrip("/")
 # Public NOAA Level III archive (correlation coefficient for the live map is drawn from it).
 LEVEL3_ARCHIVE_BASE = env(
     "LEVEL3_ARCHIVE_BASE", "https://unidata-nexrad-level3.s3.amazonaws.com"

@@ -113,7 +113,15 @@ def test_home_page_has_map_and_panels(client):
     )
     assert config["dataUrl"] == "/map/data/"
     assert config["radarInfoUrl"] == "/map/radar/"
-    assert [p["id"] for p in config["radarProducts"]] == ["mosaic", "N0B", "N0S", "N0C"]
+    assert [p["id"] for p in config["radarProducts"]] == [
+        "mosaic",
+        "N0B",
+        "N0U",
+        "N0S",
+        "N0C",
+        "N0X",
+    ]
+    assert [s[0] for s in config["radarSources"]] == ["auto", "l2", "iem", "noaa"]
     assert config["tileUrlDark"] == ""  # no dark tile server: darken the light tiles
     assert 60 in config["refreshSeconds"]
 
