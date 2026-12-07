@@ -364,7 +364,12 @@ def test_config_page(client, admin_user, settings, monkeypatch):
     assert response.status_code == 302
     placefile = Placefile.objects.get()
     assert placefile.on_slack and placefile.item_count == 9 and placefile.owner is None
-    page = client.get("/config/placefiles/").content.decode()
+    # The old address leads to the Placefiles section of Config → Polling.
+    old = client.get("/config/placefiles/")
+    assert old["Location"] == "/config/polling/?placefiles=open#placefiles"
+    assert response["Location"].startswith("/config/polling/?placefiles=open#pf-")
+    page = client.get("/config/polling/?placefiles=open").content.decode()
+    assert 'id="placefiles" open' in page
     assert "Test Landmarks" in page and "icons.png" in page  # its icon sheet isn't there
     client.post(
         f"/config/placefiles/{placefile.pk}/",

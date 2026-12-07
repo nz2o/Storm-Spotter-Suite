@@ -1,6 +1,6 @@
 """Placefiles (GRLevelX format) drawn on the maps (FR-149, owner decisions 2026-12-07).
 
-Site-wide ones (owner null) are added by administrators in Config → Placefiles, from a URL
+Site-wide ones (owner null) are added by administrators in Config → Polling → Placefiles, from a URL
 the server fetches and refreshes or from an uploaded file, and are offered to everyone (and
 optionally drawn on Slack alert maps). A user's own (owner set) are uploaded files only,
 seen only by them, and never cause anything to be fetched from outside.

@@ -368,7 +368,7 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 |---|---|
 | **`placefiles_placefile`** (`placefiles/0001`): `owner_id` (null = site-wide), `name`, `kind` (`url` / `upload`), `url`, `send_location`, `text` (the raw placefile, ≤ 2 MB), `parsed` jsonb, `refresh_seconds` (≥ 30, CHECK) and `refresh_override`, `fetched_at` / `attempted_at` / `fetch_error`, `is_enabled`, `default_on`, `on_slack`, `sort`, audit columns; index (owner, sort) | FR-149: GR-style placefiles on the maps. CHECKs keep the owner decisions in the schema: only site-wide placefiles may be URLs (`placefiles_url_site_only`), and a user's own can't be "on by default" or on Slack maps (`placefiles_user_not_shared`). The parsed items are stored so map requests and Slack renders never re-parse; the raw text is kept to re-parse after parser changes |
 | **`placefiles_asset`**: `placefile_id` (CASCADE), `name` (as the placefile refers to it), `data` bytea (PNG, ≤ 1 MB), `width`, `height`, `fetched_at`; UNIQUE (placefile, name) | Icon sheets and textures a placefile uses, re-encoded as PNG on the way in. Kept in the database (small, no storage to set up, backed up with everything else) |
-| `core_site_setting` key `placefiles.settings` (`allow_private`, `user_max`) | Config → Placefiles: private-network URLs (off by default: SSRF guard) and the per-user limit |
+| `core_site_setting` key `placefiles.settings` (`allow_private`, `user_max`) | Config → Polling → Placefiles: private-network URLs (off by default: SSRF guard) and the per-user limit |
 
 ## Regenerating the DDL
 

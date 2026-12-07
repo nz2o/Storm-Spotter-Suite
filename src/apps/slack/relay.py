@@ -332,7 +332,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
 
 
 def _slack_placefiles():
-    """Site-wide placefiles an administrator put on Slack maps (Config → Placefiles)."""
+    """Site-wide placefiles an administrator put on Slack maps (Config → Polling → Placefiles)."""
     from apps.placefiles.draw import slack_placefiles
 
     try:

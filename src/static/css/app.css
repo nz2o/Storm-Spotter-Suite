@@ -728,3 +728,6 @@ details.panel.fold[open] > summary { margin-bottom: 10px; }
 .order-list .order-buttons { display: flex; gap: 2px; }
 .order-list .order-buttons .btn { padding: 0 6px; line-height: 1.4; }
 .map-control .order-list li { padding: 1px 0; font-size: 12px; white-space: nowrap; }
+details.panel.fold .fold-part { padding-top: 6px; }
+details.panel.fold .fold-part + .fold-part { border-top: 1px solid var(--panel-border); margin-top: 10px; padding-top: 10px; }
+details.panel.fold .fold-part h3 { margin: 4px 0 8px; }

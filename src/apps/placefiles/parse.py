@@ -23,7 +23,7 @@ import re
 from datetime import datetime
 
 MAX_ITEMS = 50_000
-MAX_BYTES = 10 * 1024 * 1024  # default; Config → Placefiles sets the real limit
+MAX_BYTES = 10 * 1024 * 1024  # default; Config → Polling → Placefiles sets the real limit
 MAX_LINE_POINTS = 10_000
 DEFAULT_THRESHOLD = 999.0
 WHITE = [255, 255, 255, 255]

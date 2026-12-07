@@ -20,7 +20,11 @@ def refresh_placefiles():
         not failing.filter(fetched_at__isnull=True).exists(),
         f"{len(live)} live placefile(s), {in_use} in use (the rest idle, not polled); "
         f"{count} fetched this check"
-        + (f"; {failing.count()} with problems (Config → Placefiles)" if failing.exists() else ""),
+        + (
+            f"; {failing.count()} with problems (Config → Polling → Placefiles)"
+            if failing.exists()
+            else ""
+        ),
     )
     return count
 

@@ -1,4 +1,4 @@
-"""Placefile settings an administrator sets in Config → Placefiles (core_site_setting)."""
+"""Placefile settings an administrator sets in Config → Polling → Placefiles (core_site_setting)."""
 
 from apps.core.models import SiteSetting
 

@@ -20,6 +20,7 @@ from apps.alerts.nws import NWSClient, NWSNotConfigured
 from apps.alerts.offices import OfficeNotFound, add_office
 from apps.core import status
 from apps.core.crypto import SecretUnavailable, decrypt
+from apps.placefiles.console import section_context as placefile_section
 from apps.slack import relay
 from apps.slack.delivery import DeliveryError
 from apps.slack.manifest import app_manifest
@@ -610,7 +611,12 @@ def nwws_page(request):
     return render(
         request,
         "console/polling.html",
-        {"rows": _polling_rows(), "nwws": _nwws_context(form), "nwws_open": True},
+        {
+            "rows": _polling_rows(),
+            "nwws": _nwws_context(form),
+            "nwws_open": True,
+            "pf": placefile_section(),
+        },
     )
 
 
@@ -623,6 +629,8 @@ def polling_page(request):
             "rows": _polling_rows(),
             "nwws": _nwws_context(),
             "nwws_open": request.GET.get("nwws") == "open",
+            "pf": placefile_section(),
+            "pf_open": request.GET.get("placefiles") == "open",
         },
     )
 

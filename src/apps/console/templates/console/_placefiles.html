@@ -1,23 +1,19 @@
-{% extends "console/page.html" %}
 {% load sss_time %}
-{% block page_title %}Placefiles{% endblock %}
-{% block page %}
-<section class="panel">
-  <h2>Placefiles on the maps</h2>
-  <p class="muted">GR-style placefiles (the <span class="mono">.txt</span> format GR2Analyst, GRLevel3 and other GRLevelX programs read; spec at grlevelx.com) drawn on the home and net maps. The ones here are <b>site-wide</b>: every viewer finds them in the map's <b>Layers</b> tool under <i>Placefiles</i>. Each user can also upload their own from Profile → My placefiles, seen only by them ({{ user_counts.files }} uploaded by {{ user_counts.people }} user{{ user_counts.people|pluralize }}).</p>
+<div class="fold-part">
+  <p class="muted">GR-style placefiles (the <span class="mono">.txt</span> format GR2Analyst, GRLevel3 and other GRLevelX programs read; spec at grlevelx.com) drawn on the home and net maps. The ones here are <b>site-wide</b>: every viewer finds them in the map's <b>Layers</b> tool under <i>Placefiles</i>. Each user can also upload their own from Profile → My placefiles, seen only by them ({{ pf.user_counts.files }} uploaded by {{ pf.user_counts.people }} user{{ pf.user_counts.people|pluralize }}).</p>
   <ul class="small muted">
     <li><b>Live URL</b>: the server fetches it, and its icon/image files, and fetches it again at its <span class="mono">Refresh</span> (or the interval you set), <b>but only while someone has it switched on</b> (or it's on Slack maps). Nobody looking: it's idle and not polled; the first person to turn it on gets the last copy at once and a fresh one a few seconds later. The check runs as the <i>placefiles</i> feed on Config → Polling.</li>
     <li><b>Uploaded file</b>: a static placefile (landmarks, outlines), with the icon/image files it uses.</li>
     <li><b>On Slack maps</b>: also drawn on Slack alert map images (lines, shapes, icons, text; not image textures).</li>
   </ul>
-</section>
+</div>
 
-<section class="panel" id="add">
-  <h2>Add a placefile</h2>
+<div class="fold-part" id="placefile-add">
+  <h3>Add a placefile</h3>
   <div class="console-grid">
     <form method="post" action="{% url 'console:placefile-add' %}" class="stack">{% csrf_token %}
       <input type="hidden" name="kind" value="url">
-      <h3>From a URL (live)</h3>
+      <h4>From a URL (live)</h4>
       <label>URL <input type="url" name="url" required placeholder="https://…/placefile.txt"></label>
       <label>Name <input type="text" name="name" maxlength="200" placeholder="From the file's Title"></label>
       <label>Refresh every (seconds) <input type="number" name="refresh" min="30" placeholder="From the file (Refresh)"></label>
@@ -29,7 +25,7 @@
     </form>
     <form method="post" action="{% url 'console:placefile-add' %}" enctype="multipart/form-data" class="stack">{% csrf_token %}
       <input type="hidden" name="kind" value="upload">
-      <h3>Upload a file (static)</h3>
+      <h4>Upload a file (static)</h4>
       <label>Placefile <input type="file" name="placefile" accept=".txt,.pf,.place,text/plain" required></label>
       <label>Its icon / image files <input type="file" name="assets" multiple accept="image/*,.png,.jpg,.jpeg,.tif,.tiff,.tga,.gif"></label>
       <label>Name <input type="text" name="name" maxlength="200" placeholder="From the file's Title, or its file name"></label>
@@ -39,11 +35,11 @@
       <div class="row"><button class="btn primary" type="submit">Upload</button></div>
     </form>
   </div>
-</section>
+</div>
 
-<section class="panel">
-  <h2>Site-wide placefiles{% if failing %} <span class="chip err">{{ failing }} failing</span>{% endif %}</h2>
-  {% for row in rows %}{% with p=row.p %}
+<div class="fold-part">
+  <h3>Site-wide placefiles{% if pf.failing %} <span class="chip err">{{ pf.failing }} failing</span>{% endif %}</h3>
+  {% for row in pf.rows %}{% with p=row.p %}
   <div class="placefile-admin" id="pf-{{ p.pk }}">
     <form method="post" action="{% url 'console:placefile-change' p.pk %}" class="stack">{% csrf_token %}
       <div class="row wrap">
@@ -93,21 +89,20 @@
   {% endwith %}{% empty %}
   <p class="muted">None yet.</p>
   {% endfor %}
-</section>
+</div>
 
-<section class="panel" id="settings">
-  <h2>Settings</h2>
+<div class="fold-part" id="placefile-settings">
+  <h3>Settings</h3>
   <form method="post" action="{% url 'console:placefile-settings' %}" class="stack">{% csrf_token %}
-    <label class="check"><input type="checkbox" name="allow_private" {% if settings.allow_private %}checked{% endif %}> Allow live URLs on private networks (e.g. a GRLevelX server on your LAN) and non-standard ports</label>
+    <label class="check"><input type="checkbox" name="allow_private" {% if pf.settings.allow_private %}checked{% endif %}> Allow live URLs on private networks (e.g. a GRLevelX server on your LAN) and non-standard ports</label>
     <small class="muted">Off: the server only fetches from public internet addresses, which keeps a placefile URL from being used to reach the server's own network.</small>
     <label>Largest placefile
-      <select name="max_mb">{% for n in max_mb_choices %}<option value="{{ n }}" {% if n == settings.max_mb %}selected{% endif %}>{{ n }} MB</option>{% endfor %}</select>
+      <select name="max_mb">{% for n in pf.max_mb_choices %}<option value="{{ n }}" {% if n == pf.settings.max_mb %}selected{% endif %}>{{ n }} MB</option>{% endfor %}</select>
     </label>
     <small class="muted">Fetched or uploaded. Loops (many TimeRange frames, e.g. CIMSS ProbSevere) can run past 2 MB; the map is only sent the current frame.</small>
     <label>Placefiles each user may upload
-      <select name="user_max">{% for n in user_max_choices %}<option value="{{ n }}" {% if n == settings.user_max %}selected{% endif %}>{% if n == 0 %}None (users can't upload){% else %}{{ n }}{% endif %}</option>{% endfor %}</select>
+      <select name="user_max">{% for n in pf.user_max_choices %}<option value="{{ n }}" {% if n == pf.settings.user_max %}selected{% endif %}>{% if n == 0 %}None (users can't upload){% else %}{{ n }}{% endif %}</option>{% endfor %}</select>
     </label>
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
-</section>
-{% endblock %}
+</div>

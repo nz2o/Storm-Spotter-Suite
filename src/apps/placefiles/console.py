@@ -1,5 +1,6 @@
-"""Config → Placefiles (admin service): site-wide placefiles, from a live URL or an
-uploaded file, and the placefile settings."""
+"""Config → Polling → Placefiles (admin service): site-wide placefiles, from a live URL or
+an uploaded file, and the placefile settings. Shown as a collapsible section of the Polling
+page; these views save and come back to it."""
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -7,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db.models import Count, Q
 from django.http import Http404
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.views.decorators.http import require_POST
 
 from . import config, service
@@ -15,14 +16,20 @@ from .models import Placefile
 from .views import read_upload
 
 
-def _back(anchor=""):
+def _back(anchor="placefiles"):
     from django.urls import reverse
 
-    return redirect(reverse("console:placefiles") + (f"#{anchor}" if anchor else ""))
+    return redirect(reverse("console:polling") + "?placefiles=open#" + anchor)
 
 
 @staff_member_required
 def placefiles_page(request):
+    """The old Config → Placefiles address: the section now lives on Polling."""
+    return _back()
+
+
+def section_context():
+    """What the Polling page's Placefiles section shows."""
     from . import demand
 
     rows = []
@@ -35,20 +42,16 @@ def placefiles_page(request):
         .values("owner")
         .aggregate(people=Count("owner", distinct=True), files=Count("id"))
     )
-    return render(
-        request,
-        "console/placefiles.html",
-        {
-            "rows": rows,
-            "settings": config.get(),
-            "user_max_choices": config.USER_MAX_CHOICES,
-            "max_mb_choices": config.MAX_MB_CHOICES,
-            "user_counts": users,
-            "failing": Placefile.objects.filter(
-                Q(kind="url") & ~Q(fetch_error="") & Q(owner__isnull=True)
-            ).count(),
-        },
-    )
+    return {
+        "rows": rows,
+        "settings": config.get(),
+        "user_max_choices": config.USER_MAX_CHOICES,
+        "max_mb_choices": config.MAX_MB_CHOICES,
+        "user_counts": users,
+        "failing": Placefile.objects.filter(
+            Q(kind="url") & ~Q(fetch_error="") & Q(owner__isnull=True)
+        ).count(),
+    }
 
 
 def _flags(request, placefile):
@@ -87,7 +90,7 @@ def placefile_add(request):
             URLValidator(schemes=["http", "https"])(url)
         except ValidationError:
             messages.error(request, "Enter an http:// or https:// URL.")
-            return _back("add")
+            return _back("placefile-add")
         placefile = Placefile(
             owner=None, kind=Placefile.Kind.URL, url=url, name=name,
             created_by=request.user, modified_by=request.user,
@@ -115,7 +118,7 @@ def placefile_add(request):
         placefile, problems = service.create_upload(None, name, text, files, by=request.user)
     except service.PlacefileProblem as exc:
         messages.error(request, str(exc))
-        return _back("add")
+        return _back("placefile-add")
     if not name and placefile.name == "Placefile":
         placefile.name = file_name.rsplit(".", 1)[0][:200]
     _flags(request, placefile)
@@ -203,4 +206,4 @@ def placefile_settings(request):
         user_max=user_max, max_mb=max_mb,
     )  # fmt: skip
     messages.success(request, "Placefile settings saved.")
-    return _back("settings")
+    return _back("placefile-settings")
