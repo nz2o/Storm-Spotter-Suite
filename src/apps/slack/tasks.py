@@ -97,3 +97,17 @@ def relay_spotter_photos(self, report_id):
 @shared_task
 def delete_slack_files(file_ids):
     return relay.delete_slack_files(file_ids)
+
+
+@shared_task(bind=True, max_retries=4)
+def upgrade_alert_map(self, alert_id):
+    """Redraw a tornado alert's Slack map with Level II velocity (relay.upgrade_alert_map).
+    No Level II scan yet: try again in 45 s, a few times."""
+    try:
+        outcome = relay.upgrade_alert_map(alert_id)
+    except DeliveryError as exc:
+        _retry(self, exc)
+        return None
+    if outcome == "wait" and self.request.retries < self.max_retries:
+        raise self.retry(countdown=45)
+    return outcome

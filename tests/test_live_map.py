@@ -132,6 +132,8 @@ def test_alerts_panel_lists_active_alerts(client):
     body = client.get("/alerts/active/").content.decode()
     assert f'data-alert-id="{alert.pk}"' in body
     assert "TORNADO WARNING" in body.upper() and "no map shape" in body
+    assert "Full text…" in body and f'data-report-detail="/alerts/{alert.pk}/"' in body
+    assert "feed-chip" in body  # where the alert came from (NWS API / NWWS-OI)
 
 
 def test_alerts_panel_empty(client):

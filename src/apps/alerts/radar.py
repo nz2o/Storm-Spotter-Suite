@@ -47,6 +47,8 @@ class RadarLayer:
     caption: str
     attribution: str = "Radar: IEM / NWS NEXRAD"
     fallback: "RadarLayer | None" = None  # tried when no tile of this one could be fetched
+    # Drawn here instead of fetched as tiles: render(static_map) -> RGBA image or None.
+    render: object = None
 
 
 # The radar's ICAO id: most are K + the 3-letter id; Alaska, Hawaii and Guam use P, Puerto
@@ -228,6 +230,95 @@ def _noaa_wms_template(workspace, layer):
         f"{settings.RADAR_NOAA_WMS_BASE}/{workspace}/ows?service=WMS&request=GetMap"
         f"&version=1.3.0&layers={layer}&styles=&crs=EPSG:3857&bbox={{bbox}}"
         "&width=256&height=256&format=image/png&transparent=true"
+    )
+
+
+# --- Level II velocity for tornado maps (see apps.slack.relay.upgrade_alert_map) ----------
+
+_MOTION_RE = re.compile(r"(\d{1,3})DEG\W{1,4}(\d{1,3})KT")
+
+
+def storm_motion(version):
+    """(degrees the storm moves from, knots) from the warning's TIME...MOT...LOC line or the
+    API's eventMotionDescription, or None."""
+    props = ((version.raw or {}).get("properties") or {}) if version else {}
+    params = props.get("parameters") or {}
+    texts = list(params.get("eventMotionDescription") or [])
+    texts += [props.get("nwwsText") or "", (version.description or "") if version else ""]
+    for text in texts:
+        found = _MOTION_RE.search(text or "")
+        if found:
+            return int(found[1]) % 360, int(found[2])
+    return None
+
+
+def storm_relative(sweep, motion):
+    """Radial velocity (m/s) minus the storm's motion along each radial."""
+    import numpy as np
+
+    from .level3 import KT
+
+    values = sweep.values()
+    if not motion:
+        return values
+    deg_from, knots = motion
+    toward = np.radians((deg_from + 180) % 360)
+    centres = np.radians(sweep.azimuths.astype(np.float64) + sweep.widths / 2)
+    along = (knots / KT) * np.cos(centres - toward)  # + = away from the radar
+    return values - along[:, None].astype(np.float32)
+
+
+def _static_box(static_map):
+    """(south, west, north, east) shown by a staticmap.StaticMap after render()."""
+    import math
+
+    n, tile = 2**static_map.zoom, static_map.tile_size
+
+    def lon(px):
+        return (static_map.x_center + (px - static_map.width / 2) / tile) / n * 360.0 - 180.0
+
+    def lat(py):
+        y = static_map.y_center + (py - static_map.height / 2) / tile
+        return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
+
+    return lat(static_map.height), lon(0), lat(0), lon(static_map.width)
+
+
+def l2_velocity_layer(version, geom, now=None):
+    """RadarLayer drawing the nearest radar's Level II lowest-tilt velocity, made
+    storm-relative with the warning's own storm motion (base velocity if it has none);
+    None when no Level II scan under RADAR_FRESH old is to be had."""
+    from . import level3
+
+    now = now or datetime.now(UTC)
+    site = nearest_site(geom.point_on_surface)
+    if site is None:
+        return None
+    found = l2_latest(site["id"], "VEL", now, RADAR_FRESH)
+    if found is None:
+        return None
+    _stamp, sweep, _feed = found
+    if now - sweep.scan_time > RADAR_FRESH:
+        return None
+    motion = storm_motion(version)
+    values = storm_relative(sweep, motion)
+
+    def draw(static_map):
+        return level3.render(
+            sweep, level3.vel_colormap, size=static_map.width, height=static_map.height,
+            box=_static_box(static_map), values=values, as_image=True,
+        )  # fmt: skip
+
+    when = _hhmmz(sweep.scan_time.isoformat().replace("+00:00", "Z"))
+    if motion:
+        name = f"storm-relative velocity (storm motion {motion[0]}° {motion[1]} kt)"
+    else:
+        name = "base velocity"
+    return RadarLayer(
+        "",
+        f"{icao(site['id'])} {name} {sweep.elevation:.1f}° {when} · Level II",
+        "Radar: NOAA NEXRAD Level II",
+        render=draw,
     )
 
 
@@ -460,6 +551,103 @@ def l2_volumes(site, now=None, max_age=RADAR_USABLE):
         if now - when <= max_age:
             fresh.append(volume)
     return fresh
+
+
+# Scan modes (volume coverage patterns): what the radar is doing and about how long one
+# volume takes. The real interval comes from consecutive volume start times when known.
+VCP_MODES = {
+    12: ("severe weather", 270),
+    212: ("severe weather", 280),
+    215: ("precipitation", 360),
+    112: ("precipitation", 330),
+    121: ("precipitation", 330),
+    35: ("clear air", 420),
+    31: ("clear air, long pulse", 600),
+    32: ("clear air", 600),
+}
+# About how long after a volume starts each source has its lowest-tilt image, seconds.
+ARRIVAL_LAG = {"l2": 75, "iem": 150, "noaa": 120}
+MOSAIC_CYCLE = {"iem": (300, 120), "noaa": (120, 60)}  # (every, then processing), seconds
+
+
+def radar_timing(site, now=None):
+    """The radar's scan mode and cadence from its Level II feed: {"vcp", "mode",
+    "interval" (s), "start" (newest volume start, ISO)}, or None if the feed is down."""
+    from . import level2
+
+    now = now or datetime.now(UTC)
+    try:
+        volumes = l2_volumes(site, now)
+    except Exception:  # noqa: BLE001  no timing is fine
+        logger.info("Radar timing for %s unavailable", site, exc_info=True)
+        return None
+    if not volumes:
+        return None
+
+    def start(volume):
+        return datetime.strptime(volume["stamp"], "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+
+    newest = volumes[0]
+    vcp = None
+    start_key = next((k for k in newest["keys"] if k.endswith("-S")), None)
+    if start_key:
+        url = f"{settings.LEVEL2_CHUNKS_BASE}/{start_key}"
+        try:
+            vcp = cached_json(
+                f"radar:vcp:{icao(site)}:{newest['stamp']}",
+                3600,
+                lambda: level2.vcp_of(_archive_get(url, detail="Level II").content),
+            )
+        except Exception:  # noqa: BLE001
+            logger.info("VCP for %s unavailable", site, exc_info=True)
+    mode, nominal = VCP_MODES.get(vcp, ("", 300))
+    interval = nominal
+    if len(volumes) > 1:
+        gap = (start(newest) - start(volumes[1])).total_seconds()
+        if 120 <= gap <= 900:
+            interval = gap
+    return {
+        "vcp": vcp,
+        "mode": mode,
+        "interval": int(interval),
+        "start": start(newest).isoformat().replace("+00:00", "Z"),
+    }
+
+
+def _parse_iso(iso):
+    try:
+        return datetime.fromisoformat((iso or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def next_scan(result, site, now):
+    """When the shown source should have its next image: ISO time, and the radar's mode
+    ("VCP 212 · severe weather") when known. From the shown scan's time, the radar's
+    cadence (Level II volume starts) and the source's usual delay."""
+    scan = _parse_iso(result.get("scan"))
+    if scan is None:
+        return None, ""
+    source = result.get("source", "noaa")
+    if site is None:  # mosaic: fixed cycle
+        every, processing = MOSAIC_CYCLE["noaa" if result.get("kind") == "wms" else "iem"]
+        return _iso(scan + timedelta(seconds=every + processing)), ""
+    lag = timedelta(seconds=ARRIVAL_LAG.get(source, 120))
+    timing = radar_timing(site, now)
+    if timing is None:
+        return _iso(scan + timedelta(seconds=300) + lag), ""
+    interval = timedelta(seconds=timing["interval"])
+    newest = _parse_iso(timing["start"])
+    # The newest volume has already started but isn't shown yet: its tilt is next.
+    following = newest if newest - scan > timedelta(seconds=30) else newest + interval
+    mode = f"VCP {timing['vcp']} · {timing['mode']}" if timing["vcp"] else ""
+    if timing["vcp"] and not timing["mode"]:
+        mode = f"VCP {timing['vcp']}"
+    return _iso(following + lag), mode
+
+
+def _iso(when):
+    return when.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _l2_sweep_key(site, stamp, moment):
@@ -757,6 +945,7 @@ def map_radar(product, site=None, now=None, source="auto"):
                 result = _from_level3_archive(product, site, now, max_age)
             if result is None:
                 continue
+            result["nextScan"], result["mode"] = next_scan(result, site, now)
             if source != "auto" and result["source"] != source:
                 result["caption"] += f" — {MAP_SOURCES[source]} has nothing current"
             if max_age is RADAR_USABLE:

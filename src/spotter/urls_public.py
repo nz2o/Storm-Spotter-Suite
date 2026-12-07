@@ -15,6 +15,7 @@ urlpatterns = [
         name="map-radar-l2-tile",
     ),
     path("alerts/active/", views.alerts_panel, name="alerts-active"),
+    path("alerts/<int:pk>/", views.alert_detail, name="alert-detail"),
     path("healthz", views.healthz, name="healthz"),
     path("relay-maps/<str:name>", views.relay_map, name="relay-map"),
     path("", include("apps.accounts.urls")),

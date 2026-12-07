@@ -88,6 +88,7 @@ def sites(monkeypatch):
     monkeypatch.setattr(radar, "_mosaic_time", lambda: "2026-12-01T01:35:00Z")
     monkeypatch.setattr(radar, "_noaa_time", lambda ws, layer: "2026-12-01T01:37:00Z")
     monkeypatch.setattr(radar, "l2_latest", lambda site, moment, now=None, max_age=None: None)
+    monkeypatch.setattr(radar, "radar_timing", lambda site, now=None: None)
 
 
 NOW = datetime(2026, 12, 1, 1, 40, tzinfo=UTC)
@@ -228,6 +229,49 @@ def test_nothing_fresh_shows_the_newest_with_its_age(sites, monkeypatch):
     # Over half an hour old everywhere: nothing.
     gone = datetime(2026, 12, 1, 2, 30, tzinfo=UTC)
     assert "No current" in radar.map_radar("N0B", "BMX", now=gone)["error"]
+
+
+def test_next_scan_follows_the_radar_mode(sites, monkeypatch):
+    timing = {"vcp": 212, "mode": "severe weather", "interval": 270,
+              "start": "2026-12-01T01:38:05Z"}  # fmt: skip
+    monkeypatch.setattr(radar, "radar_timing", lambda site, now=None: timing)
+    monkeypatch.setattr(
+        radar, "l2_latest",
+        lambda site, moment, now=None, max_age=None: ("20261201-013805", l2_sweep(), "real-time"),
+    )  # fmt: skip
+    info = radar.map_radar("N0B", "BMX", now=NOW)
+    # Shown: the 01:38:05 volume. Next volume 270 s later, its lowest tilt ~75 s after that.
+    assert info["nextScan"] == "2026-12-01T01:43:50Z"
+    assert info["mode"] == "VCP 212 · severe weather"
+    # IEM shows an older volume (01:36) while 01:38:05 has started: that one is next.
+    iem = radar.map_radar("N0S", "BMX", now=NOW)
+    assert iem["source"] == "iem" and iem["nextScan"] == "2026-12-01T01:40:35Z"
+    # Mosaic: IEM every 5 min plus ~2 min processing.
+    assert radar.map_radar("mosaic", now=NOW)["nextScan"] == "2026-12-01T01:42:00Z"
+
+
+def test_radar_timing_from_level2_volumes(monkeypatch):
+    monkeypatch.setattr(radar, "cached_json", lambda key, ttl, produce: produce())
+    volumes = [
+        {"stamp": "20261201-013805", "keys": ["KBMX/5/20261201-013805-001-S"]},
+        {"stamp": "20261201-013330", "keys": []},
+    ]
+    monkeypatch.setattr(radar, "l2_volumes", lambda site, now=None: volumes)
+    start = b"".join(
+        [bytes(12), struct.pack(">HBBHHIHH", 1208, 0, 5, 0, 0, 0, 1, 1),
+         struct.pack(">HHH", 540, 2, 35), bytes(2432 - 12 - 16 - 6)]
+    )  # fmt: skip
+    raw = b"AR2V0006.001" + bytes(12)
+    record = bz2.compress(start)
+    raw += struct.pack(">i", len(record)) + record
+
+    def fake_get(url, params=None, detail=""):
+        return httpx.Response(200, content=raw, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(radar, "_archive_get", fake_get)
+    timing = radar.radar_timing("BMX", datetime(2026, 12, 1, 1, 40, tzinfo=UTC))
+    assert timing == {"vcp": 35, "mode": "clear air", "interval": 275,
+                      "start": "2026-12-01T01:38:05Z"}  # fmt: skip
 
 
 def test_level2_tile_endpoint(client, sites, monkeypatch):

@@ -304,11 +304,20 @@ main.report-main { align-items: flex-start; }
 }
 
 /* --- Live map (home) --------------------------------------------------------------------- */
+.alert-item {
+  background: #0e1520; border: 1px solid var(--panel-border); border-left: 4px solid var(--alert-color, var(--muted));
+  border-radius: 6px; margin-bottom: 6px;
+}
 .alert-row {
   display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
-  background: #0e1520; border: 1px solid var(--panel-border); border-left: 4px solid var(--alert-color, var(--muted));
-  border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;
+  background: transparent; border: 0; border-radius: 6px 6px 0 0; padding: 6px 8px 2px;
 }
+.alert-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 8px 6px; }
+.alert-actions .btn { padding: 1px 8px; }
+.feed-chip { font-size: 11px; }
+.feed-chip.feed-nwws { border-color: var(--accent); color: var(--accent); }
+.alert-detail .alert-text { white-space: pre-wrap; font: inherit; margin: 0; }
+.alert-detail table { width: 100%; }
 .alert-row:hover:not([disabled]) { background: #18202e; }
 .alert-row[disabled] { cursor: default; opacity: 0.8; }
 .alert-row .alert-title { display: block; }

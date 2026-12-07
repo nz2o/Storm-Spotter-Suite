@@ -1,8 +1,14 @@
 {% for row in rows %}
-<button type="button" class="alert-row" {% if row.on_map %}data-alert-id="{{ row.alert.pk }}"{% else %}disabled{% endif %} style="--alert-color: {{ row.color }}">
-  <span class="alert-title">{{ row.title }}</span>
-  <span class="muted small mono">{% if row.expires %}until {{ row.expires|local:"H:i" }}{% else %}no end time{% endif %}{% if not row.on_map %} · no map shape{% endif %}</span>
-</button>
+<div class="alert-item" style="--alert-color: {{ row.color }}">
+  <button type="button" class="alert-row" {% if row.on_map %}data-alert-id="{{ row.alert.pk }}"{% else %}disabled{% endif %}>
+    <span class="alert-title">{{ row.title }}</span>
+    <span class="muted small mono">{% if row.expires %}until {{ row.expires|local:"H:i" }}{% else %}no end time{% endif %}{% if not row.on_map %} · no map shape{% endif %}</span>
+  </button>
+  <div class="alert-actions">
+    <span class="chip feed-chip{% if row.feed == 'NWWS-OI' %} feed-nwws{% endif %}" title="{{ row.feed_note }}">{{ row.feed }}</span>
+    <button type="button" class="btn small" data-report-detail="{% url 'alert-detail' row.alert.pk %}">Full text…</button>
+  </div>
+</div>
 {% empty %}
 <p class="muted">No active alerts for this area.</p>
 {% endfor %}

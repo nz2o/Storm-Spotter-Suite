@@ -65,6 +65,13 @@
     return '<div class="small popup-reporter">' + (r.name ? esc(r.name) : "") +
       (ids.length ? (r.name ? " · " : "") + ids.join(" · ") : "") + "</div>";
   }
+  // An LSR's point in Google Maps, in a new window.
+  function googleMapsLink(f) {
+    var c = f.geometry && f.geometry.coordinates;
+    if (!c) return "";
+    var url = "https://www.google.com/maps/search/?api=1&query=" + c[1].toFixed(5) + "," + c[0].toFixed(5);
+    return '<div class="small"><a href="' + esc(url) + '" target="_blank" rel="noopener">📍 Open in Google Maps</a></div>';
+  }
   // "Full report" opens the whole report in a popup (report-detail.js).
   function detailButton(p) {
     if (p.kind === "lsr" && cfg.lsrDetailUrl) {
@@ -110,11 +117,26 @@
   // or one image for correlation coefficient. Per-site products need a radar site, picked
   // on the map (default: the one nearest the map's centre).
   var radar = L.layerGroup(), radarSig = "", radarSeq = 0, radarScan = null;
+  // When the source should have its next scan (from the radar's mode), the mode's name,
+  // and a timer that fetches the radar again then, apart from the map's own refresh.
+  var radarNext = null, radarMode = "", radarTimer = null;
+  function scheduleRadar() {
+    if (radarTimer) clearTimeout(radarTimer);
+    radarTimer = null;
+    if (!prefs.radar || !radarNext) return;
+    // At the expected time (+5 s); while it's late, check again every 20 s.
+    var wait = Math.max(radarNext + 5000 - Date.now(), 20000);
+    radarTimer = setTimeout(function () { radarTimer = null; loadRadar(); }, wait);
+  }
   var RADAR_OLD_MS = 5 * 60 * 1000;  // scan older than this: the radar line turns red
   var caption = L.control({ position: "bottomright" });
   caption.onAdd = function () { this._div = L.DomUtil.create("div", "radar-caption"); this._div.hidden = true; return this._div; };
   caption.addTo(map);
-  function setCaption(text, problem, scale, scan, source) {
+  function setCaption(text, problem, scale, scan, source, next, mode) {
+    var due = next ? Date.parse(next) : NaN;
+    radarNext = isNaN(due) ? null : due;
+    radarMode = mode || "";
+    scheduleRadar();
     var div = caption._div;
     var when = scan ? Date.parse(scan) : NaN;
     radarScan = isNaN(when) ? null : when;
@@ -134,7 +156,7 @@
           return '<span style="left:' + pct.toFixed(1) + '%">' + esc(s[2]) + "</span>";
         }).join("") + "</div>";
     }
-    // The radar redraws with each map refresh: say when the next one is.
+    // When the next scan should arrive (from the radar's scan mode), and this one's age.
     if (text && !problem && prefs.radar) html += '<div class="radar-next mono" data-radar-next></div>';
     div.innerHTML = html;
     countdown();
@@ -203,7 +225,7 @@
           setTimeout(drop, 8000);
           radarSig = sig;
         }
-        setCaption(info.caption, false, info.scale, info.scan, info.sourceLabel);
+        setCaption(info.caption, false, info.scale, info.scan, info.sourceLabel, info.nextScan, info.mode);
       })
       .catch(function () { if (seq === radarSeq) setCaption("Radar unavailable just now; retrying.", true); });
   }
@@ -357,7 +379,10 @@
           (p.headline ? '<div class="small muted">' + esc(p.headline) + '</div>' : '') +
           '<div class="small mono">' + (p.expires ? 'Until ' + esc(dayHhmmz(p.expires)) : 'No end time') + '</div>' +
           (p.wide ? '<div class="small muted">Outside your CWAs: shown for context, not posted to Slack</div>' :
-            '<a class="btn small primary" href="' + esc(p.reportUrl) + '">📝 Report what you see</a>') +
+            '<div class="popup-actions"><a class="btn small primary" href="' + esc(p.reportUrl) + '">📝 Report what you see</a>' +
+            (cfg.alertDetailUrl ? ' <button type="button" class="btn small" data-report-detail="' +
+              esc(cfg.alertDetailUrl.replace("/0/", "/" + encodeURIComponent(p.id) + "/")) + '">Full text…</button>' : '') +
+            '</div>') +
         '</div>',
         { maxWidth: 300 }
       );
@@ -397,7 +422,8 @@
           '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + esc(p.callsign) : '') + '</div>' +
           reporterHtml(p.reporter) +
           (p.kind === "lsr"
-            ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>'
+            ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>' +
+              googleMapsLink(f)
             : (p.trained ? '<div class="small trained-badge">🎓 Trained spotter</div>' : '') +
               (p.test ? '<div class="small warn-text">TEST report (not real)</div>'
                 : p.relayed ? '<div class="small"><span class="chip relayed-chip">✓ Relayed to NWS by net control</span></div>'
@@ -748,7 +774,12 @@
       // The scan's age, red once it's over 5 minutes: the radar isn't keeping up.
       var age = radarScan ? Math.max(0, Date.now() - radarScan) : null;
       var ageTxt = age === null ? "" : "scan " + Math.floor(age / 60000) + " min old";
-      r.textContent = [txt ? "↻ radar " + txt : "", ageTxt].filter(Boolean).join(" · ");
+      var nextTxt = "";
+      if (radarNext) {
+        var dueIn = (radarNext - Date.now()) / 1000;
+        nextTxt = dueIn > 0 ? "↻ next scan ~" + window.sssTime.left(dueIn) : "↻ next scan due, checking";
+      }
+      r.textContent = [nextTxt, ageTxt, radarMode].filter(Boolean).join(" · ");
       r.classList.toggle("radar-old", age !== null && age > RADAR_OLD_MS);
       r.title = age !== null && age > RADAR_OLD_MS ? "No radar scan newer than 5 minutes from this source" : "";
     }

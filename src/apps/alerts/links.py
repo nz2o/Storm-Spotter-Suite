@@ -76,3 +76,8 @@ def nws_hazards_url(geom, client):
     if found["place"]:
         query["local_place1"] = found["place"]
     return f"https://forecast.weather.gov/showsigwx.php?{urlencode(query)}"
+
+
+def google_maps_url(lat, lon):
+    """Google Maps at a point (opens the app on phones)."""
+    return f"https://www.google.com/maps/search/?api=1&query={lat:.5f},{lon:.5f}"

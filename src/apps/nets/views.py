@@ -225,6 +225,7 @@ def _map_config(net, user=None):
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
         "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
+        "alertDetailUrl": reverse("alert-detail", args=[0]),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": [round(center[0], 4), round(center[1], 4)],
         "reportHours": list(mapdata.REPORT_HOURS),

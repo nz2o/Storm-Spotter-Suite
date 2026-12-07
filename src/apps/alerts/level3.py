@@ -162,16 +162,19 @@ def tile_box(z, x, y):
     return lat(y + 1), x / n * 360.0 - 180.0, lat(y), (x + 1) / n * 360.0 - 180.0
 
 
-def render(product, colormap, size=1000, box=None):
+def render(product, colormap, size=1000, box=None, height=None, values=None, as_image=False):
     """PNG (bytes) of the scan in Web Mercator over `box` (south, west, north, east;
-    default bounds(product), the whole scan), size x size pixels, transparent where there
-    is no data. colormap(values) -> (N, 4) uint8 RGBA for an array of values. Pixel
+    default bounds(product), the whole scan), size x (height or size) pixels, transparent
+    where there is no data. colormap(values) -> (N, 4) uint8 RGBA for an array of values.
+    values: the (radials, gates) array to draw instead of product.values() (e.g. velocity
+    made storm-relative). as_image: return the PIL image instead of PNG bytes. Pixel
     centres are sampled, so neighbouring tiles join without seams."""
     south, west, north, east = box or bounds(product)
-    step_x = (east - west) / size
-    xs = west + step_x * (np.arange(size, dtype=np.float64) + 0.5)
+    width, height = size, height or size
+    step_x = (east - west) / width
+    xs = west + step_x * (np.arange(width, dtype=np.float64) + 0.5)
     y_top, y_bottom = _mercator_y(north), _mercator_y(south)
-    ys = y_top + (y_bottom - y_top) / size * (np.arange(size, dtype=np.float64) + 0.5)
+    ys = y_top + (y_bottom - y_top) / height * (np.arange(height, dtype=np.float64) + 0.5)
     lats = np.degrees(2 * np.arctan(np.exp(ys)) - np.pi / 2)
     lon_grid, lat_grid = np.meshgrid(xs, lats)
     # Azimuth/range from the radar (equirectangular approximation: fine within 300 km).
@@ -189,15 +192,18 @@ def render(product, colormap, size=1000, box=None):
     gate = (rng / product.gate_m).astype(np.int64) - product.first_bin
     n_bins = product.levels.shape[1]
     inside = (gate >= 0) & (gate < n_bins)
+    data = product.values() if values is None else values
     values = np.full(az.shape, np.nan, dtype=np.float32)
-    data = product.values()
     values[inside] = data[radial[inside], gate[inside]]
 
-    rgba = np.zeros((size, size, 4), dtype=np.uint8)
+    rgba = np.zeros((height, width, 4), dtype=np.uint8)
     has = ~np.isnan(values)
     rgba[has] = colormap(values[has])
+    image = Image.fromarray(rgba, "RGBA")
+    if as_image:
+        return image
     buffer = io.BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
 
 

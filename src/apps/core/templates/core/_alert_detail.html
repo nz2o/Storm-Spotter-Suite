@@ -1,0 +1,66 @@
+{% load sss_time %}
+{# An NWS alert's full text and where its messages came from, for the alert pop-up. #}
+<article class="report-detail alert-detail" aria-labelledby="alert-title">
+  <header>
+    <h2 id="alert-title"><span class="sw" style="background:{{ color }}"></span> {{ title }}</h2>
+    <p class="muted small">
+      <span class="chip feed-chip{% if feed == 'NWWS-OI' %} feed-nwws{% endif %}">{{ feed }}</span>
+      {{ feed_note }}
+    </p>
+  </header>
+
+  <section>
+    <h3>When</h3>
+    <p class="mono">Issued {{ version.sent_at|local:"Y-m-d H:i" }} · {% with end=alert.ends_at|default:alert.expires_at %}{% if end %}until {{ end|local:"Y-m-d H:i" }}{% else %}no end time{% endif %}{% endwith %} · {{ alert.get_status_display|default:alert.status }}</p>
+  </section>
+
+  <section>
+    <h3>Where</h3>
+    <p>{{ alert.area_desc|default:"—" }}{% if alert.office_id %} <span class="muted small">(NWS {{ alert.office_id }})</span>{% endif %}</p>
+  </section>
+
+  {% if version.headline %}
+  <section>
+    <h3>Headline</h3>
+    <p>{{ version.headline }}</p>
+  </section>
+  {% endif %}
+
+  {% if version.description %}
+  <section>
+    <h3>Description</h3>
+    <pre class="alert-text">{{ version.description }}</pre>
+  </section>
+  {% endif %}
+
+  {% if version.instruction %}
+  <section>
+    <h3>Instructions</h3>
+    <pre class="alert-text">{{ version.instruction }}</pre>
+  </section>
+  {% endif %}
+
+  {% if product_text %}
+  <section>
+    <details>
+      <summary>Original NWWS-OI product text</summary>
+      <pre class="lsr-text">{{ product_text }}</pre>
+    </details>
+  </section>
+  {% endif %}
+
+  <section>
+    <h3>Messages for this alert</h3>
+    <table class="data small">
+      <tr><th>Issued</th><th>Type</th><th>Feed</th><th>Arrived</th></tr>
+      {% for m in messages %}
+      <tr>
+        <td class="mono">{{ m.v.sent_at|local:"H:i:s" }}</td>
+        <td>{{ m.v.message_type }}</td>
+        <td><span class="chip feed-chip{% if m.feed == 'NWWS-OI' %} feed-nwws{% endif %}">{{ m.feed }}</span>{% if m.twin_first %} <span class="muted small">(after NWWS-OI)</span>{% endif %}</td>
+        <td class="mono">{% if m.lag %}{{ m.lag }} after issue{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+</article>

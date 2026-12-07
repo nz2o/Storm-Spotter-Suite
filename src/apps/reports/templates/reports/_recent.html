@@ -5,7 +5,7 @@
   <span class="mono small">{{ r.when|local:"H:i" }}</span>
   <div>{{ r.place|default:"" }}{% if not r.place and r.lat is not None %}<span class="muted mono small">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% endif %}{% if r.approximate %} <span class="muted small">(approx.)</span>{% elif r.lat is None %} <span class="muted small">(not on map)</span>{% endif %}</div>
   {% if r.kind == "lsr" %}
-  <div class="small"><span class="chip nws-chip">NWS LSR</span> <span class="muted">{{ r.office }}{% if r.source %} · {{ r.source }}{% endif %}</span></div>
+  <div class="small"><span class="chip nws-chip">NWS LSR</span> <span class="muted">{{ r.office }}{% if r.source %} · {{ r.source }}{% endif %}</span>{% if r.lat is not None %} · <a href="https://www.google.com/maps/search/?api=1&amp;query={{ r.lat|floatformat:"5u" }},{{ r.lon|floatformat:"5u" }}" target="_blank" rel="noopener" title="Open in Google Maps (new window)">📍 Google Maps</a>{% endif %}</div>
   {% else %}
   <div class="muted small">{% if r.source %}{{ r.source }} · {% endif %}{{ r.callsign|default:"" }}{% if r.trained %} <span class="trained-badge">🎓 trained spotter</span>{% endif %}{% if r.relayed %} <span class="chip relayed-chip">✓ relayed to NWS</span>{% else %} · spotter report{% endif %}</div>
   {% endif %}
