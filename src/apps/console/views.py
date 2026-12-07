@@ -387,18 +387,52 @@ def _event_row(request, event, form=None, saved=False):
 
 @staff_member_required
 def event_types_page(request):
+    """The Event types search (htmx); the section itself is on Config → Map."""
     query = request.GET.get("q", "").strip()
+    if not request.headers.get("HX-Request"):
+        return _map_section("event-types")
+    rows = _event_type_rows(request, query)
+    return render(
+        request, "console/_event_type_rows.html", {"rows": rows, "query": query, "count": len(rows)}
+    )
+
+
+def _event_type_rows(request, query=""):
     events = EventType.objects.all()
     if query:
         events = events.filter(name__icontains=query)
     events = events.order_by(Coalesce("priority", 9999), "name")
-    rows = [_event_row(request, e).content.decode() for e in events]
-    template = (
-        "console/_event_type_rows.html"
-        if request.headers.get("HX-Request")
-        else "console/event_types.html"
+    return [_event_row(request, e).content.decode() for e in events]
+
+
+def _map_section(section):
+    return redirect(reverse("console:map") + f"?open={section}#{section}")
+
+
+@staff_member_required
+def map_page(request):
+    """Config → Map: Event types and Map layers (drawing order), each a collapsible section."""
+    from apps.core import layer_order
+
+    rows = _event_type_rows(request)
+    names = layer_order.labels()
+    order = layer_order.get()
+    # Each site-wide placefile gets a row to move on its own, starting where "pf:*" is.
+    loose = [k for k in names if k.startswith("pf:") and k != "pf:*" and k not in order]
+    at = order.index("pf:*") + 1
+    order[at:at] = loose
+    return render(
+        request,
+        "console/map.html",
+        {
+            "rows": rows,
+            "query": "",
+            "count": len(rows),
+            "layer_rows": [(key, names[key]) for key in order],
+            "top_layer": names[order[0]] if order else "",
+            "open": request.GET.get("open", ""),
+        },
     )
-    return render(request, template, {"rows": rows, "query": query, "count": len(rows)})
 
 
 @staff_member_required
@@ -1239,7 +1273,7 @@ def photos_check(request):
 
 @staff_member_required
 def map_layers_page(request):
-    """Config → Map layers: the site's default drawing order (top layer first)."""
+    """Saves Config → Map → Map layers: the site's default drawing order (top first)."""
     from apps.core import layer_order
 
     if request.method == "POST":
@@ -1252,15 +1286,4 @@ def map_layers_page(request):
                 request,
                 "Layer order saved. Viewers who haven't reordered their own see it next load.",
             )
-        return redirect("console:map-layers")
-    names = layer_order.labels()
-    order = layer_order.get()
-    # Each site-wide placefile gets a row to move on its own, starting where "pf:*" is.
-    loose = [k for k in names if k.startswith("pf:") and k != "pf:*" and k not in order]
-    at = order.index("pf:*") + 1
-    order[at:at] = loose
-    return render(
-        request,
-        "console/map_layers.html",
-        {"rows": [(key, names[key]) for key in order]},
-    )
+    return _map_section("map-layers")

@@ -24,7 +24,10 @@ def test_configured_colour_wins_over_nws_default():
 @pytest.mark.urls("spotter.urls_admin")
 class TestConsolePage:
     def test_lists_and_searches(self, admin_client):
-        page = admin_client.get("/config/event-types/").content.decode()
+        old = admin_client.get("/config/event-types/")
+        assert old["Location"] == "/config/map/?open=event-types#event-types"
+        page = admin_client.get("/config/map/?open=event-types").content.decode()
+        assert 'id="event-types" open' in page and 'id="map-layers"' in page
         assert "Tornado Warning" in page and "Wind Advisory" in page
         partial = admin_client.get("/config/event-types/?q=tornado", HTTP_HX_REQUEST="true")
         text = partial.content.decode()

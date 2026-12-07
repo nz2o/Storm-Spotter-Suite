@@ -3,7 +3,7 @@
 - Tornado-related alerts (event name contains "tornado"): storm-relative velocity (Level III
   N0S) from the nearest NEXRAD.
 - Heat/cold alerts: no radar (city temperatures instead, see temps.py).
-- Which applies is the event type's map_mode (Config → Event types); "auto" = these rules.
+- Which applies is the event type's map_mode (Config → Map → Event types); "auto" = these rules.
 - Storm-based warnings (their own small polygon): super-resolution base reflectivity (N0B)
   from the nearest NEXRAD.
 - Everything else (watches, county/zone products, large areas): the national base

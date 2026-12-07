@@ -34,6 +34,7 @@ urlpatterns = [
     path("photos/", views.photos_page, name="photos"),
     path("photos/check/", views.photos_check, name="photos-check"),
     path("nets/", views.nets_page, name="nets"),
+    path("map/", views.map_page, name="map"),
     path("map-layers/", views.map_layers_page, name="map-layers"),
     path("placefiles/", placefile_console.placefiles_page, name="placefiles"),
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),

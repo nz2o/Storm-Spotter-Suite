@@ -1,5 +1,5 @@
 """Drawing order of the live map's layers (owner request 2026-12-07): which layer draws on
-top of which. Administrators set the site default in Config → Map layers (stored in
+top of which. Administrators set the site default in Config → Map → Map layers (stored in
 core_site_setting "map.layer_order", top layer first); each user can reorder their own in
 the map's Layers tool (kept with their display settings), and a layer they haven't placed
 falls where the site order puts it (live-map.js).

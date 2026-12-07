@@ -1,0 +1,16 @@
+{% extends "console/page.html" %}
+{% block page_title %}Map{% endblock %}
+{% block page %}
+<details class="panel fold" id="event-types"{% if open == "event-types" %} open{% endif %}>
+  <summary><h2>Event types: emoji, map colour and what the map shows</h2>
+    <span class="muted">{{ count }} type{{ count|pluralize }}</span>
+  </summary>
+  {% include "console/_event_types.html" %}
+</details>
+<details class="panel fold" id="map-layers"{% if open == "map-layers" %} open{% endif %}>
+  <summary><h2>Map layers: drawing order (site default)</h2>
+    <span class="muted">top: {{ top_layer }}</span>
+  </summary>
+  {% include "console/_map_layers.html" %}
+</details>
+{% endblock %}

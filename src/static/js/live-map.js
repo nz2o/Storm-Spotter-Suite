@@ -546,7 +546,7 @@
   }
 
   // --- Drawing order (owner request 2026-12-07) ----------------------------------------
-  // Top of the list draws on top. The site order (Config → Map layers, cfg.layerOrder) is
+  // Top of the list draws on top. The site order (Config → Map → Map layers, cfg.layerOrder) is
   // the default; a viewer's own (prefs.layerOrder) wins for the layers it places, and a
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.

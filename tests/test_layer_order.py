@@ -32,13 +32,17 @@ def test_default_and_saved_orders():
 def test_config_page(client, admin_user, settings):
     settings.SERVICE_ROLE = "admin"
     client.force_login(admin_user)
-    page = client.get("/config/map-layers/").content.decode()
-    assert "Drawing order" in page and "Radar" in page and "Placefiles (any not placed" in page
+    assert (
+        client.get("/config/map-layers/")["Location"] == "/config/map/?open=map-layers#map-layers"
+    )
+    page = client.get("/config/map/").content.decode()
+    assert "drawing order" in page and "Radar" in page and "Placefiles (any not placed" in page
     roads = Placefile.objects.create(name="Roads", kind="upload")
-    assert "Placefile: Roads" in client.get("/config/map-layers/").content.decode()
+    assert "Placefile: Roads" in client.get("/config/map/").content.decode()
     roads.delete()
     order = ["radar"] + [k for k in layer_order.DEFAULT if k != "radar"]
-    client.post("/config/map-layers/", {"order": order})
+    response = client.post("/config/map-layers/", {"order": order})
+    assert response["Location"] == "/config/map/?open=map-layers#map-layers"
     assert layer_order.get()[0] == "radar"
     client.post("/config/map-layers/", {"reset": "1"})
     assert layer_order.get() == layer_order.DEFAULT
