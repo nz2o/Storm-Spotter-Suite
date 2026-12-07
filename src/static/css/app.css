@@ -343,7 +343,28 @@ main.report-main { align-items: flex-start; }
 .map-control label { flex-direction: row; align-items: center; gap: 6px; margin: 4px 0; white-space: nowrap; }
 .map-control select { background: #0e1520; color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 2px 4px; }
 .map-legend { max-height: 40vh; overflow: auto; max-width: 240px; }
-.map-control { overflow-y: auto; overscroll-behavior: contain; }
+.map-control { padding: 0; }
+.map-control .layers-toggle {
+  list-style: none; display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+  color: var(--accent); border-radius: 6px; user-select: none;
+}
+.map-control .layers-toggle::-webkit-details-marker { display: none; }
+.map-control .layers-toggle::after { content: "▾"; font-size: 11px; color: var(--muted); }
+.map-control details[open] > .layers-toggle { border-bottom: 1px solid var(--panel-border); border-radius: 6px 6px 0 0; }
+.map-control details[open] > .layers-toggle::after { content: "▴"; }
+.map-control .layers-toggle:hover { background: rgba(124, 196, 250, 0.12); }
+.map-control .layers-icon { font-size: 15px; line-height: 1; }
+.map-control { border-color: var(--accent); }
+.map-control .layers-body { padding: 4px 10px 8px; overflow-y: auto; overscroll-behavior: contain; }
+/* A brief glow on page load so the Layers tool is noticed. */
+@keyframes layers-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(124, 196, 250, 0); }
+  30%, 60% { box-shadow: 0 0 0 4px rgba(124, 196, 250, 0.55), 0 0 14px rgba(124, 196, 250, 0.6); }
+}
+.map-control.layers-flash { animation: layers-glow 1.5s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) { .map-control.layers-flash { animation: none; outline: 2px solid var(--accent); } }
+.leaflet-container.map-light .map-control { border-color: #1d4ed8; }
+.leaflet-container.map-light .map-control .layers-toggle { color: #1d4ed8; }
 .map-control .spc-opts select { max-width: 200px; }
 .map-legend .legend-static { display: flex; align-items: center; gap: 6px; margin: 1px 0; padding: 2px 4px; }
 .map-legend .legend-rows > div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
