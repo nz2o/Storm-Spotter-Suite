@@ -206,6 +206,7 @@ def _map_config(net, user=None):
     from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
     from apps.core import mapdata
     from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config
+    from apps.placefiles.views import catalog as placefile_catalog
 
     from .attach import area
 
@@ -226,6 +227,12 @@ def _map_config(net, user=None):
         ],
         "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
         "alertDetailUrl": reverse("alert-detail", args=[0]),
+        "placefiles": placefile_catalog(user),
+        "placefilesManageUrl": (
+            reverse("account_profile") + "#my-placefiles"
+            if getattr(user, "is_authenticated", False)
+            else ""
+        ),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": [round(center[0], 4), round(center[1], 4)],
         "reportHours": list(mapdata.REPORT_HOURS),

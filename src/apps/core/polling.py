@@ -85,6 +85,14 @@ FEEDS = [
         300,
         NWS,
     ),  # fmt: skip
+    Feed(
+        "placefiles",
+        "Placefile refresh check (live placefile URLs, each at its own Refresh)",
+        "apps.placefiles.tasks.refresh_placefiles",
+        None,
+        30,
+        15,
+    ),  # fmt: skip
 ]
 FEEDS_BY_KEY = {feed.key: feed for feed in FEEDS}
 

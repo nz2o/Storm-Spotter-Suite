@@ -263,7 +263,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                 radar = _radar_layer(alert, storm_based)
                 png = maps.render_alert_png(
                     alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
-                    radar=radar, temps=temperatures,
+                    radar=radar, temps=temperatures, placefiles=_slack_placefiles(),
                 )  # fmt: skip
                 return _image(transport, method, png, alert.event_type.name)
 
@@ -331,6 +331,17 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             return action
 
 
+def _slack_placefiles():
+    """Site-wide placefiles an administrator put on Slack maps (Config → Placefiles)."""
+    from apps.placefiles.draw import slack_placefiles
+
+    try:
+        return slack_placefiles()
+    except Exception:  # noqa: BLE001  never block a post over placefiles
+        logger.warning("Placefiles for Slack maps unavailable", exc_info=True)
+        return []
+
+
 def _wants_l2_velocity(alert):
     from apps.alerts import temps
 
@@ -385,7 +396,7 @@ def upgrade_alert_map(alert_id, now=None):
         storm_based = bool((version.raw or {}).get("geometry"))
         png = maps.render_alert_png(
             alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
-            radar=layer,
+            radar=layer, placefiles=_slack_placefiles(),
         )  # fmt: skip
         image = _image(transport, method, png, alert.event_type.name)
         shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW

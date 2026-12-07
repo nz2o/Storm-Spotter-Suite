@@ -1,0 +1,229 @@
+"""Placefiles on the public site: the map's list and data, icons and images, and a user's
+own uploads (Profile → My placefiles)."""
+
+import hashlib
+import io
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import redirect
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
+
+from . import config, service
+from .models import Placefile, PlacefileAsset
+
+UPLOAD_FILES_MAX = 20
+
+
+def visible(user):
+    """Placefiles this viewer may draw: the enabled site-wide ones and their own."""
+    from django.db.models import Q
+
+    mine = Q(owner=user) if getattr(user, "is_authenticated", False) else Q(pk__in=[])
+    return Placefile.objects.filter(is_enabled=True).filter(Q(owner__isnull=True) | mine)
+
+
+def catalog(user):
+    """The map's Placefiles list (embedded in the map config)."""
+    return [
+        {
+            "id": p.pk,
+            "name": p.name,
+            "mine": p.owner_id is not None,
+            "refresh": p.refresh_seconds if p.kind == Placefile.Kind.URL else 0,
+            "defaultOn": p.default_on,
+            "url": reverse("placefile-data", args=[p.pk]),
+        }
+        for p in visible(user).only(
+            "id", "name", "owner_id", "kind", "refresh_seconds", "default_on", "sort"
+        )
+    ]
+
+
+def _get(request, pk):
+    placefile = visible(request.user).filter(pk=pk).first()
+    if placefile is None:
+        raise Http404
+    return placefile
+
+
+def _etag(placefile):
+    stamp = f"{placefile.pk}:{placefile.fetched_at}:{placefile.modified_at}"
+    return '"' + hashlib.sha1(stamp.encode()).hexdigest()[:20] + '"'  # noqa: S324
+
+
+@require_GET
+def placefile_list(request):
+    return JsonResponse({"placefiles": catalog(request.user)})
+
+
+@require_GET
+def placefile_data(request, pk):
+    """The parsed items, with where to get each icon sheet and image."""
+    placefile = _get(request, pk)
+    etag = _etag(placefile)
+    if request.headers.get("If-None-Match") == etag:
+        return HttpResponse(status=304)
+    parsed = placefile.parsed or {}
+    have = set(placefile.assets.values_list("name", flat=True))
+    names = parsed.get("assets", [])
+    iconfiles = {
+        number: {**f, "available": f.get("file") in have}
+        for number, f in (parsed.get("iconfiles") or {}).items()
+    }
+    images = {
+        name: reverse("placefile-image", args=[placefile.pk, names.index(name)])
+        for name in names
+        if name in have
+    }
+    response = JsonResponse(
+        {
+            "id": placefile.pk,
+            "name": placefile.name,
+            "items": parsed.get("items", []),
+            "fonts": parsed.get("fonts", {}),
+            "iconfiles": iconfiles,
+            "images": images,
+            "iconUrl": reverse("placefile-icon", args=[placefile.pk, 0, 0]),
+            "updated": placefile.fetched_at.isoformat() if placefile.fetched_at else None,
+        }
+    )
+    response["ETag"] = etag
+    response["Cache-Control"] = "private, no-cache"
+    return response
+
+
+def _png(data, max_age=3600):
+    response = HttpResponse(data, content_type="image/png")
+    response["Cache-Control"] = f"private, max-age={max_age}"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@require_GET
+def placefile_icon(request, pk, file_number, icon_number):
+    """One icon, cut from its IconFile sheet (cells numbered from 1, left to right, top to
+    bottom)."""
+    from PIL import Image
+
+    placefile = _get(request, pk)
+    spec = ((placefile.parsed or {}).get("iconfiles") or {}).get(str(file_number))
+    if not spec or icon_number < 1:
+        raise Http404
+    asset = PlacefileAsset.objects.filter(placefile=placefile, name=spec["file"]).first()
+    if asset is None or spec["w"] < 1 or spec["h"] < 1:
+        raise Http404
+    sheet = Image.open(io.BytesIO(bytes(asset.data)))
+    columns = max(1, sheet.width // spec["w"])
+    index = icon_number - 1
+    x, y = (index % columns) * spec["w"], (index // columns) * spec["h"]
+    if y + spec["h"] > sheet.height:
+        raise Http404
+    out = io.BytesIO()
+    sheet.crop((x, y, x + spec["w"], y + spec["h"])).save(out, format="PNG")
+    return _png(out.getvalue())
+
+
+@require_GET
+def placefile_image(request, pk, index):
+    placefile = _get(request, pk)
+    names = (placefile.parsed or {}).get("assets", [])
+    if not 0 <= index < len(names):
+        raise Http404
+    asset = PlacefileAsset.objects.filter(placefile=placefile, name=names[index]).first()
+    if asset is None:
+        raise Http404
+    return _png(bytes(asset.data))
+
+
+# --- Profile → My placefiles ----------------------------------------------------------------
+
+
+def read_upload(request):
+    """(placefile text, {file name: bytes} of the other files) from an upload form."""
+    upload = request.FILES.get("placefile")
+    if upload is None:
+        raise service.PlacefileProblem("Choose a placefile (.txt) to upload.")
+    if upload.size > service.MAX_BYTES:
+        raise service.PlacefileProblem("The placefile is larger than 2 MB.")
+    text = upload.read().decode("utf-8", errors="replace")
+    extras = request.FILES.getlist("assets")[:UPLOAD_FILES_MAX]
+    files = {}
+    for f in extras:
+        if f.size > service.ASSET_MAX_BYTES:
+            raise service.PlacefileProblem(f"{f.name} is larger than 1 MB.")
+        files[f.name] = f.read()
+    return text, files, upload.name
+
+
+def mine_context(user):
+    rows = []
+    for p in Placefile.objects.filter(owner=user).prefetch_related("assets"):
+        missing = service.missing_assets(p)
+        rows.append(
+            {
+                "p": p,
+                "remote": [n for n in missing if service.is_remote(n)],
+                "missing": [n for n in missing if not service.is_remote(n)],
+            }
+        )
+    return {"my_placefiles": rows, "placefile_limit": config.get()["user_max"]}
+
+
+def _back():
+    return redirect(reverse("account_profile") + "#my-placefiles")
+
+
+@login_required
+@require_POST
+def mine_upload(request):
+    try:
+        text, files, file_name = read_upload(request)
+        name = request.POST.get("name", "").strip()
+        placefile, problems = service.create_upload(
+            request.user, name, text, files, by=request.user
+        )
+    except service.PlacefileProblem as exc:
+        messages.error(request, str(exc))
+        return _back()
+    if not placefile.name or placefile.name == "Placefile":
+        placefile.name = file_name.rsplit(".", 1)[0][:200]
+        placefile.save(update_fields=["name"])
+    note = f"Added “{placefile.name}”: {placefile.item_count} item(s)"
+    skipped = placefile.parsed.get("skipped", 0)
+    if skipped:
+        note += f", {skipped} line(s) not understood and skipped"
+    messages.success(request, note + ".")
+    for problem in problems:
+        messages.warning(request, problem)
+    return _back()
+
+
+@login_required
+@require_POST
+def mine_change(request, pk):
+    placefile = Placefile.objects.filter(owner=request.user, pk=pk).first()
+    if placefile is None:
+        raise Http404
+    action = request.POST.get("action")
+    if action == "delete":
+        name = placefile.name
+        placefile.delete()
+        messages.success(request, f"Removed “{name}”.")
+        return _back()
+    if action == "files":
+        files = {f.name: f.read() for f in request.FILES.getlist("assets")[:UPLOAD_FILES_MAX]}
+        for problem in service.attach_files(placefile, files):
+            messages.warning(request, problem)
+        messages.success(request, "Files added.")
+        return _back()
+    name = request.POST.get("name", "").strip()[:200]
+    if name:
+        placefile.name = name
+    placefile.is_enabled = bool(request.POST.get("is_enabled"))
+    placefile.modified_by = request.user
+    placefile.save(update_fields=["name", "is_enabled", "modified_by", "modified_at"])
+    messages.success(request, "Saved.")
+    return _back()

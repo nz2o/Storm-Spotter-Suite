@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.placefiles import console as placefile_console
+
 from . import views
 
 app_name = "console"
@@ -32,6 +34,10 @@ urlpatterns = [
     path("photos/", views.photos_page, name="photos"),
     path("photos/check/", views.photos_check, name="photos-check"),
     path("nets/", views.nets_page, name="nets"),
+    path("placefiles/", placefile_console.placefiles_page, name="placefiles"),
+    path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),
+    path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
+    path("placefiles/<int:pk>/", placefile_console.placefile_change, name="placefile-change"),
     path("nets/role/", views.nets_role_add, name="nets-role-add"),
     path("accounts/add/", views.account_add, name="account-add"),
     path("accounts/settings/", views.account_settings, name="account-settings"),

@@ -177,8 +177,9 @@ def build_alert_test(event_type, variant="new", now=None):
     radar = relay._radar_layer(alert, storm_based)
     temperatures = relay._city_temperatures(alert, version)
     png = maps.render_alert_png(
-        geom, event_type.name, storm_based, event_type.color_hex, radar=radar, temps=temperatures
-    )
+        geom, event_type.name, storm_based, event_type.color_hex, radar=radar, temps=temperatures,
+        placefiles=relay._slack_placefiles(),
+    )  # fmt: skip
     text, blocks_ = msg.alert_message(
         alert, version, action, None, nws_url=relay._nws_hazards_url(alert),
         temperatures=temperatures, report_url=_test_report_url(event_type),

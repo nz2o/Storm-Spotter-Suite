@@ -80,11 +80,14 @@ def _png(static_map):
     return buffer.getvalue()
 
 
-def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None, temps=None):
+def render_alert_png(
+    geom, event_name, storm_based=False, color=None, radar=None, temps=None, placefiles=None
+):
     """Alert map: OSM base, optional radar under the polygon, the polygon in its hazard style
     (FR-88), and for heat/cold alerts city temperature labels.
 
     radar: apps.alerts.radar.RadarLayer or None. temps: list from temps.city_temperatures.
+    placefiles: site-wide placefiles to draw over the radar (apps.placefiles.draw).
     Radar or label problems degrade to a plain map; only a base-map failure returns None.
     """
     if geom is None:
@@ -115,6 +118,15 @@ def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None
                 break
             layer = layer.fallback
 
+        drawn = []
+        if placefiles:
+            from apps.placefiles import draw as placefile_draw
+
+            try:
+                drawn = placefile_draw.draw(static_map, image, placefiles)
+            except Exception:  # noqa: BLE001  placefiles never stop the map going out
+                logger.warning("Placefiles not drawn", exc_info=True)
+
         # With radar underneath, keep the fill light so the radar stays readable.
         fill = style.fill if caption is None else style.outline + "26"
         image = _fill_polygons(static_map, image, geom, fill)
@@ -122,6 +134,8 @@ def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None
         _draw_rings(static_map, image, rings, style.outline, style.width, dashed=style.dashed)
         if temps:
             _draw_temperature_labels(static_map, image, temps)
+        if drawn:
+            caption = (caption + " · " if caption else "") + "Placefiles: " + ", ".join(drawn)
         if caption:
             _draw_caption(image, caption)
         return _png_image(image.convert("RGB"))

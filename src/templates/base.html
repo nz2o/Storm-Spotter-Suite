@@ -25,6 +25,7 @@
       {% url "console:reports" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Reports</a>
       {% url "console:photos" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Photos</a>
       {% url "console:nets" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Nets</a>
+      {% url "console:placefiles" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Placefiles</a>
       {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
       {% url "console:test-messages" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Test messages</a>
       <a href="/">Data admin</a>

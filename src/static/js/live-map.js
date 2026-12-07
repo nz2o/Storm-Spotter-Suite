@@ -84,6 +84,10 @@
   }
 
   var map = L.map(el, { zoomControl: true, preferCanvas: false }).setView(cfg.center, 8);
+  // Placefiles (placefiles.js): the viewer's site-wide and own GR-style placefiles.
+  var placefiles = window.sssPlacefiles
+    ? window.sssPlacefiles.create(map, cfg.placefiles, prefs, savePrefs, { manageUrl: cfg.placefilesManageUrl })
+    : null;
 
   // --- Base map: dark or light ------------------------------------------------------
   // Dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light tiles.
@@ -589,6 +593,7 @@
           '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
             ' <span class="mono" data-radar-opacity-label></span></label>' +
         "</div>" +
+        (placefiles ? placefiles.controlsHtml() : "") +
         (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
         "</div></details>";
@@ -608,6 +613,7 @@
         syncControls();
       });
       div.addEventListener("change", function (ev) {
+        if (placefiles && placefiles.handle(ev.target)) return;
         if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
         var key = ev.target.getAttribute("data-pref");
         if (!key) return;
@@ -895,6 +901,7 @@
 
   syncControls();
   applyLayers();
+  if (placefiles) placefiles.apply();
   refresh();
   refreshNet();
   schedule();
