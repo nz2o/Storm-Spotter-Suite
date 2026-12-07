@@ -69,6 +69,20 @@ def records(raw):
     return out
 
 
+def vcp_of(raw):
+    """The volume coverage pattern (the radar's scan mode, e.g. 212) from the metadata
+    (Message 5) in a volume's start chunk or file, or None."""
+    for record in records(raw):
+        pos = 0
+        while pos + CTM + HEADER <= len(record):
+            size_hw, _channel, msg_type = struct.unpack(">HBB", record[pos + CTM : pos + CTM + 4])
+            if msg_type == 5:
+                body = record[pos + CTM + HEADER : pos + CTM + HEADER + 6]
+                return struct.unpack(">H", body[4:6])[0] if len(body) == 6 else None
+            pos += CTM + size_hw * 2 if msg_type == 31 else FRAME
+    return None
+
+
 def _date(days, ms):
     return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(days=days - 1, milliseconds=ms)
 

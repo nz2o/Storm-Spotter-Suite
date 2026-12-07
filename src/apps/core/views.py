@@ -49,6 +49,7 @@ def home(request):
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
         "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
+        "alertDetailUrl": reverse("alert-detail", args=[0]),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),
         "reportHours": list(mapdata.REPORT_HOURS),
@@ -148,7 +149,7 @@ def map_radar(request):
     response = JsonResponse(
         info, status=400 if "error" in info and "Unknown" in info["error"] else 200
     )
-    response["Cache-Control"] = "public, max-age=60"
+    response["Cache-Control"] = "public, max-age=15"  # rechecked while a scan is due
     return response
 
 
@@ -207,23 +208,89 @@ def map_radar_image(request, key):
     return response
 
 
+def _feed(alert, version):
+    """(short label of the feed that first brought this message, the full source note)."""
+    from apps.slack.blocks import source_note
+
+    note = source_note(alert, version).removeprefix("📡 ") if version else ""
+    return ("NWWS-OI" if note.startswith("Via NWWS-OI") else "NWS API"), note
+
+
 @require_GET
 def alerts_panel(request):
     """Home page "Active alerts" panel (htmx partial)."""
     from apps.slack.blocks import alert_title
 
     alerts = list(mapdata.active_alerts().select_related("latest_version"))
-    rows = [
-        {
-            "alert": a,
-            "title": alert_title(a, a.latest_version) if a.latest_version_id else a.event_type.name,
-            "color": mapdata.alert_style(a)["color"],
-            "on_map": a.geom is not None,
-            "expires": a.ends_at or a.expires_at,
-        }
-        for a in alerts
-    ]
+    rows = []
+    for a in alerts:
+        feed, note = _feed(a, a.latest_version)
+        rows.append(
+            {
+                "alert": a,
+                "title": alert_title(a, a.latest_version)
+                if a.latest_version_id
+                else a.event_type.name,
+                "color": mapdata.alert_style(a)["color"],
+                "on_map": a.geom is not None,
+                "expires": a.ends_at or a.expires_at,
+                "feed": feed,
+                "feed_note": note,
+            }
+        )
     return render(request, "core/_alerts.html", {"rows": rows})
+
+
+@require_GET
+def alert_detail(request, pk):
+    """An NWS alert's full text and where each of its messages came from, as a fragment
+    for the pop-up (Active alerts panel, map). NWS alerts are public."""
+    from django.shortcuts import get_object_or_404
+
+    from apps.alerts.ingest import find_twin
+    from apps.alerts.models import Alert
+    from apps.slack.blocks import _after_issue, alert_title
+
+    alert = get_object_or_404(
+        Alert.objects.select_related("event_type", "office", "latest_version"), pk=pk
+    )
+    version = alert.latest_version
+    feed, note = _feed(alert, version)
+    messages = []
+    for v in alert.versions.defer("raw").order_by("-sent_at", "-id"):
+        lag = (v.received_at - v.sent_at).total_seconds() if v.sent_at else None
+        twin = None
+        if v.source == "api" and v.vtec:
+            twin = find_twin(alert, v.vtec, v.sent_at, v.source)
+        messages.append(
+            {
+                "v": v,
+                "feed": "NWWS-OI" if v.source == "nwws" else "NWS API",
+                "lag": None if lag is None else _after_issue(lag),
+                "twin_first": twin is not None and twin.received_at <= v.received_at,
+            }
+        )
+    product_text = (
+        ((version.raw or {}).get("properties") or {}).get("nwwsText") if version else None
+    )
+    if not product_text:
+        # The API copy replaced it: show the NWWS-OI product it was first posted from.
+        nwws = alert.versions.filter(source="nwws").order_by("-sent_at").first()
+        product_text = ((nwws.raw or {}).get("properties") or {}).get("nwwsText") if nwws else None
+    return render(
+        request,
+        "core/_alert_detail.html",
+        {
+            "alert": alert,
+            "version": version,
+            "title": alert_title(alert, version) if version else alert.event_type.name,
+            "color": mapdata.alert_style(alert)["color"],
+            "feed": feed,
+            "feed_note": note,
+            "messages": messages,
+            "product_text": product_text,
+        },
+    )
 
 
 @never_cache

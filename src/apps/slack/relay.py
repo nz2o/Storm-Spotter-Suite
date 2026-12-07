@@ -290,6 +290,8 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                 _log(
                     stream, method, Action.UPDATED, bool(edited), now, error=stale, **subject
                 )  # fmt: skip
+                if edited:
+                    _queue_l2_map(alert, method)
                 return action
 
             if method == DeliveryMethod.BOT and not initial and threads:
@@ -309,6 +311,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                     stream, method, action, True, now, posted=posted, thread_ts=newest.ts,
                     error=stale, **subject,
                 )  # fmt: skip
+                _queue_l2_map(alert, method)
                 return action
 
             posted = _send(stream, method, transport, text, blocks_)
@@ -319,12 +322,81 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             _log(stream, method, action, True, now, posted=posted, **subject)
             if quick:
                 _add_map(alert, stream, transport, map_image, message)
+            _queue_l2_map(alert, method)
             return action
         except DeliveryError as exc:
             _log(stream, method, action, False, now, error=str(exc), **subject)
             if exc.retry_after is not None:
                 raise
             return action
+
+
+def _wants_l2_velocity(alert):
+    from apps.alerts import temps
+
+    return "tornado" in alert.event_type.name.lower() and temps.map_mode(alert.event_type) == "auto"
+
+
+def _queue_l2_map(alert, method):
+    """After a tornado alert's post or edit: redraw its map with Level II velocity in the
+    background (the post itself never waits for it). Bot delivery only: it edits."""
+    if method != DeliveryMethod.BOT or alert.status != Alert.Status.ACTIVE:
+        return
+    if not _wants_l2_velocity(alert):
+        return
+    from .tasks import upgrade_alert_map
+
+    transaction.on_commit(lambda: upgrade_alert_map.apply_async((alert.id,), countdown=1))
+
+
+def upgrade_alert_map(alert_id, now=None):
+    """Swap a tornado alert's Slack map for one with Level II storm-relative velocity.
+    Returns "done", "wait" (no Level II scan yet: try again shortly) or "skip"."""
+    from apps.alerts import radar
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
+    with transaction.atomic():
+        advisory_lock(LOCK_ALERT, alert_id)
+        alert = Alert.objects.select_related("event_type", "latest_version").get(id=alert_id)
+        version = alert.latest_version
+        if version is None or alert.geom is None or alert.status != Alert.Status.ACTIVE:
+            return "skip"
+        config = _config()
+        if config.delivery_method != DeliveryMethod.BOT or not _wants_l2_velocity(alert):
+            return "skip"
+        threads = list(SlackThread.objects.filter(stream=stream, alert=alert))
+        last = (
+            SlackPost.objects.filter(
+                stream=stream, alert=alert, succeeded=True, action__in=CONTENT_ACTIONS
+            )
+            .order_by("-posted_at")
+            .first()
+        )
+        if not threads or last is None:
+            return "skip"
+        layer = radar.l2_velocity_layer(version, alert.geom, now)
+        if layer is None:
+            return "wait"
+        try:
+            method, transport = _transport(stream, config)
+        except NotConfigured:
+            return "skip"
+        storm_based = bool((version.raw or {}).get("geometry"))
+        png = maps.render_alert_png(
+            alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
+            radar=layer,
+        )  # fmt: skip
+        image = _image(transport, method, png, alert.event_type.name)
+        shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW
+        text, blocks_ = msg.alert_message(
+            alert, version, shown, image, nws_url=_nws_hazards_url(alert),
+            report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
+        )  # fmt: skip
+        edited, stale = _edit_copies(transport, threads, text, blocks_)
+        if stale:
+            logger.info("Level II map for alert %s: %s", alert_id, stale)
+        return "done" if edited else "skip"
 
 
 def _add_map(alert, stream, transport, map_image, message):

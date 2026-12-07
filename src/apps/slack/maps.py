@@ -101,7 +101,14 @@ def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None
         caption = None
         layer = radar
         while layer is not None:  # e.g. IEM, then the NWS GeoServer if no IEM tile came
-            overlay = _overlay_tiles(static_map, layer.tile_url)
+            if layer.render is not None:
+                try:
+                    overlay = layer.render(static_map)
+                except Exception:  # noqa: BLE001  a failed drawing just means no radar
+                    logger.warning("Radar drawing failed", exc_info=True)
+                    overlay = None
+            else:
+                overlay = _overlay_tiles(static_map, layer.tile_url)
             if overlay is not None:
                 image = Image.alpha_composite(image, _fade(overlay, settings.RADAR_OPACITY))
                 caption = f"{layer.caption} · {layer.attribution}"

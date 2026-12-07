@@ -240,6 +240,22 @@ def lsr_message(report, corrected=False, image=None):
         }
     )
     blocks.extend(_image_block(image, f"Map of {report.event_type}"))
+    if report.geom is not None:
+        from apps.alerts.links import google_maps_url
+
+        where = google_maps_url(report.geom.y, report.geom.x)
+        blocks.append(
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f"<{where}|📍 Open in Google Maps> "
+                        f"({report.geom.y:.3f}, {report.geom.x:.3f})",
+                    }
+                ],
+            }
+        )
     return ("CORRECTED: " if corrected else "") + title, blocks
 
 

@@ -77,6 +77,11 @@ def test_lsr_detail_is_public_and_shows_full_text_highlighted(client, lsr):
     assert '<mark class="lsr-this">0655 PM' in html
     assert "2 N Pelham" in html  # the rest of the product is there too
     assert "&lt;Main St&gt;" in html and "<Main St>" not in html  # escaped
+    # Its point in Google Maps, in a new window.
+    assert (
+        'href="https://www.google.com/maps/search/?api=1&amp;query=33.24000,-86.82000" '
+        'target="_blank" rel="noopener"'
+    ) in html
 
 
 def test_lsr_detail_magnitude_and_qualifier(client, lsr):

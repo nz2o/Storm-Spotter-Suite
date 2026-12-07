@@ -395,3 +395,102 @@ def test_config_page_saves_an_encrypted_login(client, admin_user, settings):
     client.post("/config/nwws/", {"username": "jdoe", "server": "nwws-oi.weather.gov"})
     config.refresh_from_db()
     assert not config.is_enabled and decrypt(config.password_encrypted) == "s3cret"  # kept
+
+
+# --- Level II velocity on tornado maps ------------------------------------------------------
+
+
+def test_storm_motion_from_the_warning(bmx):
+    from apps.alerts import radar
+
+    take()
+    version = Alert.objects.get().latest_version
+    assert radar.storm_motion(version) == (236, 26)  # TIME...MOT...LOC 1530Z 236DEG 26KT
+    version.raw = {"properties": {"parameters": {"eventMotionDescription": [
+        "2026-12-06T15:30:00-00:00...storm...236DEG...26KT...32.95,-87.1"]}}}  # fmt: skip
+    version.description = ""
+    assert radar.storm_motion(version) == (236, 26)
+
+
+def test_storm_relative_velocity_removes_the_storm_motion():
+    import numpy as np
+
+    from apps.alerts import level3, radar
+
+    sweep = level3.RadialProduct(
+        code=0, lat=33.0, lon=-87.0, scan_time=ISSUED, elevation=0.5, scale=2.0, offset=129.0,
+        leading_flags=2, first_bin=0, gate_m=250.0,
+        azimuths=np.array([359.75, 89.75, 179.75, 269.75], dtype=np.float32),
+        widths=np.full(4, 0.5, dtype=np.float32),
+        levels=np.full((4, 3), 149, dtype=np.uint8),  # +10 m/s everywhere
+    )  # fmt: skip
+    # From the south (180°) at 10 m/s: moving north, i.e. away from the radar on the
+    # north radial and toward it on the south one.
+    srv = radar.storm_relative(sweep, (180, round(10 * level3.KT)))
+    assert abs(srv[0, 0] - 0.0) < 0.3  # north: 10 - 10 (19 kt is 9.8 m/s)
+    assert abs(srv[2, 0] - 20.0) < 0.3  # south: 10 + 10
+    assert abs(srv[1, 0] - 10.0) < 0.1  # east: no component
+
+
+def test_tornado_map_upgrades_to_level2_after_posting(bmx, bot, monkeypatch):  # noqa: F811
+    from PIL import Image
+
+    from apps.alerts import radar
+
+    take()
+    alert = Alert.objects.get()
+    assert relay.relay_alert(alert.id) == Action.NEW
+    bot.calls.clear()
+
+    monkeypatch.setattr(radar, "l2_velocity_layer", lambda version, geom, now=None: None)
+    assert relay.upgrade_alert_map(alert.id) == "wait"  # no Level II yet: the task retries
+    assert bot.calls == []
+
+    drawn = []
+
+    def layer(version, geom, now=None):
+        def draw(static_map):
+            drawn.append(static_map.zoom)
+            return Image.new("RGBA", (static_map.width, static_map.height), (255, 0, 0, 200))
+
+        return radar.RadarLayer("", "KBMX storm-relative velocity · Level II", "L2", render=draw)
+
+    monkeypatch.setattr(radar, "l2_velocity_layer", layer)
+    assert relay.upgrade_alert_map(alert.id) == "done"
+    assert bot.kinds() == ["upload", "update"]  # map swapped in place, no reply
+    assert [p.action for p in SlackPost.objects.filter(alert=alert)] == ["new"]
+
+
+# --- web UI: full text and source; LSR map links ------------------------------------------
+
+
+def test_alert_full_text_and_source(client, bmx):
+    take()
+    alert = Alert.objects.get()
+    page = client.get(f"/alerts/{alert.pk}/").content.decode()
+    assert "Via NWWS-OI, 8 s after issue" in page
+    assert "Original NWWS-OI product text" in page and "TORNADO WARNING" in page.upper()
+    assert alert.latest_version.description.split("\n")[0][:30] in page
+    feature, later = api_copy(alert.latest_version)
+    process_feature(feature, {"BMX"}, None, later)
+    page = client.get(f"/alerts/{alert.pk}/").content.decode()
+    assert "full text from the NWS alerts API" in page
+    assert page.count("feed-chip") >= 3  # header + both messages
+    assert "(after NWWS-OI)" in page and "Locations impacted include Centreville" in page
+    assert client.get("/alerts/999999/").status_code == 404
+
+
+def test_lsr_slack_post_links_to_google_maps():
+    from types import SimpleNamespace
+
+    from django.contrib.gis.geos import Point
+
+    from apps.slack import blocks
+
+    report = SimpleNamespace(
+        event_type="HAIL", magnitude=None, magnitude_units="", location="3 N Centreville",
+        county="Bibb", state="AL", office_id="BMX", remarks="", source="Trained spotter",
+        event_at=ISSUED, geom=Point(-87.137, 32.99, srid=4326),
+    )  # fmt: skip
+    _, message = blocks.lsr_message(report)
+    assert "https://www.google.com/maps/search/?api=1&query=32.99000,-87.13700" in str(message)

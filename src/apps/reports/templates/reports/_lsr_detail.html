@@ -16,7 +16,8 @@
   <section>
     <h3>Where</h3>
     <p>{{ lsr.location }}{% if lsr.county %}, {{ lsr.county }} County{% endif %}{% if lsr.state %} {{ lsr.state }}{% endif %}</p>
-    <p class="small muted mono">{{ lsr.geom.y|floatformat:2 }}, {{ lsr.geom.x|floatformat:2 }}</p>
+    <p class="small muted mono">{{ lsr.geom.y|floatformat:2 }}, {{ lsr.geom.x|floatformat:2 }}
+      · <a href="https://www.google.com/maps/search/?api=1&amp;query={{ lsr.geom.y|floatformat:"5u" }},{{ lsr.geom.x|floatformat:"5u" }}" target="_blank" rel="noopener">📍 Open in Google Maps</a></p>
   </section>
 
   {% if magnitude or lsr.remarks %}
