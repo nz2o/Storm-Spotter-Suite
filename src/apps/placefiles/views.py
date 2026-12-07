@@ -49,8 +49,8 @@ def _get(request, pk):
     return placefile
 
 
-def _etag(placefile):
-    stamp = f"{placefile.pk}:{placefile.fetched_at}:{placefile.modified_at}"
+def _etag(placefile, frame=None):
+    stamp = f"{placefile.pk}:{placefile.fetched_at}:{placefile.modified_at}:{frame}"
     return '"' + hashlib.sha1(stamp.encode()).hexdigest()[:20] + '"'  # noqa: S324
 
 
@@ -62,10 +62,30 @@ def placefile_list(request):
 @require_GET
 def placefile_data(request, pk):
     """The parsed items, with where to get each icon sheet and image."""
+    from . import demand
+
     placefile = _get(request, pk)
-    etag = _etag(placefile)
+    refresh_soon = False
+    if placefile.kind == Placefile.Kind.URL:
+        demand.mark(placefile.pk, placefile.refresh_seconds)
+        # Idle until now (nobody had it on): fetch a fresh copy straight away; this viewer
+        # gets the last copy now and the new one when the map asks again in a few seconds.
+        if service.is_stale(placefile) and demand.claim_fetch(placefile.pk):
+            from .tasks import fetch_placefile
+
+            fetch_placefile.delay(placefile.pk)
+            refresh_soon = True
+    from django.utils import timezone
+
+    from .parse import current_items
+
+    items, frame = current_items((placefile.parsed or {}).get("items", []), timezone.now())
+    etag = _etag(placefile, frame)
     if request.headers.get("If-None-Match") == etag:
-        return HttpResponse(status=304)
+        response = HttpResponse(status=304)
+        if refresh_soon:
+            response["X-Refresh-Soon"] = "5"
+        return response
     parsed = placefile.parsed or {}
     have = set(placefile.assets.values_list("name", flat=True))
     names = parsed.get("assets", [])
@@ -82,7 +102,9 @@ def placefile_data(request, pk):
         {
             "id": placefile.pk,
             "name": placefile.name,
-            "items": parsed.get("items", []),
+            # Only what shows now: for a loop, its newest frame (not all of them).
+            "items": items,
+            "frame": frame.isoformat() if frame else None,
             "fonts": parsed.get("fonts", {}),
             "iconfiles": iconfiles,
             "images": images,
@@ -92,6 +114,8 @@ def placefile_data(request, pk):
     )
     response["ETag"] = etag
     response["Cache-Control"] = "private, no-cache"
+    if refresh_soon:
+        response["X-Refresh-Soon"] = "5"
     return response
 
 
@@ -146,8 +170,8 @@ def read_upload(request):
     upload = request.FILES.get("placefile")
     if upload is None:
         raise service.PlacefileProblem("Choose a placefile (.txt) to upload.")
-    if upload.size > service.MAX_BYTES:
-        raise service.PlacefileProblem("The placefile is larger than 2 MB.")
+    if upload.size > config.max_bytes():
+        raise service.PlacefileProblem(f"The placefile is larger than {config.get()['max_mb']} MB.")
     text = upload.read().decode("utf-8", errors="replace")
     extras = request.FILES.getlist("assets")[:UPLOAD_FILES_MAX]
     files = {}

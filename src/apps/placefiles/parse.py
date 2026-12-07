@@ -23,7 +23,7 @@ import re
 from datetime import datetime
 
 MAX_ITEMS = 50_000
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 10 * 1024 * 1024  # default; Config → Placefiles sets the real limit
 MAX_LINE_POINTS = 10_000
 DEFAULT_THRESHOLD = 999.0
 WHITE = [255, 255, 255, 255]
@@ -97,15 +97,17 @@ class _State:
         self.time = None
 
 
-def parse(text):
+def parse(text, max_bytes=None):
     """The placefile as {"title", "refresh", "items", "fonts", "iconfiles", "assets",
     "skipped", "truncated"}."""
+    limit = max_bytes or MAX_BYTES
+    too_big = f"The placefile is larger than {limit // (1024 * 1024)} MB."
     if isinstance(text, bytes):
-        if len(text) > MAX_BYTES:
-            raise PlacefileError("The placefile is larger than 2 MB.")
+        if len(text) > limit:
+            raise PlacefileError(too_big)
         text = text.decode("utf-8", errors="replace")
-    elif len(text.encode("utf-8", errors="replace")) > MAX_BYTES:
-        raise PlacefileError("The placefile is larger than 2 MB.")
+    elif len(text.encode("utf-8", errors="replace")) > limit:
+        raise PlacefileError(too_big)
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
     state = _State()
@@ -306,3 +308,37 @@ def parse(text):
     if block is not None:
         close_block()
     return out
+
+
+def _when(value):
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def current_items(items, now):
+    """The items to show at `now`. Untimed items always; timed ones (TimeRange) if their
+    range holds now, plus every item of the latest frame that has started, even if its
+    range has already closed: a loop such as CIMSS ProbSevere is a few minutes behind real
+    time, and its newest frame is what GR programs show with live radar. Frames that start
+    in the future are left out. Returns (items, latest frame start or None)."""
+    latest = None
+    for item in items:
+        start = _when((item.get("time") or [None])[0])
+        if start is not None and start <= now and (latest is None or start > latest):
+            latest = start
+    if latest is None and not any(item.get("time") for item in items):
+        return items, None
+    shown = []
+    for item in items:
+        span = item.get("time")
+        if not span:
+            shown.append(item)
+            continue
+        start, end = _when(span[0]), _when(span[1])
+        if start is not None and start == latest:
+            shown.append(item)
+        elif (start is None or start <= now) and (end is None or end >= now):
+            shown.append(item)
+    return shown, latest

@@ -27,25 +27,41 @@
     c = c || [255, 255, 255];
     return "#" + [c[0], c[1], c[2]].map(function (v) { return ("0" + v.toString(16)).slice(-2); }).join("");
   }
-  function inTime(item, now) {
+  // TimeRange: an item shows if its range holds now, and every item of the newest frame
+  // that has started shows even after its range closed (a loop a few minutes behind real
+  // time, e.g. CIMSS ProbSevere), as apps/placefiles/parse.current_items does.
+  function latestFrame(items, now) {
+    var latest = null;
+    items.forEach(function (item) {
+      var s = item.time && item.time[0] ? Date.parse(item.time[0]) : NaN;
+      if (!isNaN(s) && s <= now && (latest === null || s > latest)) latest = s;
+    });
+    return latest;
+  }
+  function inTime(item, now, latest) {
     var t = item.time;
     if (!t) return true;
-    if (t[0] && Date.parse(t[0]) > now) return false;
-    if (t[1] && Date.parse(t[1]) < now) return false;
-    return true;
+    var s = t[0] ? Date.parse(t[0]) : null, e = t[1] ? Date.parse(t[1]) : null;
+    if (s !== null && s === latest) return true;
+    return (s === null || s <= now) && (e === null || e >= now);
   }
   function tooltip(layer, text, opts) {
     if (text) layer.bindTooltip(esc(text).replace(/\n/g, "<br>"), Object.assign({ sticky: true, direction: "top" }, opts || {}));
     return layer;
   }
 
+  function paneName(id) { return "pf-" + id; }
+
   function create(map, catalog, prefs, savePrefs, opts) {
     opts = opts || {};
     catalog = catalog || [];
-    map.createPane("placefilePane").style.zIndex = 405;  // above SPC, under alerts
-    map.createPane("placefileMarkers").style.zIndex = 415;  // icons and text over alerts
+    // One pane per placefile, so each has its own place in the drawing order (live-map.js
+    // sets the panes' z-index from the layer order; key "pf:<id>").
     var state = {};
-    catalog.forEach(function (p) { state[p.id] = { group: L.layerGroup(), data: null, etag: null, timer: null }; });
+    catalog.forEach(function (p) {
+      map.createPane(paneName(p.id)).style.zIndex = 405;
+      state[p.id] = { group: L.layerGroup(), data: null, etag: null, timer: null };
+    });
 
     function isOn(p) {
       var v = (prefs.placefiles || {})[p.id];
@@ -69,7 +85,7 @@
 
     function drawItem(p, data, item, group) {
       var obj = item.object;
-      var markerPane = "placefileMarkers", pane = "placefilePane";
+      var markerPane = paneName(p.id), pane = paneName(p.id);
       if (item.type === "line") {
         if (obj) {
           // A shape drawn in pixels around a point: an SVG in a marker.
@@ -135,27 +151,32 @@
       var s = state[p.id];
       s.group.clearLayers();
       if (!s.data) return;
-      var now = Date.now(), nm = visibleNm();
+      var now = Date.now(), nm = visibleNm(), latest = latestFrame(s.data.items, now);
       s.data.items.forEach(function (item) {
         if (item.threshold != null && nm > item.threshold) return;
-        if (!inTime(item, now)) return;
+        if (!inTime(item, now, latest)) return;
         try { drawItem(p, s.data, item, s.group); } catch (e) { /* a bad item is skipped */ }
       });
     }
 
-    function schedule(p) {
+    function schedule(p, soonSeconds) {
       var s = state[p.id];
       clearTimeout(s.timer);
       s.timer = null;
-      if (isOn(p) && p.refresh > 0) s.timer = setTimeout(function () { load(p); }, Math.max(30, p.refresh) * 1000);
+      if (!isOn(p)) return;
+      // The server was fetching a fresh copy (nobody had this on): ask again shortly.
+      if (soonSeconds) s.timer = setTimeout(function () { load(p); }, soonSeconds * 1000);
+      else if (p.refresh > 0) s.timer = setTimeout(function () { load(p); }, Math.max(30, p.refresh) * 1000);
     }
 
     function load(p) {
       var s = state[p.id];
       var headers = { Accept: "application/json" };
       if (s.etag) headers["If-None-Match"] = s.etag;
+      var soon = 0;
       fetch(p.url, { credentials: "same-origin", headers: headers })
         .then(function (r) {
+          soon = parseInt(r.headers.get("X-Refresh-Soon") || "0", 10) || 0;
           if (r.status === 304) return null;
           if (!r.ok) throw new Error("HTTP " + r.status);
           s.etag = r.headers.get("ETag");
@@ -163,7 +184,7 @@
         })
         .then(function (d) {
           if (d) { s.data = d; if (isOn(p)) draw(p); }
-          schedule(p);
+          schedule(p, soon);
         })
         .catch(function () { schedule(p); });
     }
@@ -215,7 +236,7 @@
       });
     }
 
-    return { apply: apply, controlsHtml: controlsHtml, handle: handle, sync: sync };
+    return { apply: apply, controlsHtml: controlsHtml, handle: handle, sync: sync, paneName: paneName };
   }
 
   window.sssPlacefiles = { create: create };

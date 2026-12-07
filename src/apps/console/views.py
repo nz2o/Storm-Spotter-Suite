@@ -1224,3 +1224,35 @@ def photos_check(request):
     else:
         messages.success(request, f"Storage check passed ({name}): wrote, read and deleted a file.")
     return redirect("console:photos")
+
+
+# --- Map layers: drawing order -----------------------------------------------------------------
+
+
+@staff_member_required
+def map_layers_page(request):
+    """Config → Map layers: the site's default drawing order (top layer first)."""
+    from apps.core import layer_order
+
+    if request.method == "POST":
+        if request.POST.get("reset"):
+            layer_order.reset(request.user)
+            messages.success(request, "Back to the built-in order.")
+        else:
+            layer_order.save(request.POST.getlist("order"), request.user)
+            messages.success(
+                request,
+                "Layer order saved. Viewers who haven't reordered their own see it next load.",
+            )
+        return redirect("console:map-layers")
+    names = layer_order.labels()
+    order = layer_order.get()
+    # Each site-wide placefile gets a row to move on its own, starting where "pf:*" is.
+    loose = [k for k in names if k.startswith("pf:") and k != "pf:*" and k not in order]
+    at = order.index("pf:*") + 1
+    order[at:at] = loose
+    return render(
+        request,
+        "console/map_layers.html",
+        {"rows": [(key, names[key]) for key in order]},
+    )

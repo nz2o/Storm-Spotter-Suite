@@ -207,9 +207,12 @@ def test_fetch_url_placefile_with_assets(monkeypatch):
     assert placefile.item_count == 9 and placefile.fetch_error == "down"
 
 
-def test_refresh_due_only_fetches_due_ones(monkeypatch):
+def test_refresh_due_only_fetches_due_ones_someone_wants(monkeypatch):
+    from apps.placefiles import demand
+
     fetched = []
     monkeypatch.setattr(service, "fetch", lambda p, now=None: fetched.append(p.pk) or True)
+    monkeypatch.setattr(demand, "wanted", lambda pk: True)
     now = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
     due = Placefile.objects.create(
         name="due", kind="url", url="https://a.example/p", refresh_seconds=60,
@@ -222,6 +225,60 @@ def test_refresh_due_only_fetches_due_ones(monkeypatch):
     new = Placefile.objects.create(name="new", kind="url", url="https://a.example/r")
     Placefile.objects.create(name="off", kind="url", url="https://a.example/s", is_enabled=False)
     assert service.refresh_due(now) == 2 and set(fetched) == {due.pk, new.pk}
+
+    # Nobody has them on: not polled, except one drawn on Slack maps.
+    fetched.clear()
+    monkeypatch.setattr(demand, "wanted", lambda pk: False)
+    Placefile.objects.filter(pk=due.pk).update(on_slack=True)
+    assert service.refresh_due(now) == 1 and fetched == [due.pk]
+
+
+def test_viewing_an_idle_placefile_starts_a_fetch(client, monkeypatch):
+    from apps.placefiles import demand, tasks
+
+    marks, queued = [], []
+    monkeypatch.setattr(demand, "mark", lambda pk, refresh: marks.append(pk))
+    monkeypatch.setattr(demand, "claim_fetch", lambda pk: True)
+    monkeypatch.setattr(tasks.fetch_placefile, "delay", lambda pk: queued.append(pk))
+    placefile = Placefile.objects.create(
+        name="Idle", kind="url", url="https://a.example/p", refresh_seconds=60,
+        parsed={"items": []}, fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+        attempted_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )  # fmt: skip
+    response = client.get(f"/map/placefiles/{placefile.pk}.json")
+    assert marks == [placefile.pk] and queued == [placefile.pk]
+    assert response["X-Refresh-Soon"] == "5"  # the map asks again in a few seconds
+    Placefile.objects.filter(pk=placefile.pk).update(attempted_at=datetime.now(UTC))
+    response = client.get(f"/map/placefiles/{placefile.pk}.json")
+    assert queued == [placefile.pk] and "X-Refresh-Soon" not in response  # fresh: no fetch
+
+
+def test_loop_shows_its_newest_frame():
+    from apps.placefiles.parse import current_items
+
+    text = "Title: loop\n"
+    for minute in (0, 2, 4):
+        text += f"TimeRange: 2026-12-07T03:0{minute}:00Z 2026-12-07T03:0{minute + 2}:00Z\n"
+        text += f"Place: 33.{minute}, -86.5, frame {minute}\n"
+    text += "TimeRange: 2026-12-07T03:30:00Z 2026-12-07T03:32:00Z\nPlace: 34, -86, future\n"
+    items = parse(text)["items"]
+    # Ten minutes after the last frame closed: still its newest started frame.
+    shown, frame = current_items(items, datetime(2026, 12, 7, 3, 16, tzinfo=UTC))
+    assert [i["text"] for i in shown] == ["frame 4"] and frame.minute == 4
+    shown, _ = current_items(items, datetime(2026, 12, 7, 3, 3, tzinfo=UTC))
+    assert [i["text"] for i in shown] == ["frame 2"]
+    untimed = parse("Place: 33, -86, always")["items"]
+    assert current_items(untimed, datetime(2026, 12, 7, tzinfo=UTC)) == (untimed, None)
+
+
+def test_size_limit_is_a_setting(user):
+    big = "Place: 33, -86, x\n" * 200_000  # ~3.4 MB
+    config.save(max_mb=2)
+    with pytest.raises(service.PlacefileProblem, match="larger than 2 MB"):
+        service.create_upload(user, "big", big)
+    config.save(max_mb=10)
+    placefile, _ = service.create_upload(user, "big", big)
+    assert placefile.item_count == 50_000 and placefile.parsed["truncated"]
 
 
 def test_safe_fetch_refuses_private_addresses(monkeypatch):
@@ -316,8 +373,10 @@ def test_config_page(client, admin_user, settings, monkeypatch):
     placefile.refresh_from_db()
     assert placefile.name == "Renamed" and placefile.refresh_seconds == 120
     assert placefile.refresh_override and not placefile.on_slack
-    client.post("/config/placefiles/settings/", {"allow_private": "on", "user_max": "3"})
-    assert config.get() == {"allow_private": True, "user_max": 3}
+    client.post(
+        "/config/placefiles/settings/", {"allow_private": "on", "user_max": "3", "max_mb": "20"}
+    )
+    assert config.get() == {"allow_private": True, "user_max": 3, "max_mb": 20}
 
 
 # --- Slack maps -----------------------------------------------------------------------------
@@ -356,3 +415,24 @@ def test_drawn_on_slack_maps(offline_base):
     # The caption names it.
     row = [image.getpixel((x, image.height - 20)) for x in range(10, 120)]
     assert sum(1 for p in row if max(p) < 120) > 20  # the dark caption box
+
+
+def test_a_web_page_instead_of_a_placefile_is_reported(monkeypatch):
+    page = (
+        b'This product is intended to be viewed in <a href="http://www.grlevelx.com/">'
+        b"Gibson Ridge Software</a> (GR2Analyst or GRLevel3).<br />"
+    )
+    monkeypatch.setattr(
+        safe_fetch, "get", lambda *a, **k: (page, "https://pf.example/x.php", "text/html")
+    )
+    placefile = Placefile.objects.create(name="x", kind="url", url="https://pf.example/x.php")
+    assert not service.fetch(placefile)
+    placefile.refresh_from_db()
+    assert placefile.fetch_error.startswith("The server sent a web page, not a placefile")
+    assert "intended to be viewed in Gibson Ridge Software" in placefile.fetch_error
+    # A real placefile served as text/html is still read.
+    good = b"Title: ok\nPlace: 33, -86, x\n"
+    monkeypatch.setattr(
+        safe_fetch, "get", lambda *a, **k: (good, "https://pf.example/x.php", "text/html")
+    )
+    assert service.fetch(placefile)

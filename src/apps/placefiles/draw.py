@@ -7,7 +7,6 @@ Thresholds are checked against the map's own extent, TimeRange against the rende
 
 import io
 import logging
-from datetime import datetime
 
 from django.utils import timezone
 from PIL import Image, ImageDraw
@@ -24,21 +23,6 @@ def slack_placefiles():
         .prefetch_related("assets")
         .order_by("sort", "name")
     )
-
-
-def _in_time(item, now):
-    span = item.get("time")
-    if not span:
-        return True
-    start, end = span
-    try:
-        if start and datetime.fromisoformat(start) > now:
-            return False
-        if end and datetime.fromisoformat(end) < now:
-            return False
-    except (TypeError, ValueError):
-        return True
-    return True
 
 
 def _rgba(c):
@@ -68,6 +52,8 @@ def draw(static_map, image, placefiles, now=None):
     from apps.alerts.radar import _static_box
     from apps.slack.maps import _font, _px
 
+    from .parse import current_items
+
     now = now or timezone.now()
     south, _west, north, _east = _static_box(static_map)
     visible_nm = (north - south) * NM_PER_DEGREE_LAT
@@ -83,10 +69,9 @@ def draw(static_map, image, placefiles, now=None):
         layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
         pen = ImageDraw.Draw(layer)
         count = 0
-        for item in parsed.get("items", []):
+        items, _frame = current_items(parsed.get("items", []), now)
+        for item in items:
             if item.get("threshold") is not None and visible_nm > item["threshold"]:
-                continue
-            if not _in_time(item, now):
                 continue
             try:
                 count += _draw_item(static_map, layer, pen, parsed, sheets, item, _px, _font)

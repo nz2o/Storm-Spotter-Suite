@@ -6,7 +6,7 @@
   <h2>Placefiles on the maps</h2>
   <p class="muted">GR-style placefiles (the <span class="mono">.txt</span> format GR2Analyst, GRLevel3 and other GRLevelX programs read; spec at grlevelx.com) drawn on the home and net maps. The ones here are <b>site-wide</b>: every viewer finds them in the map's <b>Layers</b> tool under <i>Placefiles</i>. Each user can also upload their own from Profile → My placefiles, seen only by them ({{ user_counts.files }} uploaded by {{ user_counts.people }} user{{ user_counts.people|pluralize }}).</p>
   <ul class="small muted">
-    <li><b>Live URL</b>: the server fetches it, and its icon/image files, and fetches it again at its <span class="mono">Refresh</span> (or the interval you set). The check runs as the <i>placefiles</i> feed on Config → Polling.</li>
+    <li><b>Live URL</b>: the server fetches it, and its icon/image files, and fetches it again at its <span class="mono">Refresh</span> (or the interval you set), <b>but only while someone has it switched on</b> (or it's on Slack maps). Nobody looking: it's idle and not polled; the first person to turn it on gets the last copy at once and a fresh one a few seconds later. The check runs as the <i>placefiles</i> feed on Config → Polling.</li>
     <li><b>Uploaded file</b>: a static placefile (landmarks, outlines), with the icon/image files it uses.</li>
     <li><b>On Slack maps</b>: also drawn on Slack alert map images (lines, shapes, icons, text; not image textures).</li>
   </ul>
@@ -55,7 +55,7 @@
       {% if p.kind == "url" %}<label>URL <input type="url" name="url" value="{{ p.url }}"></label>{% endif %}
       <p class="small muted">
         {{ p.item_count }} item{{ p.item_count|pluralize }}{% if p.parsed.skipped %} · {{ p.parsed.skipped }} line{{ p.parsed.skipped|pluralize }} skipped{% endif %}{% if p.parsed.truncated %} · cut off at 50,000 items{% endif %}
-        {% if p.kind == "url" %} · refresh {{ p.refresh_seconds }} s{% if p.refresh_override %} (set here){% else %} (from the file){% endif %} · last fetched {% if p.fetched_at %}{{ p.fetched_at|local:"M j H:i:s" }}{% else %}never{% endif %}{% endif %}
+        {% if p.kind == "url" %} · {% if row.in_use %}<span class="ok">polling</span> ({% if p.on_slack %}on Slack maps{% else %}someone has it on{% endif %}){% elif p.is_enabled %}<span class="muted">idle: not polled until someone turns it on</span>{% else %}not offered{% endif %} · refresh {{ p.refresh_seconds }} s{% if p.refresh_override %} (set here){% else %} (from the file){% endif %} · last fetched {% if p.fetched_at %}{{ p.fetched_at|local:"M j H:i:s" }}{% else %}never{% endif %}{% endif %}
       </p>
       {% if p.fetch_error %}<p class="small err">{{ p.fetch_error }}</p>{% endif %}
       {% if row.missing %}<p class="small warn-text">Files it uses that aren't here: {% for n in row.missing %}<span class="mono">{{ n }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
@@ -100,6 +100,10 @@
   <form method="post" action="{% url 'console:placefile-settings' %}" class="stack">{% csrf_token %}
     <label class="check"><input type="checkbox" name="allow_private" {% if settings.allow_private %}checked{% endif %}> Allow live URLs on private networks (e.g. a GRLevelX server on your LAN) and non-standard ports</label>
     <small class="muted">Off: the server only fetches from public internet addresses, which keeps a placefile URL from being used to reach the server's own network.</small>
+    <label>Largest placefile
+      <select name="max_mb">{% for n in max_mb_choices %}<option value="{{ n }}" {% if n == settings.max_mb %}selected{% endif %}>{{ n }} MB</option>{% endfor %}</select>
+    </label>
+    <small class="muted">Fetched or uploaded. Loops (many TimeRange frames, e.g. CIMSS ProbSevere) can run past 2 MB; the map is only sent the current frame.</small>
     <label>Placefiles each user may upload
       <select name="user_max">{% for n in user_max_choices %}<option value="{{ n }}" {% if n == settings.user_max %}selected{% endif %}>{% if n == 0 %}None (users can't upload){% else %}{{ n }}{% endif %}</option>{% endfor %}</select>
     </label>

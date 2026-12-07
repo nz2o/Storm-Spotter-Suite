@@ -720,3 +720,11 @@ details.panel.fold[open] > summary { margin-bottom: 10px; }
 .my-placefiles .placefile-row input[type=text] { min-width: 14em; }
 .placefile-admin { border-top: 1px solid var(--panel-border); padding: 10px 0; }
 .placefile-admin input[type=text], .placefile-admin input[type=url] { min-width: 18em; }
+/* Layer drawing order lists (Config → Map layers; the map's Layers tool) */
+.order-list { list-style: none; margin: 0; padding: 0; counter-reset: layer; }
+.order-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--panel-border); }
+.order-list li::before { counter-increment: layer; content: counter(layer); color: var(--muted); min-width: 1.6em; text-align: right; font-size: 12px; }
+.order-list .order-name { flex: 1; }
+.order-list .order-buttons { display: flex; gap: 2px; }
+.order-list .order-buttons .btn { padding: 0 6px; line-height: 1.4; }
+.map-control .order-list li { padding: 1px 0; font-size: 12px; white-space: nowrap; }

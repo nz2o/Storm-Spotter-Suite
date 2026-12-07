@@ -51,6 +51,10 @@ def check_url(url, allow_private=False):
         raise FetchError("That address isn't on the public internet.")
 
 
+def _size(n):
+    return f"{n / (1024 * 1024):.1f} MB" if n >= 1024 * 1024 else f"{n // 1024} KB"
+
+
 def get(url, max_bytes, user_agent, allow_private=False, hops=3, accept="*/*"):
     """(bytes, final url, content type). Raises FetchError."""
     headers = {"User-Agent": user_agent, "Accept": accept}
@@ -69,13 +73,14 @@ def get(url, max_bytes, user_agent, allow_private=False, hops=3, accept="*/*"):
                     if resp.status_code != 200:
                         raise FetchError(f"The server answered HTTP {resp.status_code}.")
                     length = resp.headers.get("content-length", "")
+                    too_big = f"It's larger than the {_size(max_bytes)} allowed."
                     if length.isdigit() and int(length) > max_bytes:
-                        raise FetchError("It's larger than allowed.")
+                        raise FetchError(f"{too_big[:-1]} ({_size(int(length))}).")
                     data = bytearray()
                     for chunk in resp.iter_bytes():
                         data.extend(chunk)
                         if len(data) > max_bytes:
-                            raise FetchError("It's larger than allowed.")
+                            raise FetchError(too_big)
                     ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
                     return bytes(data), str(resp.url), ctype
             except httpx.HTTPError as exc:

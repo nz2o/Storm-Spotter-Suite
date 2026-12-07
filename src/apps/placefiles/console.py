@@ -23,10 +23,13 @@ def _back(anchor=""):
 
 @staff_member_required
 def placefiles_page(request):
+    from . import demand
+
     rows = []
     for p in Placefile.objects.filter(owner__isnull=True).prefetch_related("assets"):
         missing = service.missing_assets(p)
-        rows.append({"p": p, "missing": missing})
+        in_use = p.kind == Placefile.Kind.URL and (p.on_slack or demand.wanted(p.pk))
+        rows.append({"p": p, "missing": missing, "in_use": in_use})
     users = (
         Placefile.objects.filter(owner__isnull=False)
         .values("owner")
@@ -39,6 +42,7 @@ def placefiles_page(request):
             "rows": rows,
             "settings": config.get(),
             "user_max_choices": config.USER_MAX_CHOICES,
+            "max_mb_choices": config.MAX_MB_CHOICES,
             "user_counts": users,
             "failing": Placefile.objects.filter(
                 Q(kind="url") & ~Q(fetch_error="") & Q(owner__isnull=True)
@@ -188,8 +192,15 @@ def placefile_settings(request):
         user_max = config.DEFAULTS["user_max"]
     if user_max not in config.USER_MAX_CHOICES:
         user_max = config.DEFAULTS["user_max"]
+    try:
+        max_mb = int(request.POST.get("max_mb", config.DEFAULTS["max_mb"]))
+    except ValueError:
+        max_mb = config.DEFAULTS["max_mb"]
+    if max_mb not in config.MAX_MB_CHOICES:
+        max_mb = config.DEFAULTS["max_mb"]
     config.save(
-        by=request.user, allow_private=bool(request.POST.get("allow_private")), user_max=user_max
-    )
+        by=request.user, allow_private=bool(request.POST.get("allow_private")),
+        user_max=user_max, max_mb=max_mb,
+    )  # fmt: skip
     messages.success(request, "Placefile settings saved.")
     return _back("settings")

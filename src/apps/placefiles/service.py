@@ -13,7 +13,7 @@ from apps.core import safe_fetch
 
 from . import config
 from .models import Placefile, PlacefileAsset
-from .parse import MAX_BYTES, PlacefileError, parse
+from .parse import PlacefileError, parse
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ def missing_assets(placefile):
 
 def _apply(placefile, text):
     try:
-        parsed = parse(text)
+        parsed = parse(text, config.max_bytes())
     except PlacefileError as exc:
         raise PlacefileProblem(str(exc)) from exc
     placefile.text = text if isinstance(text, str) else text.decode("utf-8", errors="replace")
@@ -118,8 +118,8 @@ def create_upload(owner, name, text, files=None, by=None):
         limit = config.get()["user_max"]
         if Placefile.objects.filter(owner=owner).count() >= limit:
             raise PlacefileProblem(f"You can have up to {limit} placefiles.")
-    if len(text) > MAX_BYTES:
-        raise PlacefileProblem("The placefile is larger than 2 MB.")
+    if len(text) > config.max_bytes():
+        raise PlacefileProblem(f"The placefile is larger than {config.get()['max_mb']} MB.")
     placefile = Placefile(
         owner=owner, name=(name or "").strip()[:200], kind=Placefile.Kind.UPLOAD,
         created_by=by, modified_by=by,
@@ -179,6 +179,29 @@ def request_url(placefile):
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
+def _check_not_web_page(data, ctype):
+    """A web page instead of a placefile: say so instead of drawing nothing. Some servers
+    (e.g. ones that give placefiles only to Gibson Ridge programs) answer other clients
+    with a page explaining that."""
+    head = data[:2000].lstrip().lower()
+    looks_html = head.startswith((b"<!doctype", b"<html", b"<head", b"<body")) or (
+        ctype == "text/html" and b"<" in head[:200] and b"\nline:" not in head
+        and b"title:" not in head and b"icon:" not in head and b"object:" not in head
+    )  # fmt: skip
+    if not looks_html:
+        return
+    import re
+
+    text = re.sub(r"<[^>]+>", " ", data[:600].decode("utf-8", errors="replace"))
+    text = " ".join(text.split())[:200]
+    raise PlacefileProblem(
+        "The server sent a web page, not a placefile"
+        + (f" (it says: “{text}”)" if text else "")
+        + ". Some placefile servers only answer Gibson Ridge programs; ask the site for a "
+        "feed other clients may use."
+    )
+
+
 def fetch(placefile, now=None):
     """Fetch a URL placefile and the icon/image files it refers to. On failure the last
     good copy stays and the error is recorded. Returns True on success."""
@@ -186,10 +209,12 @@ def fetch(placefile, now=None):
     allow_private = config.get()["allow_private"]
     placefile.attempted_at = now
     try:
-        data, final_url, _ctype = safe_fetch.get(
-            request_url(placefile), MAX_BYTES, _user_agent(), allow_private=allow_private,
+        data, final_url, ctype = safe_fetch.get(
+            request_url(placefile), config.max_bytes(), _user_agent(),
+            allow_private=allow_private,
             accept="text/plain, */*",
         )  # fmt: skip
+        _check_not_web_page(data, ctype)
         _apply(placefile, data)
     except (safe_fetch.FetchError, PlacefileProblem) as exc:
         placefile.fetch_error = str(exc)[:500]
@@ -224,11 +249,22 @@ def _fetch_assets(placefile, base_url, allow_private, now):
     return errors
 
 
+def is_stale(placefile, now=None):
+    now = now or timezone.now()
+    last = placefile.attempted_at
+    return last is None or now - last >= timedelta(seconds=placefile.refresh_seconds)
+
+
 def refresh_due(now=None):
-    """Fetch every enabled URL placefile whose refresh time has come (polling feed)."""
+    """Fetch every enabled URL placefile whose refresh time has come and that someone is
+    looking at (or that's drawn on Slack maps); idle ones aren't polled (polling feed)."""
+    from . import demand
+
     now = now or timezone.now()
     fetched = 0
     for placefile in Placefile.objects.filter(kind=Placefile.Kind.URL, is_enabled=True):
+        if not placefile.on_slack and not demand.wanted(placefile.pk):
+            continue
         last = placefile.attempted_at
         if last is not None and now - last < timedelta(seconds=placefile.refresh_seconds):
             continue
