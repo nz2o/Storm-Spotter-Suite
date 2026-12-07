@@ -168,6 +168,8 @@ The **Recent reports** panel lists the same reports. Its **Filter** sets which r
 
 Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in history; the others are drawn on the map only (their popup says so), and each browser gets just the part of the country in view. Zone-based alerts (watches, advisories) need zone shapes, fetched about 60 per poll, so after switching to *Nationwide* the full picture takes roughly 15 minutes the first time; shapes are kept after that.
 
+**Layers:** the map's **☰ Layers** button (top right) holds the layer, radar and display choices. It starts collapsed and glows briefly when the page loads so it's easy to find; open, its list scrolls inside the map.
+
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
 **Radar:** tick *Radar* and choose a product, a **Source** and the **Opacity** (10–100 %):
@@ -188,7 +190,7 @@ Single-site products start on the radar nearest the map's centre. To change it, 
 
 The map's status line shows when it was last updated and counts down to the next refresh (alerts, reports and radar update together); with radar on, the radar caption shows the same countdown. The **Active alerts** and **Recent reports** panels (every 60 s) and the home page's net log (every 30 s) show their own ↻ countdowns.
 
-Clicking an alert or report in a side panel zooms to it. Each alert in **Active alerts** is tagged with the feed that brought it (*NWS API* or *NWWS-OI*; hover for how long after issue) and has **Full text…** (also in the alert's map pop-up): headline, description, instructions, the original NWWS-OI product text when there is one, and every message for the alert with its feed and arrival time. NWS Local Storm Reports link to their point in Google Maps (new window) from the map pop-up, Recent reports, the LSR detail and the LSR posts in Slack. Each viewer's filter, layer choices, map style, radar product, site, source and opacity, and refresh interval (30 s to 5 min) are remembered in their browser.
+Clicking an alert or report in a side panel zooms to it. Each alert in **Active alerts** is tagged with the feed that brought it (*NWS API* or *NWWS-OI*; hover for how long after issue) and has **Full text…** (also in the alert's map pop-up): headline, description, instructions, the original NWWS-OI product text when there is one, and every message for the alert with its feed and arrival time. NWS Local Storm Reports link to their point in Google Maps (new window) from the map pop-up (clicking one in Recent reports opens it), the LSR detail and the LSR posts in Slack. Each viewer's filter, layer choices, map style, radar product, site, source and opacity, and refresh interval (30 s to 5 min) are remembered in their browser.
 
 The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set), Level III radar tiles from IEM (`RADAR_TILE_BASE`) and the NWS GeoServer (`RADAR_NOAA_WMS_BASE`); Level II tiles and CC/ZDR images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM, the NWS GeoServer and NOAA's AWS buckets (`LEVEL2_CHUNKS_BASE`, `LEVEL2_ARCHIVE_BASE`, `LEVEL3_ARCHIVE_BASE`).
 

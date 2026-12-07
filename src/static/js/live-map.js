@@ -542,10 +542,14 @@
   }
 
   // --- Controls -----------------------------------------------------------------------
-  // The Layers box scrolls when it's taller than the map (owner request 2026-12-06).
+  // The Layers tool: collapsed by default (a compact, accented button that glows briefly
+  // on load so it's found); open, its list scrolls inside the map, below its sticky
+  // header, as layers are added (owner request 2026-12-07).
   var controlBox = null;
   function fitControls() {
-    if (controlBox) controlBox.style.maxHeight = Math.max(120, el.clientHeight - 20) + "px";
+    if (!controlBox) return;
+    var body = controlBox.querySelector(".layers-body");
+    if (body) body.style.maxHeight = Math.max(120, el.clientHeight - 110) + "px";
   }
   var Controls = L.Control.extend({
     options: { position: "topright" },
@@ -565,7 +569,8 @@
         }).join("") + "</select>";
       }
       div.innerHTML =
-        '<details' + (narrow || netMode ? "" : " open") + '><summary>Layers</summary>' +
+        '<details class="layers"><summary class="layers-toggle" title="Map layers, radar and display">' +
+          '<span class="layers-icon" aria-hidden="true">☰</span> Layers</summary><div class="layers-body">' +
         '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
         check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
@@ -586,7 +591,11 @@
         "</div>" +
         (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
-        "</details>";
+        "</div></details>";
+      // Point it out once on load.
+      div.classList.add("layers-flash");
+      setTimeout(function () { div.classList.remove("layers-flash"); }, 1600);
+      div.querySelector("details").addEventListener("toggle", fitControls);
       L.DomEvent.disableClickPropagation(div);
       L.DomEvent.disableScrollPropagation(div);
       controlBox = div;
