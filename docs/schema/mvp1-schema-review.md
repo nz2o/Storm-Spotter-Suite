@@ -370,6 +370,13 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`placefiles_asset`**: `placefile_id` (CASCADE), `name` (as the placefile refers to it), `data` bytea (PNG, ≤ 1 MB), `width`, `height`, `fetched_at`; UNIQUE (placefile, name) | Icon sheets and textures a placefile uses, re-encoded as PNG on the way in. Kept in the database (small, no storage to set up, backed up with everything else) |
 | `core_site_setting` key `placefiles.settings` (`allow_private`, `user_max`) | Config → Polling → Placefiles: private-network URLs (off by default: SSRF guard) and the per-user limit |
 
+## 25. Round 20: Slack streams split by CWA (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`slack_relay_stream.split_by_cwa`** boolean NOT NULL default false (`slack/0013`) | FR-151: a CWA stream can send each CWA's posts to its own channel. Off keeps one channel per stream, as before |
+| **`slack_relay_stream_office`** (`slack/0013`): `stream_id` (CASCADE), `office_id` (CASCADE), `channel_id`, `webhook_url_encrypted` (Fernet, as on the stream), audit columns; UNIQUE (stream, office) | One row per stream and CWA that has its own destination; a blank field falls back to the stream's. A table rather than JSON so a removed office takes its rows with it. Threads already record their channel (`slack_thread.channel_id`), so edits never need a lookup |
+
 ## Regenerating the DDL
 
 ```

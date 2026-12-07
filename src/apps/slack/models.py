@@ -69,6 +69,9 @@ class RelayStream(AuditModel):
     spc_min_category = models.CharField(max_length=4, choices=SPC_CATEGORY_CHOICES, default="TSTM")
     # FR-45: alert posts carry a "Report what you see" link to the report form.
     include_report_link = models.BooleanField(default=True)
+    # FR-151: CWA streams can send each CWA's posts to its own channel/webhook
+    # (RelayStreamOffice); a CWA without one uses this stream's channel/webhook.
+    split_by_cwa = models.BooleanField(default=False)
 
     # FR-35 axis 2: which alert event types (alerts stream). Empty = all.
     event_types = models.ManyToManyField(
@@ -101,6 +104,24 @@ class RelayStreamEventType(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["stream", "event_type"], name="slack_relay_stream_event_type_uniq"
+            ),
+        ]
+
+
+class RelayStreamOffice(AuditModel):
+    """FR-151: a CWA stream's destination for one CWA (used while the stream is split by
+    CWA). Blank fields fall back to the stream's own channel / webhook."""
+
+    stream = models.ForeignKey(RelayStream, on_delete=models.CASCADE, related_name="offices")
+    office = models.ForeignKey("alerts.Office", on_delete=models.CASCADE, related_name="+")
+    channel_id = models.CharField(max_length=20, blank=True, default="", help_text="Bot mode")
+    webhook_url_encrypted = models.TextField(blank=True, default="", help_text="Webhook mode")
+
+    class Meta:
+        db_table = "slack_relay_stream_office"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["stream", "office"], name="slack_relay_stream_office_uniq"
             ),
         ]
 

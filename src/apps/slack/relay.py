@@ -20,7 +20,14 @@ from . import blocks as msg
 from . import maps
 from .decide import Action, AlertRelayContext, decide
 from .delivery import DeliveryError, SlackBot, Webhook
-from .models import DeliveryMethod, RelayStream, SlackConfig, SlackPost, SlackThread
+from .models import (
+    DeliveryMethod,
+    RelayStream,
+    RelayStreamOffice,
+    SlackConfig,
+    SlackPost,
+    SlackThread,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,15 +77,33 @@ def _config():
     return SlackConfig.objects.get_or_create(id=1)[0]
 
 
-def _transport(stream, config):
-    """(method, transport) for a stream, or raise NotConfigured."""
+def destination(stream, office=None):
+    """(channel_id, encrypted webhook URL) for a post to this stream about this office:
+    the office's own (FR-151, when the stream is split by CWA and it has one), else the
+    stream's."""
+    channel, webhook = stream.channel_id, stream.webhook_url_encrypted
+    code = getattr(office, "code", office)
+    if stream.split_by_cwa and code:
+        own = RelayStreamOffice.objects.filter(stream=stream, office_id=code).first()
+        if own is not None:
+            channel = own.channel_id or channel
+            webhook = own.webhook_url_encrypted or webhook
+    return channel, webhook
+
+
+def _transport(stream, config, office=None):
+    """(method, transport) for a stream (and the office the post is about), or raise
+    NotConfigured. A bot transport carries the channel to post in as .channel."""
+    channel, webhook = destination(stream, office)
     try:
         if config.delivery_method == DeliveryMethod.BOT:
             token = decrypt(config.bot_token_encrypted)
-            if not token or not stream.channel_id:
+            if not token or not channel:
                 raise NotConfigured("Bot mode needs a bot token and a channel for this stream")
-            return DeliveryMethod.BOT, make_bot(token)
-        url = decrypt(stream.webhook_url_encrypted)
+            bot = make_bot(token)
+            bot.channel = channel
+            return DeliveryMethod.BOT, bot
+        url = decrypt(webhook)
         if not url:
             raise NotConfigured("Webhook mode needs a webhook URL for this stream")
         return DeliveryMethod.WEBHOOK, make_webhook(url)
@@ -112,7 +137,7 @@ def _image(transport, method, png, title):
 
 def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadcast=False):
     if method == DeliveryMethod.BOT:
-        return transport.post(stream.channel_id, text, blocks_, thread_ts, reply_broadcast)
+        return transport.post(transport.channel, text, blocks_, thread_ts, reply_broadcast)
     transport.post(text, blocks_)
     return None
 
@@ -236,7 +261,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             return Action.SKIP  # webhook posts can't be edited; the first copy stands
         subject = {"alert": alert, "alert_version": version, "source_issued_at": version.sent_at}
         try:
-            method, transport = _transport(stream, config)
+            method, transport = _transport(stream, config, alert.office_id)
         except NotConfigured as exc:
             _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
             return action
@@ -390,7 +415,7 @@ def upgrade_alert_map(alert_id, now=None):
         if layer is None:
             return "wait"
         try:
-            method, transport = _transport(stream, config)
+            method, transport = _transport(stream, config, alert.office_id)
         except NotConfigured:
             return "skip"
         storm_based = bool((version.raw or {}).get("geometry"))
@@ -611,7 +636,7 @@ def relay_storm_report(report_id, corrected=False, now=None):
     config = _config()
     subject = {"storm_report": report, "source_issued_at": report.text_product.issued_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, report.office_id)
     except NotConfigured as exc:
         _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
         return action
@@ -688,6 +713,21 @@ def _photo_images(transport, method, report, now):
     return images
 
 
+def _report_office(report):
+    """The CWA a spotter report is in (FR-151 per-CWA channels): its alert's office, else
+    the selected CWA whose boundary holds its location, else None (the stream's channel)."""
+    if report.alert_id and report.alert.office_id:
+        return report.alert.office_id
+    if report.location is None:
+        return None
+    return (
+        Office.objects.filter(is_selected=True, boundary__contains=report.location)
+        .order_by("-is_primary", "code")
+        .values_list("code", flat=True)
+        .first()
+    )
+
+
 def relay_spotter_report(report_id, now=None):
     """Post a spotter report to the spotter stream, once."""
     from apps.reports.models import SpotterReport
@@ -709,7 +749,7 @@ def relay_spotter_report(report_id, now=None):
     config = _config()
     subject = {"spotter_report": report, "source_issued_at": report.observed_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, _report_office(report))
     except NotConfigured as exc:
         _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
         return action
@@ -778,7 +818,7 @@ def relay_spotter_photos(report_id, now=None):
         return Action.SKIP  # the first post will carry them
     subject = {"spotter_report": report, "source_issued_at": report.observed_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, _report_office(report))
     except NotConfigured as exc:
         _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
         return Action.UPDATED
@@ -858,7 +898,7 @@ def refresh_spotter_post(report_id, now=None):
     config = _config()
     subject = {"spotter_report": report, "source_issued_at": report.observed_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, _report_office(report))
     except NotConfigured as exc:
         _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
         return Action.UPDATED
@@ -933,7 +973,7 @@ def announce_report_edit(report_id, edit_id, now=None):
     config = _config()
     subject = {"spotter_report": report, "source_issued_at": report.observed_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, _report_office(report))
     except NotConfigured as exc:
         _log(stream, config.delivery_method, Action.UPDATED, False, now, error=str(exc), **subject)
         return Action.UPDATED
@@ -973,7 +1013,7 @@ def relay_text_product(product_id, now=None):
     config = _config()
     subject = {"text_product": product, "source_issued_at": product.issued_at}
     try:
-        method, transport = _transport(stream, config)
+        method, transport = _transport(stream, config, product.office_id)
         text, blocks_ = msg.text_product_message(product)
         posted = _send(stream, method, transport, text, blocks_)
         _log(stream, method, Action.NEW, True, now, posted=posted, **subject)
@@ -988,18 +1028,32 @@ def relay_text_product(product_id, now=None):
 
 
 def send_test(stream, now=None):
-    """Post a test message to a stream's destination. Returns (ok, detail)."""
+    """Post a test message to a stream's destination, and (split by CWA, FR-151) to each
+    CWA that has its own. Returns (ok, detail)."""
     now = now or timezone.now()
     config = _config()
-    try:
-        method, transport = _transport(stream, config)
-        text, blocks_ = msg.test_message(stream)
-        posted = _send(stream, method, transport, text, blocks_)
-        _log(stream, method, "test", True, now, posted=posted)
-        return True, "Test message sent."
-    except DeliveryError as exc:
-        _log(stream, config.delivery_method, "test", False, now, error=str(exc))
-        return False, str(exc)
+    targets = [(None, "Default")]
+    if stream.split_by_cwa:
+        bot = config.delivery_method == DeliveryMethod.BOT
+        for own in RelayStreamOffice.objects.filter(stream=stream).order_by("office_id"):
+            if own.channel_id if bot else own.webhook_url_encrypted:
+                targets.append((own.office_id, own.office_id))
+    results = []
+    for office, label in targets:
+        where = f"{label}: " if len(targets) > 1 else ""
+        try:
+            method, transport = _transport(stream, config, office)
+            text, blocks_ = msg.test_message(stream)
+            posted = _send(stream, method, transport, text, blocks_)
+            _log(stream, method, "test", True, now, posted=posted)
+            results.append((True, f"{where}sent."))
+        except DeliveryError as exc:
+            _log(stream, config.delivery_method, "test", False, now, error=str(exc))
+            results.append((False, f"{where}{exc}"))
+    if len(results) == 1:
+        ok, detail = results[0]
+        return ok, "Test message sent." if ok else detail
+    return all(ok for ok, _ in results), " · ".join(d for _, d in results)
 
 
 # --- SPC outlooks and Mesoscale Discussions --------------------------------------------------

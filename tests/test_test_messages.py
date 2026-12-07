@@ -185,7 +185,7 @@ def test_stamp_test_handles_empty():
 
 @pytest.mark.urls("spotter.urls_admin")
 def test_console_page_and_send(setup, admin_client):
-    page = admin_client.get("/config/test-messages/").content.decode()
+    page = admin_client.get("/config/streams/").content.decode()
     assert "TEST MESSAGE ONLY" in page and "Tornado Warning" in page
     tornado = EventType.objects.get(name="Tornado Warning")
     response = admin_client.post(

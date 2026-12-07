@@ -139,8 +139,9 @@ class SpotterReport(AuditModel):
         help_text="Alert the report was filed from (FR-45 link), if any",
     )
 
-    # Filed from the report link on a TEST alert post (Config → Test messages): stored and
-    # shown like any report, but labelled TEST everywhere and posted to Slack as a test.
+    # Filed from the report link on a TEST alert post (Config → Slack Streams → Test
+    # messages): stored and shown like any report, but labelled TEST everywhere and posted
+    # to Slack as a test.
     is_test = models.BooleanField(default=False)
     test_of = models.CharField(
         max_length=200, blank=True, default="", help_text="The test alert it was filed from"

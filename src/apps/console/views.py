@@ -106,22 +106,30 @@ def status_page(request):
 # --- Slack ---------------------------------------------------------------------------------
 
 
+def _streams_section(section):
+    """Config → Slack Streams, scrolled to one section and opened."""
+    return redirect(reverse("console:streams") + f"?open={section}#{section}")
+
+
+def _slack_context(form=None):
+    config = _config()
+    return {
+        "slack_form": form or SlackConfigForm(initial={"delivery_method": config.delivery_method}),
+        "config": config,
+        "has_token": bool(config.bot_token_encrypted),
+    }
+
+
 @staff_member_required
 def slack_page(request):
-    config = _config()
+    """Delivery settings live in Config → Slack Streams → Delivery Configuration."""
     if request.method == "POST":
         form = SlackConfigForm(request.POST)
-        if form.is_valid():
-            form.save(config, request.user)
-            messages.success(request, "Slack settings saved.")
-            return redirect("console:slack")
-    else:
-        form = SlackConfigForm(initial={"delivery_method": config.delivery_method})
-    return render(
-        request,
-        "console/slack.html",
-        {"form": form, "config": config, "has_token": bool(config.bot_token_encrypted)},
-    )
+        if not form.is_valid():
+            return _streams_render(request, slack_form=form, open_section="delivery")
+        form.save(_config(), request.user)
+        messages.success(request, "Slack settings saved.")
+    return _streams_section("delivery")
 
 
 @staff_member_required
@@ -176,6 +184,7 @@ def _stream_card(request, stream, form=None, result=None):
             "product_types": stream.product_types,
             "spc_min_category": stream.spc_min_category,
             "include_report_link": stream.include_report_link,
+            "split_by_cwa": stream.split_by_cwa,
             "event_types": stream.event_types.all(),
         },
     )
@@ -192,10 +201,26 @@ def _stream_card(request, stream, form=None, result=None):
     )
 
 
+def _streams_render(request, slack_form=None, open_section=""):
+    from apps.console.forms import CWA_STREAMS
+
+    streams = list(_streams())
+    cards = {s.code: _stream_card(request, s).content.decode() for s in streams}
+    context = {
+        **_slack_context(slack_form),
+        **_test_messages_context(),
+        "cwa_cards": [cards[s.code] for s in streams if s.code in CWA_STREAMS],
+        "national_cards": [cards[s.code] for s in streams if s.code not in CWA_STREAMS],
+        "cwa_streams": [s for s in streams if s.code in CWA_STREAMS],
+        "national_streams": [s for s in streams if s.code not in CWA_STREAMS],
+        "open": open_section or request.GET.get("open", ""),
+    }
+    return render(request, "console/streams.html", context)
+
+
 @staff_member_required
 def streams_page(request):
-    cards = [_stream_card(request, s).content.decode() for s in _streams()]
-    return render(request, "console/streams.html", {"cards": cards, "config": _config()})
+    return _streams_render(request)
 
 
 @staff_member_required
@@ -516,29 +541,38 @@ def refire_everything(request):
 # --- Test messages ---------------------------------------------------------------------------
 
 
-@staff_member_required
-def test_messages_page(request):
+def _test_messages_context():
+    from apps.alerts.models import Office
     from apps.slack.testing import CATEGORIES
 
     streams = {s.code: s for s in RelayStream.objects.all()}
     destinations = {
         key: (
             streams[code].get_code_display(),
-            streams[code].channel_id
-            or ("webhook" if streams[code].webhook_url_encrypted else "not set"),
+            (streams[code].channel_id
+             or ("webhook" if streams[code].webhook_url_encrypted else "not set"))
+            + (" (split by CWA)" if streams[code].split_by_cwa else ""),
         )
         for key, (_, code) in CATEGORIES.items()
         if code in streams
-    }
+    }  # fmt: skip
     recent = (
         SlackPost.objects.filter(action="test").select_related("stream").order_by("-posted_at")[:10]
     )
-    return render(
-        request,
-        "console/test_messages.html",
-        {"form": TestMessageForm(initial={"category": "alert", "variant": "new"}),
-         "destinations": destinations, "recent": recent},
-    )  # fmt: skip
+    primary = Office.objects.filter(is_primary=True).values_list("code", flat=True).first()
+    return {
+        "test_form": TestMessageForm(
+            initial={"category": "alert", "variant": "new", "office": primary}
+        ),
+        "destinations": destinations,
+        "recent_tests": recent,
+    }
+
+
+@staff_member_required
+def test_messages_page(request):
+    """Test messages live in Config → Slack Streams → Test messages."""
+    return _streams_section("test-messages")
 
 
 @staff_member_required
@@ -555,6 +589,7 @@ def test_messages_send(request):
         form.options(),
         sent_by=request.user.get_username(),
         stream_code=form.cleaned_data.get("stream") or None,
+        office=form.cleaned_data.get("office") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
 
