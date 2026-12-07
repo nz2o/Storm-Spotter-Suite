@@ -358,16 +358,26 @@ main.report-main { align-items: flex-start; }
 .map-control .radar-opts label { margin: 0; }
 .map-control .radar-site { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .map-control .radar-site .btn { padding: 2px 8px; }
+.map-control .radar-source { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.map-control .radar-source select { flex: 1; min-width: 0; }
+.map-control .radar-opacity { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.map-control .radar-opacity input[type=range] { flex: 1; min-width: 80px; accent-color: var(--accent, #60a5fa); }
+.map-control .radar-opacity .mono { min-width: 3.5em; text-align: right; }
 .radar-caption {
   background: rgba(17, 23, 35, 0.9); color: var(--text); border: 1px solid var(--panel-border);
   border-radius: 6px; padding: 4px 8px; font-size: 12px; min-width: 160px; max-width: 260px;
 }
 .radar-caption.problem { color: var(--warn); }
 .radar-caption .radar-next { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.radar-caption .radar-next.radar-old { color: var(--danger); font-weight: 700; }
+.radar-caption .radar-source-line { font-size: 11px; color: var(--accent); margin-top: 1px; }
+.leaflet-container.map-light .radar-caption .radar-next.radar-old { color: #dc2626; }
+.leaflet-container.map-light .radar-caption .radar-source-line { color: #1d4ed8; }
 .refresh-in { color: var(--muted); font-size: 11px; font-weight: 400; font-family: var(--mono); margin-left: 6px; }
 .radar-caption .colorbar { height: 8px; border-radius: 2px; margin-top: 4px; }
 .radar-caption .colorbar-labels { position: relative; height: 14px; font-size: 10px; color: var(--muted); }
-.radar-caption .colorbar-labels span { position: absolute; transform: translateX(-50%); }
+.radar-caption .colorbar-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.radar-caption .colorbar-labels span:last-child { transform: translateX(-100%); }  /* "65 dBZ" stays inside */
 .live-map.picking { cursor: crosshair; }
 /* While pinning a spot, shapes and markers let the click through to the map. */
 .live-map.picking.pinning .leaflet-interactive { pointer-events: none; }
@@ -654,3 +664,12 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .ops-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
 .net-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "header" "map"; }
 .panel-map .map-head { padding-right: 60px; }
+
+/* Collapsible console section (Config → Polling → NWWS-OI) */
+details.panel.fold { margin-top: 12px; }
+details.panel.fold > summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; list-style: none; }
+details.panel.fold > summary::-webkit-details-marker { display: none; }
+details.panel.fold > summary::before { content: "▸"; color: var(--muted); }
+details.panel.fold[open] > summary::before { content: "▾"; }
+details.panel.fold > summary h2 { display: inline; margin: 0; }
+details.panel.fold[open] > summary { margin-bottom: 10px; }

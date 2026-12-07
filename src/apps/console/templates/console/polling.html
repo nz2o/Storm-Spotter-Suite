@@ -6,4 +6,10 @@
   <p class="muted">Changes apply within a few seconds, no redeploy. Unchanged polls are cheap (ETag / 304). Minimums protect NWS and SPC from over-polling; the default comes from the env file.</p>
   {% include "console/_polling_rows.html" %}
 </section>
+<details class="panel fold" id="nwws"{% if nwws_open %} open{% endif %}>
+  <summary><h2>NWWS-OI: warnings pushed within seconds</h2>
+    <span class="muted">{% if nwws.config.is_enabled %}On{% if nwws.feed %} · {% if nwws.feed.ok %}<span class="ok">OK</span>{% else %}<span class="err">Problem</span>{% endif %}{% endif %}{% else %}Off{% endif %}</span>
+  </summary>
+  {% include "console/_nwws.html" %}
+</details>
 {% endblock %}

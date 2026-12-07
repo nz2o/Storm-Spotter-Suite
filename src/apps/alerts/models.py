@@ -222,6 +222,10 @@ class AlertVersion(models.Model):
         UPDATE = "Update"
         CANCEL = "Cancel"
 
+    class Source(models.TextChoices):
+        API = "api", "api.weather.gov"
+        NWWS = "nwws", "NWWS-OI"
+
     alert = models.ForeignKey(
         Alert, on_delete=models.PROTECT, related_name="versions", db_index=False
     )
@@ -254,6 +258,10 @@ class AlertVersion(models.Model):
     )
     raw = models.JSONField(help_text="Full CAP/GeoJSON feature as received")
     received_at = models.DateTimeField()
+    source = models.CharField(
+        max_length=4, choices=Source.choices, default=Source.API,
+        help_text="Feed it came from; an NWWS-OI message and its API copy are both kept",
+    )  # fmt: skip
 
     class Meta:
         db_table = "alerts_alert_version"
@@ -261,6 +269,9 @@ class AlertVersion(models.Model):
             models.CheckConstraint(
                 condition=Q(message_type__in=["Alert", "Update", "Cancel"]),
                 name="alerts_alert_version_message_type",
+            ),
+            models.CheckConstraint(
+                condition=Q(source__in=["api", "nwws"]), name="alerts_alert_version_source"
             ),
         ]
         indexes = [
@@ -406,3 +417,28 @@ class SpcProduct(models.Model):
 
     def __str__(self):
         return f"{self.kind} {self.series_key} {self.issued_at:%Y-%m-%d %H:%MZ}"
+
+
+class NwwsConfig(AuditModel):
+    """NWWS-OI login (single row, id = 1). NWWS-OI pushes NWS products seconds after issue;
+    api.weather.gov keeps polling as the fallback. Set in Config → Polling → NWWS-OI."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    is_enabled = models.BooleanField(default=False)
+    username = models.CharField(max_length=100, blank=True, default="")
+    # Ciphertext, encrypted by the application with FIELD_ENCRYPTION_KEY. Never plain text.
+    password_encrypted = models.TextField(blank=True, default="")
+    server = models.CharField(max_length=100, default="nwws-oi.weather.gov")
+    # Bot delivery: post a new warning's text at once and edit its map in a few seconds
+    # later, instead of holding the post until the map is drawn.
+    text_first = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "alerts_nwws_config"
+        constraints = [
+            models.CheckConstraint(condition=Q(id=1), name="alerts_nwws_config_singleton")
+        ]
+
+    @classmethod
+    def get(cls):
+        return cls.objects.get_or_create(id=1)[0]

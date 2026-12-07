@@ -102,6 +102,11 @@ services:
     command: ["beat"]
     depends_on: *after-migrate
 
+  nwws:
+    <<: *app
+    command: ["nwws"]
+    depends_on: *after-migrate
+
 volumes:
   pgdata:
   redisdata:

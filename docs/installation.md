@@ -15,11 +15,12 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `web` | Public map app (spotters, net control) | `PUBLIC_BIND:HOST_PORT`, default `0.0.0.0:8000` |
 | `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_HOST_PORT`, default **`127.0.0.1`**`:8001` |
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
+| `nwws` | NWWS-OI listener: warnings within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 17 + PostGIS | none (internal only) |
 | `redis` | Celery broker | none (internal only) |
 
-`web`, `admin`, `worker`, `beat` and `migrate` all run from **one application image** and share the same database.
+`web`, `admin`, `worker`, `beat`, `nwws` and `migrate` all run from **one application image** and share the same database.
 
 ## Local Installation
 
@@ -169,18 +170,27 @@ Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in
 
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
-**Radar:** tick *Radar* and choose a product:
-- *Reflectivity (national mosaic)*: all sites, from the Iowa Environmental Mesonet (IEM);
-- *Reflectivity (single site)* (super-resolution N0B) and *Storm-relative velocity* (N0S): one radar, from IEM;
-- *Correlation coefficient* (N0C): one radar. No free service offers it as map tiles, so the server fetches the site's latest Level III file from NOAA's public archive (`LEVEL3_ARCHIVE_BASE`), draws it as one image with a colour bar, and caches it until the next scan. In clear air, CC is mostly noise (insects, ground clutter); it matters inside storms, where a drop in a hook or velocity couplet can mean lofted debris.
+**Radar:** tick *Radar* and choose a product, a **Source** and the **Opacity** (10–100 %):
+- *Reflectivity (national mosaic)*: all sites;
+- *Reflectivity (single site)*, *Base velocity*, *Correlation coefficient* and *Differential reflectivity (ZDR)*: one radar, lowest tilt;
+- *Storm-relative velocity*: one radar (a Level III product only).
+
+In clear air, CC is mostly noise (insects, ground clutter); it matters inside storms, where a drop in a hook or velocity couplet can mean lofted debris.
+
+**Where the radar comes from:** *Best available* (the default) prefers **Level II**, the radar's full-resolution data, and falls back to **Level III**:
+1. **Level II, NOAA real-time** (`LEVEL2_CHUNKS_BASE`): the server reads NOAA's real-time Level II feed on AWS, which has a volume's lowest tilt about a minute after the scan starts, decodes the tilt and serves it to the map as its own tiles, with a colour bar. If the real-time feed has nothing current, it uses the newest complete volume file (`LEVEL2_ARCHIVE_BASE`). A decoded tilt is cached for an hour, so each radar is fetched once per scan however many people are watching.
+2. **Level III, Iowa Environmental Mesonet** (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`): the first choice for the mosaic and storm-relative velocity.
+3. **Level III, NOAA / NWS** (`RADAR_NOAA_WMS_BASE`, the NWS GeoServer): the MRMS mosaic and each radar's reflectivity and base velocity. It has no storm-relative velocity, so that product shows base velocity, and the caption says so. CC and ZDR come from the site's latest Level III file in NOAA's archive (`LEVEL3_ARCHIVE_BASE`), drawn as one image.
+
+A source is used only while its newest scan is under **7 minutes** old; otherwise the next one is tried. If none has a scan that recent (in clear air a radar may scan only every 10 minutes or so), the map shows the newest scan it can find, up to 30 minutes old, and the caption adds *… 12 min old, no newer scan from any source*. Choosing a source puts it first; if it has nothing current, the map uses the next one and the caption says *… has nothing current*. The caption always names the level and source, e.g. *KBMX reflectivity 0.5° 18:33 CST · Level II*. The NEXRAD site list comes from IEM, with a built-in copy for when IEM is down.
 
 Single-site products start on the radar nearest the map's centre. To change it, press **Pick on map** and click any NEXRAD site (Esc cancels). Picking a site while on the mosaic switches to that site's reflectivity. The caption in the corner shows the radar, product and scan time; scans older than 2 hours (a site that's down) aren't shown.
 
 The map's status line shows when it was last updated and counts down to the next refresh (alerts, reports and radar update together); with radar on, the radar caption shows the same countdown. The **Active alerts** and **Recent reports** panels (every 60 s) and the home page's net log (every 30 s) show their own ↻ countdowns.
 
-Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices, map style, radar product and site, and refresh interval (30 s to 5 min) are remembered in their browser.
+Clicking an alert or report in a side panel zooms to it. Each viewer's filter, layer choices, map style, radar product, site, source and opacity, and refresh interval (30 s to 5 min) are remembered in their browser.
 
-The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set) and radar tiles from `RADAR_TILE_BASE`, IEM by default. Correlation-coefficient images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM and to `LEVEL3_ARCHIVE_BASE`.
+The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set), Level III radar tiles from IEM (`RADAR_TILE_BASE`) and the NWS GeoServer (`RADAR_NOAA_WMS_BASE`); Level II tiles and CC/ZDR images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM, the NWS GeoServer and NOAA's AWS buckets (`LEVEL2_CHUNKS_BASE`, `LEVEL2_ARCHIVE_BASE`, `LEVEL3_ARCHIVE_BASE`).
 
 ## Net control
 
@@ -222,7 +232,7 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 ## NWS alerts and Slack relay
 
-Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams** and **CWAs**.
+Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams**, **CWAs** and **Polling**.
 
 1. **CWAs:** add each NWS office by its 3-letter code. The app checks the code against api.weather.gov and loads its counties and zones. Turn on the offices to poll and relay, and make one primary. **Pause** an office to stop it for now, or **Remove** it: an office nothing has used yet is deleted; one with alerts, products or reports on record is taken off the list with its history kept, and adding the code again brings it back. Either way its still-active alerts leave the map and home page right away and nothing new is posted for it (existing Slack posts still get marked when they expire). Removing the primary office makes the next one primary.
 2. **Slack:** choose the delivery method:
@@ -246,6 +256,15 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
 6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
+**NWWS-OI (faster warnings):** api.weather.gov usually shows a warning a minute or more after the office issues it (one to three minutes measured on QA, 2026-12-06). NWWS-OI, the NWS's real-time wire, pushes it within seconds. In **Config → Polling**, open the **NWWS-OI** section, tick *Use NWWS-OI*, enter your NWWS-OI username and password (stored encrypted, like the Slack token) and save. The `nwws` service picks the change up within a minute; the same page shows whether it's connected and, for recent warnings, how much sooner they came than the API's copy.
+- **What comes from NWWS-OI:** tornado, severe thunderstorm, flash flood, extreme wind, snow squall, dust storm and special marine warnings from your CWAs, and the statements that update or cancel them. Everything else (watches, advisories, winter, heat…) stays on the API.
+- **The API is the fallback.** It keeps polling either way. When it brings a message NWWS-OI already posted, that post is edited in place with the API's fuller text: no second post, no thread reply (with webhooks, which can't edit, the first post just stands). Anything NWWS-OI misses, and everything while it's off, down, or the login doesn't work, is posted from the API as before.
+- **Accounts:** apply on the NWS's NWWS-OI page (weather.gov/nwws). An account unused for a long time can expire; the page then says *login rejected* and the listener tries again every 15 minutes, or straight away when you save a new password. Ask the NWS to renew it.
+- **Straight to Slack:** the `nwws` service posts these itself instead of queueing them behind the worker's polls; a post that fails (Slack down, rate limit) goes to the worker's queue, which retries it. From arrival to Slack takes about 2–3 s, nearly all of it drawing the map with radar.
+- **Post the text first, add the map a few seconds later** (off by default, bot delivery only): a new warning posts the moment it arrives and the map is edited in after. Updates still wait for their map, so an existing post's map never blinks out. Webhooks can't edit, so they always wait.
+- **Where each post came from:** every alert post (and update reply) has a line such as *📡 Via NWWS-OI, 6 s after issue* or *📡 Via the NWS alerts API, 1 min 35 s after issue*, so a late post explains itself. Once the API's copy has edited an NWWS-OI post, the line credits both.
+- Only the selected CWAs' products are used; the server can be left at `nwws-oi.weather.gov`.
+
 **Test messages:** **Config → Test messages** sends a sample of any message type to its stream (or another you choose), for checking layout, maps, radar and destinations without waiting for real weather:
 - any NWS event type, shown as new, updated, cancelled or expired;
 - HWO/FTM/PNS text products;
@@ -263,7 +282,7 @@ Test alert posts carry the *📝 Report what you see* link too (unless it's turn
 - Tornado-related alerts show storm-relative velocity from the nearest radar under the polygon.
 - Other alerts show base reflectivity: the nearest radar's for storm-based warnings, the national mosaic for watches and county/zone products.
 - Extreme heat/cold alerts show no radar; instead, major cities are labelled with current and forecast temperatures (°F).
-- Radar imagery comes from the Iowa Environmental Mesonet (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`), so the worker needs outbound access to it. If radar can't be fetched, the map goes out without it.
+- Radar imagery comes from the Iowa Environmental Mesonet (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`) while its newest image is under 7 minutes old; when IEM falls behind or its tiles can't be fetched, from the NWS GeoServer (`RADAR_NOAA_WMS_BASE`), which has no storm-relative velocity, so tornado maps then show base velocity. The caption names the source. The worker needs outbound access to both. If no radar can be fetched, the map goes out without it.
 
 **Poll intervals:** **Config → Polling** shows how often each feed is checked (NWS alerts 30 s, LSRs and SPC MDs 120 s, SPC outlooks 120 s, HWO/FTM/PNS 900 s, expiry check 60 s by default) and lets you change them live, within per-feed minimums. The `*_POLL_SECONDS` env values are only the defaults. Map images use OpenStreetMap tiles (`MAP_TILE_URL`), so the worker needs outbound access to the tile server.
 

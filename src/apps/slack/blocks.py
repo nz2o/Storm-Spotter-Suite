@@ -92,10 +92,41 @@ def temperatures_text(temperatures):
     return "*Current conditions:* " + " · ".join(parts) if parts else ""
 
 
+def _after_issue(seconds):
+    seconds = max(0, int(seconds))
+    return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min {seconds % 60:02d} s"
+
+
+def source_note(alert, version):
+    """Which feed brought this message and how long after issue, e.g. "📡 Via NWWS-OI,
+    6 s after issue". Explains a slow post: the API usually lags issue by 1–3 minutes.
+    The API's copy of a message NWWS-OI posted first credits both."""
+    from apps.alerts.ingest import find_twin
+    from apps.alerts.models import AlertVersion
+
+    if not version.sent_at or not version.received_at:
+        return ""
+    lag = (version.received_at - version.sent_at).total_seconds()
+    if version.source == AlertVersion.Source.NWWS:
+        return f"📡 Via NWWS-OI, {_after_issue(lag)} after issue"
+    first = None
+    if version.vtec:
+        first = find_twin(alert, version.vtec, version.sent_at, version.source)
+    if first is not None and first.received_at <= version.received_at:
+        early = (first.received_at - first.sent_at).total_seconds()
+        return (
+            f"📡 Via NWWS-OI, {_after_issue(early)} after issue · "
+            f"full text from the NWS alerts API, {_after_issue(lag)} after issue"
+        )
+    return f"📡 Via the NWS alerts API, {_after_issue(lag)} after issue"
+
+
 def alert_message(
-    alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None
-):
-    """(fallback text, blocks) for an alert post or root-message edit."""
+    alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
+    source=None,
+):  # fmt: skip
+    """(fallback text, blocks) for an alert post or root-message edit. `source`: the
+    source_note line, or None to leave it out."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
     blocks = []
@@ -122,7 +153,8 @@ def alert_message(
                     + (f"ID `{warning_id}` · " if warning_id else "")
                     + "Official NWS product",
                 }
-            ],
+            ]
+            + ([{"type": "mrkdwn", "text": source}] if source else []),
         }
     )
     conditions = temperatures_text(temperatures)
@@ -142,9 +174,14 @@ def alert_message(
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
-    if not links or links[-1].endswith("Report what you see>"):
+    if (not links or links[-1].endswith("Report what you see>")) and not version.cap_id.startswith(
+        "nwws:"
+    ):
         links.append(f"<https://api.weather.gov/alerts/{version.cap_id}|NWS alert data>")
-    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]})
+    if links:
+        blocks.append(
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": " · ".join(links)}]}
+        )
     prefix = {
         Action.CANCELLED: "CANCELLED: ",
         Action.EXPIRED: "EXPIRED: ",
@@ -153,7 +190,7 @@ def alert_message(
     return prefix.get(action, "") + title, blocks
 
 
-def alert_thread_reply(alert, version, action):
+def alert_thread_reply(alert, version, action, source=None):
     """Short threaded follow-up describing the change."""
     banner = BANNERS.get(action, "")
     lines = [f"{banner} {alert.event_type.name}"]
@@ -164,7 +201,10 @@ def alert_thread_reply(alert, version, action):
     if action == Action.CANCELLED:
         lines.append(f"Cancelled by NWS {alert.office_id} at {_z(version.sent_at)}.")
     text = "\n".join(lines)
-    return text, [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+    if source and action != Action.EXPIRED:  # expiry is our clock, not a new message
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": source}]})
+    return text, blocks
 
 
 def lsr_message(report, corrected=False, image=None):

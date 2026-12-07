@@ -2,7 +2,7 @@ import re
 
 from django import forms
 
-from apps.alerts.models import EventType, SpcProduct
+from apps.alerts.models import EventType, NwwsConfig, SpcProduct
 from apps.core.crypto import encrypt
 from apps.slack.models import SPC_CATEGORY_CHOICES, DeliveryMethod, RelayStream
 
@@ -28,6 +28,63 @@ class SlackConfigForm(forms.Form):
         if self.cleaned_data["bot_token"]:
             config.bot_token_encrypted = encrypt(self.cleaned_data["bot_token"])
             config.team_id = config.team_name = config.bot_user_id = ""
+        config.modified_by = user
+        config.save()
+
+
+class NwwsConfigForm(forms.Form):
+    is_enabled = forms.BooleanField(
+        required=False,
+        label="Use NWWS-OI for short-duration warnings (api.weather.gov stays the fallback)",
+    )
+    username = forms.CharField(required=False, max_length=100, label="NWWS-OI username")
+    password = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
+        label="Password",
+        help_text=SECRET_HELP,
+    )
+    server = forms.CharField(
+        max_length=100,
+        initial="nwws-oi.weather.gov",
+        help_text="nwws-oi.weather.gov (either site), or nwws-oi-md.weather.gov / "
+        "nwws-oi-co.weather.gov to pin one.",
+    )
+    text_first = forms.BooleanField(
+        required=False,
+        label="Post the text first, add the map a few seconds later",
+        help_text="Bot delivery: a new warning from NWWS-OI is posted the moment it arrives "
+        "and its map (2–3 s to draw) is edited in after. Off: the post waits for the map. "
+        "Webhooks can't edit, so they always wait.",
+    )
+
+    def clean_username(self):
+        value = self.cleaned_data["username"].strip()
+        if "@" in value:
+            value = value.split("@", 1)[0]  # the user part of user@nwws-oi.weather.gov
+        return value
+
+    def clean_server(self):
+        value = self.cleaned_data["server"].strip().lower()
+        if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", value):
+            raise forms.ValidationError("A host name, e.g. nwws-oi.weather.gov.")
+        return value
+
+    def clean(self):
+        data = super().clean()
+        config = NwwsConfig.get()
+        has_password = bool(data.get("password") or config.password_encrypted)
+        if data.get("is_enabled") and not (data.get("username") and has_password):
+            raise forms.ValidationError("Enter the NWWS-OI username and password to switch it on.")
+        return data
+
+    def save(self, config, user):
+        config.is_enabled = self.cleaned_data["is_enabled"]
+        config.username = self.cleaned_data["username"]
+        config.server = self.cleaned_data["server"]
+        config.text_first = self.cleaned_data["text_first"]
+        if self.cleaned_data["password"]:
+            config.password_encrypted = encrypt(self.cleaned_data["password"])
         config.modified_by = user
         config.save()
 

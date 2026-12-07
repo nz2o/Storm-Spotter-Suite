@@ -11,6 +11,7 @@ class Action(StrEnum):
     CANCELLED = "cancelled"
     EXPIRED = "expired"
     MANUAL = "manual"  # forced initial post ("Post all active now")
+    REFRESH = "refresh"  # same message from the other feed: edit the post, no reply
     SKIP = "skip"
 
 
@@ -27,6 +28,8 @@ class AlertRelayContext:
     last_posted_sha256: str | None
     expiring: bool = False  # from the expiry sweep
     force: bool = False  # "Post all active now"
+    # This version is the other feed's copy (NWWS-OI / API) of a message already posted.
+    twin_posted: bool = False
 
 
 CLOSED = {Action.CANCELLED.value, Action.EXPIRED.value}
@@ -53,4 +56,6 @@ def decide(ctx: AlertRelayContext) -> Action:
         return Action.CANCELLED
     if ctx.content_sha256 == ctx.last_posted_sha256:
         return Action.SKIP
+    if ctx.twin_posted:
+        return Action.REFRESH
     return Action.UPDATED

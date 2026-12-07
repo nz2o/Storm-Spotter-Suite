@@ -17,7 +17,7 @@
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
     netReports: true, stations: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
-    refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "",
+    refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
   };
   var prefs = Object.assign({}, defaults);
   var savedPrefs = window.sssPrefs.get(PREFS_KEY);
@@ -32,6 +32,13 @@
     return null;
   }
   if (!productInfo(prefs.radarProduct)) prefs.radarProduct = cfg.radarProducts[0].id;
+  var radarSources = cfg.radarSources || [["auto", "Best available"]];
+  if (!radarSources.some(function (s) { return s[0] === prefs.radarSource; })) prefs.radarSource = "auto";
+  // Radar opacity, 10–100 % (the slider under Radar); the site default until changed.
+  function radarOpacity() {
+    var v = Number(prefs.radarOpacity);
+    return v >= 0.1 && v <= 1 ? v : cfg.radarOpacity;
+  }
   var spcViews = cfg.spcViews || [];
   if (!spcViews.some(function (v) { return v[0] === prefs.spcView; })) prefs.spcView = spcViews.length ? spcViews[0][0] : "";
   function savePrefs() {
@@ -102,15 +109,20 @@
   // The server says what to draw (/map/radar/): IEM tiles for reflectivity and velocity,
   // or one image for correlation coefficient. Per-site products need a radar site, picked
   // on the map (default: the one nearest the map's centre).
-  var radar = L.layerGroup(), radarSig = "", radarSeq = 0;
+  var radar = L.layerGroup(), radarSig = "", radarSeq = 0, radarScan = null;
+  var RADAR_OLD_MS = 5 * 60 * 1000;  // scan older than this: the radar line turns red
   var caption = L.control({ position: "bottomright" });
   caption.onAdd = function () { this._div = L.DomUtil.create("div", "radar-caption"); this._div.hidden = true; return this._div; };
   caption.addTo(map);
-  function setCaption(text, problem, scale) {
+  function setCaption(text, problem, scale, scan, source) {
     var div = caption._div;
+    var when = scan ? Date.parse(scan) : NaN;
+    radarScan = isNaN(when) ? null : when;
     div.hidden = !text;
     div.classList.toggle("problem", !!problem);
     var html = esc(text || "");
+    // Which feed the picture comes from (Level II / Level III, and whose).
+    if (text && source) html += '<div class="radar-source-line">Source: ' + esc(source) + "</div>";
     if (scale && scale.length) {
       var stops = scale.map(function (s) {
         var pct = (s[0] - scale[0][0]) / (scale[scale.length - 1][0] - scale[0][0]) * 100;
@@ -161,18 +173,28 @@
     }
     var seq = ++radarSeq;
     var url = cfg.radarInfoUrl + "?product=" + encodeURIComponent(product.id) +
-      (product.site ? "&site=" + encodeURIComponent(prefs.radarSite) : "");
+      (product.site ? "&site=" + encodeURIComponent(prefs.radarSite) : "") +
+      "&source=" + encodeURIComponent(prefs.radarSource);
     fetch(url, { headers: { Accept: "application/json" } })
       .then(function (r) { return r.json(); })
       .then(function (info) {
         if (seq !== radarSeq || !prefs.radar) return;  // a newer request, or radar turned off
         if (info.error) { radar.clearLayers(); radarSig = ""; setCaption(info.error, true); return; }
-        var sig = info.kind + " " + info.url;
+        var sig = info.kind + " " + info.url + " " + (info.layers || "") + " " + (info.time || "");
         if (sig !== radarSig) {
-          var opts = { pane: "radarPane", opacity: cfg.radarOpacity, attribution: info.attribution };
-          var layer = info.kind === "image"
-            ? L.imageOverlay(info.url, info.bounds, opts)
-            : L.tileLayer(info.url, Object.assign({ maxZoom: 18 }, opts));
+          var opts = { pane: "radarPane", opacity: radarOpacity(), attribution: info.attribution };
+          var layer;
+          if (info.kind === "image") layer = L.imageOverlay(info.url, info.bounds, opts);
+          else if (info.kind === "wms") {
+            // NOAA's GeoServer (Level III / MRMS): a WMS layer at the newest image time.
+            layer = L.tileLayer.wms(info.url, Object.assign({
+              layers: info.layers, format: "image/png", transparent: true, version: "1.3.0",
+              time: info.time, maxZoom: 18,
+            }, opts));
+          } else {
+            layer = L.tileLayer(info.url, Object.assign(
+              { maxZoom: 18 }, info.maxNativeZoom ? { maxNativeZoom: info.maxNativeZoom } : {}, opts));
+          }
           var old = radar.getLayers();
           radar.addLayer(layer);
           // Swap once the new picture is in, so the radar doesn't blink on each update.
@@ -181,7 +203,7 @@
           setTimeout(drop, 8000);
           radarSig = sig;
         }
-        setCaption(info.caption, false, info.scale);
+        setCaption(info.caption, false, info.scale, info.scan, info.sourceLabel);
       })
       .catch(function () { if (seq === radarSeq) setCaption("Radar unavailable just now; retrying.", true); });
   }
@@ -530,8 +552,11 @@
         check("radar", "Radar") +
         '<div class="radar-opts">' +
           '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
+          '<label class="radar-source">Source ' + choose("radarSource", radarSources) + "</label>" +
           '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
             '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
+          '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
+            ' <span class="mono" data-radar-opacity-label></span></label>' +
         "</div>" +
         (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
@@ -540,7 +565,15 @@
       L.DomEvent.disableScrollPropagation(div);
       controlBox = div;
       fitControls();
+      // Radar opacity: redraw live while dragging, save when let go.
+      div.addEventListener("input", function (ev) {
+        if (!ev.target.hasAttribute("data-radar-opacity")) return;
+        prefs.radarOpacity = parseInt(ev.target.value, 10) / 100;
+        radar.eachLayer(function (l) { l.setOpacity(prefs.radarOpacity); });
+        syncControls();
+      });
       div.addEventListener("change", function (ev) {
+        if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
         var key = ev.target.getAttribute("data-pref");
         if (!key) return;
         if (ev.target.type === "checkbox") {
@@ -549,7 +582,7 @@
         } else if (ev.target.hasAttribute("data-text")) {
           prefs[key] = ev.target.value;
           if (key === "theme") setBase();
-          if (key === "radarProduct") {
+          if (key === "radarProduct" || key === "radarSource") {
             prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
           }
           if (key === "spcView") {
@@ -711,7 +744,14 @@
     var txt = nextAt ? "next in " + window.sssTime.left(left) : "";
     if (statusBase) statusEl.textContent = statusBase + (txt ? " · " + txt : "");
     var r = el.querySelector("[data-radar-next]");
-    if (r) r.textContent = txt ? "↻ radar " + txt : "";
+    if (r) {
+      // The scan's age, red once it's over 5 minutes: the radar isn't keeping up.
+      var age = radarScan ? Math.max(0, Date.now() - radarScan) : null;
+      var ageTxt = age === null ? "" : "scan " + Math.floor(age / 60000) + " min old";
+      r.textContent = [txt ? "↻ radar " + txt : "", ageTxt].filter(Boolean).join(" · ");
+      r.classList.toggle("radar-old", age !== null && age > RADAR_OLD_MS);
+      r.title = age !== null && age > RADAR_OLD_MS ? "No radar scan newer than 5 minutes from this source" : "";
+    }
   }
   setInterval(countdown, 1000);
 
@@ -801,6 +841,11 @@
     var label = el.querySelector("[data-site-label]");
     // With the mosaic every site is shown; picking a site switches to that site's radar.
     if (label) label.textContent = productInfo(prefs.radarProduct).site ? siteName(prefs.radarSite) : "all (mosaic)";
+    var pct = Math.round(radarOpacity() * 100);
+    var slider = el.querySelector("[data-radar-opacity]");
+    if (slider && document.activeElement !== slider) slider.value = pct;
+    var pctLabel = el.querySelector("[data-radar-opacity-label]");
+    if (pctLabel) pctLabel.textContent = pct + "%";
     var pick = el.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
   }

@@ -33,6 +33,7 @@ from .forms import (
     AccountNotifyForm,
     AddOfficeForm,
     EventTypeForm,
+    NwwsConfigForm,
     SigninProviderForm,
     SlackConfigForm,
     StreamForm,
@@ -548,9 +549,82 @@ def _polling_rows():
     ]
 
 
+def _nwws_context(form=None):
+    """Config → Polling's NWWS-OI section: login form, connection, recent warnings."""
+    from apps.alerts.ingest import find_twin
+    from apps.alerts.models import AlertVersion, NwwsConfig
+
+    config = NwwsConfig.get()
+    form = form or NwwsConfigForm(
+        initial={
+            "is_enabled": config.is_enabled,
+            "username": config.username,
+            "server": config.server,
+            "text_first": config.text_first,
+        }
+    )
+    try:
+        feed = status.feeds().get("nwws")
+    except Exception:
+        feed = None
+    since = timezone.now() - timedelta(days=7)
+    recent = (
+        AlertVersion.objects.filter(source=AlertVersion.Source.NWWS, received_at__gte=since)
+        .select_related("alert__event_type")
+        .order_by("-received_at")[:15]
+    )
+    rows = []
+    for version in recent:
+        twin = find_twin(version.alert, version.vtec, version.sent_at, version.source)
+        rows.append(
+            {
+                "version": version,
+                "api_after": (
+                    int((twin.received_at - version.received_at).total_seconds()) if twin else None
+                ),
+            }
+        )
+    return {
+        "form": form,
+        "config": config,
+        "has_password": bool(config.password_encrypted),
+        "feed": feed,
+        "rows": rows,
+    }
+
+
+@staff_member_required
+def nwws_page(request):
+    """Saves the NWWS-OI section of Config → Polling (where it's shown)."""
+    from apps.alerts.models import NwwsConfig
+
+    if request.method != "POST":
+        return redirect(reverse("console:polling") + "?nwws=open#nwws")
+    form = NwwsConfigForm(request.POST)
+    if form.is_valid():
+        form.save(NwwsConfig.get(), request.user)
+        messages.success(
+            request, "NWWS-OI settings saved; the listener picks them up within a minute."
+        )
+        return redirect(reverse("console:polling") + "?nwws=open#nwws")
+    return render(
+        request,
+        "console/polling.html",
+        {"rows": _polling_rows(), "nwws": _nwws_context(form), "nwws_open": True},
+    )
+
+
 @staff_member_required
 def polling_page(request):
-    return render(request, "console/polling.html", {"rows": _polling_rows()})
+    return render(
+        request,
+        "console/polling.html",
+        {
+            "rows": _polling_rows(),
+            "nwws": _nwws_context(),
+            "nwws_open": request.GET.get("nwws") == "open",
+        },
+    )
 
 
 @staff_member_required

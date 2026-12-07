@@ -187,14 +187,28 @@ def _alert_context(stream, alert, version, expiring, force):
         ),
         expiring=expiring,
         force=force,
+        twin_posted=_twin_posted(stream, alert, version),
     )
 
 
-def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
+def _twin_posted(stream, alert, version):
+    """Was the other feed's copy of this message (NWWS-OI / API) already posted?"""
+    from apps.alerts.ingest import find_twin
+
+    twin = find_twin(alert, version.vtec, version.sent_at, version.source)
+    return bool(
+        twin
+        and SlackPost.objects.filter(stream=stream, alert_version=twin, succeeded=True).exists()
+    )
+
+
+def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, text_first=False):
     """Relay an alert's current state to the alerts stream. Returns the Action taken.
 
     refire=True (FR-110 "Re-post as new"): post a brand-new copy of an active alert even if
     it was posted before; later changes then edit every copy and reply on the newest.
+    text_first=True (NWWS-OI option, bot delivery only): a first post goes out without
+    waiting for the map, which is drawn next and edited in.
     """
     now = now or timezone.now()
     stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
@@ -218,30 +232,65 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
             return action
 
         config = _config()
+        if action == Action.REFRESH and config.delivery_method != DeliveryMethod.BOT:
+            return Action.SKIP  # webhook posts can't be edited; the first copy stands
         subject = {"alert": alert, "alert_version": version, "source_issued_at": version.sent_at}
         try:
             method, transport = _transport(stream, config)
         except NotConfigured as exc:
             _log(stream, config.delivery_method, action, False, now, error=str(exc), **subject)
             return action
+        shown = action
+        if action == Action.REFRESH:
+            # The other feed's copy of a message already posted (NWWS-OI first, then the
+            # API's fuller text): edit the post in place, as it last read. Webhook posts
+            # can't be edited (checked above).
+            last = (
+                SlackPost.objects.filter(
+                    stream=stream, alert=alert, succeeded=True, action__in=CONTENT_ACTIONS
+                )
+                .order_by("-posted_at")
+                .first()
+            )
+            shown = Action.UPDATED if last and last.action == Action.UPDATED else Action.NEW
 
         try:
             storm_based = bool((version.raw or {}).get("geometry"))
-            radar = _radar_layer(alert, storm_based)
             temperatures = _city_temperatures(alert, version)
-            png = maps.render_alert_png(
-                alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
-                radar=radar, temps=temperatures,
-            )  # fmt: skip
-            image = _image(transport, method, png, alert.event_type.name)
-            text, blocks_ = msg.alert_message(
-                alert, version, action, image, nws_url=_nws_hazards_url(alert),
-                temperatures=temperatures, report_url=_report_url(stream, alert),
-            )  # fmt: skip
+            source = msg.source_note(alert, version)
+
+            def map_image():
+                radar = _radar_layer(alert, storm_based)
+                png = maps.render_alert_png(
+                    alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
+                    radar=radar, temps=temperatures,
+                )  # fmt: skip
+                return _image(transport, method, png, alert.event_type.name)
+
+            def message(image):
+                return msg.alert_message(
+                    alert, version, shown, image, nws_url=_nws_hazards_url(alert),
+                    temperatures=temperatures, report_url=_report_url(stream, alert),
+                    source=source,
+                )  # fmt: skip
+
             threads = list(
                 SlackThread.objects.filter(stream=stream, alert=alert).order_by("-created_at")
             )
             initial = action in (Action.NEW, Action.MANUAL)
+            # Only a first post is sent ahead of its map: editing an existing post without
+            # one would make its map blink out until the new one is drawn.
+            quick = text_first and method == DeliveryMethod.BOT and initial
+            text, blocks_ = message(None if quick else map_image())
+
+            if action == Action.REFRESH:
+                if not threads:
+                    return Action.SKIP
+                edited, stale = _edit_copies(transport, threads, text, blocks_)
+                _log(
+                    stream, method, Action.UPDATED, bool(edited), now, error=stale, **subject
+                )  # fmt: skip
+                return action
 
             if method == DeliveryMethod.BOT and not initial and threads:
                 # Keep every copy current; reply only on the most recent one. If no copy could
@@ -251,7 +300,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
                     _log(stream, method, action, False, now, error=stale, **subject)
                     return action
                 newest = threads[0]
-                reply_text, reply_blocks = msg.alert_thread_reply(alert, version, action)
+                reply_text, reply_blocks = msg.alert_thread_reply(alert, version, action, source)
                 posted = transport.post(
                     newest.channel_id, reply_text, reply_blocks, newest.ts,
                     reply_broadcast=(action == Action.CANCELLED),
@@ -268,12 +317,28 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None):
                     stream=stream, alert=alert, channel_id=posted.channel_id, ts=posted.ts
                 )
             _log(stream, method, action, True, now, posted=posted, **subject)
+            if quick:
+                _add_map(alert, stream, transport, map_image, message)
             return action
         except DeliveryError as exc:
             _log(stream, method, action, False, now, error=str(exc), **subject)
             if exc.retry_after is not None:
                 raise
             return action
+
+
+def _add_map(alert, stream, transport, map_image, message):
+    """Text-first post: draw the map now and edit it into every copy. Best effort: the post
+    is already out (and logged), so a failure here is only logged, and the next edit of the
+    post (e.g. the API's copy) draws the map again."""
+    try:
+        image = map_image()
+        if image:
+            text, blocks_ = message(image)
+            threads = SlackThread.objects.filter(stream=stream, alert=alert)
+            _edit_copies(transport, threads, text, blocks_)
+    except Exception:
+        logger.warning("Adding the map to alert %s's post failed", alert.id, exc_info=True)
 
 
 def _edit_copies(transport, threads, text, blocks_):

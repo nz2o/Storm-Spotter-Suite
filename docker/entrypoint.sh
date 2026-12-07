@@ -24,6 +24,10 @@ case "$role" in
     exec celery -A spotter beat --loglevel "${LOG_LEVEL:-INFO}" \
       --schedule /tmp/celerybeat-schedule
     ;;
+  nwws)
+    # NWWS-OI listener: idles until switched on in Config → NWWS-OI.
+    exec python manage.py nwws_listen
+    ;;
   migrate)
     python manage.py migrate --noinput
     python manage.py ensure_partitions

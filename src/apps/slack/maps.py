@@ -99,11 +99,14 @@ def render_alert_png(geom, event_name, storm_based=False, color=None, radar=None
         image = static_map.render(zoom=zoom, center=center).convert("RGBA")
 
         caption = None
-        if radar is not None:
-            overlay = _overlay_tiles(static_map, radar.tile_url)
+        layer = radar
+        while layer is not None:  # e.g. IEM, then the NWS GeoServer if no IEM tile came
+            overlay = _overlay_tiles(static_map, layer.tile_url)
             if overlay is not None:
                 image = Image.alpha_composite(image, _fade(overlay, settings.RADAR_OPACITY))
-                caption = f"{radar.caption} · Radar: IEM / NWS NEXRAD"
+                caption = f"{layer.caption} · {layer.attribution}"
+                break
+            layer = layer.fallback
 
         # With radar underneath, keep the fill light so the radar stays readable.
         fill = style.fill if caption is None else style.outline + "26"
@@ -136,9 +139,17 @@ def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.25):
     return GeosPolygon.from_bbox((xmin - pad_x, ymin - pad_y, xmax + pad_x, ymax + pad_y))
 
 
+def _tile_bbox(z, x, y):
+    """A tile's Web Mercator (EPSG:3857) box, "minx,miny,maxx,maxy", for WMS."""
+    half = 20037508.342789244
+    size = 2 * half / 2**z
+    return f"{-half + x * size},{half - (y + 1) * size},{-half + (x + 1) * size},{half - y * size}"
+
+
 def _overlay_tiles(static_map, url_template):
     """Fetch XYZ tiles covering the rendered map and assemble them into an RGBA layer
-    aligned with it. None if no tile could be fetched."""
+    aligned with it. None if no tile could be fetched. A WMS template takes {bbox} (Web
+    Mercator metres) in place of {z}/{x}/{y}."""
     import math
 
     import httpx
@@ -153,7 +164,7 @@ def _overlay_tiles(static_map, url_template):
 
     limit = 2**static_map.zoom
     fetched = 0
-    host = httpx.URL(url_template.format(z=0, x=0, y=0)).host
+    host = httpx.URL(url_template.format(z=0, x=0, y=0, bbox="0,0,0,0")).host
     if upstream.cooldown_remaining(host):
         logger.info("Radar tiles skipped: %s is cooling down after a rate limit", host)
         return None
@@ -162,7 +173,12 @@ def _overlay_tiles(static_map, url_template):
             for ty in range(y_min, y_max):
                 if not 0 <= ty < limit:
                     continue
-                url = url_template.format(z=static_map.zoom, x=tx % limit, y=ty)
+                url = url_template.format(
+                    z=static_map.zoom,
+                    x=tx % limit,
+                    y=ty,
+                    bbox=_tile_bbox(static_map.zoom, tx % limit, ty),
+                )
                 try:
                     response = client.get(url)
                 except httpx.TransportError as exc:
