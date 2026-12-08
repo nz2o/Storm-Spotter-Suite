@@ -125,6 +125,17 @@ def _panels(request, net):
     operate = access.can_operate(user, net)
     shift = net.current_shift() if net.is_active else None
     stations = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
+    from apps.accounts.presence import for_net
+
+    live = for_net([st.user_id for st in stations])
+    for st in stations:
+        me = live.get(st.user_id) or {}
+        dot = me.get("live")
+        st.self_status = me.get("label", "")
+        st.self_code = me.get("status", "")
+        st.live = dot
+        where = dot["location"] if dot else st.location
+        st.lat, st.lon = (where.y, where.x) if where is not None else (None, None)
     recent_out = list(
         net.stations.filter(checked_out_at__isnull=False).order_by("-checked_out_at")[
             : settings_["recent_checkouts"]
@@ -193,14 +204,14 @@ def net_page(request, pk):
         return blocked
     net = get_object_or_404(Net, pk=pk)
     context = _panels(request, net)
-    context["map_config"] = _map_config(net, request.user)
+    context["map_config"] = _map_config(net, request.user, request)
     return render(request, "nets/net.html", context)
 
 
 REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 
 
-def _map_config(net, user=None):
+def _map_config(net, user=None, request=None):
     from django.conf import settings
 
     from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
@@ -243,7 +254,7 @@ def _map_config(net, user=None):
         "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
         "lsrDetailUrl": reverse("lsr-detail", args=[0]),
         "net": {"dataUrl": reverse("net-map", args=[net.pk])},
-        **my_places_config(user),
+        **my_places_config(user, request),
     }
 
 
@@ -472,22 +483,38 @@ def net_map(request, pk):
     from apps.core.mapdata import add_reporters
 
     add_reporters(reports)
-    stations = [
-        {
+    from apps.accounts.presence import for_net
+
+    open_stations = list(net.stations.filter(checked_out_at__isnull=True))
+    live = for_net([s.user_id for s in open_stations])
+    stations = []
+    for s in open_stations:
+        me = live.get(s.user_id) or {}
+        dot = me.get("live")
+        # The person's live tracking dot (FR-85; until their age-out), else where net
+        # control put them.
+        where = dot["location"] if dot else s.location
+        if where is None:
+            continue
+        stations.append({
             "type": "Feature",
-            "geometry": json.loads(s.location.geojson),
+            "geometry": json.loads(where.geojson),
             "properties": {
                 "callsign": s.callsign,
                 "status": s.status,
                 "kind": s.kind_label,
                 "telemetry": s.telemetry,
                 "place": s.location_text,
-                "located": s.location_source,
+                "located": "live" if dot else s.location_source,
+                "accuracy": dot["accuracy"] if dot else None,
+                "locatedAt": dot["at"].isoformat().replace("+00:00", "Z") if dot else None,
+                "age": dot["colour"] if dot else "",
+                "tracking": bool(me.get("tracking")),
+                "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",
+                "self": me.get("label", ""),
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
-        }
-        for s in net.stations.filter(checked_out_at__isnull=True, location__isnull=False)
-    ]
+        })  # fmt: skip
     return JsonResponse(
         {
             "reports": {"type": "FeatureCollection", "features": reports},

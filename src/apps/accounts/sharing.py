@@ -32,6 +32,9 @@ FIELDS = [
     ("phones", "Phone numbers", OFFICIALS),
     ("email", "Email address", OFFICIALS),
     ("emergency", "Emergency contact", OFFICIALS),
+    # Location history (apps.accounts.trail): "officials" here means administrators, public
+    # safety, and net control for their nets only.
+    ("trail", "Location history (trail)", OFFICIALS),
 ]
 DEFAULTS = {key: default for key, _, default in FIELDS}
 LABELS = {key: label for key, label, _ in FIELDS}

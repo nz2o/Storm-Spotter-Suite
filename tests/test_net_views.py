@@ -156,6 +156,12 @@ def test_map_layers(client, ncs, net):
         "telemetry": "",
         "place": "",
         "located": "",
+        "accuracy": None,
+        "locatedAt": None,
+        "age": "",
+        "tracking": False,
+        "trailUrl": "",
+        "self": "",
         "since": station["properties"]["since"],
     }
 

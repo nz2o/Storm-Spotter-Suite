@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Location history · {{ subject.get_full_name|default:subject.username }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block content %}
+<div class="person-page trail-page">
+<section class="panel">
+  <h1>Location history: {{ subject.get_full_name|default:subject.username }}{% if subject.callsign %} <span class="mono muted">{{ subject.callsign }}</span>{% endif %}</h1>
+  <form method="get" class="row">
+    <select name="hours" onchange="this.form.submit()" aria-label="How far back">
+      {% for value, label in hour_choices %}<option value="{{ value }}"{% if value == hours %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% if net_id %}<input type="hidden" name="net" value="{{ net_id }}"><span class="muted small">Only while checked in to net #{{ net_id }} · <a href="?hours={{ hours }}">all I may see</a></span>{% endif %}
+  </form>
+  <p class="muted small">{{ count }} position{{ count|pluralize }}{% if count %}, from <span class="mono" data-oldest></span> to <span class="mono" data-newest></span>{% endif %}. Live tracking records a position at most once a minute. Times on the map are your local time.{% if is_me %} Change how long it's kept, or delete it, in <a href="{% url 'account_profile' %}#tracking">your profile</a>.{% endif %}</p>
+  <div id="trail-map" class="trail-map" role="application" aria-label="Map of the location history"></div>
+</section>
+</div>
+{{ trail_config|json_script:"trail-config" }}
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script>
+(function () {
+  "use strict";
+  var cfg = JSON.parse(document.getElementById("trail-config").textContent);
+  var dark = !!cfg.tileUrlDark;
+  var map = L.map("trail-map");
+  L.tileLayer(dark ? cfg.tileUrlDark : cfg.tileUrl, { attribution: dark ? cfg.tileAttributionDark : cfg.tileAttribution, maxZoom: 18 }).addTo(map);
+  if (!dark) map.getPane("tilePane").style.filter = "brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7)";
+  var pts = cfg.points;
+  if (!pts.length) { map.setView([39, -95], 4); return; }
+  var o = document.querySelector("[data-oldest]"), n = document.querySelector("[data-newest]");
+  if (o) o.textContent = window.sssTime.dayHm(pts[0].at);
+  if (n) n.textContent = window.sssTime.dayHm(pts[pts.length - 1].at);
+  var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
+  L.polyline(latlngs, { color: "#7cc4fa", weight: 3, opacity: 0.8 }).addTo(map);
+  pts.forEach(function (p, i) {
+    var last = i === pts.length - 1;
+    L.circleMarker([p.lat, p.lon], {
+      radius: last ? 7 : 3, color: last ? "#0b0f17" : "#7cc4fa", weight: last ? 2 : 1,
+      fillColor: last ? "#22c55e" : "#7cc4fa", fillOpacity: 0.9,
+    }).bindTooltip(window.sssTime.dayHm(p.at) + (p.status ? " · " + p.status.replace("_", " ") : "") + (p.acc ? " · ±" + p.acc + " m" : ""), { direction: "top" }).addTo(map);
+  });
+  map.fitBounds(L.latLngBounds(latlngs).pad(0.2), { maxZoom: 15 });
+})();
+</script>
+{% endblock %}

@@ -20,3 +20,19 @@ def dispatch_polls():
     from apps.core.polling import dispatch
 
     return dispatch()
+
+
+@shared_task
+def load_zip_centroids():
+    """Config → Reports → Load ZIP code centres (FR-86)."""
+    from . import zipcodes
+
+    try:
+        return zipcodes.load()
+    except zipcodes.ZipLoadError as exc:
+        from .models import SiteSetting
+
+        SiteSetting.objects.update_or_create(
+            key=zipcodes.STATUS_KEY + ".error", defaults={"value": str(exc)}
+        )
+        return 0

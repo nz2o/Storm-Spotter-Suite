@@ -83,12 +83,34 @@ def profile(request):
             "phones": phones,
             "offices": offices,
             "share": share,
+            "tracking": _tracking_context(user),
             "can_deactivate": not (user.is_staff or user.is_superuser),
             "missing": user.missing_profile_items(),
             "next": request.GET.get("next", ""),
             **placefile_views.mine_context(user),
         },
     )
+
+
+def _tracking_context(user):
+    from . import presence as pres
+    from .models import LocationFix, UserPresence
+
+    p = pres.get(user)
+    days = pres.history_days(p)
+    return {
+        "p": p,
+        "at_sign_in": UserPresence.AtSignIn.choices,
+        "age_outs": [
+            (m, f"{m} minutes" if m < 60 else f"{m // 60} hour{'s' if m >= 120 else ''}")
+            for m in UserPresence.AGE_OUT_CHOICES
+        ],  # fmt: skip
+        "days": days,
+        "day_choices": pres.history_choices(),
+        "limit": pres.config()["history_days"],
+        "count": LocationFix.objects.filter(user=user).count(),
+        "record_mode": pres.RECORD_MODES[pres.config()["record_mode"]],
+    }
 
 
 @login_required
@@ -309,8 +331,11 @@ def person(request, pk):
     if not subject.is_active and not subject.is_deactivated and not acting:
         raise Http404("No such person.")  # suspended / removed: moderators and admins only
     data = sharing.profile(request.user, subject)
+    from . import trail
+
     context = {"p": data, "is_me": subject.pk == request.user.pk, "admin": ctx.admin,
-               "official": ctx.official(subject), "labels": sharing.LABELS}  # fmt: skip
+               "official": ctx.official(subject), "labels": sharing.LABELS,
+               "trail_ok": trail.scope(request.user, subject) is not None}  # fmt: skip
     if acting:
         open_ = susp.current(subject)
         context["standing"] = {
@@ -429,3 +454,125 @@ def people(request):
             "cwas": sorted(o.code for o in u.offices.all()) if "cwas" in shown else [],
         })  # fmt: skip
     return render(request, "accounts/people.html", {"rows": rows, "query": query, "total": total})
+
+
+# --- FR-85/86/87 status and position --------------------------------------------------------
+
+
+@login_required
+@require_POST
+def presence_save(request):
+    """The map's status control: status, live tracking on/off, and tracked positions
+    (recorded at most once a minute, apps.accounts.presence). Answers {"status",
+    "tracking", "record", "share"}."""
+    import json
+
+    from django.http import JsonResponse
+
+    from . import presence
+
+    try:
+        data = (
+            json.loads(request.body or b"{}")
+            if request.content_type == "application/json"
+            else request.POST
+        )
+        tracking = data.get("tracking")
+        result = presence.update(
+            request.user, data.get("status") or None,
+            tracking=None if tracking is None else tracking in (True, "1", "true"),
+            lat=data.get("lat"), lon=data.get("lon"), accuracy=data.get("accuracy"),
+        )  # fmt: skip
+    except (ValueError, presence.PresenceError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(result)
+
+
+TRAIL_HOURS = [("6", "Last 6 hours"), ("24", "Last 24 hours"), ("72", "Last 3 days"),
+               ("168", "Last 7 days"), ("all", "Everything kept")]  # fmt: skip
+
+
+def person_trail(request, pk):
+    """A person's location history on a map, for those allowed (apps.accounts.trail)."""
+    from datetime import timedelta
+
+    from django.conf import settings
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import get_object_or_404
+    from django.templatetags.static import static
+    from django.utils import timezone as dj_tz
+
+    from . import trail
+    from .models import User
+
+    ctx = _profile_viewer(request)
+    if ctx is None:
+        return redirect_to_login(request.get_full_path())
+    subject = get_object_or_404(User, pk=pk)
+    hours = request.GET.get("hours", "24")
+    if hours not in dict(TRAIL_HOURS):
+        hours = "24"
+    since = None if hours == "all" else dj_tz.now() - timedelta(hours=int(hours))
+    net_id = request.GET.get("net", "")
+    points = trail.fixes(request.user, subject, since=since)
+    if points is None:
+        raise PermissionDenied("You can't see this person's location history.")
+    if net_id.isdigit():
+        from apps.nets.models import Station
+
+        spans = Station.objects.filter(net_id=int(net_id), user=subject).values_list(
+            "checked_in_at", "checked_out_at"
+        )
+        now = dj_tz.now()
+        points = [p for p in points if any(a <= p[0] <= (b or now) for a, b in spans)]
+    data = [
+        {"at": at.isoformat().replace("+00:00", "Z"), "lat": round(loc.y, 6),
+         "lon": round(loc.x, 6), "acc": acc, "status": st}
+        for at, loc, acc, st in points
+    ]  # fmt: skip
+    return render(
+        request,
+        "accounts/trail.html",
+        {
+            "subject": subject,
+            "points": data,
+            "count": len(data),
+            "hours": hours,
+            "hour_choices": TRAIL_HOURS,
+            "net_id": net_id if net_id.isdigit() else "",
+            "is_me": subject.pk == request.user.pk,
+            "trail_config": {
+                "tileUrl": settings.MAP_TILE_URL,
+                "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+                "tileUrlDark": settings.MAP_TILE_URL_DARK,
+                "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK
+                or settings.MAP_TILE_ATTRIBUTION,
+                "points": data,
+                "markerIcon": static("vendor/leaflet/images/marker-icon.png"),
+            },
+        },
+    )
+
+
+@login_required
+@require_POST
+def tracking_settings(request):
+    """Profile → Location tracking: at sign-in, age-out, history kept; or delete history."""
+    from . import presence
+    from .models import LocationFix
+
+    if request.POST.get("delete_history"):
+        count = LocationFix.objects.filter(user=request.user).delete()[0]
+        messages.success(request, f"Deleted your location history ({count} positions).")
+        return redirect(reverse("account_profile") + "#tracking")
+    try:
+        presence.save_settings(
+            request.user,
+            at_sign_in=request.POST.get("at_sign_in") or None,
+            age_out=request.POST.get("age_out") or None,
+            days=request.POST.get("history_days") or None,
+        )
+        messages.success(request, "Location tracking settings saved.")
+    except (ValueError, presence.PresenceError) as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse("account_profile") + "#tracking")

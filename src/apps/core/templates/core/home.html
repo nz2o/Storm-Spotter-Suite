@@ -37,6 +37,7 @@
         <button type="reset" class="btn small">Reset</button>
       </form>
     </details>
+    <label class="small nearest-sort" hidden><input type="checkbox" data-nearest> Nearest first</label>
     <div id="recent-list" hx-get="{% url 'reports-recent' %}" hx-include="#report-filter" hx-trigger="sss:filter-ready, every 60s, sss:filter-changed" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
@@ -56,6 +57,7 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'js/report-filter.js' %}"></script>
 <script src="{% static 'js/placefiles.js' %}"></script>
+<script src="{% static 'js/me.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
 <script src="{% static 'js/report-detail.js' %}"></script>
 <script src="{% static 'js/panes.js' %}"></script>

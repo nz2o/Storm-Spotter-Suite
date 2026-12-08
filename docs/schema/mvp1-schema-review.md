@@ -393,6 +393,16 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`accounts_user_suspension.expires_at`** timestamptz NULL, CHECK `expires_at > suspended_at` | Moderators suspend for 48 hours at most (checked by the application, which knows who is acting); administrators may set an end or none. A row lifted with `lifted_by` empty ran out on its own |
 | Partial index **`accounts_susp_open_expiry_idx`** on (`expires_at`) WHERE `lifted_at IS NULL AND expires_at IS NOT NULL` | The once-a-minute job that restores accounts reads only open suspensions with an end; the index stays as small as that set |
 
+## 28. Round 23: your location (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`core_zip_centroid`** (`core/0004`): `zip_code` char(5) PRIMARY KEY (CHECK five digits), `location` point 4326 | FR-86: the Census ZCTA internal point of each US ZIP (about 33,800 rows), replaced whole on each load. Only ever read by key, so no spatial index |
+| **`accounts_user.zip_code`** varchar(5) NOT NULL default '' (CHECK '' or five digits), **`zip_location`** point NULL (`accounts/0015`) | FR-86: placing someone when the device can't. The point is resolved when the profile is saved, so the map never looks it up |
+| **`accounts_user_presence`**: `user_id` PRIMARY KEY (CASCADE), `status` (CHECK in the eight statuses), `tracking` (live tracking on), `at_sign_in` (CHECK `ask` / `start` / `off`), `age_out_minutes` (CHECK in 15, 30, 60, 120, 240, 480, 1440), `history_days` NULL (CHECK ≥ 5; NULL = the site's limit; the application also caps it at the limit), the latest recorded `location` / `accuracy_m` / `located_at` (CHECK set together), `updated_at` | FR-85: the status and live-tracking choices, and the live dot (coloured by age until the age-out). One row per person |
+| **`accounts_location_fix`**: `id` bigserial, `user_id` (CASCADE, no single-column index), `at`, `location` point, `accuracy_m`, `status`; index (`user_id`, `at`) | Location history (owner decision 2026-12-08): one row per recorded position, at most one a minute per person while tracking (about 1,440 a day for someone tracking all day). Read by person and time range (trails), and pruned nightly by `at` against each person's limit, which the (user, at) index serves. Not partitioned: with a 30-day default the table stays modest; if a deployment raises the limit and has many people tracking, monthly partitioning like `slack_post` is the next step |
+| `core_site_setting` key `location.settings` (`record_mode`: `always` / `net`, `history_days`) | Config → Map → Location tracking |
+
 ## Regenerating the DDL
 
 ```

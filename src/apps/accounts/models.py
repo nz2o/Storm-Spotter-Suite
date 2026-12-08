@@ -61,6 +61,12 @@ class User(AbstractUser):
         help_text="CWAs the user belongs to; one may be marked primary.",
     )
 
+    # FR-86: where to put the person on the map when the device can't say and they have no
+    # Home place. zip_location is resolved when the profile is saved (Census ZIP centres,
+    # else the site's geocoders).
+    zip_code = models.CharField(max_length=5, blank=True, default="")
+    zip_location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)
     # FR-64: presence, updated by throttled middleware.
@@ -129,6 +135,10 @@ class User(AbstractUser):
             models.CheckConstraint(
                 condition=Q(emergency_contact_phone="") | Q(emergency_contact_phone__regex=E164_RE),
                 name="accounts_user_emergency_phone_e164",
+            ),
+            models.CheckConstraint(
+                condition=Q(zip_code="") | Q(zip_code__regex=r"^[0-9]{5}$"),
+                name="accounts_user_zip_code_format",
             ),
             models.CheckConstraint(
                 condition=Q(approval_status__in=["pending", "approved", "rejected"]),
@@ -494,3 +504,104 @@ class UserRemoval(models.Model):
 
     def __str__(self):
         return f"Removal of user #{self.former_user_id} ({self.get_reason_display()})"
+
+
+class UserPresence(models.Model):
+    """A person's status and live tracking (FR-85; owner decisions 2026-12-07/08).
+
+    status is what they're doing, set on the map. tracking is live tracking (the device's
+    position followed and recorded, at most once a minute): started by a moving status, the
+    Start button, or at sign-in, and stopped at will. location / located_at is the latest
+    recorded position; it ages on the map (green < 5 min, yellow < 15, red < 1 h, gray after)
+    until age_out_minutes, then isn't shown. Every recorded position also goes to
+    LocationFix, kept history_days (None: the site's limit)."""
+
+    class Status(models.TextChoices):
+        OFFLINE = "offline", "Offline"
+        IN_SERVICE = "in_service", "In service (travelling)"
+        RESPONDING = "responding", "Responding"
+        ON_SITE = "on_site", "On site"
+        MOBILE = "mobile", "Mobile"
+        HOME = "home", "Home"
+        WORK = "work", "Work"
+        ULS = "uls", "ULS address"
+
+    class AtSignIn(models.TextChoices):
+        ASK = "ask", "Ask me"
+        START = "start", "Start live tracking"
+        OFF = "off", "Don't track"
+
+    # Statuses that start live tracking when chosen.
+    MOVING = ("responding", "on_site", "mobile")
+    AGE_OUT_CHOICES = [15, 30, 60, 120, 240, 480, 1440]
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True,
+        related_name="presence",
+    )  # fmt: skip
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OFFLINE)
+    tracking = models.BooleanField(default=False, help_text="Live tracking on")
+    at_sign_in = models.CharField(max_length=5, choices=AtSignIn.choices, default=AtSignIn.ASK)
+    age_out_minutes = models.PositiveSmallIntegerField(default=60)
+    history_days = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="Empty: the site's limit"
+    )
+    location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    accuracy_m = models.PositiveIntegerField(null=True, blank=True)
+    located_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_user_presence"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=[
+                        "offline",
+                        "in_service",
+                        "responding",
+                        "on_site",
+                        "mobile",
+                        "home",
+                        "work",
+                        "uls",
+                    ]
+                ),
+                name="accounts_user_presence_status",
+            ),  # fmt: skip
+            models.CheckConstraint(
+                condition=Q(at_sign_in__in=["ask", "start", "off"]),
+                name="accounts_user_presence_at_sign_in",
+            ),
+            models.CheckConstraint(
+                condition=Q(age_out_minutes__in=[15, 30, 60, 120, 240, 480, 1440]),
+                name="accounts_user_presence_age_out",
+            ),
+            models.CheckConstraint(
+                condition=Q(history_days__isnull=True) | Q(history_days__gte=5),
+                name="accounts_user_presence_history_min",
+            ),
+            models.CheckConstraint(
+                condition=Q(location__isnull=True) | Q(located_at__isnull=False),
+                name="accounts_user_presence_located_at",
+            ),
+        ]
+
+
+class LocationFix(models.Model):
+    """One recorded live-tracking position (owner decision 2026-12-08): the trail. Kept the
+    person's history_days (5 to the site's limit, default the limit), then deleted by a
+    daily job; deleted with the account on removal. Who may see it: apps.accounts.trail."""
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    at = models.DateTimeField()
+    location = gis.PointField(srid=4326, spatial_index=False)
+    accuracy_m = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=10, blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_location_fix"
+        indexes = [models.Index(fields=["user", "at"], name="accounts_location_fix_user_at")]

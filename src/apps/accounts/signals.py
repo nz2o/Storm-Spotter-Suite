@@ -63,6 +63,9 @@ def _log(event_type, request, user=None, method="", identifier=""):
 def on_login(sender, request, user, **kwargs):
     _log(LoginEvent.EventType.LOGIN, request, user, auth_method(request, user))
     User.objects.filter(pk=user.pk).update(last_seen_at=timezone.now())
+    # The first map after signing in applies "live tracking at sign-in" (start / ask / off).
+    if request is not None and hasattr(request, "session"):
+        request.session["sss_signed_in"] = True
 
 
 @receiver(user_logged_out)

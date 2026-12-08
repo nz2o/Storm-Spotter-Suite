@@ -2,7 +2,7 @@
   {% if queue %}
   <ul class="net-reports">
     {% for row in queue %}{% with r=row.item %}
-    <li class="net-report state-{{ row.state }}">
+    <li class="net-report state-{{ row.state }}"{% if r.lat is not None %} data-lat="{{ r.lat|stringformat:'.5f' }}" data-lon="{{ r.lon|stringformat:'.5f' }}"{% endif %}>
       <div class="net-report-head">
         <span class="dot" style="background: {{ r.color }}"></span>
         <strong>{{ r.label }}{% if r.magnitude %} {{ r.magnitude }}{% endif %}</strong>
@@ -11,7 +11,7 @@
         {% if row.edited_after %}<span class="chip warn-chip" title="The sender changed it after you acted on it: check Details">✏️ EDITED AFTER</span>{% elif row.last_edit %}<span class="chip" title="The sender changed it at {{ row.last_edit|local:'H:i' }}">✏️ edited</span>{% endif %}
         {% if row.photos %}<span class="chip" title="Photos or photo links: see Details">📷 {{ row.photos }}</span>{% elif row.report.photo_status == "on_request" %}<span class="chip" title="The sender has photos: ask them">📷 on request</span>{% endif %}
       </div>
-      <div class="small">{% if r.place %}{{ r.place }}{% elif r.lat is not None %}<span class="mono">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% else %}(no place given){% endif %}{% if r.approximate %} <span class="muted">(approximate)</span>{% endif %}{% if r.lat is None %} <span class="muted">(not on map)</span>{% endif %}</div>
+      <div class="small">{% if r.place %}{{ r.place }}{% elif r.lat is not None %}<span class="mono">{{ r.lat|floatformat:3 }}, {{ r.lon|floatformat:3 }}</span>{% else %}(no place given){% endif %}{% if r.approximate %} <span class="muted">(approximate)</span>{% endif %}{% if r.lat is None %} <span class="muted">(not on map)</span>{% endif %}<span class="dist" data-dist></span></div>
       <div class="muted small"><span class="mono">{{ r.when|local:"H:i" }}</span> · {{ r.callsign|default:"—" }}{% if r.trained %} 🎓{% endif %}{% if row.report.reporter_name %} {{ row.report.reporter_name }}{% endif %}{% if r.source %} · {{ r.source }}{% endif %} · #{{ row.report_id }} <button type="button" class="linkish small" data-report-detail="{% url 'report-detail' row.report.public_id %}">Details</button></div>
       {% if row.reason %}<div class="muted small">{{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}{% if row.state == "rejected" %} · hidden from the map, lists and Slack{% endif %}</div>{% endif %}
       {% if disposition_ok %}

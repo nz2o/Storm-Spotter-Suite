@@ -1,5 +1,20 @@
 {% extends "console/page.html" %}
-{% block page_title %}Map{% endblock %}
+{% block page_title %}Map<details class="panel fold" id="location-tracking"{% if open == "location-tracking" %} open{% endif %}>
+  <summary><h2>Location tracking</h2>
+    <span class="muted">{{ location.mode_label }} · history up to {{ location.history_days }} days</span>
+  </summary>
+  <p class="muted">People turn live tracking on and off on the map; it records a position at most once a minute. Net control sees a person's live dot while they're checked in to the active net. Each person keeps their history from 5 days up to the limit here (default the limit); older positions are deleted every night.</p>
+  <form method="post" action="{% url 'console:location-settings' %}" class="stack">{% csrf_token %}
+    <fieldset><legend>Record positions</legend>
+      {% for value, label in location.modes %}<label class="check"><input type="radio" name="record_mode" value="{{ value }}"{% if value == location.record_mode %} checked{% endif %}> <span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <label>History limit (and default)
+      <select name="history_days">{% for d in location.day_choices %}<option value="{{ d }}"{% if d == location.history_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
+    </label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
+{% endblock %}
 {% block page %}
 <details class="panel fold" id="event-types"{% if open == "event-types" %} open{% endif %}>
   <summary><h2>Event types: emoji, map colour and what the map shows</h2>
@@ -12,5 +27,20 @@
     <span class="muted">top: {{ top_layer }}</span>
   </summary>
   {% include "console/_map_layers.html" %}
+</details>
+<details class="panel fold" id="location-tracking"{% if open == "location-tracking" %} open{% endif %}>
+  <summary><h2>Location tracking</h2>
+    <span class="muted">{{ location.mode_label }} · history up to {{ location.history_days }} days</span>
+  </summary>
+  <p class="muted">People turn live tracking on and off on the map; it records a position at most once a minute. Net control sees a person's live dot while they're checked in to the active net. Each person keeps their history from 5 days up to the limit here (default the limit); older positions are deleted every night.</p>
+  <form method="post" action="{% url 'console:location-settings' %}" class="stack">{% csrf_token %}
+    <fieldset><legend>Record positions</legend>
+      {% for value, label in location.modes %}<label class="check"><input type="radio" name="record_mode" value="{{ value }}"{% if value == location.record_mode %} checked{% endif %}> <span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <label>History limit (and default)
+      <select name="history_days">{% for d in location.day_choices %}<option value="{{ d }}"{% if d == location.history_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
+    </label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
 </details>
 {% endblock %}

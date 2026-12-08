@@ -324,11 +324,23 @@ CELERY_BEAT_SCHEDULE.update(
     {
         "dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5},
         # Suspensions that have run out (FR-109): the account comes back within a minute.
+        # Location history past each person's limit (5 days to the site's, default 30).
+        "purge-location-history": {
+            "task": "apps.accounts.tasks.purge_location_history",
+            "schedule": crontab(hour=4, minute=7),
+        },
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",
             "schedule": 60,
         },
     }
+)
+
+# US ZIP code centres (FR-86): the Census Bureau's ZCTA Gazetteer file.
+ZIP_CENTROIDS_URL = env(
+    "ZIP_CENTROIDS_URL",
+    "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/"
+    "2024_Gaz_zcta_national.zip",
 )
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.

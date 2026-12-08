@@ -1,0 +1,260 @@
+"""A person's status and live tracking on the map (FR-85/86/87; owner decisions 2026-12-07
+and 2026-12-08).
+
+**Status** (chosen on the map, kept with the account): Offline (not shown); Mobile,
+Responding, On site (start live tracking); In service (travelling: asks whether to track);
+Home (the Home place, else the ZIP centre); Work (Work, else Home, else ZIP); ULS (later).
+
+**Live tracking** follows the device and records its position at most once a minute. It's
+started by a moving status, the map's Start button, or at sign-in (the person chooses: start,
+don't, or ask), and stopped at will. Stopping keeps the history.
+
+**Recording**: an administrator chooses (Config → Map → Location tracking) whether positions
+are recorded whenever tracking is on (default) or only while the person is checked in to the
+active net. Each recorded position updates the live dot and is added to the history
+(LocationFix), kept for the person's choice of 5 days up to the site's limit (default 30),
+then deleted by a daily job.
+
+**The live dot** shows the latest recorded position, coloured by age (green < 5 min,
+yellow < 15, red < 1 h, gray after) until the person's age-out (15 min to 24 h, default
+1 h), then isn't shown. Net control sees it, with the status, while the person is checked
+in to the active net. Home, Work and the ZIP are never shown to anyone else.
+"""
+
+from datetime import timedelta
+
+from django.contrib.gis.geos import Point
+from django.utils import timezone
+
+from apps.core.models import SiteSetting
+
+from .models import LocationFix, UserPresence
+
+MIN_INTERVAL = timedelta(seconds=55)  # the browser sends at most once a minute
+AVAILABLE = [s for s in UserPresence.Status.values if s != UserPresence.Status.ULS]
+NOT_TRACKED = ("offline", "home", "work", "uls")
+
+CONFIG_KEY = "location.settings"
+RECORD_MODES = {
+    "always": "Whenever live tracking is on",
+    "net": "Only while checked in to an active net",
+}
+HISTORY_LIMIT_CHOICES = [5, 7, 14, 30, 60, 90, 180, 365]
+CONFIG_DEFAULTS = {"record_mode": "always", "history_days": 30}
+
+
+class PresenceError(Exception):
+    pass
+
+
+# --- site settings ------------------------------------------------------------------------
+
+
+def config():
+    row = SiteSetting.objects.filter(key=CONFIG_KEY).first()
+    value = dict(CONFIG_DEFAULTS)
+    if row and isinstance(row.value, dict):
+        value.update({k: v for k, v in row.value.items() if k in CONFIG_DEFAULTS})
+    if value["record_mode"] not in RECORD_MODES:
+        value["record_mode"] = CONFIG_DEFAULTS["record_mode"]
+    if value["history_days"] not in HISTORY_LIMIT_CHOICES:
+        value["history_days"] = CONFIG_DEFAULTS["history_days"]
+    return value
+
+
+def save_config(by=None, **changes):
+    value = config()
+    value.update({k: v for k, v in changes.items() if k in CONFIG_DEFAULTS})
+    SiteSetting.objects.update_or_create(
+        key=CONFIG_KEY, defaults={"value": value, "updated_by": by}
+    )
+
+
+def history_choices():
+    """What a person may pick: 5 days up to the site's limit."""
+    limit = config()["history_days"]
+    return [d for d in HISTORY_LIMIT_CHOICES if d <= limit] or [limit]
+
+
+def history_days(presence):
+    limit = config()["history_days"]
+    chosen = presence.history_days or limit
+    return max(5, min(chosen, limit))
+
+
+# --- presence -----------------------------------------------------------------------------
+
+
+def get(user):
+    return UserPresence.objects.filter(user=user).first() or UserPresence(user=user)
+
+
+def checked_in(user):
+    """The open check-in of this person on the active net, or None."""
+    from apps.nets.models import Net, Station
+
+    net = Net.objects.filter(status=Net.Status.ACTIVE).first()
+    if net is None:
+        return None
+    return Station.objects.filter(net=net, user=user, checked_out_at__isnull=True).first()
+
+
+def records(user, presence=None):
+    """Would a position sent now be recorded?"""
+    presence = presence or get(user)
+    if not presence.tracking:
+        return False
+    return config()["record_mode"] == "always" or checked_in(user) is not None
+
+
+def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, now=None):
+    """Change the status and/or live tracking, and record a position when one is sent and
+    tracking records now. Returns {"status", "tracking", "record", "share"}."""
+    now = now or timezone.now()
+    presence = get(user)
+    if status is not None:
+        if status not in AVAILABLE:
+            raise PresenceError("That status isn't available.")
+        presence.status = status
+        if status in UserPresence.MOVING:
+            presence.tracking = True
+        elif status in NOT_TRACKED:
+            presence.tracking = False
+    if tracking is not None and presence.status != UserPresence.Status.OFFLINE:
+        presence.tracking = bool(tracking)
+    elif tracking and presence.status == UserPresence.Status.OFFLINE:
+        presence.status, presence.tracking = UserPresence.Status.MOBILE, True
+    if presence.status in NOT_TRACKED:
+        presence.tracking = False
+    record = records(user, presence)
+    if record and lat is not None and lon is not None:
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError) as exc:
+            raise PresenceError("Bad position.") from exc
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise PresenceError("Bad position.")
+        if presence.located_at is None or now - presence.located_at >= MIN_INTERVAL:
+            try:
+                acc = max(0, min(int(float(accuracy)), 100000)) if accuracy else None
+            except (TypeError, ValueError):
+                acc = None
+            point = Point(lon, lat, srid=4326)
+            presence.location, presence.located_at, presence.accuracy_m = point, now, acc
+            presence.save()
+            LocationFix.objects.create(
+                user=user, at=now, location=point, accuracy_m=acc, status=presence.status
+            )
+            return _result(presence, record, user)
+    presence.save()
+    return _result(presence, record, user)
+
+
+def _result(presence, record, user):
+    return {
+        "status": presence.status,
+        "tracking": presence.tracking,
+        "record": record,
+        "share": checked_in(user) is not None,
+    }
+
+
+def save_settings(user, at_sign_in=None, age_out=None, days=None):
+    presence = get(user)
+    if at_sign_in is not None:
+        if at_sign_in not in UserPresence.AtSignIn.values:
+            raise PresenceError("Unknown choice.")
+        presence.at_sign_in = at_sign_in
+    if age_out is not None:
+        if int(age_out) not in UserPresence.AGE_OUT_CHOICES:
+            raise PresenceError("Unknown age-out.")
+        presence.age_out_minutes = int(age_out)
+    if days is not None:
+        days = int(days)
+        if days not in history_choices():
+            raise PresenceError("Pick a history length from the list.")
+        presence.history_days = days
+    presence.save()
+    return presence
+
+
+def age_colour(seconds):
+    """green < 5 min, yellow < 15, red < 1 h, gray after (owner decision 2026-12-08)."""
+    if seconds < 300:
+        return "green"
+    if seconds < 900:
+        return "yellow"
+    if seconds < 3600:
+        return "red"
+    return "gray"
+
+
+def live(presence, now=None):
+    """The live dot, or None when there's none or it has aged out:
+    {"location", "accuracy", "at", "age", "colour"}."""
+    now = now or timezone.now()
+    if presence is None or presence.location is None or presence.located_at is None:
+        return None
+    if presence.status == UserPresence.Status.OFFLINE:
+        return None
+    age = (now - presence.located_at).total_seconds()
+    if age > presence.age_out_minutes * 60:
+        return None
+    return {"location": presence.location, "accuracy": presence.accuracy_m,
+            "at": presence.located_at, "age": age, "colour": age_colour(age)}  # fmt: skip
+
+
+def for_net(user_ids, now=None):
+    """{user_id: {"status", "label", "live"}} for net control (checked-in stations)."""
+    now = now or timezone.now()
+    out = {}
+    for p in UserPresence.objects.filter(user_id__in=[i for i in user_ids if i]):
+        if p.status == UserPresence.Status.OFFLINE:
+            continue
+        out[p.user_id] = {"status": p.status, "label": p.get_status_display(),
+                          "live": live(p, now), "tracking": p.tracking}  # fmt: skip
+    return out
+
+
+def purge(now=None):
+    """Delete history older than each person's limit (daily). Returns how many."""
+    now = now or timezone.now()
+    limit = config()["history_days"]
+    deleted = LocationFix.objects.filter(at__lt=now - timedelta(days=limit)).delete()[0]
+    shorter = UserPresence.objects.filter(history_days__lt=limit).values_list(
+        "user_id", "history_days"
+    )
+    for user_id, days in shorter:
+        deleted += LocationFix.objects.filter(
+            user_id=user_id, at__lt=now - timedelta(days=max(5, days))
+        ).delete()[0]
+    return deleted
+
+
+def map_config(user, sign_in=False):
+    """For the map page's "me" control. sign_in: first map after signing in."""
+    from django.urls import reverse
+
+    presence = get(user)
+    zip_point = user.zip_location
+    dot = live(presence)
+    return {
+        "presenceUrl": reverse("account_presence"),
+        "status": presence.status,
+        "tracking": presence.tracking,
+        "signIn": presence.at_sign_in if sign_in else "",
+        "ageOutMinutes": presence.age_out_minutes,
+        "last": {
+            "lat": round(dot["location"].y, 6), "lon": round(dot["location"].x, 6),
+            "at": dot["at"].isoformat().replace("+00:00", "Z"), "accuracy": dot["accuracy"],
+        } if dot else None,
+        "statuses": [
+            [value, label, value in AVAILABLE] for value, label in UserPresence.Status.choices
+        ],
+        "zip": [round(zip_point.y, 5), round(zip_point.x, 5)] if zip_point else None,
+        "zipCode": user.zip_code,
+        "profileUrl": reverse("account_profile"),
+        "trailUrl": reverse("person-trail", args=[user.pk]),
+        "recordMode": config()["record_mode"],
+        "checkedIn": checked_in(user) is not None,
+    }  # fmt: skip

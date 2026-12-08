@@ -456,8 +456,40 @@ def map_page(request):
             "layer_rows": [(key, names[key]) for key in order],
             "top_layer": names[order[0]] if order else "",
             "open": request.GET.get("open", ""),
+            "location": _location_context(),
         },
     )
+
+
+def _location_context():
+    from apps.accounts import presence
+
+    cfg = presence.config()
+    return {
+        **cfg,
+        "mode_label": presence.RECORD_MODES[cfg["record_mode"]],
+        "modes": list(presence.RECORD_MODES.items()),
+        "day_choices": presence.HISTORY_LIMIT_CHOICES,
+    }
+
+
+@staff_member_required
+@require_POST
+def location_settings(request):
+    """Config → Map → Location tracking (FR-85; owner decision 2026-12-08)."""
+    from apps.accounts import presence
+
+    mode = request.POST.get("record_mode", "")
+    try:
+        days = int(request.POST.get("history_days", ""))
+    except ValueError:
+        days = 0
+    if mode in presence.RECORD_MODES and days in presence.HISTORY_LIMIT_CHOICES:
+        presence.save_config(by=request.user, record_mode=mode, history_days=days)
+        messages.success(request, "Location tracking settings saved.")
+    else:
+        messages.error(request, "Pick a recording choice and a history limit from the lists.")
+    return _map_section("location-tracking")
 
 
 @staff_member_required
@@ -1274,7 +1306,25 @@ def reports_page(request):
         "not_found": typed.filter(geocode_status="not_found").count(),
         "pending": typed.filter(geocode_status="pending").count(),
     }
-    return render(request, "console/reports.html", {"form": form, "stats": stats})
+    from apps.core import zipcodes
+
+    return render(
+        request, "console/reports.html",
+        {"form": form, "stats": stats, "zips": zipcodes.status()},
+    )  # fmt: skip
+
+
+@staff_member_required
+@require_POST
+def zip_load(request):
+    """FR-86: (re)load the Census ZIP code centres in the background."""
+    from apps.core.tasks import load_zip_centroids
+
+    load_zip_centroids.delay()
+    messages.success(
+        request, "Loading ZIP code centres in the background; reload this page in a minute."
+    )
+    return redirect(reverse("console:reports") + "#zip-centres")
 
 
 @staff_member_required

@@ -86,6 +86,10 @@ def _sign_in_data(user):
     UserOffice.objects.filter(user=user).delete()
     SavedPlace.objects.filter(user=user).delete()  # Home / Work: private, never kept
     UserPreferences.objects.filter(user=user).delete()  # display settings (FR-84)
+    from .models import LocationFix, UserPresence
+
+    LocationFix.objects.filter(user=user).delete()  # location history (FR-85)
+    UserPresence.objects.filter(user=user).delete()
 
 
 def _slack_posts_to_delete(reports):
@@ -193,6 +197,8 @@ def _anonymize(user):
     user.spotter_training_first = user.spotter_training_latest = None
     user.trained_spotter_at = user.trained_spotter_by = None
     user.time_zone = ""
+    user.zip_code, user.zip_location = "", None
+    user.profile_sharing, user.profile_public = {}, False
     user.is_active = False
     user.set_unusable_password()
     user.save()
