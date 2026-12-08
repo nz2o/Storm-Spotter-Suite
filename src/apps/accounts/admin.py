@@ -4,7 +4,6 @@ from django.contrib.auth.models import Group
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
-from django.utils import timezone
 from django.utils.html import format_html
 
 from . import removal
@@ -103,26 +102,25 @@ def make_standard(modeladmin, request, queryset):
     _set_role(modeladmin, request, queryset, "standard")
 
 
-@admin.action(description="Suspend selected users…")
+@admin.action(description="Suspend selected users (until lifted)…")
 def suspend_users(modeladmin, request, queryset):
-    """FR-109: asks for a reason, then deactivates. Inactive users are signed out on their
-    next request (Django's backends refuse inactive users)."""
+    """FR-109: asks for a reason, then suspends with no end (an administrator's choice; use
+    a person's profile page for a timed suspension or a ban). Administrators are told."""
+    from .suspension import SuspendError, suspend
+
     queryset = queryset.exclude(pk=request.user.pk)
     if request.POST.get("confirm"):
         reason = request.POST.get("reason", "").strip()
         if not reason:
             messages.error(request, "A reason is required to suspend.")
         else:
-            now, count = timezone.now(), 0
-            with transaction.atomic():
-                for user in queryset.filter(is_active=True):
-                    UserSuspension.objects.create(
-                        user=user, reason=reason, suspended_at=now, suspended_by=request.user
-                    )
-                    user.is_active = False
-                    user.modified_by = request.user
-                    user.save(update_fields=["is_active", "modified_by", "modified_at"])
+            count = 0
+            for user in queryset.filter(is_active=True):
+                try:
+                    suspend(user, request.user, reason)
                     count += 1
+                except SuspendError as exc:
+                    messages.error(request, f"{user}: {exc}")
             messages.success(request, f"Suspended {count} user(s).")
             return None
     return render(
@@ -140,17 +138,17 @@ def suspend_users(modeladmin, request, queryset):
 
 @admin.action(description="Lift suspension of selected users")
 def lift_suspension(modeladmin, request, queryset):
-    now, count = timezone.now(), 0
-    with transaction.atomic():
-        for user in queryset.filter(is_active=False):
-            UserSuspension.objects.filter(user=user, lifted_at__isnull=True).update(
-                lifted_at=now, lifted_by=request.user
-            )
-            user.is_active = True
-            user.modified_by = request.user
-            user.save(update_fields=["is_active", "modified_by", "modified_at"])
+    """Lifts open suspensions and bans. A self-deactivated account stays deactivated:
+    reactivate it in Config → Accounts → Deactivated accounts."""
+    from .suspension import current, lift
+
+    count = 0
+    for user in queryset:
+        open_ = current(user)
+        if open_ is not None:
+            lift(open_, request.user)
             count += 1
-    messages.success(request, f"Reinstated {count} user(s).")
+    messages.success(request, f"Lifted {count} suspension(s).")
 
 
 @admin.action(description="Approve selected account requests")

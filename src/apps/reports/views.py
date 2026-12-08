@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.accounts.sharing import Viewer
 from apps.alerts.models import Alert, Office
 
 from .models import SpotterReport
@@ -392,6 +393,8 @@ def detail(request, public_id):
     from .models import ContentFlag
 
     privileged = access.can_see_casualties(request.user)
+    viewer = Viewer(request.user)
+    phones_ok = viewer.report_phones(report)
     moderator = moderation.can_moderate(request.user)
     if report.rejected_at and not (privileged or moderator):
         from django.http import Http404
@@ -419,7 +422,8 @@ def detail(request, public_id):
         "reports/_detail.html",
         {
             "r": report,
-            "who": access.reporter(report, privileged=privileged),
+            "who": access.reporter(report, privileged=phones_ok, viewer=viewer),
+            "phones_ok": phones_ok,
             "color": hazard_color(report.hazard.code),
             "lines": [describe(o) for o in report.observations.all()],
             "category": CATEGORIES.get(report.category, ""),
@@ -491,19 +495,21 @@ def _log_access(request):
 
     if not request.user.is_authenticated:
         return redirect(f"{settings.LOGIN_URL}?next={request.get_full_path()}")
-    if not access.can_see_casualties(request.user):
+    if not access.can_see_log(request.user):
         from django.http import HttpResponseForbidden
 
         return HttpResponseForbidden(
-            "The report log is for net control, public safety / EMA / NWS staff and administrators."
+            "The report log is for net control, public safety / EMA / NWS staff, moderators "
+            "and administrators."
         )
     return None
 
 
 def report_log(request):
     """Every spotter report in a date range with dispositions, contacts and injuries /
-    fatalities, for public safety, net control and administrators (FR-81)."""
-    from . import log
+    fatalities, for public safety, net control and administrators (FR-81), and moderators
+    without the injuries / fatalities."""
+    from . import access, log
     from .config import user_time_zone
     from .models import HazardType
 
@@ -514,7 +520,9 @@ def report_log(request):
     f = log.LogFilter.from_query(request.GET, zone)
     qs = log.reports(f)
     total = qs.count()
-    rows = [log.row(r, zone) for r in qs[: log.PAGE_ROWS]]
+    viewer = Viewer(request.user)
+    cas = access.can_see_casualties(request.user)  # moderators: the log without them
+    rows = [log.row(r, zone, viewer, cas) for r in qs[: log.PAGE_ROWS]]
     return render(
         request,
         "reports/log.html",
@@ -527,12 +535,13 @@ def report_log(request):
             "hazards": HazardType.objects.filter(is_active=True).order_by("sort_order", "label"),
             "qs": f.querystring(),
             "zone": zone,
+            "casualties_ok": cas,
         },
     )
 
 
 def report_log_export(request, fmt):
-    from . import log
+    from . import access, log
     from .config import user_time_zone
 
     denied = _log_access(request)
@@ -540,14 +549,16 @@ def report_log_export(request, fmt):
         return denied
     zone = user_time_zone(request.user)
     f = log.LogFilter.from_query(request.GET, zone)
-    rows = [log.row(r, zone) for r in log.reports(f).iterator(chunk_size=500)]
+    viewer = Viewer(request.user)
+    cas = access.can_see_casualties(request.user)
+    rows = [log.row(r, zone, viewer, cas) for r in log.reports(f).iterator(chunk_size=500)]
     name = f"storm-reports-{f.start_date:%Y%m%d}-{f.end_date:%Y%m%d}"
     if fmt == "csv":
-        response = HttpResponse(log.to_csv(rows), content_type="text/csv; charset=utf-8")
+        response = HttpResponse(log.to_csv(rows, cas), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
     else:
         response = HttpResponse(
-            json.dumps(log.to_geojson(rows)), content_type="application/geo+json"
+            json.dumps(log.to_geojson(rows, cas)), content_type="application/geo+json"
         )
         response["Content-Disposition"] = f'attachment; filename="{name}.geojson"'
     response["Cache-Control"] = "no-store"
@@ -701,10 +712,16 @@ def moderation_page(request):
         .select_related("report", "decided_by")
         .order_by("-decided_at")[:20]
     )
+    from apps.accounts import suspension as susp
+
+    suspensions = list(susp.open_suspensions()[:100])
+    for s in suspensions:
+        s.can_lift = susp.why_not_lift(request.user, s) is None
     return render(
         request,
         "reports/moderation.html",
         {
+            "suspensions": suspensions,
             "groups": list(grouped.values()),
             "hidden": hidden,
             "decided": decided,

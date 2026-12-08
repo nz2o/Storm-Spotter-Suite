@@ -377,6 +377,22 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`slack_relay_stream.split_by_cwa`** boolean NOT NULL default false (`slack/0013`) | FR-151: a CWA stream can send each CWA's posts to its own channel. Off keeps one channel per stream, as before |
 | **`slack_relay_stream_office`** (`slack/0013`): `stream_id` (CASCADE), `office_id` (CASCADE), `channel_id`, `webhook_url_encrypted` (Fernet, as on the stream), audit columns; UNIQUE (stream, office) | One row per stream and CWA that has its own destination; a blank field falls back to the stream's. A table rather than JSON so a removed office takes its rows with it. Threads already record their channel (`slack_thread.channel_id`), so edits never need a lookup |
 
+## 26. Round 21: profile sharing and deactivation (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`accounts_user.profile_public`** boolean NOT NULL default true (`accounts/0013`) | FR-96: off, other spotters see only the name and callsign and the person isn't in the spotter directory |
+| **`accounts_user.profile_sharing`** jsonb NOT NULL default `{}` | FR-96: `{group: "spotters" \| "officials"}` for the seven profile groups (`gmrs`, `radio_ids`, `training`, `cwas`, `phones`, `email`, `emergency`); a missing group uses its default (contacts: officials). JSON rather than seven columns or a table: it's read whole with the user row, never queried by value, and the groups can grow without a migration. Unknown keys and values are ignored by the application |
+| **`accounts_user.deactivated_at`** timestamptz NULL | FR-119: set when the person deactivates their own account (`is_active` goes false with it), cleared when an administrator reactivates. Tells a self-deactivation from a suspension (`accounts_user_suspension`) or a rejected request; while set, contact details are shown to administrators only (FR-120). No index: the deactivated list is small and read only on Config → Accounts |
+
+## 27. Round 22: suspension kinds and ends (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`accounts_user_suspension.kind`** varchar(7) NOT NULL default `suspend`, CHECK in (`suspend`, `ban`) (`accounts/0014`); existing rows become `suspend` | FR-109: administrators can ban / lock as well as suspend; the kind is what the record and the notices say, and a moderator can't override a ban |
+| **`accounts_user_suspension.expires_at`** timestamptz NULL, CHECK `expires_at > suspended_at` | Moderators suspend for 48 hours at most (checked by the application, which knows who is acting); administrators may set an end or none. A row lifted with `lifted_by` empty ran out on its own |
+| Partial index **`accounts_susp_open_expiry_idx`** on (`expires_at`) WHERE `lifted_at IS NULL AND expires_at IS NOT NULL` | The once-a-minute job that restores accounts reads only open suspensions with an end; the index stays as small as that set |
+
 ## Regenerating the DDL
 
 ```

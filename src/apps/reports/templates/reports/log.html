@@ -5,7 +5,7 @@
 {% block content %}
 <section class="panel">
   <h1>Storm report log</h1>
-  <p class="muted small">Every spotter report from all areas and nets, with what net control did with it, who sent it and how to reach them, and injuries / fatalities. For net control, public safety / EMA / NWS staff and administrators: treat the contact details as confidential. Times are {{ zone }}.</p>
+  <p class="muted small">Every spotter report from all areas and nets, with what net control did with it, who sent it and how to reach them, {% if casualties_ok %}and injuries / fatalities{% else %}(injuries / fatalities are for net control and public safety){% endif %}. For net control, public safety / EMA / NWS staff, moderators and administrators: treat the contact details as confidential. Times are {{ zone }}.</p>
   <form method="get" class="report-log-filter row" action="{% url 'report-log' %}">
     <label><span>From</span><input type="date" name="from" value="{{ f.start_date|date:'Y-m-d' }}"></label>
     <label><span>To</span><input type="date" name="to" value="{{ f.end_date|date:'Y-m-d' }}"></label>
@@ -26,7 +26,7 @@
   {% if rows %}
   <div class="table-scroll">
   <table class="data report-log">
-    <tr><th>When</th><th>What</th><th>Where</th><th>Reported by</th><th>Injuries / fatalities</th><th>Disposition</th><th></th></tr>
+    <tr><th>When</th><th>What</th><th>Where</th><th>Reported by</th>{% if casualties_ok %}<th>Injuries / fatalities</th>{% endif %}<th>Disposition</th><th></th></tr>
     {% for r in rows %}
     <tr{% if r.status == "rejected" %} class="is-rejected"{% endif %}>
       <td class="mono">{{ r.observed_local }}</td>
@@ -37,7 +37,7 @@
       <td>{{ r.reporter|default:"—" }}{% if r.callsign %} <span class="mono">{{ r.callsign }}</span>{% endif %}{% if r.trained %} <span class="trained-badge small">🎓</span>{% endif %}
         {% if r.phone %}<div class="small mono">{{ r.phone }}</div>{% endif %}
         {% if r.source != "Self" and r.source %}<div class="small muted">{{ r.source }}{% if r.source_name %}: {{ r.source_name }}{% endif %}{% if r.source_phone %} <span class="mono">{{ r.source_phone }}</span>{% endif %}</div>{% endif %}</td>
-      <td>{% if r.injuries or r.fatalities %}<b>{{ r.injuries }}</b> injured · <b>{{ r.fatalities }}</b> killed{% if r.casualty_notes %}<div class="small">{{ r.casualty_notes|truncatechars:120 }}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      {% if casualties_ok %}<td>{% if r.injuries or r.fatalities %}<b>{{ r.injuries }}</b> injured · <b>{{ r.fatalities }}</b> killed{% if r.casualty_notes %}<div class="small">{{ r.casualty_notes|truncatechars:120 }}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
       <td>{% if r.status == "relayed" %}<span class="chip relayed-chip">✓ Relayed to NWS</span>{% elif r.status == "not_relayed" %}<span class="chip">Not relayed</span>{% elif r.status == "rejected" %}<span class="chip danger-chip">Rejected</span>{% else %}<span class="muted">—</span>{% endif %}
         {% if r.reason %}<div class="small">{{ r.reason }}</div>{% endif %}
         {% if r.status_at %}<div class="small muted">{{ r.status_at }}{% if r.status_by %} · {{ r.status_by }}{% endif %}{% if r.net %} · {{ r.net }}{% endif %}</div>{% endif %}</td>

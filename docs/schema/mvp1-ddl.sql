@@ -194,6 +194,9 @@ CREATE TABLE public.accounts_user (
     time_zone character varying(64) NOT NULL,
     dmr_id character varying(10) NOT NULL,
     radio_id character varying(10) NOT NULL,
+    deactivated_at timestamp with time zone,
+    profile_public boolean NOT NULL,
+    profile_sharing jsonb NOT NULL,
     CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_dmr_id_digits CHECK ((((dmr_id)::text = ''::text) OR ((dmr_id)::text ~ '^[0-9]{1,10}$'::text))),
@@ -336,6 +339,10 @@ CREATE TABLE public.accounts_user_suspension (
     lifted_by_id bigint,
     suspended_by_id bigint NOT NULL,
     user_id bigint NOT NULL,
+    expires_at timestamp with time zone,
+    kind character varying(7) NOT NULL,
+    CONSTRAINT accounts_user_suspension_expires_after CHECK (((expires_at IS NULL) OR (expires_at > suspended_at))),
+    CONSTRAINT accounts_user_suspension_kind CHECK (((kind)::text = ANY ((ARRAY['suspend'::character varying, 'ban'::character varying])::text[]))),
     CONSTRAINT accounts_user_suspension_lift_after CHECK (((lifted_at IS NULL) OR (lifted_at >= suspended_at)))
 );
 
@@ -2153,6 +2160,10 @@ CREATE UNIQUE INDEX accounts_policy_doc_one_current ON public.accounts_policy_do
 -- Name: accounts_saved_place_user_id_3cd1d8b1; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX accounts_saved_place_user_id_3cd1d8b1 ON public.accounts_saved_place USING btree (user_id);
+
+-- Name: accounts_susp_open_expiry_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX accounts_susp_open_expiry_idx ON public.accounts_user_suspension USING btree (expires_at) WHERE ((expires_at IS NOT NULL) AND (lifted_at IS NULL));
 
 -- Name: accounts_user_approval_decided_by_id_949c9760; Type: INDEX; Schema: public; Owner: -
 

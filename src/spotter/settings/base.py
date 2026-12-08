@@ -321,7 +321,14 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 # Ingest feeds are started by one dispatcher, so their intervals can be changed in
 # Config -> Polling without a redeploy (the *_POLL_SECONDS values above are the defaults).
 CELERY_BEAT_SCHEDULE.update(
-    {"dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5}}
+    {
+        "dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5},
+        # Suspensions that have run out (FR-109): the account comes back within a minute.
+        "lift-expired-suspensions": {
+            "task": "apps.accounts.tasks.lift_expired_suspensions",
+            "schedule": 60,
+        },
+    }
 )
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.

@@ -143,18 +143,19 @@ def reports(f):
     return qs
 
 
-def row(report, zone):
+def row(report, zone, viewer=None, casualties_ok=True):
     """One report as a flat dict: the table, CSV and GeoJSON properties all use it."""
     from .access import reporter
     from .observations import CATEGORIES, SOURCE_SHORT, describe
     from .photos import summary as photo_summary
 
     casualties = None
-    try:
-        casualties = report.casualties
-    except CasualtyReport.DoesNotExist:
-        casualties = None
-    who = reporter(report, privileged=True)
+    if casualties_ok:
+        try:
+            casualties = report.casualties
+        except CasualtyReport.DoesNotExist:
+            casualties = None
+    who = reporter(report, privileged=True, viewer=viewer)
     status = "rejected" if report.rejected_at else (report.net_disposition or "")
     if report.rejected_at:
         reason, note = report.rejected_reason, ""
@@ -186,7 +187,9 @@ def row(report, zone):
         "source": SOURCE_SHORT.get(report.source, report.source),
         "source_name": report.source_name,
         "source_callsign": report.source_callsign,
-        "source_phone": report.source_phone,
+        "source_phone": report.source_phone
+        if viewer is None or viewer.report_phones(report)
+        else "",
         "reporter": who["name"],
         "callsign": who["callsign"],
         "gmrs": who["gmrs"],
@@ -272,23 +275,28 @@ def _is_number(text):
     return True
 
 
-def to_csv(rows):
+CASUALTY_FIELDS = ("injuries", "fatalities", "casualty_notes")
+
+
+def to_csv(rows, casualties_ok=True):
+    fields = [f for f in CSV_FIELDS if casualties_ok or f[0] not in CASUALTY_FIELDS]
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow([label for _, label in CSV_FIELDS])
+    writer.writerow([label for _, label in fields])
     for r in rows:
-        writer.writerow([_cell(r[key]) for key, _ in CSV_FIELDS])
+        writer.writerow([_cell(r[key]) for key, _ in fields])
     return out.getvalue()
 
 
-def to_geojson(rows):
+def to_geojson(rows, casualties_ok=True):
     """Reports with a point; the rest are counted in the collection's "unlocated"."""
     features, unlocated = [], 0
     for r in rows:
         if r["lat"] is None:
             unlocated += 1
             continue
-        props = {k: v for k, v in r.items() if k not in ("lat", "lon", "status_label")}
+        skip = ("lat", "lon", "status_label") + (() if casualties_ok else CASUALTY_FIELDS)
+        props = {k: v for k, v in r.items() if k not in skip}
         features.append(
             {
                 "type": "Feature",

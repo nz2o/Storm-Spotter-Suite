@@ -200,6 +200,33 @@ def request_summary(user):
     return ", ".join(parts) or "email + password"
 
 
+def post_admin_notice(text, admin_path="/config/accounts/"):
+    """A short notice to the administrators' Slack channel (Config → Accounts), with a link
+    to the admin panel. Never put contact details in it. True if sent."""
+    from apps.slack import relay
+    from apps.slack.delivery import DeliveryError
+    from apps.slack.models import DeliveryMethod
+
+    cfg = notify_settings()
+    config = relay._config()
+    admin_base = settings.ADMIN_BASE_URL
+    if admin_base:
+        text = f"{text} — <{admin_base}{admin_path}|open the admin panel>"
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
+    try:
+        if config.delivery_method == DeliveryMethod.BOT and cfg.get("channel_id"):
+            token = decrypt(config.bot_token_encrypted)
+            if token:
+                relay.make_bot(token).post(cfg["channel_id"], text, blocks)
+                return True
+        if cfg.get("webhook"):
+            relay.make_webhook(decrypt(cfg["webhook"])).post(text, blocks)
+            return True
+    except (DeliveryError, SecretUnavailable):
+        logger.exception("administrator notice to Slack failed")
+    return False
+
+
 def notify_new_request(user, test=False):
     """Short Slack notice of a new request. Never includes contact details."""
     from apps.slack import relay
