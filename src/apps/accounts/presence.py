@@ -18,7 +18,12 @@ then deleted by a daily job.
 **The live dot** shows the latest recorded position, coloured by age (green < 5 min,
 yellow < 15, red < 1 h, gray after) until the person's age-out (15 min to 24 h, default
 1 h), then isn't shown. Net control sees it, with the status, while the person is checked
-in to the active net. Home, Work and the ZIP are never shown to anyone else.
+in to the active net.
+
+**Home and Work are static** (owner decision 2026-12-08): with either status the person's
+position is their saved place from the profile (Home: Home, else the ZIP centre; Work:
+Work, else Home, else ZIP). It doesn't age, isn't recorded in the history, and is what net
+control sees while they're checked in. The places are shown to no one otherwise.
 """
 
 from datetime import timedelta
@@ -33,6 +38,7 @@ from .models import LocationFix, UserPresence
 MIN_INTERVAL = timedelta(seconds=55)  # the browser sends at most once a minute
 AVAILABLE = [s for s in UserPresence.Status.values if s != UserPresence.Status.ULS]
 NOT_TRACKED = ("offline", "home", "work", "uls")
+STATIC = ("home", "work")  # the saved place, not the device
 
 CONFIG_KEY = "location.settings"
 RECORD_MODES = {
@@ -178,6 +184,18 @@ def save_settings(user, at_sign_in=None, age_out=None, days=None):
     return presence
 
 
+def static_place(user, status):
+    """Home: Home, else ZIP. Work: Work, else Home, else ZIP. None if none."""
+    from .places import for_user
+
+    places = for_user(user)
+    kinds = ["work", "home"] if status == "work" else ["home"]
+    for kind in kinds:
+        if kind in places:
+            return places[kind].location
+    return getattr(user, "zip_location", None)
+
+
 def age_colour(seconds):
     """green < 5 min, yellow < 15, red < 1 h, gray after (owner decision 2026-12-08)."""
     if seconds < 300:
@@ -193,9 +211,15 @@ def live(presence, now=None):
     """The live dot, or None when there's none or it has aged out:
     {"location", "accuracy", "at", "age", "colour"}."""
     now = now or timezone.now()
-    if presence is None or presence.location is None or presence.located_at is None:
+    if presence is None or presence.status == UserPresence.Status.OFFLINE:
         return None
-    if presence.status == UserPresence.Status.OFFLINE:
+    if presence.status in STATIC:
+        point = static_place(presence.user, presence.status)
+        if point is None:
+            return None
+        return {"location": point, "accuracy": None, "at": None, "age": None,
+                "colour": "static"}  # fmt: skip
+    if presence.location is None or presence.located_at is None:
         return None
     age = (now - presence.located_at).total_seconds()
     if age > presence.age_out_minutes * 60:
@@ -208,7 +232,8 @@ def for_net(user_ids, now=None):
     """{user_id: {"status", "label", "live"}} for net control (checked-in stations)."""
     now = now or timezone.now()
     out = {}
-    for p in UserPresence.objects.filter(user_id__in=[i for i in user_ids if i]):
+    rows = UserPresence.objects.filter(user_id__in=[i for i in user_ids if i])
+    for p in rows.select_related("user"):
         if p.status == UserPresence.Status.OFFLINE:
             continue
         out[p.user_id] = {"status": p.status, "label": p.get_status_display(),
@@ -237,7 +262,7 @@ def map_config(user, sign_in=False):
 
     presence = get(user)
     zip_point = user.zip_location
-    dot = live(presence)
+    dot = live(presence) if presence.status not in STATIC else None
     return {
         "presenceUrl": reverse("account_presence"),
         "status": presence.status,

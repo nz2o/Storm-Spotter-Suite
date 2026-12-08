@@ -16,7 +16,7 @@
   var NM = 1852, R = 6371008.8;
   var MOVING = { mobile: 1, responding: 1, on_site: 1 };
   var ICON = {
-    offline: "", in_service: "🚗", responding: "🚨", on_site: "📍", mobile: "🚙",
+    offline: "", in_service: "🚗", responding: "🚨", on_site: "📍", mobile: "📱",
     home: "🏠", work: "💼", uls: "📻",
   };
   var POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -282,7 +282,8 @@
       apply();
     }
     function setTracking(on) {
-      if (on && status === "offline") status = "mobile";
+      // Home and Work are static (the saved place): starting live tracking means you're moving.
+      if (on && !MOVING[status] && status !== "in_service") status = "mobile";
       tracking = !!on;
       lastSentAt = 0;
       post({ status: status, tracking: tracking });
@@ -336,7 +337,9 @@
 
     // Signing in: the person's choice (start, ask, or don't track). Otherwise carry on as
     // the account left off; a tracking start asks the browser (its prompt is the consent).
-    if (cfg.signIn === "start" && !tracking) setTracking(true);
+    // Home or Work (a static place, chosen on purpose) stays as it is.
+    if (status === "home" || status === "work") apply();
+    else if (cfg.signIn === "start" && !tracking) setTracking(true);
     else if (cfg.signIn === "off" && tracking) setTracking(false);
     else if (cfg.signIn === "ask" && window.confirm("Start live tracking now?\n\nYou can start or stop it any time from your status menu at the top right, next to your name.") !== tracking) setTracking(!tracking);
     else apply();

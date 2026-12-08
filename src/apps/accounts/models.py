@@ -220,7 +220,8 @@ class UserOffice(models.Model):
 class SavedPlace(models.Model):
     """A person's own places on the map: Home and Work (owner request 2026-12-04; the start
     of FR-90/91's private named locations). Private: shown only to that person, on their
-    own map; never in reports, exports, Slack or anyone else's view. Kept but hidden while the
+    own map, and as their position for net control while their status is Home or Work
+    (owner decision 2026-12-08); never in reports, exports or Slack. Kept but hidden while the
     account is deactivated (owner decision 2026-12-05); deleted when the account is removed."""
 
     class Kind(models.TextChoices):

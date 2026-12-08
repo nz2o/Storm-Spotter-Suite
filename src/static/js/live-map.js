@@ -528,6 +528,7 @@
         (p.self ? '<div class="small">Status: <b>' + esc(p.self) + '</b></div>' : '') +
         (p.located === "live" ? '<div class="small muted"><span class="age-dot age-' + esc(p.age) + '"></span> Live tracking, ' + esc(hhmmz(p.locatedAt)) +
             (p.accuracy ? ' (±' + esc(p.accuracy) + ' m)' : '') + (p.tracking ? '' : ' · tracking stopped') + '</div>'
+          : p.located === "static" ? '<div class="small muted"><span class="age-dot age-static"></span> At their saved ' + esc(p.self) + ' place</div>'
           : p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
         '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div>' +
         (p.trailUrl ? '<div class="small"><a href="' + esc(p.trailUrl) + '">Location history</a></div>' : '') + '</div>');
@@ -785,7 +786,9 @@
       menu.innerHTML = me.controlsHtml();
       var summary = function () {
         var led = slot.querySelector("[data-me-led]");
-        led.className = "me-led" + (me.tracking() ? " on age-" + (me.age() || "green") : "");
+        var st = me.status();
+        led.className = "me-led" + (me.tracking() ? " on age-" + (me.age() || "green")
+          : st === "home" || st === "work" ? " on age-static" : "");
         slot.querySelector("[data-me-label]").textContent =
           (labels[me.status()] || "Offline") + (me.tracking() ? " · tracking" : "");
       };

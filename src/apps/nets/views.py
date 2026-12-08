@@ -505,9 +505,11 @@ def net_map(request, pk):
                 "kind": s.kind_label,
                 "telemetry": s.telemetry,
                 "place": s.location_text,
-                "located": "live" if dot else s.location_source,
+                "located": ("static" if dot["colour"] == "static" else "live")
+                if dot else s.location_source,
                 "accuracy": dot["accuracy"] if dot else None,
-                "locatedAt": dot["at"].isoformat().replace("+00:00", "Z") if dot else None,
+                "locatedAt": dot["at"].isoformat().replace("+00:00", "Z")
+                if dot and dot["at"] else None,
                 "age": dot["colour"] if dot else "",
                 "tracking": bool(me.get("tracking")),
                 "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",

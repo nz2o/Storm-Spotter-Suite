@@ -783,3 +783,6 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 .me-menu .menu .me-track { border: 1px solid var(--panel-border); text-align: center; margin-top: 8px; }
 .me-menu .menu .me-track.on { border-color: #ef4444; }
 .me-menu .menu [data-me-note] a { display: inline; padding: 0; color: var(--accent); text-decoration: underline; }
+/* Home / Work: the saved place, a static position (no age). */
+.age-static { background: #60a5fa; }
+.age-ring-static { --age-ring: #60a5fa; }

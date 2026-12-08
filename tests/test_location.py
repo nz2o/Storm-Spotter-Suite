@@ -266,3 +266,31 @@ def test_map_config_has_me(client):
     page = client.get("/").content.decode()
     assert '"presenceUrl": "/accounts/presence/"' in page and '"zip": [33.52, -86.81]' in page
     assert "js/me.js" in page and "data-nearest" in page
+
+
+def test_home_and_work_are_the_saved_places_for_net_control(client, office):  # noqa: F811
+    from apps.accounts.models import SavedPlace
+
+    warning(office)
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Net", [office])
+    sam = person("sam", "KD4SAM")
+    Station.objects.create(net=net, callsign="KD4SAM", user=sam, checked_in_at=timezone.now())
+    SavedPlace.objects.create(user=sam, kind="home", location=Point(-86.5, 33.1, srid=4326))
+    presence.update(sam, status="mobile")
+    presence.update(sam, lat=34.0, lon=-87.0, now=at_minutes(-200))  # an old device fix
+    r = presence.update(sam, status="home")
+    assert not r["tracking"]
+    client.force_login(ncs)
+    props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
+    assert props["geometry"]["coordinates"] == [-86.5, 33.1]  # Home, never ages out
+    assert props["properties"]["located"] == "static" and props["properties"]["age"] == "static"
+    # Work: Work, else Home.
+    presence.update(sam, status="work")
+    props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
+    assert props["geometry"]["coordinates"] == [-86.5, 33.1]
+    SavedPlace.objects.create(user=sam, kind="work", location=Point(-86.8, 33.5, srid=4326))
+    props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
+    assert props["geometry"]["coordinates"] == [-86.8, 33.5]
+    assert "age-dot age-static" in client.get(f"/net/{net.pk}/").content.decode()
+    assert LocationFix.objects.filter(user=sam).count() == 1  # the static place isn't history
