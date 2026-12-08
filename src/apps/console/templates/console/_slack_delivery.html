@@ -1,14 +1,11 @@
-{% extends "console/page.html" %}
-{% block page_title %}Slack{% endblock %}
-{% block page %}
 <div class="console-grid">
   <section class="panel">
     <h2>Delivery</h2>
-    <form method="post" class="stack">{% csrf_token %}
-      {{ form.delivery_method.errors }}
-      <fieldset><legend>Method</legend>{{ form.delivery_method }}</fieldset>
-      <label>Bot token {% if has_token %}<span class="chip">saved</span>{% endif %}{{ form.bot_token }}</label>
-      <small class="muted">{{ form.bot_token.help_text }}</small>{{ form.bot_token.errors }}
+    <form method="post" action="{% url 'console:slack' %}" class="stack">{% csrf_token %}
+      {{ slack_form.delivery_method.errors }}
+      <fieldset><legend>Method</legend>{{ slack_form.delivery_method }}</fieldset>
+      <label>Bot token {% if has_token %}<span class="chip">saved</span>{% endif %}{{ slack_form.bot_token }}</label>
+      <small class="muted">{{ slack_form.bot_token.help_text }}</small>{{ slack_form.bot_token.errors }}
       <button type="submit" class="btn primary">Save</button>
     </form>
     <div class="row">
@@ -23,7 +20,7 @@
       <li>Download the manifest for your method: <a href="{% url 'console:slack-manifest' %}?method=bot">bot token</a> (recommended) or <a href="{% url 'console:slack-manifest' %}?method=webhook">webhooks</a>.</li>
       <li>At <span class="mono">api.slack.com/apps</span> → Create New App → From a manifest → paste it.</li>
       <li>Install to your workspace (an admin may need to approve).</li>
-      <li><b>Bot:</b> copy the <span class="mono">xoxb-</span> Bot User OAuth Token here, then set a channel per stream.<br><b>Webhooks:</b> add one incoming webhook per channel and paste each URL on Streams.</li>
+      <li><b>Bot:</b> copy the <span class="mono">xoxb-</span> Bot User OAuth Token here, then set a channel per stream.<br><b>Webhooks:</b> add one incoming webhook per channel and paste each URL in the streams below.</li>
       <li><b>Sign in with Slack</b> uses the same app: the manifest already includes its scopes and callback URLs. Copy the app's Client ID and Client Secret (Basic Information) into <a href="{% url 'console:signin' %}">Sign-in</a>.</li>
     </ol>
     <h2>What each method can do</h2>
@@ -35,4 +32,3 @@
     </table>
   </section>
 </div>
-{% endblock %}

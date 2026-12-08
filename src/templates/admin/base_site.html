@@ -31,14 +31,12 @@
 <nav id="console-links" aria-label="Config console">
   <span>Config:</span>
   <a href="{% url 'console:status' %}">Status</a>
-  <a href="{% url 'console:slack' %}">Slack</a>
-  <a href="{% url 'console:streams' %}">Streams</a>
+  <a href="{% url 'console:streams' %}">Slack Streams</a>
   <a href="{% url 'console:cwas' %}">CWAs</a>
   <a href="{% url 'console:polling' %}">Polling</a>
-  <a href="{% url 'console:event-types' %}">Event types</a>
   <a href="{% url 'console:accounts' %}">Accounts{% if pending_accounts %} <b class="count-badge">{{ pending_accounts }}</b>{% endif %}</a>
   <a href="{% url 'console:signin' %}">Sign-in</a>
-  <a href="{% url 'console:test-messages' %}">Test messages</a>
+  <a href="{% url 'console:map' %}">Map</a>
 </nav>
 {% endif %}
 {% endblock %}

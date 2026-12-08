@@ -8,6 +8,21 @@
     {% else %}
       <label>{{ form.webhook_url.label }} {% if has_webhook %}<span class="chip">saved</span>{% endif %}{{ form.webhook_url }}</label><small class="muted">{{ form.webhook_url.help_text }}</small>{{ form.webhook_url.errors }}
     {% endif %}
+    {% if form.split_by_cwa %}
+      <label class="check">{{ form.split_by_cwa }} <span>{{ form.split_by_cwa.label }}</span></label>
+      <div class="cwa-split" {% if not form.split_by_cwa.value %}hidden{% endif %}>
+        <small class="muted">{{ form.split_by_cwa.help_text }}</small>
+        {% for row in form.cwa_rows %}
+          {% if config.delivery_method == "bot" %}
+            <label>{{ row.office.code }} <span class="muted small">{{ row.office.name }}</span>{{ row.channel }}</label>{{ row.channel.errors }}
+          {% else %}
+            <label>{{ row.office.code }} <span class="muted small">{{ row.office.name }}</span> {% if row.has_webhook %}<span class="chip">saved</span>{% endif %}{{ row.webhook }}</label>{{ row.webhook.errors }}
+          {% endif %}
+        {% empty %}
+          <small class="muted">No CWAs selected yet (Config → CWAs).</small>
+        {% endfor %}
+      </div>
+    {% endif %}
     {% if form.product_types %}<fieldset><legend>{{ form.product_types.label }}</legend>{{ form.product_types }}</fieldset>{% endif %}
     {% if form.spc_min_category %}
       <label>{{ form.spc_min_category.label }}{{ form.spc_min_category }}</label>
@@ -32,4 +47,11 @@
   </form>
   {% if stream.baseline_at %}<p class="muted">Baselined at <span class="mono">{{ stream.baseline_at|local:"Y-m-d H:i" }}</span></p>{% endif %}
   {% if result %}{% include "console/_result.html" with ok=result.ok detail=result.detail %}{% endif %}
+  {% if form.split_by_cwa %}<script>
+    (function () {
+      var card = document.getElementById("stream-{{ stream.code }}");
+      var box = card.querySelector("input[name=split_by_cwa]"), rows = card.querySelector(".cwa-split");
+      box.addEventListener("change", function () { rows.hidden = !box.checked; });
+    })();
+  </script>{% endif %}
 </section>

@@ -6,6 +6,7 @@ sends it to the stream that type normally uses. Nothing is stored except a slack
 row with action='test'; no Alert / LSR / report / SPC rows are created.
 """
 
+import contextvars
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
@@ -90,8 +91,16 @@ class TestMessage:
 # --- context --------------------------------------------------------------------------------
 
 
+# The CWA a test is built for (Config → Slack Streams → Test messages); default: primary.
+_office_choice = contextvars.ContextVar("test_office", default=None)
+
+
 def _primary_office():
-    office = Office.objects.filter(is_selected=True).order_by("-is_primary", "code").first()
+    offices = Office.objects.filter(is_selected=True)
+    chosen = _office_choice.get()
+    office = (offices.filter(code=chosen).first() if chosen else None) or offices.order_by(
+        "-is_primary", "code"
+    ).first()
     if office is None:
         raise TestError("Select a CWA first (Config → CWAs).")
     return office
@@ -177,8 +186,9 @@ def build_alert_test(event_type, variant="new", now=None):
     radar = relay._radar_layer(alert, storm_based)
     temperatures = relay._city_temperatures(alert, version)
     png = maps.render_alert_png(
-        geom, event_type.name, storm_based, event_type.color_hex, radar=radar, temps=temperatures
-    )
+        geom, event_type.name, storm_based, event_type.color_hex, radar=radar, temps=temperatures,
+        placefiles=relay._slack_placefiles(),
+    )  # fmt: skip
     text, blocks_ = msg.alert_message(
         alert, version, action, None, nws_url=relay._nws_hazards_url(alert),
         temperatures=temperatures, report_url=_test_report_url(event_type),
@@ -333,19 +343,24 @@ def _with_image(blocks_, image):
     return [*blocks_[:tail], *image_blocks, *blocks_[tail:]]
 
 
-def send_test_message(category, options, sent_by, stream_code=None, now=None):
-    """Build and send a test message. Returns (ok, detail)."""
+def send_test_message(category, options, sent_by, stream_code=None, now=None, office=None):
+    """Build and send a test message, for the given CWA (default: the primary), to the
+    channel a real one would go to. Returns (ok, detail)."""
     now = now or timezone.now()
     default_stream = CATEGORIES.get(category, (None, RelayStream.Code.ALERTS))[1]
     stream = RelayStream.objects.get(code=stream_code or default_stream)
+    token = _office_choice.set(office or None)
     try:
         message = build(category, options)
+        office_code = None if category == "spc" else _primary_office().code
     except TestError as exc:
         return False, str(exc)
+    finally:
+        _office_choice.reset(token)
 
     config = relay._config()
     try:
-        method, transport = relay._transport(stream, config)
+        method, transport = relay._transport(stream, config, office_code)
     except relay.NotConfigured as exc:
         relay._log(stream, config.delivery_method, "test", False, now, error=str(exc))
         return False, f"{stream.get_code_display()}: {exc}"
@@ -369,7 +384,9 @@ def send_test_message(category, options, sent_by, stream_code=None, now=None):
     except (DeliveryError, NWSError, NWSNotConfigured) as exc:
         relay._log(stream, method, "test", False, now, error=str(exc))
         return False, str(exc)
-    destination = stream.channel_id if method == "bot" else "its webhook"
+    destination = transport.channel if method == "bot" else "its webhook"
+    if office_code and stream.split_by_cwa:
+        destination = f"{office_code}: {destination}"
     return (
         True,
         f"Test {message.what} sent to the {stream.get_code_display()} stream ({destination}).",

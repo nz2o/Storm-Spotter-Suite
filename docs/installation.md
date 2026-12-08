@@ -68,7 +68,7 @@ People can sign in with **Slack**, **Google**, **Microsoft**, an **email + passw
 
 Turn each option on in the admin panel: **Config → Sign-in**. Client secrets are encrypted with `FIELD_ENCRYPTION_KEY`. The page lists the exact callback URLs to register for both the public and admin hosts:
 
-- **Slack:** reuse the relay's Slack app. Download a fresh manifest from Config → Slack (it adds the `openid email profile` user scopes and the callback URLs) and update the app with it, then copy *Client ID* and *Client Secret* from the app's Basic Information page. Sign in with Slack only accepts people from the relay bot's workspace plus any **trusted workspaces** you add on the Sign-in page. For other workspaces, turn on *Manage Distribution* in the Slack app.
+- **Slack:** reuse the relay's Slack app. Download a fresh manifest from Config → Slack Streams → Delivery Configuration (it adds the `openid email profile` user scopes and the callback URLs) and update the app with it, then copy *Client ID* and *Client Secret* from the app's Basic Information page. Sign in with Slack only accepts people from the relay bot's workspace plus any **trusted workspaces** you add on the Sign-in page. For other workspaces, turn on *Manage Distribution* in the Slack app.
 - **Google:** Google Cloud → APIs & Services → Credentials → *OAuth client ID* (Web application), with the redirect URIs from the Sign-in page.
 - **Microsoft:** Microsoft Entra → App registrations (Web platform), with the redirect URIs from the Sign-in page and a client secret. Set *Tenant* to `common` (any Microsoft account), `organizations` (work/school only) or your tenant ID.
 - **Email + password:** on by default. If you turn it off, staff can still sign in with a password, so the admin panel can't lock you out.
@@ -104,7 +104,7 @@ The generic Django delete for users is turned off; use Remove account instead.
 
 ## Spotter reports
 
-Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Streams). The report page is built for phones:
+Approved users with a complete profile (name, a phone, an emergency contact) send reports from **Send a report** on the home page, or from the *📝 Report what you see* link on each alert post in Slack (turn that link off per alerts stream on Config → Slack Streams → CWA Streams). The report page is built for phones:
 - **Report source:** *Self* by default, or a 3rd party (via amateur radio — their callsign; a member of the public or a trained spotter — their name; phone optional), or something heard (EMA, radio, TV, social media with a link). Third parties' names and phones are kept for follow-up but never posted to Slack or shown publicly. The reporter's own callsign comes from their profile.
 - **1. Location:** one method — *Use my location* or a pin on the map, *Cross streets*, or a *Landmark* (with city and state) — plus an optional comment. Typed places are looked up after sending and drawn on the map as approximate; one that can't be found still goes to Slack and the list, just not the map. Choose the lookup services in **Config → Reports**.
 - **2. When:** the time it happened, in the reporter's time zone (set on their profile; the default is in Config → Reports), defaulting to now. Stored in UTC.
@@ -116,7 +116,7 @@ In Slack, a report filed from an alert's link shows an **In response to** block:
 
 If there's no signal, the report is kept on the phone and shown as *Not sent yet*; it's retried every 15 seconds and when the connection returns, and sent exactly once. The page itself also opens without signal once it has been visited.
 
-Reports publish immediately to the **Unconfirmed spotter reports** stream (Config → Streams), marked *Spotter report — not an official NWS report*, with a map pin. When net control marks one **Relayed to NWS**, its Slack post is edited to say so (bot mode; with a webhook, a short "relayed" message is posted instead, since webhook posts can't be edited). A report net control **rejects** is hidden from the map and lists, and its Slack post is replaced by "Spotter report removed by net control/admin", without who removed it or why (bot mode; with a webhook, rejections leave Slack alone). *Not relayed* changes nothing in Slack. Nobody can delete their own report; only administrators can, in the data admin.
+Reports publish immediately to the **Unconfirmed spotter reports** stream (Config → Slack Streams → CWA Streams), marked *Spotter report — not an official NWS report*, with a map pin. When net control marks one **Relayed to NWS**, its Slack post is edited to say so (bot mode; with a webhook, a short "relayed" message is posted instead, since webhook posts can't be edited). A report net control **rejects** is hidden from the map and lists, and its Slack post is replaced by "Spotter report removed by net control/admin", without who removed it or why (bot mode; with a webhook, rejections leave Slack alone). *Not relayed* changes nothing in Slack. Nobody can delete their own report; only administrators can, in the data admin.
 
 **Editing a report.** The sender can correct their report from **My reports** (or *Edit my report* in its popup), using the same form, filled in. Set how long in **Config → Reports** (30 minutes to 24 hours, default 2 hours after sending, or off). A report in a net also locks when net control secures that net, whichever comes first. Once net control has relayed, not relayed or rejected a report, it's locked by default; Config → Reports can allow edits instead, and the net queue then marks it **✏️ EDITED AFTER** so NCS can follow up. Every edit is kept (what changed, from what to what) and shown in the report popup. In an active net the log gets a line too. In Slack the post gets an *edited* mark and a threaded note of what changed (bot mode); with a webhook, a short "Correction to a spotter report" message is posted. Changes to a third party's contact details and to injuries / fatalities are never spelled out in Slack or the net log.
 
@@ -145,7 +145,7 @@ Times are stored in UTC but always **shown in local time**, marked with the zone
 
 The home page shows a live map between the **Active alerts** and **Recent reports** panels. It draws:
 
-- active alerts in the NWS colours and styles used on the Slack maps (Config → Event types);
+- active alerts in the NWS colours and styles used on the Slack maps (Config → Map → Event types);
 - storm reports coloured by hazard: spotter reports as dots (🎓 for trained spotters; ✓ when net control relayed it to NWS; rejected ones aren't shown) and NWS Local Storm Reports as diamonds (official, never marked unconfirmed);
 - the selected CWA outlines;
 - repeaters that have a location (Data admin → Repeaters), as small **R** markers;
@@ -169,6 +169,14 @@ The **Recent reports** panel lists the same reports. Its **Filter** sets which r
 Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in history; the others are drawn on the map only (their popup says so), and each browser gets just the part of the country in view. Zone-based alerts (watches, advisories) need zone shapes, fetched about 60 per poll, so after switching to *Nationwide* the full picture takes roughly 15 minutes the first time; shapes are kept after that.
 
 **Layers:** the map's **☰ Layers** button (top right) holds the layer, radar and display choices. It starts collapsed and glows briefly when the page loads so it's easy to find; open, its list scrolls inside the map.
+
+**Placefiles** (FR-149): GR-style placefiles, the `.txt` files GR2Analyst, GRLevel3 and other GRLevelX programs read (spec: grlevelx.com/manuals/gis/files_places.htm), show in the Layers tool under *Placefiles*, each with its own on/off.
+- **Site-wide (Config → Polling → Placefiles):** add a **live URL** (the server fetches it and its icon/image files, then again at the file's `Refresh`/`RefreshSeconds` or the interval you set, **but only while someone has it switched on** or it's on Slack maps: with nobody looking it's idle and not polled, and the first person to turn it on gets the last copy at once and a fresh one a few seconds later; the check runs as the *placefiles* feed on Config → Polling, every 30 s by default) or **upload a file** (static: landmarks, outlines) with its icon/image files. Per placefile: *Offer in Layers*, *On by default*, *On Slack maps* (drawn on Slack alert map images: lines, shapes, icons, text; not image textures), and for URLs *Send lat/lon* (GR-style `?version=1.2&lat=…&lon=…`, the primary CWA's centre). The page shows each one's item count, skipped lines, last fetch and any error; a failed fetch keeps the last good copy.
+- **Private networks:** by default the server only fetches placefile URLs (and their icons) from public internet addresses on the standard web ports, so a URL can't be used to reach the server's own network. To use, say, a GRLevelX placefile server on your LAN, tick *Allow live URLs on private networks* in Config → Polling → Placefiles.
+- **Each user (Profile → My placefiles):** upload placefiles from their own computer, with the icon/image files they use (matched by file name). Only they see them. Nothing in a user's placefile is fetched from the internet: icons it references by URL simply aren't drawn, and the page lists them. The per-user limit (default 10, or 0 to turn this off) is in Config → Polling → Placefiles.
+- **What's drawn:** `Line`, `Polygon`, `Triangles`, `Image` (as an overlay on the textured points' bounds: right for georeferenced rectangles), `IconFile`/`Icon` (rotated, hover text), `Font`/`Text`, `Object` (pixel offsets), the old `Place:`, `Color`, `Threshold` (an item shows only while the map's visible height is within its threshold in nautical miles) and `TimeRange` (items whose range holds now, plus the newest frame that has started even after its range closed: a loop such as CIMSS ProbSevere runs a few minutes behind real time; the map is sent only that frame, not the whole loop), plus `Title`. Lines that can't be understood are skipped and counted, as GR programs do. Limits: the largest placefile is a Config → Polling → Placefiles setting (2–50 MB, default 10 MB), 50,000 items, 1 MB per icon/image file.
+
+**Drawing order** (FR-150): which layer draws on top of which. **Config → Map → Map layers** sets the site default (top of the list = on top): radar, SPC outlook and mesoscale discussions, CWAs, alerts, storm reports, repeaters, My places, the net map's reports and stations, and placefiles. Each site-wide placefile can be placed on its own; *Placefiles (any not placed on their own…)* holds the rest, including users' own. Each person can reorder their own map in the Layers tool under **Drawing order** (▲▼), kept with their display settings, and **Reset to site order** to go back. A layer someone hasn't placed themselves (a new placefile, say) goes where the site order puts it.
 
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
@@ -234,25 +242,25 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 ## NWS alerts and Slack relay
 
-Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack**, **Streams**, **CWAs** and **Polling**.
+Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack Streams** (Delivery Configuration, CWA Streams, National Streams, Test messages), **CWAs** and **Polling**.
 
 1. **CWAs:** add each NWS office by its 3-letter code. The app checks the code against api.weather.gov and loads its counties and zones. Turn on the offices to poll and relay, and make one primary. **Pause** an office to stop it for now, or **Remove** it: an office nothing has used yet is deleted; one with alerts, products or reports on record is taken off the list with its history kept, and adding the code again brings it back. Either way its still-active alerts leave the map and home page right away and nothing new is posted for it (existing Slack posts still get marked when they expire). Removing the primary office makes the next one primary.
-2. **Slack:** choose the delivery method:
+2. **Slack Streams → Delivery Configuration:** choose the delivery method:
    - **Bot token (recommended):** posts are edited in place when alerts are updated, cancelled or expire, with a threaded reply. Map images are uploaded to Slack.
    - **Incoming webhooks (fallback):** for workspaces that can't install an app. Updates become new posts. Map images only appear if `PUBLIC_BASE_URL` is reachable from the internet.
 
-   Download the app manifest from the Slack page, create the app at `api.slack.com/apps` → **Create New App → From a manifest**, and install it. Then paste the `xoxb-` token and press **Verify**.
-3. **Streams:** there are four, which can share a channel or use separate ones.
-   - **NWS alerts** (plus HWO if ticked), **Local Storm Reports**, and **unconfirmed spotter reports** (arrives with the report form).
+   Download the app manifest from that section, create the app at `api.slack.com/apps` → **Create New App → From a manifest**, and install it. Then paste the `xoxb-` token and press **Verify**.
+3. **Slack Streams → CWA Streams:** **NWS alerts** (plus HWO/FTM/PNS if ticked), **Local Storm Reports**, and **unconfirmed spotter reports**. Streams can share a channel or use separate ones.
    - For each stream, set the channel ID (bot mode) or webhook URL (webhook mode), and optionally which alert types to include.
-   - **Send test** checks the connection.
-4. **SPC outlooks & discussions** is the fourth stream (FR-57). It posts any SPC Day 1–3, Day 4–8 or fire weather outlook, and any Mesoscale Discussion, that **overlaps a selected CWA**.
+   - **Split by CWA** (FR-151): tick it on a stream to give each selected CWA its own channel (or webhook) for that stream, e.g. `#bmx-warnings` and `#hun-warnings`. A CWA left blank uses the stream's channel, so you can split just one office out. Alerts and text products go by their issuing office, LSRs by the reporting office, and spotter reports by the alert they were filed from, else the CWA their location is in. Updates and cancellations always edit the post where it was first made.
+   - **Send test** checks the connection: on a split stream it posts to the stream's channel and to each CWA's own.
+4. **Slack Streams → National Streams: SPC outlooks & discussions** (FR-57). It posts any SPC Day 1–3, Day 4–8 or fire weather outlook, and any Mesoscale Discussion, that **overlaps a selected CWA**.
    - Each outlook day is one post with a map of the risk areas over your CWA. Later issuances edit that post, with a thread reply only when the risk over your CWA changes.
    - Tick which products to include, and optionally raise the minimum Day 1–3 risk; the default "General thunderstorms" posts any overlap.
    - SPC watches already arrive on the alerts stream, through your local office.
 5. **Re-posting:**
    - On **Status**, tick active NWS alerts or current SPC outlooks/discussions and press **Re-post selected as new**, or use the **Re-post all … as new** buttons.
-   - **Streams → Re-post everything as new** does all active NWS alerts and all current SPC products over your CWAs in one go.
+   - **Slack Streams → Re-post everything as new** does all active NWS alerts and all current SPC products over your CWAs in one go.
    - Each becomes a fresh Slack message, handy when the original has scrolled away.
    - In bot mode, later updates, reissues, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest.
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
@@ -267,7 +275,7 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
 - **Where each post came from:** every alert post (and update reply) has a line such as *📡 Via NWWS-OI, 6 s after issue* or *📡 Via the NWS alerts API, 1 min 35 s after issue*, so a late post explains itself. Once the API's copy has edited an NWWS-OI post, the line credits both.
 - Only the selected CWAs' products are used; the server can be left at `nwws-oi.weather.gov`.
 
-**Test messages:** **Config → Test messages** sends a sample of any message type to its stream (or another you choose), for checking layout, maps, radar and destinations without waiting for real weather:
+**Test messages:** **Config → Slack Streams → Test messages** sends a sample of any message type to its stream (or another you choose), built for the CWA you pick (default: the primary) and sent to that CWA's channel when the stream is split, for checking layout, maps, radar and destinations without waiting for real weather:
 - any NWS event type, shown as new, updated, cancelled or expired;
 - HWO/FTM/PNS text products;
 - an LSR, including a correction;

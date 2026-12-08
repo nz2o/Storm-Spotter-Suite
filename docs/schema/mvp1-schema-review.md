@@ -362,13 +362,28 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`alerts_nwws_config`** (`alerts/0010`): singleton (`id` = 1, CHECK), `is_enabled`, `username`, `password_encrypted` text, `server`, audit columns | FR-143: the NWWS-OI login, set in the admin console. The password is Fernet ciphertext with `FIELD_ENCRYPTION_KEY`, as `slack_config.bot_token_encrypted` |
 | **`alerts_nwws_config.text_first`** boolean NOT NULL default false (`alerts/0011`) | Admin option: post a new NWWS-OI warning's text at once and edit the map in afterwards (bot delivery), instead of holding the post 2–3 s for the map |
 
+## 24. Round 19: placefiles (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`placefiles_placefile`** (`placefiles/0001`): `owner_id` (null = site-wide), `name`, `kind` (`url` / `upload`), `url`, `send_location`, `text` (the raw placefile, ≤ 2 MB), `parsed` jsonb, `refresh_seconds` (≥ 30, CHECK) and `refresh_override`, `fetched_at` / `attempted_at` / `fetch_error`, `is_enabled`, `default_on`, `on_slack`, `sort`, audit columns; index (owner, sort) | FR-149: GR-style placefiles on the maps. CHECKs keep the owner decisions in the schema: only site-wide placefiles may be URLs (`placefiles_url_site_only`), and a user's own can't be "on by default" or on Slack maps (`placefiles_user_not_shared`). The parsed items are stored so map requests and Slack renders never re-parse; the raw text is kept to re-parse after parser changes |
+| **`placefiles_asset`**: `placefile_id` (CASCADE), `name` (as the placefile refers to it), `data` bytea (PNG, ≤ 1 MB), `width`, `height`, `fetched_at`; UNIQUE (placefile, name) | Icon sheets and textures a placefile uses, re-encoded as PNG on the way in. Kept in the database (small, no storage to set up, backed up with everything else) |
+| `core_site_setting` key `placefiles.settings` (`allow_private`, `user_max`) | Config → Polling → Placefiles: private-network URLs (off by default: SSRF guard) and the per-user limit |
+
+## 25. Round 20: Slack streams split by CWA (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`slack_relay_stream.split_by_cwa`** boolean NOT NULL default false (`slack/0013`) | FR-151: a CWA stream can send each CWA's posts to its own channel. Off keeps one channel per stream, as before |
+| **`slack_relay_stream_office`** (`slack/0013`): `stream_id` (CASCADE), `office_id` (CASCADE), `channel_id`, `webhook_url_encrypted` (Fernet, as on the stream), audit columns; UNIQUE (stream, office) | One row per stream and CWA that has its own destination; a blank field falls back to the stream's. A table rather than JSON so a removed office takes its rows with it. Threads already record their channel (`slack_thread.channel_id`), so edits never need a lookup |
+
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
   -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
-  -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
+  -t 'placefiles_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
 ```
 
 Or per migration: `docker compose exec admin entrypoint manage sqlmigrate <app> <migration>`. For the hand-written `*_partitioned` migrations, the SQL is in the file itself.

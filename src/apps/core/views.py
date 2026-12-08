@@ -13,8 +13,9 @@ from django.views.decorators.http import require_GET
 
 from apps.alerts.models import Office
 from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
+from apps.placefiles.views import catalog as placefile_catalog
 
-from . import mapdata
+from . import layer_order, mapdata
 from .partitions import missing_partitions
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,11 @@ def home(request):
         ],
         "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
         "alertDetailUrl": reverse("alert-detail", args=[0]),
+        "layerOrder": layer_order.get(),
+        "placefiles": placefile_catalog(request.user),
+        "placefilesManageUrl": (
+            reverse("account_profile") + "#my-placefiles" if request.user.is_authenticated else ""
+        ),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),
         "reportHours": list(mapdata.REPORT_HOURS),

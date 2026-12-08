@@ -174,7 +174,7 @@ table.events input[type=color] {
 .small { font-size: 12px; }
 .result.warn { border-color: var(--warn); color: var(--warn); }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
-input[type=email], input[type=tel], input[type=date], input[type=number] {
+input[type=email], input[type=tel], input[type=date], input[type=number], input[type=url] {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
   border-radius: 6px; padding: 8px 10px; font: inherit;
 }
@@ -703,3 +703,31 @@ details.panel.fold > summary::before { content: "▸"; color: var(--muted); }
 details.panel.fold[open] > summary::before { content: "▾"; }
 details.panel.fold > summary h2 { display: inline; margin: 0; }
 details.panel.fold[open] > summary { margin-bottom: 10px; }
+
+/* Placefiles (FR-149) */
+.leaflet-marker-icon.pf-anchor, .leaflet-marker-icon.pf-text { background: none; border: 0; }
+.pf-anchor img, .pf-anchor svg { display: block; overflow: visible; }
+.pf-text { overflow: visible; }
+.pf-text .pf-label {
+  position: absolute; left: 0; top: 0; white-space: nowrap; line-height: 1.15; pointer-events: auto;
+  text-shadow: 0 0 2px #000, 0 0 3px #000;
+}
+.pf-text .pf-dot { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1px #000; }
+.map-control .pf-group { margin: 4px 0; }
+.map-control .pf-group > summary { font-weight: 600; cursor: pointer; }
+.map-control .pf-group label { margin-left: 4px; }
+.my-placefiles .placefile-row { border-top: 1px solid var(--panel-border); padding: 8px 0; }
+.my-placefiles .placefile-row input[type=text] { min-width: 14em; }
+.placefile-admin { border-top: 1px solid var(--panel-border); padding: 10px 0; }
+.placefile-admin input[type=text], .placefile-admin input[type=url] { min-width: 18em; }
+/* Layer drawing order lists (Config → Map → Map layers; the map's Layers tool) */
+.order-list { list-style: none; margin: 0; padding: 0; counter-reset: layer; }
+.order-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--panel-border); }
+.order-list li::before { counter-increment: layer; content: counter(layer); color: var(--muted); min-width: 1.6em; text-align: right; font-size: 12px; }
+.order-list .order-name { flex: 1; }
+.order-list .order-buttons { display: flex; gap: 2px; }
+.order-list .order-buttons .btn { padding: 0 6px; line-height: 1.4; }
+.map-control .order-list li { padding: 1px 0; font-size: 12px; white-space: nowrap; }
+details.panel.fold .fold-part { padding-top: 6px; }
+details.panel.fold .fold-part + .fold-part { border-top: 1px solid var(--panel-border); margin-top: 10px; padding-top: 10px; }
+details.panel.fold .fold-part h3 { margin: 4px 0 8px; }

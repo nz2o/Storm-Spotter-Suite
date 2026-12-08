@@ -1,0 +1,36 @@
+{# Profile → My placefiles: a user's own placefiles, uploaded from their computer. #}
+<section class="panel my-placefiles" id="my-placefiles">
+  <h2>My placefiles</h2>
+  <p class="muted small">Add a placefile from your computer (the same <span class="mono">.txt</span> files GR2Analyst and GRLevel3 use) and it appears in the map's <b>Layers</b> tool under <i>Placefiles</i>. <b>Only you see your placefiles.</b> They're files only: nothing in them is ever loaded from the internet, so if a placefile uses icons (<span class="mono">IconFile:</span>) or images, choose those files too. Up to {{ placefile_limit }} placefile{{ placefile_limit|pluralize }}.</p>
+  {% if my_placefiles|length < placefile_limit %}
+  <form method="post" action="{% url 'account_placefiles' %}" enctype="multipart/form-data" class="stack">{% csrf_token %}
+    <label>Placefile <input type="file" name="placefile" accept=".txt,.pf,.place,text/plain" required></label>
+    <label>Its icon / image files (optional) <input type="file" name="assets" accept="image/*,.png,.jpg,.jpeg,.tif,.tiff,.tga,.gif" multiple></label>
+    <label>Name (optional) <input type="text" name="name" maxlength="200" placeholder="From the placefile's Title, or its file name"></label>
+    <div class="row"><button class="btn primary" type="submit">Add placefile</button></div>
+  </form>
+  {% else %}
+  <p class="muted">You have the most placefiles allowed ({{ placefile_limit }}). Remove one to add another.</p>
+  {% endif %}
+  {% for row in my_placefiles %}
+  <div class="placefile-row">
+    <form method="post" action="{% url 'account_placefile' row.p.pk %}" class="row wrap">{% csrf_token %}
+      <input type="text" name="name" value="{{ row.p.name }}" maxlength="200" aria-label="Name">
+      <label class="check"><input type="checkbox" name="is_enabled" {% if row.p.is_enabled %}checked{% endif %}> Show in Layers</label>
+      <button class="btn small" type="submit">Save</button>
+      <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this placefile?')">Remove</button>
+    </form>
+    <p class="small muted">{{ row.p.item_count }} item{{ row.p.item_count|pluralize }}{% if row.p.parsed.skipped %} · {{ row.p.parsed.skipped }} line{{ row.p.parsed.skipped|pluralize }} not understood (skipped){% endif %}{% if row.p.parsed.truncated %} · cut off at 50,000 items{% endif %} · added {{ row.p.created_at|date:"Y-m-d" }}</p>
+    {% if row.remote %}<p class="small warn-text">Not loaded (your placefiles can't load files from the internet): {% for n in row.remote %}<span class="mono">{{ n }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if row.missing %}
+    <form method="post" action="{% url 'account_placefile' row.p.pk %}" enctype="multipart/form-data" class="row wrap small">{% csrf_token %}
+      <span class="warn-text">Files it uses that you haven't added: {% for n in row.missing %}<span class="mono">{{ n }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+      <input type="file" name="assets" multiple accept="image/*,.png,.jpg,.jpeg,.tif,.tiff,.tga,.gif">
+      <button class="btn small" type="submit" name="action" value="files">Add files</button>
+    </form>
+    {% endif %}
+  </div>
+  {% empty %}
+  <p class="muted small">No placefiles yet.</p>
+  {% endfor %}
+</section>

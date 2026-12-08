@@ -12,4 +12,10 @@
   </summary>
   {% include "console/_nwws.html" %}
 </details>
+<details class="panel fold" id="placefiles"{% if pf_open %} open{% endif %}>
+  <summary><h2>Placefiles: GR-style map overlays</h2>
+    <span class="muted">{{ pf.rows|length }} site-wide{% if pf.failing %} · <span class="err">{{ pf.failing }} failing</span>{% endif %}</span>
+  </summary>
+  {% include "console/_placefiles.html" %}
+</details>
 {% endblock %}

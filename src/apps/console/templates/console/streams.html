@@ -1,18 +1,45 @@
 {% extends "console/page.html" %}
-{% block page_title %}Streams{% endblock %}
+{% block page_title %}Slack Streams{% endblock %}
 {% block page %}
-<p class="muted">Delivery method: <b>{{ config.get_delivery_method_display }}</b> (<a href="{% url 'console:slack' %}">change</a>). Turning a stream on baselines it: alerts already active are not posted. Use “Post all active now” to post them anyway.</p>
-<div class="console-grid">
-  {% for card in cards %}{{ card|safe }}{% endfor %}
-  <section class="panel">
-    <h2>Post / re-post</h2>
-    <p class="muted">Posts every active alert, and the current SPC outlooks and discussions overlapping your CWAs, that isn't already in its channel. Later updates then edit those posts.</p>
-    <div class="row">
-      <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts and SPC products that aren't in Slack yet?">Post all active now</button>
-      <button class="btn" hx-post="{% url 'console:refire-everything' %}" hx-target="#post-all" hx-confirm="Re-post EVERY active NWS alert and current SPC product as NEW Slack messages, even ones already posted?">Re-post everything as new</button>
-    </div>
-    <p class="muted"><b>Post all active now</b> posts only what isn't in Slack yet. <b>Re-post everything as new</b> posts a fresh copy of every active NWS alert and current SPC outlook/discussion over your CWAs, even if already posted; later updates edit every copy. To pick individual items, use the checkboxes on Status.</p>
-    <div id="post-all"></div>
-  </section>
-</div>
+<details class="panel fold" id="delivery"{% if open == "delivery" %} open{% endif %}>
+  <summary><h2>Delivery Configuration</h2>
+    <span class="muted">{{ config.get_delivery_method_display }}{% if config.team_name %} · {{ config.team_name }}{% endif %}</span>
+  </summary>
+  {% include "console/_slack_delivery.html" %}
+</details>
+
+<p class="muted">Turning a stream on baselines it: alerts already active are not posted. Use “Post all active now” to post them anyway.</p>
+
+<details class="panel fold" id="cwa-streams"{% if open == "cwa-streams" %} open{% endif %}>
+  <summary><h2>CWA Streams</h2>
+    <span class="muted">{% for s in cwa_streams %}{{ s.get_code_display }} {% if s.is_enabled %}ON{% else %}off{% endif %}{% if s.split_by_cwa %} (by CWA){% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</span>
+  </summary>
+  <p class="muted">Posts about your CWAs. Each stream can go to one channel for all CWAs, or be split so each CWA has its own channel (a CWA left blank uses the stream's channel).</p>
+  <div class="console-grid">{% for card in cwa_cards %}{{ card|safe }}{% endfor %}</div>
+</details>
+
+<details class="panel fold" id="national-streams"{% if open == "national-streams" %} open{% endif %}>
+  <summary><h2>National Streams</h2>
+    <span class="muted">{% for s in national_streams %}{{ s.get_code_display }} {% if s.is_enabled %}ON{% else %}off{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</span>
+  </summary>
+  <div class="console-grid">{% for card in national_cards %}{{ card|safe }}{% endfor %}</div>
+</details>
+
+<section class="panel">
+  <h2>Post / re-post</h2>
+  <p class="muted">Posts every active alert, and the current SPC outlooks and discussions overlapping your CWAs, that isn't already in its channel. Later updates then edit those posts.</p>
+  <div class="row">
+    <button class="btn" hx-post="{% url 'console:post-all-active' %}" hx-target="#post-all" hx-confirm="Post all currently active alerts and SPC products that aren't in Slack yet?">Post all active now</button>
+    <button class="btn" hx-post="{% url 'console:refire-everything' %}" hx-target="#post-all" hx-confirm="Re-post EVERY active NWS alert and current SPC product as NEW Slack messages, even ones already posted?">Re-post everything as new</button>
+  </div>
+  <p class="muted"><b>Post all active now</b> posts only what isn't in Slack yet. <b>Re-post everything as new</b> posts a fresh copy of every active NWS alert and current SPC outlook/discussion over your CWAs, even if already posted; later updates edit every copy. To pick individual items, use the checkboxes on Status.</p>
+  <div id="post-all"></div>
+</section>
+
+<details class="panel fold" id="test-messages"{% if open == "test-messages" %} open{% endif %}>
+  <summary><h2>Test messages</h2>
+    <span class="muted">send a marked sample of any message type</span>
+  </summary>
+  {% include "console/_test_messages.html" %}
+</details>
 {% endblock %}

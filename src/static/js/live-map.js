@@ -84,6 +84,10 @@
   }
 
   var map = L.map(el, { zoomControl: true, preferCanvas: false }).setView(cfg.center, 8);
+  // Placefiles (placefiles.js): the viewer's site-wide and own GR-style placefiles.
+  var placefiles = window.sssPlacefiles
+    ? window.sssPlacefiles.create(map, cfg.placefiles, prefs, savePrefs, { manageUrl: cfg.placefilesManageUrl })
+    : null;
 
   // --- Base map: dark or light ------------------------------------------------------
   // Dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light tiles.
@@ -103,14 +107,14 @@
   }
   setBase();
 
-  map.createPane("cwaPane").style.zIndex = 390;
-  map.createPane("radarPane").style.zIndex = 395;
-  map.createPane("spcPane").style.zIndex = 400;  // under alerts: the outlook is context
-  map.createPane("alertPane").style.zIndex = 410;
-  map.createPane("repeaterPane").style.zIndex = 600;
-  map.createPane("reportPane").style.zIndex = 620;
+  // One pane per layer; their z-index comes from the drawing order (applyOrder below).
+  var LAYER_PANES = {
+    myPlaces: "myPlacePane", stations: "stationPane", netReports: "netReportPane",
+    reports: "reportPane", repeaters: "repeaterPane", alerts: "alertPane", mds: "mdPane",
+    spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
+  };
+  Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
-  map.createPane("myPlacePane").style.zIndex = 610;
 
   // --- Radar: product + site ----------------------------------------------------------
   // The server says what to draw (/map/radar/): IEM tiles for reflectivity and velocity,
@@ -331,7 +335,7 @@
       .catch(function () { /* next refresh tries again */ });
   }
   var mds = L.geoJSON(null, {
-    pane: "spcPane",
+    pane: "mdPane",
     style: function () { return { color: "#60a5fa", weight: 2.5, dashArray: "6 4", fillColor: "#60a5fa", fillOpacity: 0.08 }; },
     onEachFeature: function (f, layer) {
       var p = f.properties;
@@ -480,7 +484,7 @@
     pointToLayer: function (f, latlng) {
       var p = f.properties, done = p.state === "relayed" || p.state === "not_relayed";
       return L.circleMarker(latlng, {
-        pane: "reportPane", radius: 8, weight: p.state === "new" ? 3 : 2,
+        pane: "netReportPane", radius: 8, weight: p.state === "new" ? 3 : 2,
         color: p.state === "new" ? "#f0a830" : p.state === "relayed" ? "#4ade80" : "#0b0f17",
         fillColor: p.color, fillOpacity: done ? 0.55 : 0.95,
       });
@@ -505,7 +509,7 @@
     pointToLayer: function (f, latlng) {
       var p = f.properties;
       return L.marker(latlng, {
-        pane: "reportPane",
+        pane: "stationPane",
         icon: L.divIcon({
           className: "station-icon", iconSize: [14, 14],
           html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>',
@@ -539,6 +543,102 @@
     });
     if (!prefs.radar) { radarSeq++; setCaption(""); }
     if (lastData) legend.update(lastData);
+  }
+
+  // --- Drawing order (owner request 2026-12-07) ----------------------------------------
+  // Top of the list draws on top. The site order (Config → Map → Map layers, cfg.layerOrder) is
+  // the default; a viewer's own (prefs.layerOrder) wins for the layers it places, and a
+  // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
+  // placed on its own.
+  var ORDER_LABELS = {
+    myPlaces: "My places", stations: "Net stations", netReports: "The net's reports",
+    reports: "Storm reports", repeaters: "Repeaters", alerts: "Alerts",
+    mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
+  };
+  var DEFAULT_ORDER = ["myPlaces", "stations", "netReports", "reports", "repeaters", "pf:*",
+    "alerts", "mds", "spc", "radar", "cwas"];
+  var pfCatalog = cfg.placefiles || [];
+  function availableKey(k) {
+    if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
+    if (k === "myPlaces") return hasPlaces;
+    if (k === "stations" || k === "netReports") return netMode;
+    if (k === "spc" || k === "mds") return !!cfg.spcUrl;
+    return !!LAYER_PANES[k];
+  }
+  function siteOrder() {
+    var base = (cfg.layerOrder && cfg.layerOrder.length) ? cfg.layerOrder : DEFAULT_ORDER;
+    var placed = {};
+    base.forEach(function (k) { placed[k] = true; });
+    var out = [];
+    base.forEach(function (k) {
+      if (k === "pf:*") {
+        pfCatalog.forEach(function (p) { if (!placed["pf:" + p.id]) out.push("pf:" + p.id); });
+      } else out.push(k);
+    });
+    // A placefile the site order doesn't mention, with no "pf:*" either: on top.
+    pfCatalog.forEach(function (p) { if (out.indexOf("pf:" + p.id) < 0) out.unshift("pf:" + p.id); });
+    return out.filter(availableKey);
+  }
+  function layerOrder() {
+    var site = siteOrder();
+    var mine = Array.isArray(prefs.layerOrder) ? prefs.layerOrder : null;
+    if (!mine) return site;
+    var out = [];
+    mine.forEach(function (k) { if (availableKey(k) && out.indexOf(k) < 0) out.push(k); });
+    // A layer the viewer hasn't placed: after the nearest one above it in the site order
+    // that they have, else before the nearest one below it.
+    site.forEach(function (k, i) {
+      if (out.indexOf(k) >= 0) return;
+      var at = -1, j;
+      for (j = i - 1; j >= 0 && at < 0; j--) if (out.indexOf(site[j]) >= 0) at = out.indexOf(site[j]) + 1;
+      for (j = i + 1; j < site.length && at < 0; j++) if (out.indexOf(site[j]) >= 0) at = out.indexOf(site[j]);
+      out.splice(at < 0 ? out.length : at, 0, k);
+    });
+    return out;
+  }
+  function paneOf(k) {
+    if (k.indexOf("pf:") === 0) return placefiles ? placefiles.paneName(k.slice(3)) : null;
+    return LAYER_PANES[k];
+  }
+  function applyOrder() {
+    var order = layerOrder(), n = order.length;
+    // Top layer 640 down to 340: under tooltips (650) and popups (700).
+    order.forEach(function (k, i) {
+      var name = paneOf(k), pane = name && map.getPane(name);
+      if (pane) pane.style.zIndex = String(640 - Math.round(i * 300 / Math.max(1, n - 1)));
+    });
+    Object.keys(LAYER_PANES).forEach(function (k) {
+      var pane = map.getPane(LAYER_PANES[k]);
+      if (pane && !pane.style.zIndex) pane.style.zIndex = "400";  // not on this map
+    });
+  }
+  function orderLabel(k) {
+    if (k.indexOf("pf:") === 0) {
+      var p = pfCatalog.filter(function (x) { return "pf:" + x.id === k; })[0];
+      return p ? "📌 " + p.name + (p.mine ? " (mine)" : "") : k;
+    }
+    return ORDER_LABELS[k] || k;
+  }
+  function orderHtml() {
+    return '<details class="layer-order"><summary>Drawing order</summary>' +
+      '<div class="small muted">Top draws on top.</div><ol class="order-list">' +
+      layerOrder().map(function (k) {
+        return '<li data-key="' + esc(k) + '"><span class="order-name">' + esc(orderLabel(k)) + "</span>" +
+          '<span class="order-buttons"><button type="button" class="btn small" data-order-move="-1" aria-label="Move up">▲</button>' +
+          '<button type="button" class="btn small" data-order-move="1" aria-label="Move down">▼</button></span></li>';
+      }).join("") + "</ol>" +
+      '<button type="button" class="btn small" data-order-reset' + (Array.isArray(prefs.layerOrder) ? "" : " hidden") +
+      ">Reset to site order</button></details>";
+  }
+  function moveLayer(li, dir) {
+    var other = dir < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!other) return;
+    if (dir < 0) li.parentNode.insertBefore(li, other); else li.parentNode.insertBefore(other, li);
+    prefs.layerOrder = Array.prototype.map.call(li.parentNode.children, function (x) { return x.getAttribute("data-key"); });
+    savePrefs();
+    applyOrder();
+    var reset = li.closest(".layer-order").querySelector("[data-order-reset]");
+    if (reset) reset.hidden = false;
   }
 
   // --- Controls -----------------------------------------------------------------------
@@ -589,6 +689,8 @@
           '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
             ' <span class="mono" data-radar-opacity-label></span></label>' +
         "</div>" +
+        (placefiles ? placefiles.controlsHtml() : "") +
+        orderHtml() +
         (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
         '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
         "</div></details>";
@@ -608,6 +710,7 @@
         syncControls();
       });
       div.addEventListener("change", function (ev) {
+        if (placefiles && placefiles.handle(ev.target)) return;
         if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
         var key = ev.target.getAttribute("data-pref");
         if (!key) return;
@@ -633,6 +736,16 @@
         syncControls();
       });
       div.addEventListener("click", function (ev) {
+        var mv = ev.target.closest("[data-order-move]");
+        if (mv) { moveLayer(mv.closest("li"), +mv.getAttribute("data-order-move")); mv.focus(); return; }
+        var rs = ev.target.closest("[data-order-reset]");
+        if (rs) {
+          delete prefs.layerOrder;
+          savePrefs();
+          applyOrder();
+          rs.closest(".layer-order").outerHTML = orderHtml().replace("<details", "<details open");
+          return;
+        }
         if (ev.target.closest("[data-action=pick-site]")) startPick();
       });
       return div;
@@ -894,7 +1007,9 @@
   if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); fitControls(); }).observe(el);
 
   syncControls();
+  applyOrder();
   applyLayers();
+  if (placefiles) placefiles.apply();
   refresh();
   refreshNet();
   schedule();

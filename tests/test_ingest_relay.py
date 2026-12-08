@@ -545,3 +545,82 @@ def test_failed_expiry_edit_is_retried_by_the_sweep(offices, api, bot, monkeypat
     assert relay.retry_failed_closings(now=t0 + timedelta(minutes=11)) == {mlb.id: Action.EXPIRED}
     assert SlackPost.objects.filter(alert=mlb, action="expired", succeeded=True).exists()
     assert relay.retry_failed_closings(now=t0 + timedelta(minutes=30)) == {}  # done
+
+
+# --- FR-151 split by CWA -------------------------------------------------------------------
+
+
+def split_alerts(**channels):
+    from apps.slack.models import RelayStreamOffice
+
+    stream = RelayStream.objects.get(code="alerts")
+    stream.split_by_cwa = True
+    stream.save()
+    for code, channel in channels.items():
+        RelayStreamOffice.objects.create(stream=stream, office_id=code, channel_id=channel)
+    return stream
+
+
+def test_split_by_cwa_routes_each_office_to_its_channel(offices, api, bot):
+    split_alerts(MLB="C0MLB")
+    serve(api, features())
+    poll()
+    mlb, jan = Alert.objects.get(office_id="MLB"), Alert.objects.get(office_id="JAN")
+    relay.relay_alert(mlb.id)
+    relay.relay_alert(jan.id)
+    posts = [c[1] for c in bot.calls if c[0] == "post"]
+    assert posts == ["C0MLB", "C0ALERTS"]  # JAN has no own channel: the stream's
+    assert SlackThread.objects.get(alert=mlb).channel_id == "C0MLB"
+
+
+def test_split_off_keeps_one_channel(offices, api, bot):
+    stream = split_alerts(MLB="C0MLB")
+    stream.split_by_cwa = False
+    stream.save()
+    serve(api, features())
+    poll()
+    relay.relay_alert(Alert.objects.get(office_id="MLB").id)
+    assert [c[1] for c in bot.calls if c[0] == "post"] == ["C0ALERTS"]
+
+
+def test_split_text_products_and_lsrs_by_office(bot):
+    from apps.slack.models import RelayStreamOffice
+
+    office = Office.objects.create(code="OUN", name="NWS Norman", is_selected=True)
+    lsr_stream = RelayStream.objects.get(code="lsr")
+    lsr_stream.split_by_cwa = True
+    lsr_stream.save()
+    RelayStreamOffice.objects.create(stream=lsr_stream, office=office, channel_id="C0OUNLSR")
+    text = load_fixture("nws/lsr_OUN.json")["productText"]
+    first = lsr.store_lsr_product(lsr_product(text, "p1"), timezone.now())
+    relay.relay_storm_report(first[0].report_id)
+    split_alerts(OUN="C0OUN")
+    RelayStream.objects.filter(code="alerts").update(product_types=["HWO"])
+    product = TextProduct.objects.create(
+        product_id="h1", product_type="HWO", office=office, issued_at=timezone.now(),
+        product_text="HAZARDOUS WEATHER OUTLOOK ...", received_at=timezone.now(),
+    )  # fmt: skip
+    relay.relay_text_product(product.id)
+    assert [c[1] for c in bot.calls if c[0] == "post"] == ["C0OUNLSR", "C0OUN"]
+
+
+def test_split_webhooks_by_office(offices, api, monkeypatch):
+    from apps.slack.models import RelayStreamOffice
+
+    hooks = {}
+    monkeypatch.setattr(relay, "make_webhook", lambda url: hooks.setdefault(url, FakeWebhook()))
+    monkeypatch.setattr(maps, "render_alert_png", lambda *a, **k: None)
+    SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
+    stream = RelayStream.objects.get(code="alerts")
+    stream.is_enabled, stream.split_by_cwa = True, True
+    stream.webhook_url_encrypted = encrypt("https://hooks.slack.com/all")
+    stream.save()
+    RelayStreamOffice.objects.create(
+        stream=stream, office_id="MLB", webhook_url_encrypted=encrypt("https://hooks.slack.com/mlb")
+    )
+    serve(api, features())
+    poll()
+    relay.relay_alert(Alert.objects.get(office_id="MLB").id)
+    relay.relay_alert(Alert.objects.get(office_id="JAN").id)
+    assert len(hooks["https://hooks.slack.com/mlb"].posts) == 1
+    assert len(hooks["https://hooks.slack.com/all"].posts) == 1

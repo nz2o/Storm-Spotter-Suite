@@ -43,6 +43,8 @@ def profile(request):
     from django.conf import settings
     from django.templatetags.static import static
 
+    from apps.placefiles import views as placefile_views
+
     from . import places
 
     saved = places.for_user(user)
@@ -75,6 +77,7 @@ def profile(request):
             "offices": offices,
             "missing": user.missing_profile_items(),
             "next": request.GET.get("next", ""),
+            **placefile_views.mine_context(user),
         },
     )
 

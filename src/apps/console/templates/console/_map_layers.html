@@ -1,0 +1,25 @@
+  <p class="muted">Which layer draws on top of which on the home and net maps: <b>top of the list = drawn on top</b>. This is everyone's starting order; each person can reorder their own in the map's <b>Layers</b> tool (<i>Drawing order</i>) and go back to this with <i>Reset to site order</i>. A layer someone hasn't placed themselves (a new placefile, say) goes where this list puts it.</p>
+  <p class="muted small">Placefiles: <i>Placefiles (any not placed…)</i> holds every placefile without its own row, including users' own; site-wide placefiles each have their own row to place them individually.</p>
+  <form method="post" action="{% url 'console:map-layers' %}" class="stack" id="layer-order">{% csrf_token %}
+    <ol class="order-list">
+      {% for key, label in layer_rows %}
+      <li><input type="hidden" name="order" value="{{ key }}"><span class="order-name">{{ label }}</span>
+        <span class="order-buttons"><button type="button" class="btn small" data-move="-1" aria-label="Move up">▲</button><button type="button" class="btn small" data-move="1" aria-label="Move down">▼</button></span></li>
+      {% endfor %}
+    </ol>
+    <div class="row">
+      <button class="btn primary" type="submit">Save order</button>
+      <button class="btn" type="submit" name="reset" value="1" onclick="return confirm('Go back to the built-in order?')">Reset to built-in order</button>
+    </div>
+  </form>
+<script>
+  document.getElementById("layer-order").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-move]");
+    if (!b) return;
+    var li = b.closest("li"), dir = +b.getAttribute("data-move");
+    var other = dir < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!other) return;
+    if (dir < 0) li.parentNode.insertBefore(li, other); else li.parentNode.insertBefore(other, li);
+    b.focus();
+  });
+</script>

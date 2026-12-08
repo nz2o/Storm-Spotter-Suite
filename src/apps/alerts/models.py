@@ -98,7 +98,7 @@ class Zone(models.Model):
 class EventType(AuditModel):
     """NWS alert event type, e.g. "Tornado Warning" (FR-35 filter axis).
 
-    emoji (FR-112) and color_hex (FR-88) are admin-editable in Config → Event types.
+    emoji (FR-112) and color_hex (FR-88) are admin-editable in Config → Map → Event types.
     color_hex is seeded from NWS's hazard map colours (data/nws_hazard_colors.json, which
     stays the "NWS default" to reset to); blank means the generic default grey.
     New types seen in the feed are inserted automatically, so filters can reference them.

@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "apps.alerts",
     "apps.reports",
     "apps.nets",
+    "apps.placefiles",
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]

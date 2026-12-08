@@ -31,7 +31,11 @@ def test_dispatch_starts_due_feeds_only():
     first = polling.dispatch(now=t0, send=sent.append)
     assert set(first) == {f.key for f in polling.FEEDS}  # everything due on first run
     assert polling.dispatch(now=t0 + timedelta(seconds=20), send=sent.append) == []
-    assert polling.dispatch(now=t0 + timedelta(seconds=31), send=sent.append) == ["alerts"]
+    # Every 30 s: alert polling and the placefile refresh check.
+    assert polling.dispatch(now=t0 + timedelta(seconds=31), send=sent.append) == [
+        "alerts",
+        "placefiles",
+    ]
     polling.set_interval("expire", 30)
     later = polling.dispatch(now=t0 + timedelta(seconds=61), send=sent.append)
     assert "expire" in later and "lsr" not in later

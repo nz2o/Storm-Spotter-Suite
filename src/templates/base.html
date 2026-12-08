@@ -16,17 +16,15 @@
     {% if service_role == "admin" and request.user.is_staff %}
     <nav class="tabs">
       {% url "console:status" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Status</a>
-      {% url "console:slack" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Slack</a>
-      {% url "console:streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Streams</a>
+      {% url "console:streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Slack Streams</a>
       {% url "console:cwas" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>CWAs</a>
       {% url "console:polling" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Polling</a>
-      {% url "console:event-types" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Event types</a>
       {% url "console:accounts" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Accounts{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</a>
       {% url "console:reports" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Reports</a>
       {% url "console:photos" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Photos</a>
       {% url "console:nets" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Nets</a>
+      {% url "console:map" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Map</a>
       {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
-      {% url "console:test-messages" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Test messages</a>
       <a href="/">Data admin</a>
     </nav>
     {% endif %}

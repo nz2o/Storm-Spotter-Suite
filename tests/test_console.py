@@ -13,7 +13,7 @@ from tests.test_ingest_relay import FakeBot
 
 pytestmark = [pytest.mark.django_db, pytest.mark.urls("spotter.urls_admin")]
 
-PAGES = ["/config/status/", "/config/slack/", "/config/streams/", "/config/cwas/"]
+PAGES = ["/config/status/", "/config/streams/", "/config/cwas/"]
 
 
 @pytest.mark.parametrize("url", PAGES)
@@ -31,11 +31,29 @@ def test_pages_require_staff(client, url):
     assert response.status_code == 302 and "/login/" in response["Location"]
 
 
+def test_slack_streams_page_sections(admin_client):
+    page = admin_client.get("/config/streams/").content.decode()
+    for section in ("Delivery Configuration", "CWA Streams", "National Streams", "Test messages"):
+        assert section in page
+    assert page.index("Delivery Configuration") < page.index("CWA Streams")
+    assert page.index("National Streams") < page.index("Test messages")
+    cwa = page[page.index('id="cwa-streams"') : page.index('id="national-streams"')]
+    assert "stream-alerts" in cwa and "stream-lsr" in cwa and "stream-spc" not in cwa
+    # The old tabs open their section here.
+    assert (
+        admin_client.get("/config/slack/")["Location"] == "/config/streams/?open=delivery#delivery"
+    )
+    assert admin_client.get("/config/test-messages/")["Location"] == (
+        "/config/streams/?open=test-messages#test-messages"
+    )
+
+
 def test_save_slack_settings_encrypts_token(admin_client):
     response = admin_client.post(
         "/config/slack/", {"delivery_method": "bot", "bot_token": "xoxb-1-2-abc"}
     )
     assert response.status_code == 302
+    assert response["Location"] == "/config/streams/?open=delivery#delivery"
     config = SlackConfig.objects.get(id=1)
     assert "xoxb" not in config.bot_token_encrypted
     assert decrypt(config.bot_token_encrypted) == "xoxb-1-2-abc"
@@ -110,3 +128,36 @@ def test_data_admin_links_to_config_console(admin_client):
 
 def test_admin_login_page_has_no_console_links(client):
     assert b'id="console-links"' not in client.get("/login/").content
+
+
+def test_split_by_cwa_saves_per_cwa_channels(admin_client):
+    from apps.slack.models import RelayStreamOffice
+
+    for code in ("BMX", "HUN"):
+        Office.objects.create(code=code, name=f"NWS {code}", is_selected=True)
+    page = admin_client.get("/config/streams/").content.decode()
+    assert 'name="cwa_BMX_channel"' in page and "Split by CWA" in page
+    spc = page[page.index('id="stream-spc"') :]
+    assert "Split by CWA" not in spc[: spc.index("</section>")]
+    data = {"channel_id": "C0ALL", "split_by_cwa": "on", "cwa_BMX_channel": "c0bmx"}
+    admin_client.post("/config/streams/alerts/", data)
+    stream = RelayStream.objects.get(code="alerts")
+    assert stream.split_by_cwa
+    assert RelayStreamOffice.objects.get(stream=stream, office_id="BMX").channel_id == "C0BMX"
+    assert not RelayStreamOffice.objects.filter(office_id="HUN").exists()  # blank: none
+    bad = admin_client.post("/config/streams/alerts/", {**data, "cwa_HUN_channel": "x1"})
+    assert b"Channel IDs start with C" in bad.content
+
+
+def test_stream_test_button_posts_to_each_cwa_channel(admin_client, monkeypatch):
+    bot = FakeBot()
+    monkeypatch.setattr(relay, "make_bot", lambda token: bot)
+    Office.objects.create(code="BMX", name="NWS BMX", is_selected=True)
+    admin_client.post("/config/slack/", {"delivery_method": "bot", "bot_token": "xoxb-1-2-abc"})
+    admin_client.post(
+        "/config/streams/lsr/",
+        {"channel_id": "C0ALL", "split_by_cwa": "on", "cwa_BMX_channel": "C0BMX"},
+    )
+    response = admin_client.post("/config/streams/lsr/test/")
+    assert b"Default: sent" in response.content and b"BMX: sent" in response.content
+    assert [c[1] for c in bot.calls if c[0] == "post"] == ["C0ALL", "C0BMX"]

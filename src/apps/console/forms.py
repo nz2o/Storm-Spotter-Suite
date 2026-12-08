@@ -101,6 +101,10 @@ PRODUCT_TYPE_CHOICES = {
 }
 
 
+# Streams about one CWA (alerts, LSRs, spotter reports), as opposed to national (SPC).
+CWA_STREAMS = (RelayStream.Code.ALERTS, RelayStream.Code.LSR, RelayStream.Code.SPOTTER)
+
+
 class StreamForm(forms.Form):
     is_enabled = forms.BooleanField(required=False, label="Enabled")
     channel_id = forms.CharField(
@@ -138,10 +142,21 @@ class StreamForm(forms.Form):
         label="Add a “📝 Report what you see” link to each alert post",
         help_text="Opens the spotter report form tied to that alert (signed-in, approved users).",
     )
+    split_by_cwa = forms.BooleanField(
+        required=False,
+        label="Split by CWA: a separate channel for each CWA",
+        help_text="Each CWA's posts go to its own channel below; a CWA left blank uses the "
+        "channel above.",
+    )
 
     def __init__(self, *args, stream, **kwargs):
         super().__init__(*args, **kwargs)
         self.stream = stream
+        self.cwa_rows = []
+        if stream.code in CWA_STREAMS:
+            self._add_cwa_fields()
+        else:
+            del self.fields["split_by_cwa"]
         self.fields["product_types"].choices = PRODUCT_TYPE_CHOICES[stream.code]
         if stream.code != RelayStream.Code.ALERTS:
             del self.fields["event_types"]
@@ -151,17 +166,79 @@ class StreamForm(forms.Form):
         if not PRODUCT_TYPE_CHOICES[stream.code]:
             del self.fields["product_types"]
 
-    def clean_channel_id(self):
-        value = self.cleaned_data["channel_id"].strip().upper()
+    def _add_cwa_fields(self):
+        """FR-151: a channel and a webhook field for each selected CWA."""
+        from apps.alerts.models import Office
+        from apps.slack.models import RelayStreamOffice
+
+        own = {r.office_id: r for r in RelayStreamOffice.objects.filter(stream=self.stream)}
+        for office in Office.objects.filter(is_selected=True).order_by("-is_primary", "code"):
+            row = own.get(office.code)
+            ch, wh = f"cwa_{office.code}_channel", f"cwa_{office.code}_webhook"
+            self.fields[ch] = forms.CharField(
+                required=False, max_length=20, label=f"{office.code} channel ID",
+                initial=row.channel_id if row else "",
+                widget=forms.TextInput(attrs={"placeholder": "Same as above"}),
+            )  # fmt: skip
+            self.fields[wh] = forms.CharField(
+                required=False, label=f"{office.code} webhook URL",
+                widget=forms.PasswordInput(
+                    attrs={"autocomplete": "off", "placeholder": "Same as above"}
+                ),
+            )  # fmt: skip
+            self.cwa_rows.append(
+                {"office": office, "channel": self[ch], "webhook": self[wh],
+                 "has_webhook": bool(row and row.webhook_url_encrypted)}
+            )  # fmt: skip
+
+    @staticmethod
+    def _channel(value):
+        value = (value or "").strip().upper()
         if value and value[:1] not in "CG":
             raise forms.ValidationError("Channel IDs start with C (or G for private channels).")
         return value
 
-    def clean_webhook_url(self):
-        value = self.cleaned_data["webhook_url"].strip()
+    @staticmethod
+    def _webhook(value):
+        value = (value or "").strip()
         if value and not value.startswith("https://hooks.slack.com/"):
             raise forms.ValidationError("Expected a https://hooks.slack.com/ URL.")
         return value
+
+    def clean_channel_id(self):
+        return self._channel(self.cleaned_data["channel_id"])
+
+    def clean_webhook_url(self):
+        return self._webhook(self.cleaned_data["webhook_url"])
+
+    def clean(self):
+        data = super().clean()
+        for row in self.cwa_rows:
+            for key, check in (("channel", self._channel), ("webhook", self._webhook)):
+                name = row[key].name
+                try:
+                    data[name] = check(data.get(name))
+                except forms.ValidationError as exc:
+                    self.add_error(name, exc)
+        return data
+
+    def _save_cwa(self, user):
+        from apps.slack.models import RelayStreamOffice
+
+        for row in self.cwa_rows:
+            code = row["office"].code
+            channel = self.cleaned_data.get(row["channel"].name, "")
+            webhook = self.cleaned_data.get(row["webhook"].name, "")
+            own = RelayStreamOffice.objects.filter(stream=self.stream, office_id=code).first()
+            if own is None:
+                if not channel and not webhook:
+                    continue
+                own = RelayStreamOffice(stream=self.stream, office_id=code, created_by=user)
+            own.channel_id = channel
+            if webhook:
+                own.webhook_url_encrypted = encrypt(webhook)
+            own.modified_by = user
+            own.save()
 
     def save(self, user, now):
         stream = self.stream
@@ -178,6 +255,9 @@ class StreamForm(forms.Form):
             stream.spc_min_category = self.cleaned_data["spc_min_category"] or "TSTM"
         if "include_report_link" in self.fields:
             stream.include_report_link = self.cleaned_data["include_report_link"]
+        if "split_by_cwa" in self.fields:
+            stream.split_by_cwa = self.cleaned_data["split_by_cwa"]
+            self._save_cwa(user)
         stream.modified_by = user
         stream.save()
         if "event_types" in self.fields:
@@ -221,7 +301,8 @@ class EventTypeForm(forms.ModelForm):
 
 
 class TestMessageForm(forms.Form):
-    """Config → Test messages: pick any Slack message type and send a marked test."""
+    """Config → Slack Streams → Test messages: pick any Slack message type and send a
+    marked test."""
 
     category = forms.ChoiceField(widget=forms.RadioSelect, label="Message type")
     event_type = forms.ModelChoiceField(
@@ -251,13 +332,20 @@ class TestMessageForm(forms.Form):
         required=False,
         label="Send to",
     )
+    office = forms.ChoiceField(required=False, label="For CWA")
 
     def __init__(self, *args, **kwargs):
         from apps.alerts.lsr import TEXT_PRODUCT_TYPES
+        from apps.alerts.models import Office
         from apps.slack.testing import CATEGORIES
 
         super().__init__(*args, **kwargs)
         self.fields["category"].choices = [(k, v[0]) for k, v in CATEGORIES.items()]
+        offices = Office.objects.filter(is_selected=True).order_by("-is_primary", "code")
+        self.fields["office"].choices = [
+            (o.code, f"{o.code} — {o.name}" + (" (primary)" if o.is_primary else ""))
+            for o in offices
+        ]
         self.fields["product_type"].choices = [
             (k, f"{v} ({k})") for k, v in TEXT_PRODUCT_TYPES.items()
         ]
