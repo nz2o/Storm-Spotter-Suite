@@ -769,3 +769,17 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 .station-icon.live-age span { box-shadow: 0 0 0 3px var(--age-ring, #9ca3af); }
 .age-ring-green { --age-ring: #22c55e; } .age-ring-yellow { --age-ring: #eab308; }
 .age-ring-red { --age-ring: #ef4444; } .age-ring-gray { --age-ring: #9ca3af; }
+/* My status in the top bar, left of the user menu (map pages). */
+.me-slot:empty { display: none; }
+.topbar { position: relative; z-index: 1100; } /* menus open over the map's controls */
+.me-menu summary { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.me-menu .menu.me-box { min-width: 240px; max-width: 280px; padding: 8px 10px; gap: 0; }
+.me-led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #4b5563; }
+.me-led.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12); }
+@media (max-width: 600px) {
+  .me-menu summary { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+  .me-menu .menu.me-box { position: fixed; left: 8px; right: 8px; top: auto; max-width: none; margin-top: 6px; }
+}
+.me-menu .menu .me-track { border: 1px solid var(--panel-border); text-align: center; margin-top: 8px; }
+.me-menu .menu .me-track.on { border-color: #ef4444; }
+.me-menu .menu [data-me-note] a { display: inline; padding: 0; color: var(--accent); text-decoration: underline; }

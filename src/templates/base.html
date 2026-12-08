@@ -37,6 +37,7 @@
     </nav>{% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-clock>--:--:--Z</span>
+    {% if request.user.is_authenticated %}<span class="me-slot" data-me-slot></span>{% endif %}
     {% include "accounts/_usermenu.html" %}
   </header>
   <main class="{% block main_class %}{% endblock %}">

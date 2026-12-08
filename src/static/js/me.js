@@ -338,13 +338,15 @@
     // the account left off; a tracking start asks the browser (its prompt is the consent).
     if (cfg.signIn === "start" && !tracking) setTracking(true);
     else if (cfg.signIn === "off" && tracking) setTracking(false);
-    else if (cfg.signIn === "ask" && window.confirm("Start live tracking now?\n\nYou can start or stop it any time from My status on the map.") !== tracking) setTracking(!tracking);
+    else if (cfg.signIn === "ask" && window.confirm("Start live tracking now?\n\nYou can start or stop it any time from your status menu at the top right, next to your name.") !== tracking) setTracking(!tracking);
     else apply();
     if (tracking) post({});
 
     return {
       here: function () { return here; },
       status: function () { return status; },
+      tracking: function () { return tracking; },
+      age: function () { return fixAt ? ageColour((Date.now() - fixAt) / 1000) : ""; },
       onChange: function (fn) { listeners.push(fn); },
       describe: function (target) { return describe(here, target); },
       distanceTo: function (latlng) { return here ? distance(here, latlng) : null; },

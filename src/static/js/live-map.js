@@ -761,27 +761,55 @@
   new Controls().addTo(map);
 
   // --- You and distances (FR-85/86/87) -------------------------------------------------
-  // Your status (top left, under the zoom buttons) and, once you're placed, how far things
-  // are: in map popups, the alerts and recent reports lists, and the net's queue and roster.
+  // Your status (top right of the page, left of your name; on the map if there's no slot)
+  // and, once you're placed, how far things are: in map popups, the alerts and recent
+  // reports lists, and the net's queue and roster.
   if (me) {
-    var MeControl = L.Control.extend({
-      options: { position: "topleft" },
-      onAdd: function () {
-        var div = L.DomUtil.create("div", "map-control me-box");
-        div.innerHTML = me.controlsHtml();
-        L.DomEvent.disableClickPropagation(div);
-        L.DomEvent.disableScrollPropagation(div);
-        div.addEventListener("change", function (ev) { me.handle(ev.target); me.syncControls(div); });
-        div.addEventListener("click", function (ev) {
-          var b = ev.target.closest("[data-me-track]");
-          if (b) { me.handle(b); me.syncControls(div); }
-        });
-        me.onChange(function () { me.syncControls(div); });
-        me.syncControls(div);
-        return div;
-      },
-    });
-    new MeControl().addTo(map);
+    var wire = function (div) {
+      div.addEventListener("change", function (ev) { me.handle(ev.target); me.syncControls(div); });
+      div.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-me-track]");
+        if (b) { me.handle(b); me.syncControls(div); }
+      });
+      me.onChange(function () { me.syncControls(div); });
+      me.syncControls(div);
+    };
+    var slot = document.querySelector("[data-me-slot]");
+    if (slot) {
+      var labels = {};
+      (cfg.me.statuses || []).forEach(function (s) { labels[s[0]] = s[1]; });
+      slot.innerHTML = '<details class="usermenu me-menu"><summary title="My status and live tracking">' +
+        '<span class="me-led" data-me-led></span><span data-me-label></span></summary>' +
+        '<div class="menu me-box"></div></details>';
+      var menu = slot.querySelector(".me-box"), details = slot.querySelector("details");
+      menu.innerHTML = me.controlsHtml();
+      var summary = function () {
+        var led = slot.querySelector("[data-me-led]");
+        led.className = "me-led" + (me.tracking() ? " on age-" + (me.age() || "green") : "");
+        slot.querySelector("[data-me-label]").textContent =
+          (labels[me.status()] || "Offline") + (me.tracking() ? " · tracking" : "");
+      };
+      wire(menu);
+      me.onChange(summary);
+      summary();
+      setInterval(summary, 30000);
+      document.addEventListener("click", function (ev) {
+        if (details.open && !details.contains(ev.target)) details.open = false;
+      });
+    } else {
+      var MeControl = L.Control.extend({
+        options: { position: "topleft" },
+        onAdd: function () {
+          var div = L.DomUtil.create("div", "map-control me-box");
+          div.innerHTML = me.controlsHtml();
+          L.DomEvent.disableClickPropagation(div);
+          L.DomEvent.disableScrollPropagation(div);
+          wire(div);
+          return div;
+        },
+      });
+      new MeControl().addTo(map);
+    }
     me.onChange(annotateDistances);
     map.on("popupopen", function (ev) {
       var src = ev.popup._source, box = ev.popup.getElement();
