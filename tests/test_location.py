@@ -103,9 +103,12 @@ def test_tracking_records_at_most_once_a_minute(client):
     presence.update(sam, lat=40, lon=-80, now=at_minutes(5))  # not tracking: not recorded
     assert LocationFix.objects.filter(user=sam).count() == 2
     assert UserPresence.objects.get(user=sam).location is not None
-    # Start again at will; Home stops it; ULS isn't available; nonsense refused.
+    # Start again at will; Home keeps it (tracked at the Home place); Offline stops it;
+    # ULS isn't available; nonsense refused.
     assert post(client, tracking=True).json()["tracking"]
-    assert not post(client, status="home").json()["tracking"]
+    r = post(client, status="home").json()
+    assert r["status"] == "home" and r["tracking"]
+    assert not post(client, status="offline").json()["tracking"]
     assert post(client, status="uls").status_code == 400
     post(client, status="mobile")
     assert post(client, lat=999, lon=0).status_code == 400
@@ -280,7 +283,12 @@ def test_home_and_work_are_the_saved_places_for_net_control(client, office):  # 
     presence.update(sam, status="mobile")
     presence.update(sam, lat=34.0, lon=-87.0, now=at_minutes(-200))  # an old device fix
     r = presence.update(sam, status="home")
-    assert not r["tracking"]
+    assert r["status"] == "home" and r["tracking"]  # still tracking, at the Home place
+    presence.update(sam, lat=34.0, lon=-87.0)  # the device is ignored at Home
+    presence.update(sam, status="home")  # still there: not recorded again
+    assert list(LocationFix.objects.filter(user=sam).values_list("status", flat=True)
+                .order_by("at")) == ["mobile", "home"]  # fmt: skip
+    assert UserPresence.objects.get(user=sam).location.x == pytest.approx(-86.5)
     client.force_login(ncs)
     props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
     assert props["geometry"]["coordinates"] == [-86.5, 33.1]  # Home, never ages out
@@ -293,4 +301,9 @@ def test_home_and_work_are_the_saved_places_for_net_control(client, office):  # 
     props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
     assert props["geometry"]["coordinates"] == [-86.8, 33.5]
     assert "age-dot age-static" in client.get(f"/net/{net.pk}/").content.decode()
-    assert LocationFix.objects.filter(user=sam).count() == 1  # the static place isn't history
+    # Not tracking: still at the place, nothing more recorded.
+    presence.update(sam, tracking=False)
+    presence.update(sam, status="home")
+    assert LocationFix.objects.filter(user=sam).count() == 2
+    props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
+    assert props["geometry"]["coordinates"] == [-86.5, 33.1]

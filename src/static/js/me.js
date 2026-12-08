@@ -252,13 +252,14 @@
     function apply() {
       stopWatch();
       if (status === "offline") { set(null, "", null, ""); return; }
-      if (tracking) { follow(); return; }
+      // Home and Work: the saved place from the profile, tracking or not (never the device).
       if (status === "home") { fallback(""); return; }
       if (status === "work") {
         var w = place("work");
         if (w) set(w, "work place", null, ""); else fallback("No Work place set.");
         return;
       }
+      if (tracking) { follow(); return; }
       if (status === "uls") { fallback("ULS addresses aren't available yet."); return; }
       if (lastPosition()) return;
       if (status === "in_service") { locateOnce(); return; }
@@ -273,7 +274,7 @@
         body.tracking = tracking;
       } else if (MOVING[value]) {
         tracking = true;
-      } else if (value === "offline" || value === "home" || value === "work" || value === "uls") {
+      } else if (value === "offline" || value === "uls") {
         tracking = false;
       }
       status = value;
@@ -282,8 +283,8 @@
       apply();
     }
     function setTracking(on) {
-      // Home and Work are static (the saved place): starting live tracking means you're moving.
-      if (on && !MOVING[status] && status !== "in_service") status = "mobile";
+      // Home and Work stay as they are: tracking there is the saved place, not the device.
+      if (on && (status === "offline" || status === "uls")) status = "mobile";
       tracking = !!on;
       lastSentAt = 0;
       post({ status: status, tracking: tracking });
@@ -337,9 +338,7 @@
 
     // Signing in: the person's choice (start, ask, or don't track). Otherwise carry on as
     // the account left off; a tracking start asks the browser (its prompt is the consent).
-    // Home or Work (a static place, chosen on purpose) stays as it is.
-    if (status === "home" || status === "work") apply();
-    else if (cfg.signIn === "start" && !tracking) setTracking(true);
+    if (cfg.signIn === "start" && !tracking) setTracking(true);
     else if (cfg.signIn === "off" && tracking) setTracking(false);
     else if (cfg.signIn === "ask" && window.confirm("Start live tracking now?\n\nYou can start or stop it any time from your status menu at the top right, next to your name.") !== tracking) setTracking(!tracking);
     else apply();

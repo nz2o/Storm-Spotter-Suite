@@ -787,8 +787,8 @@
       var summary = function () {
         var led = slot.querySelector("[data-me-led]");
         var st = me.status();
-        led.className = "me-led" + (me.tracking() ? " on age-" + (me.age() || "green")
-          : st === "home" || st === "work" ? " on age-static" : "");
+        led.className = "me-led" + (st === "home" || st === "work" ? " on age-static"
+          : me.tracking() ? " on age-" + (me.age() || "green") : "");
         slot.querySelector("[data-me-label]").textContent =
           (labels[me.status()] || "Offline") + (me.tracking() ? " · tracking" : "");
       };

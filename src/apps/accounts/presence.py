@@ -22,8 +22,9 @@ in to the active net.
 
 **Home and Work are static** (owner decision 2026-12-08): with either status the person's
 position is their saved place from the profile (Home: Home, else the ZIP centre; Work:
-Work, else Home, else ZIP). It doesn't age, isn't recorded in the history, and is what net
-control sees while they're checked in. The places are shown to no one otherwise.
+Work, else Home, else ZIP), never the device, with live tracking on or off. It doesn't
+age, and is what net control sees while they're checked in. With tracking on, arriving at
+the place is recorded once in the history. The places are shown to no one otherwise.
 """
 
 from datetime import timedelta
@@ -37,8 +38,8 @@ from .models import LocationFix, UserPresence
 
 MIN_INTERVAL = timedelta(seconds=55)  # the browser sends at most once a minute
 AVAILABLE = [s for s in UserPresence.Status.values if s != UserPresence.Status.ULS]
-NOT_TRACKED = ("offline", "home", "work", "uls")
-STATIC = ("home", "work")  # the saved place, not the device
+NOT_TRACKED = ("offline", "uls")
+STATIC = ("home", "work")  # tracked at the saved place, not the device
 
 CONFIG_KEY = "location.settings"
 RECORD_MODES = {
@@ -125,7 +126,7 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
         if status in UserPresence.MOVING:
             presence.tracking = True
         elif status in NOT_TRACKED:
-            presence.tracking = False
+            presence.tracking = False  # Home and Work keep tracking as it was
     if tracking is not None and presence.status != UserPresence.Status.OFFLINE:
         presence.tracking = bool(tracking)
     elif tracking and presence.status == UserPresence.Status.OFFLINE:
@@ -133,7 +134,17 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
     if presence.status in NOT_TRACKED:
         presence.tracking = False
     record = records(user, presence)
-    if record and lat is not None and lon is not None:
+    if presence.status in STATIC:
+        # The saved place, not the device: record it once on arriving there.
+        point = static_place(user, presence.status) if record else None
+        if point is not None and (
+            presence.location is None or not presence.location.equals_exact(point, 1e-7)
+        ):
+            presence.location, presence.located_at, presence.accuracy_m = point, now, None
+            presence.save()
+            LocationFix.objects.create(user=user, at=now, location=point, status=presence.status)
+            return _result(presence, record, user)
+    elif record and lat is not None and lon is not None:
         try:
             lat, lon = float(lat), float(lon)
         except (TypeError, ValueError) as exc:
