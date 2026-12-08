@@ -42,7 +42,7 @@
 
   <section>
     <h3>Reported by</h3>
-    <p>{{ who.name|default:"(name not given)" }}{% if r.reporter_trained %} <span class="trained-badge small">🎓 Trained spotter</span>{% endif %}</p>
+    <p>{% if who.profile_id %}<a href="{% url 'person' who.profile_id %}">{{ who.name|default:"(name not given)" }}</a>{% else %}{{ who.name|default:"(name not given)" }}{% endif %}{% if r.reporter_trained %} <span class="trained-badge small">🎓 Trained spotter</span>{% endif %}</p>
     {% if who.callsign or who.gmrs or who.dmr_id or who.radio_id %}
     <dl class="report-ids">
       {% if who.callsign %}<dt>Amateur radio</dt><dd class="mono">{{ who.callsign }}</dd>{% endif %}
@@ -51,8 +51,8 @@
       {% if who.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ who.radio_id }}</dd>{% endif %}
     </dl>
     {% endif %}
-    {% if privileged and who.phones %}<p class="small">Phone: {% for n in who.phones %}<a class="mono" href="tel:{{ n }}">{{ n }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    {% if privileged and r.reporter_contact %}<p class="small">Contact: {{ r.reporter_contact }}</p>{% endif %}
+    {% if phones_ok and who.phones %}<p class="small">Phone: {% for n in who.phones %}<a class="mono" href="tel:{{ n }}">{{ n }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if phones_ok and r.reporter_contact %}<p class="small">Contact: {{ r.reporter_contact }}</p>{% endif %}
   </section>
 
   <section>
@@ -61,7 +61,7 @@
     {% if r.source != "self" %}
     <p class="small">
       {% if r.source_name %}{{ r.source_name }}{% endif %}{% if r.source_callsign %} <span class="mono">{{ r.source_callsign }}</span>{% endif %}
-      {% if privileged and r.source_phone %} · <span class="mono">{{ r.source_phone }}</span>{% endif %}
+      {% if phones_ok and r.source_phone %} · <span class="mono">{{ r.source_phone }}</span>{% endif %}
     </p>
     {% if r.source_url %}<p class="small"><a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">{{ r.source_url|truncatechars:60 }}</a></p>{% endif %}
     {% if r.source_comment %}<p class="small">{{ r.source_comment }}</p>{% endif %}
@@ -79,7 +79,7 @@
   <section>
     <h3>Edits by the sender</h3>
     <ul class="plain report-edits">{% for e in edits %}
-      <li><span class="mono small">{{ e.edited_at|local:"Y-m-d H:i" }}</span>{% for c in e.changes %}{% if c.public or privileged %}<div class="small"><b>{{ c.field }}</b>: <span class="muted">{{ c.before|default:"(blank)" }}</span> → {{ c.after|default:"(blank)" }}</div>{% endif %}{% endfor %}</li>
+      <li><span class="mono small">{{ e.edited_at|local:"Y-m-d H:i" }}</span>{% for c in e.changes %}{% if c.public or phones_ok and c.field == "Source" or privileged and c.field != "Source" %}<div class="small"><b>{{ c.field }}</b>: <span class="muted">{{ c.before|default:"(blank)" }}</span> → {{ c.after|default:"(blank)" }}</div>{% endif %}{% endfor %}</li>
     {% endfor %}</ul>
   </section>
   {% endif %}

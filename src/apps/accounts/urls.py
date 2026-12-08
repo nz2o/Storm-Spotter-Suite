@@ -11,6 +11,11 @@ urlpatterns = [
     path("accounts/prefs/", views.prefs_save, name="account_prefs"),
     path("accounts/prefs/manage/", views.prefs_manage, name="account_prefs_manage"),
     path("accounts/agree/", views.agree, name="account_agree"),
+    path("accounts/deactivate/", views.deactivate, name="account_deactivate"),
+    path("people/", views.people, name="people"),
+    path("people/<int:pk>/", views.person, name="person"),
+    path("people/<int:pk>/suspend/", views.person_suspend, name="person-suspend"),
+    path("people/<int:pk>/lift/", views.person_lift, name="person-lift"),
     path("accounts/pending/", views.pending, name="account_pending"),
     # Guards allauth's own provider login views (same URLs, so reverse() is unchanged).
     re_path(

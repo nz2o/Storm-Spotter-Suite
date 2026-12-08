@@ -77,6 +77,17 @@ class User(AbstractUser):
     approval_decided_at = models.DateTimeField(null=True, blank=True)
     approval_note = models.TextField(blank=True, default="")
 
+    # FR-96: the profile other signed-in users see. Off: spotters see only the name and
+    # callsign (as on reports) and the person isn't in the spotter directory. sharing maps
+    # a field group (apps.accounts.sharing.FIELDS) to "spotters" or "officials"; a group
+    # missing from it uses its default.
+    profile_public = models.BooleanField(default=True)
+    profile_sharing = models.JSONField(default=dict, blank=True)
+    # FR-119: set when the person deactivated their own account (is_active is then False).
+    # Only an administrator can reactivate it. Contact details are kept but shown only to
+    # administrators while it's set (FR-120).
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+
     modified_at = models.DateTimeField(auto_now=True)
     # FR-65. created_by is empty for self-service signups (and the bootstrap admin).
     created_by = models.ForeignKey(
@@ -147,6 +158,10 @@ class User(AbstractUser):
     @property
     def is_trained_spotter(self):
         return self.trained_spotter_at is not None
+
+    @property
+    def is_deactivated(self):
+        return self.deactivated_at is not None
 
     @property
     def is_approved(self):
@@ -373,13 +388,22 @@ class PolicyAcceptance(models.Model):
 
 
 class UserSuspension(models.Model):
-    """History of admin suspensions/revocations (FR-109). The live switch is User.is_active."""
+    """Suspensions and bans (FR-109; owner decisions 2026-12-07, apps.accounts.suspension).
+    The live switch is User.is_active. Moderators suspend for 48 hours at most; only
+    administrators ban, or suspend without an end. An open row whose expires_at has passed
+    is lifted by a once-a-minute job (lifted_by empty = ended on its own)."""
+
+    class Kind(models.TextChoices):
+        SUSPEND = "suspend", "Suspension"
+        BAN = "ban", "Ban / lock"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="suspensions"
     )
+    kind = models.CharField(max_length=7, choices=Kind.choices, default=Kind.SUSPEND)
     reason = models.TextField()
     suspended_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True, help_text="Empty: until lifted")
     suspended_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
@@ -403,6 +427,21 @@ class UserSuspension(models.Model):
             models.CheckConstraint(
                 condition=Q(lifted_at__isnull=True) | Q(lifted_at__gte=models.F("suspended_at")),
                 name="accounts_user_suspension_lift_after",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=["suspend", "ban"]), name="accounts_user_suspension_kind"
+            ),
+            models.CheckConstraint(
+                condition=Q(expires_at__isnull=True) | Q(expires_at__gt=models.F("suspended_at")),
+                name="accounts_user_suspension_expires_after",
+            ),
+        ]
+        indexes = [
+            # The expiry job: open suspensions with an end.
+            models.Index(
+                fields=["expires_at"],
+                condition=Q(lifted_at__isnull=True, expires_at__isnull=False),
+                name="accounts_susp_open_expiry_idx",
             ),
         ]
 

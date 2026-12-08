@@ -47,6 +47,17 @@
       {% endif %}
     </section>
 
+    <section class="panel" id="sharing">
+      <h2>Who sees my profile</h2>
+      <p class="muted small">Only people signed in with an approved account ever see profiles. <b>Other spotters</b> means all of them; <b>Officials only</b> means administrators, moderators, the Public safety / EMA / NWS role, and net control while a net is running (or, afterwards, for people who took part in a net they ran). Your name and callsign are always shown, as on your reports. Public safety and moderators always see your phone number on reports you send, and net control does while a net is running (or for reports in a net they ran), whatever you choose here.</p>
+      <label class="check">{{ share.profile_public }} <span>{{ share.profile_public.label }}</span></label>
+      <span class="muted small">{{ share.profile_public.help_text }}</span>
+      <table class="data share-table">
+        {% for f in share.rows %}<tr><td>{{ f.label }}</td><td>{{ f }}</td></tr>{% endfor %}
+      </table>
+      {% if request.user.is_approved %}<p class="small"><a href="{% url 'person' request.user.pk %}">See my profile</a> · <a href="{% url 'people' %}">Spotter directory</a></p>{% endif %}
+    </section>
+
     <section class="panel">
       <h2>Account &amp; security</h2>
       <ul class="links">
@@ -56,6 +67,7 @@
         <li><a href="{% url 'mfa_index' %}">Two-factor &amp; passkeys</a> (optional)</li>
       </ul>
       {% if request.user.slack_user_id %}<p class="muted small">Linked to Slack user {{ request.user.slack_user_id }} in this site's workspace.</p>{% endif %}
+      <p class="small"><a href="{% url 'account_deactivate' %}">Deactivate my account…</a></p>
     </section>
   </div>
   <div class="row"><button class="btn primary" type="submit">Save profile</button></div>

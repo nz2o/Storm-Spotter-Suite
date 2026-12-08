@@ -434,3 +434,48 @@ class RejectForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
         help_text="Kept with the account; not sent to the person.",
     )
+
+
+class SharingForm(forms.Form):
+    """FR-96: who sees each part of my profile (apps.accounts.sharing)."""
+
+    profile_public = forms.BooleanField(
+        required=False,
+        label="Show my profile to other spotters (and list me in the spotter directory)",
+        help_text="Off: other spotters see only your name and callsign. Officials still see "
+        "what you share with officials.",
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        from . import sharing
+
+        super().__init__(*args, **kwargs)
+        self.user = user
+        current = sharing.levels(user)
+        self.initial.setdefault("profile_public", user.profile_public)
+        for key, label, _ in sharing.FIELDS:
+            self.fields[f"share_{key}"] = forms.ChoiceField(
+                label=label, choices=sharing.LEVELS, initial=current[key],
+                widget=forms.Select(attrs={"class": "share-level"}),
+            )  # fmt: skip
+
+    def rows(self):
+        return [self[name] for name in self.fields if name.startswith("share_")]
+
+    def save(self):
+        from . import sharing
+
+        user = self.user
+        user.profile_public = self.cleaned_data["profile_public"]
+        user.profile_sharing = {
+            key: self.cleaned_data[f"share_{key}"] for key, _, _ in sharing.FIELDS
+        }
+        user.save(update_fields=["profile_public", "profile_sharing", "modified_at"])
+
+
+class DeactivateForm(forms.Form):
+    """FR-119: deactivate my own account (an administrator can reactivate it)."""
+
+    confirm = forms.BooleanField(
+        label="I understand I can't sign in again until an administrator reactivates my account."
+    )

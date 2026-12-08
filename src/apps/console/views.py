@@ -893,9 +893,14 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         p.has_net_control = p.pk in ncs_ids
         p.site_role = approval.site_role(p)
         p.is_public_safety = any(g.name == approval.PUBLIC_SAFETY_ROLE for g in p.groups.all())
+    from apps.accounts.deactivation import deactivated_users
+    from apps.accounts.suspension import open_suspensions
+
     return {
         "query": query,
         "people": people,
+        "suspensions": list(open_suspensions()[:200]),
+        "deactivated": list(deactivated_users()[:100]),
         "site_roles": list(approval.SITE_ROLES.items()),
         "admin_count": User.objects.filter(is_active=True)
         .filter(Q(groups__name="administrator") | Q(is_superuser=True))
@@ -1024,6 +1029,35 @@ def account_public_safety(request, pk):
         f"{name} {'now has' if on else 'no longer has'} the Public safety / EMA / NWS role.",
     )
     return _back_to_people(request)
+
+
+@staff_member_required
+@require_POST
+def account_lift(request, pk):
+    """Lift a suspension or ban (administrators can lift any)."""
+    from apps.accounts import suspension as susp
+    from apps.accounts.models import UserSuspension
+
+    row = get_object_or_404(UserSuspension, pk=pk, lifted_at__isnull=True)
+    try:
+        susp.lift(row, request.user)
+        messages.success(request, f"Lifted for {row.user.get_full_name() or row.user.username}.")
+    except susp.SuspendError as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse("console:accounts") + "#suspended")
+
+
+@staff_member_required
+@require_POST
+def account_reactivate(request, pk):
+    """FR-119: only an administrator can bring back a self-deactivated account."""
+    from apps.accounts import deactivation
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, deactivated_at__isnull=False)
+    deactivation.reactivate(user, request.user)
+    messages.success(request, f"{user.get_full_name() or user.username} is reactivated.")
+    return redirect(reverse("console:accounts") + "#deactivated")
 
 
 @staff_member_required

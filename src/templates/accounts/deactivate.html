@@ -1,0 +1,27 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}Deactivate account{% endblock %}
+{% block content %}
+<section class="panel auth-card">
+  <h1>Deactivate my account</h1>
+  {% if blocked %}
+  <p>This account has administrator access, so it can't be deactivated here. Ask another administrator to take away your administrator role first.</p>
+  <p><a class="btn" href="{% url 'account_profile' %}">Back to my profile</a></p>
+  {% else %}
+  <p>Accounts can't be deleted, but you can deactivate yours. Once you do:</p>
+  <ul>
+    <li>You're signed out and <b>can't sign in again</b> until an administrator reactivates your account. Contact them if you want it back.</li>
+    <li>Your phone numbers, email and emergency contact are <b>kept but hidden</b>: only administrators can see them.</li>
+    <li>Your name and callsign stay on the storm reports you sent and on net logs, so the record stays complete.</li>
+    <li>You're taken out of the spotter directory, and your profile shows only your name and callsign.</li>
+    <li>Your Home and Work stay saved but aren't shown anywhere, and come back if you're reactivated.</li>
+  </ul>
+  <form method="post" class="stack">{% csrf_token %}
+    <label class="check">{{ form.confirm }} <span>{{ form.confirm.label }}</span></label>{{ form.confirm.errors }}
+    <div class="row">
+      <button class="btn danger" type="submit">Deactivate my account</button>
+      <a class="btn" href="{% url 'account_profile' %}">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

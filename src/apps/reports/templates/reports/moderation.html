@@ -5,7 +5,7 @@
 {% block content %}
 <section class="panel">
   <h1>Moderation</h1>
-  <p class="muted small">Storm reports people flagged as breaking the <a href="{% url 'policy' 'code-of-conduct' %}">Code of Conduct</a>. <b>Hide</b> takes a report off the map and lists and replaces its Slack post with “removed by net control/admin”; <b>Dismiss</b> closes the flags and leaves it as it is. Only administrators can delete a report, and suspend or remove an account for repeat or serious problems.</p>
+  <p class="muted small">Storm reports people flagged as breaking the <a href="{% url 'policy' 'code-of-conduct' %}">Code of Conduct</a>. <b>Hide</b> takes a report off the map and lists and replaces its Slack post with “removed by net control/admin”; <b>Dismiss</b> closes the flags and leaves it as it is. Only administrators can delete a report or remove an account. Moderators can <b>suspend</b> an account for up to 48 hours from the person's profile (the sender's name below); administrators are told every time.</p>
   {% if groups %}
   <table class="data moderation-queue">
     <tr><th>Report</th><th>Flags</th><th></th></tr>
@@ -13,7 +13,7 @@
     <tr>
       <td><b>#{{ r.pk }} {{ r.hazard.label }}</b>{% if r.is_test %} <span class="chip test-chip">TEST</span>{% endif %}
         <div class="small">{{ r.location_text|default:"" }}</div>
-        <div class="muted small">{{ r.observed_at|local:"Y-m-d H:i" }} · {{ r.reporter_callsign|default:r.reporter_name|default:"—" }}{% if r.rejected_at %} · <b>already hidden</b>{% endif %}</div>
+        <div class="muted small">{{ r.observed_at|local:"Y-m-d H:i" }} · {% if r.submitted_by_id %}<a href="{% url 'person' r.submitted_by_id %}#standing">{{ r.reporter_callsign|default:r.reporter_name|default:"sender" }}</a>{% else %}{{ r.reporter_callsign|default:r.reporter_name|default:"—" }}{% endif %}{% if r.rejected_at %} · <b>already hidden</b>{% endif %}</div>
         {% if r.photos.all %}<div class="photo-strip">{% for p in r.photos.all %}{% if p.file_name %}<a href="{% url 'report-photo' p.pk 'full' %}" target="_blank" rel="noopener"{% if p.hidden_at %} class="photo-hidden" title="Hidden"{% endif %}><img src="{% url 'report-photo' p.pk 'thumb' %}" alt="Photo {{ forloop.counter }}" loading="lazy"></a>{% elif p.kind == "link" %}<a class="small" href="{{ p.link_url }}" target="_blank" rel="noopener noreferrer nofollow">link {{ forloop.counter }}</a>{% endif %}{% endfor %}</div>{% endif %}
         <button type="button" class="btn small" data-report-detail="{% url 'report-detail' r.public_id %}">Details… <span class="muted">(hide single photos there)</span></button></td>
       <td>{% for f in g.flags %}<div class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by|person:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></div>{% endfor %}</td>
@@ -32,6 +32,27 @@
   </table>
   {% else %}
   <p class="muted">No open flags.</p>
+  {% endif %}
+</section>
+
+<section class="panel" id="suspended">
+  <h2>Suspended accounts</h2>
+  {% if suspensions %}
+  <table class="data">
+    <tr><th>Person</th><th>What</th><th>By</th><th>Ends</th><th>Reason</th><th></th></tr>
+    {% for s in suspensions %}
+    <tr>
+      <td><a href="{% url 'person' s.user_id %}#standing">{{ s.user.get_full_name|default:s.user.username }}</a> <span class="mono">{{ s.user.callsign|default:"" }}</span></td>
+      <td>{{ s.get_kind_display }}</td>
+      <td>{{ s.suspended_by.get_full_name|default:s.suspended_by.username }}</td>
+      <td class="mono">{% if s.expires_at %}{{ s.expires_at|local:"Y-m-d H:i" }}{% else %}<span class="muted">no end</span>{% endif %}</td>
+      <td class="small">{{ s.reason }}</td>
+      <td>{% if s.can_lift %}<form method="post" action="{% url 'person-lift' s.user_id %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'moderation' %}#suspended"><button class="btn small" type="submit">Lift</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">None.</p>
   {% endif %}
 </section>
 

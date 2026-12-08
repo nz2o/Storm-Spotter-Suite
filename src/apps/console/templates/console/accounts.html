@@ -129,6 +129,47 @@
     {% if people|length == 50 %}<p class="muted small">Showing 50; search to find someone else.</p>{% endif %}
   </section>
 
+  <section class="panel wide" id="suspended">
+    <h2>Suspended and banned <span class="chip">{{ suspensions|length }}</span></h2>
+    <p class="muted small">Moderators suspend for up to 48 hours; administrators suspend or ban / lock, with or without an end, from the person's profile on the site (or <i>Suspend selected users</i> in the data admin). Every one is posted to the Slack channel above and emailed to administrators. Accounts come back on their own when the end passes.</p>
+    {% if suspensions %}
+    <table class="data">
+      <tr><th>Person</th><th>What</th><th>By</th><th>Since</th><th>Ends</th><th>Reason</th><th></th></tr>
+      {% for s in suspensions %}
+      <tr>
+        <td>{{ s.user.get_full_name|default:s.user.username }} <span class="mono">{{ s.user.callsign|default:"" }}</span></td>
+        <td>{{ s.get_kind_display }}</td>
+        <td>{{ s.suspended_by.get_full_name|default:s.suspended_by.username }}</td>
+        <td class="mono">{{ s.suspended_at|local:"Y-m-d H:i" }}</td>
+        <td class="mono">{% if s.expires_at %}{{ s.expires_at|local:"Y-m-d H:i" }}{% else %}<span class="muted">no end</span>{% endif %}</td>
+        <td class="small">{{ s.reason }}</td>
+        <td><form method="post" action="{% url 'console:account-lift' s.pk %}">{% csrf_token %}<button class="btn small" type="submit">Lift</button></form></td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">None.</p>
+    {% endif %}
+  </section>
+
+  {% if deactivated %}
+  <section class="panel wide" id="deactivated">
+    <h2>Deactivated accounts <span class="chip">{{ deactivated|length }}</span></h2>
+    <p class="muted small">People who deactivated their own account (FR-119). They can't sign in until you reactivate them; their contact details are shown to administrators only.</p>
+    <table class="data">
+      <tr><th>Person</th><th>Callsign</th><th>Deactivated</th><th></th></tr>
+      {% for u in deactivated %}
+      <tr>
+        <td>{{ u.get_full_name|default:u.username }}</td>
+        <td class="mono">{{ u.callsign|default:"" }}</td>
+        <td class="mono">{{ u.deactivated_at|local:"Y-m-d H:i" }}</td>
+        <td><form method="post" action="{% url 'console:account-reactivate' u.pk %}">{% csrf_token %}<button class="btn small" type="submit" onclick="return confirm('Reactivate {{ u.get_full_name|default:u.username|escapejs }}? They can sign in again.')">Reactivate</button></form></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% endif %}
+
   {% if decided %}
   <section class="panel wide">
     <h2>Recent decisions</h2>

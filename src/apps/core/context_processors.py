@@ -26,10 +26,11 @@ def active_net(request):
     if user is None or not user.is_authenticated or not getattr(user, "is_approved", False):
         return {}
     from apps.nets.models import Net
-    from apps.reports.access import can_see_casualties
+    from apps.reports.access import can_see_log
 
-    # The report log (FR-81): public safety, net control, administrators, acting NCS.
-    base = {"show_net_link": True, "show_report_log": can_see_casualties(user)}
+    # The report log (FR-81): public safety, net control, administrators, acting NCS,
+    # moderators.
+    base = {"show_net_link": True, "show_report_log": can_see_log(user)}
     from apps.reports import moderation
 
     if moderation.can_moderate(user):  # FR-107: the Moderation tab, with open flags

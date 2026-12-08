@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }} · Storm Spotter Suite{% endblock %}
+{% block content %}
+<div class="person-page">
+<section class="panel">
+  <h1>{{ p.name }}{% if p.callsign %} <span class="mono muted">{{ p.callsign }}</span>{% endif %}</h1>
+  {% if p.trained %}<p><span class="trained-badge small">🎓 Trained spotter</span></p>{% endif %}
+  {% if p.deactivated %}<p class="result warn">This account is deactivated.{% if admin %} Contact details are shown because you're an administrator; reactivate it in Config → Accounts.{% endif %}</p>{% endif %}
+  {% if is_me %}<p class="muted small">This is your own profile: you see everything. Others see what you chose in <a href="{% url 'account_profile' %}#sharing">Who sees my profile</a>.</p>{% endif %}
+  {% if p.inactive %}
+    <p class="muted">Only the name and callsign are shown for this account.</p>
+  {% elif p.limited %}
+    <p class="muted">{{ p.name }} keeps their profile private.</p>
+  {% else %}
+  <dl class="report-ids person-fields">
+    {% if p.gmrs %}<dt>GMRS</dt><dd class="mono">{{ p.gmrs }}</dd>{% endif %}
+    {% if p.dmr_id %}<dt>DMR ID</dt><dd class="mono">{{ p.dmr_id }}</dd>{% endif %}
+    {% if p.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ p.radio_id }}</dd>{% endif %}
+    {% if p.training_first or p.training_latest %}<dt>Spotter training</dt><dd>{% if p.training_first %}first {{ p.training_first|date:"Y-m-d" }}{% endif %}{% if p.training_first and p.training_latest %} · {% endif %}{% if p.training_latest %}latest {{ p.training_latest|date:"Y-m-d" }}{% endif %}</dd>{% endif %}
+    {% if p.cwas %}<dt>CWAs</dt><dd>{% for code, name, primary in p.cwas %}<span class="mono">{{ code }}</span> <span class="muted small">{{ name }}{% if primary %} (primary){% endif %}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
+    {% if p.phones %}<dt>Phone</dt><dd>{% for number, kind, primary in p.phones %}<a class="mono" href="tel:{{ number }}">{{ number }}</a> <span class="muted small">{{ kind }}{% if primary %}, primary{% endif %}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
+    {% if p.email %}<dt>Email</dt><dd><a href="mailto:{{ p.email }}">{{ p.email }}</a></dd>{% endif %}
+    {% if p.emergency and p.emergency.0 %}<dt>Emergency contact</dt><dd>{{ p.emergency.0 }}{% if p.emergency.1 %} · <a class="mono" href="tel:{{ p.emergency.1 }}">{{ p.emergency.1 }}</a>{% endif %}</dd>{% endif %}
+  </dl>
+  {% if not is_me and not admin %}<p class="muted small">{% if official %}You're seeing what {{ p.name }} shares with officials.{% else %}You're seeing what {{ p.name }} shares with other spotters.{% endif %}</p>{% endif %}
+  {% endif %}
+  <p class="small"><a href="{% url 'people' %}">← Spotter directory</a></p>
+</section>
+{% if standing %}
+<section class="panel" id="standing">
+  <h2>Account standing <span class="muted small">({% if standing.level == "admin" %}administrator{% else %}moderator{% endif %} only)</span></h2>
+  {% if standing.current %}
+    <p class="result warn">{{ standing.current_text|capfirst }}, by {{ standing.current.suspended_by.get_full_name|default:standing.current.suspended_by.username }} on {{ standing.current.suspended_at|local:"Y-m-d H:i" }}.<br>Reason: {{ standing.current.reason }}</p>
+    {% if standing.can_lift %}
+    <form method="post" action="{% url 'person-lift' p.user.pk %}" onsubmit="return confirm('Lift this now? They can sign in again (unless they deactivated their own account).')">{% csrf_token %}
+      <button class="btn" type="submit">Lift now</button>
+    </form>
+    {% endif %}
+  {% endif %}
+  {% if standing.why_not %}
+    {% if not is_me %}<p class="muted small">{{ standing.why_not }}</p>{% endif %}
+  {% else %}
+  <form method="post" action="{% url 'person-suspend' p.user.pk %}" class="stack suspend-form" id="suspend-form">{% csrf_token %}
+    {% if standing.current %}<p class="muted small">A new suspension replaces the one above.</p>{% endif %}
+    {% if standing.level == "admin" %}
+    <fieldset><legend>What</legend>
+      <label class="check"><input type="radio" name="kind" value="suspend" checked> <span>Suspend</span></label>
+      <label class="check"><input type="radio" name="kind" value="ban"> <span>Ban / lock</span></label>
+    </fieldset>
+    {% endif %}
+    <label>For how long
+      <select name="duration" required>
+        {% for key, label, hours in standing.durations %}<option value="{{ key }}"{% if key == "24h" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        {% if standing.level == "admin" %}<option value="date">Until a date…</option><option value="none">No end (until lifted)</option>{% endif %}
+      </select>
+    </label>
+    {% if standing.level == "admin" %}<label class="until-date" hidden>Ends at (your time zone) <input type="datetime-local" name="until"></label>{% endif %}
+    <label>Reason <textarea name="reason" rows="2" required maxlength="1000" placeholder="Shown to administrators"></textarea></label>
+    <p class="muted small">They can't sign in while suspended{% if standing.level == "moderator" %}; moderators can suspend for up to 48 hours, then the account comes back on its own{% endif %}. Administrators are notified of every suspension.</p>
+    <div class="row"><button class="btn danger" type="submit">Suspend{% if standing.level == "admin" %} / ban{% endif %}</button></div>
+  </form>
+  <script>
+    (function () {
+      var form = document.getElementById("suspend-form"), sel = form.querySelector("select[name=duration]"), box = form.querySelector(".until-date");
+      if (box) sel.addEventListener("change", function () { box.hidden = sel.value !== "date"; });
+    })();
+  </script>
+  {% endif %}
+  {% if standing.history %}
+  <h3>History</h3>
+  <table class="data">
+    <tr><th>When</th><th>What</th><th>By</th><th>Ends / ended</th><th>Reason</th></tr>
+    {% for h in standing.history %}
+    <tr>
+      <td class="mono">{{ h.suspended_at|local:"Y-m-d H:i" }}</td>
+      <td>{{ h.get_kind_display }}</td>
+      <td>{{ h.suspended_by.get_full_name|default:h.suspended_by.username }}</td>
+      <td class="mono">{% if h.lifted_at %}{{ h.lifted_at|local:"Y-m-d H:i" }} {% if h.lifted_by %}<span class="muted small">lifted by {{ h.lifted_by.get_full_name|default:h.lifted_by.username }}</span>{% else %}<span class="muted small">ran out</span>{% endif %}{% elif h.expires_at %}{{ h.expires_at|local:"Y-m-d H:i" }}{% else %}<span class="muted small">no end</span>{% endif %}</td>
+      <td>{{ h.reason }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+</div>
+{% endblock %}

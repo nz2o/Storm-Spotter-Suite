@@ -198,6 +198,13 @@ def test_detail_shows_casualties_to_net_control_and_public_safety(client, office
     client.force_login(viewer)
     page = client.get(f"/reports/{report.public_id}/").content.decode()
     assert "Injuries and fatalities" in page and "secret injury" in page
+    if who == "net_control":
+        # The Net control role sees report phones only while a net is active (or for its
+        # own nets; owner decision 2026-12-07).
+        assert "+12055551234" not in page
+        warning(office)
+        service.activate(person("other", "K4OTH"), "Net", [office])
+        page = client.get(f"/reports/{report.public_id}/").content.decode()
     assert "+12055551234" in page
 
 

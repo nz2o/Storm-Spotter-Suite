@@ -105,7 +105,7 @@ def map_data(request):
     return JsonResponse(
         mapdata.map_payload(
             ReportFilter.from_query(request.GET),
-            reporters=can_see_details(request.user),
+            reporters=request.user if can_see_details(request.user) else False,
             bbox=_bbox(request.GET.get("bbox")),
         )
     )

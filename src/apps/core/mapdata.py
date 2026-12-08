@@ -188,7 +188,7 @@ def repeater_features():
     ]
 
 
-def add_reporters(features):
+def add_reporters(features, viewer=None):
     """For approved viewers: who sent each spotter report (name, callsigns, radio IDs)."""
     from apps.reports.access import reporter
     from apps.reports.models import SpotterReport
@@ -201,7 +201,9 @@ def add_reporters(features):
     for f in features:
         r = reports.get(f["properties"]["id"])
         if r is not None:
-            f["properties"]["reporter"] = reporter(r)
+            who = reporter(r, viewer=viewer)
+            who.pop("profile_id", None)  # the popup's detail view links the profile
+            f["properties"]["reporter"] = who
     return features
 
 
@@ -218,7 +220,10 @@ def map_payload(report_filter=None, now=None, reporters=False, bbox=None):
         if i["lat"] is not None  # a typed place nothing could find isn't drawn
     ]
     if reporters:
-        add_reporters(report_features)
+        from apps.accounts.sharing import Viewer
+
+        # reporters: True (no profile sharing applied) or the viewing user.
+        add_reporters(report_features, None if reporters is True else Viewer(reporters))
     reach = wide.reach()
     return {
         "generated": _iso(now),

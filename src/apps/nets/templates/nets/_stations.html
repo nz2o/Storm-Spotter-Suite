@@ -3,7 +3,7 @@
   <ul class="net-roster">
     {% for s in stations %}
     <li class="net-station status-{{ s.status }}">
-      <div><strong class="mono">{{ s.callsign }}</strong>{% if s.name %} <span class="muted small">{{ s.name }}</span>{% endif %}{% if s.telemetry %} <span class="chip telemetry-chip" title="Sending position by {{ s.get_telemetry_display }}">{{ s.get_telemetry_display }}</span>{% endif %}
+      <div><strong class="mono">{{ s.callsign }}</strong>{% if s.name %} {% if s.user_id %}<a class="muted small" href="{% url 'person' s.user_id %}">{{ s.name }}</a>{% else %}<span class="muted small">{{ s.name }}</span>{% endif %}{% endif %}{% if s.telemetry %} <span class="chip telemetry-chip" title="Sending position by {{ s.get_telemetry_display }}">{{ s.get_telemetry_display }}</span>{% endif %}
         <div class="muted small">in {{ s.checked_in_at|local:"H:i" }}{% if s.location_text %} · {{ s.location_text }}{% endif %}{% if s.location_source == "pinned" %} <span title="Pinned on the map">📍</span>{% elif s.location_source == "previous" %} <span title="Where this station last checked in from">(last known)</span>{% elif s.location_text and not s.location %} <span title="Not found on the map yet">(not on map)</span>{% endif %}</div>
       </div>
       {% if operate %}

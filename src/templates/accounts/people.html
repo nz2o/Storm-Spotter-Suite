@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Spotters · Storm Spotter Suite{% endblock %}
+{% block content %}
+<div class="people-page">
+<section class="panel">
+  <h1>Spotters</h1>
+  <form method="get" class="row">
+    <input type="search" name="q" value="{{ query }}" placeholder="Name, callsign or CWA (e.g. BMX)" aria-label="Search spotters">
+    <button class="btn" type="submit">Search</button>
+    {% if query %}<a class="btn" href="{% url 'people' %}">Clear</a>{% endif %}
+  </form>
+  <p class="muted small">{{ total }} {% if query %}match{{ total|pluralize:"es" }}{% else %}spotter{{ total|pluralize }}{% endif %}{% if total > rows|length %}, first {{ rows|length }} shown{% endif %}. People who keep their profile private aren't listed.</p>
+  <table class="data">
+    <thead><tr><th>Name</th><th>Callsign</th><th>GMRS</th><th>CWAs</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><a href="{% url 'person' row.u.pk %}">{{ row.u.get_full_name|default:row.u.username }}</a>{% if row.u.is_trained_spotter %} <span title="Trained spotter">🎓</span>{% endif %}</td>
+        <td class="mono">{{ row.u.callsign|default:"" }}</td>
+        <td class="mono">{{ row.gmrs }}</td>
+        <td class="mono">{{ row.cwas|join:" " }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4" class="muted">Nobody found.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+</div>
+{% endblock %}
