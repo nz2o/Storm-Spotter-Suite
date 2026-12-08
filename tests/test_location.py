@@ -307,3 +307,55 @@ def test_home_and_work_are_the_saved_places_for_net_control(client, office):  # 
     assert LocationFix.objects.filter(user=sam).count() == 2
     props = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"][0]
     assert props["geometry"]["coordinates"] == [-86.5, 33.1]
+
+
+# --- departing / arrived (net) ---------------------------------------------------------------
+
+
+def depart(client, net, **data):
+    return client.post(
+        f"/net/{net.pk}/en-route/", json.dumps(data), content_type="application/json"
+    )
+
+
+def test_departing_and_arrived_are_logged_for_net_control(client, office):  # noqa: F811
+    from apps.accounts.models import SavedPlace
+    from apps.nets.models import LogEntry
+
+    warning(office)
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Net", [office])
+    sam = person("sam", "KD4SAM")
+    SavedPlace.objects.create(user=sam, kind="home", location=Point(-86.5, 33.1, srid=4326))
+    client.force_login(sam)
+    # Not checked in: refused, and no net section in the menu.
+    assert depart(client, net, place="home").status_code == 400
+    assert '"net": null' in client.get("/").content.decode()
+    Station.objects.create(net=net, callsign="KD4SAM", user=sam, checked_in_at=timezone.now())
+    assert f'"url": "/net/{net.pk}/en-route/"' in client.get("/").content.decode()
+    presence.update(sam, status="home")
+    assert depart(client, net, place="other", destination="  ").status_code == 400
+    assert depart(client, net, place="other", destination="Shelter", eta="999").status_code == 400
+    r = depart(client, net, place="other", destination="Hwy 31 & I-65", eta="20", track=True).json()
+    assert r["status"] == "in_service" and r["tracking"]
+    assert r["enRoute"]["to"] == "Hwy 31 & I-65" and r["enRoute"]["eta"]
+    line = LogEntry.objects.filter(net=net, kind="departing").get()
+    assert (line.station_callsign, line.text) == ("KD4SAM", "for Hwy 31 & I-65 · ETA 20 min")
+    # Net control sees it on the roster and the map.
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "On the way to <b>Hwy 31 &amp; I-65</b>" in page and "net-act" in page
+    # Arrived (their own button): logged, status On site.
+    client.force_login(sam)
+    r = depart(client, net, action="arrive").json()
+    assert r["status"] == "on_site" and r["enRoute"] is None
+    assert LogEntry.objects.get(net=net, kind="arrived").text == "at Hwy 31 & I-65"
+    assert depart(client, net, action="arrive").status_code == 400  # not on the way
+    # Home from the list; arriving there sets Home. Net control can log the arrival too.
+    depart(client, net, place="home")
+    assert LogEntry.objects.filter(net=net, kind="departing").first().text == "for Home"
+    client.force_login(ncs)
+    st = Station.objects.get(net=net, callsign="KD4SAM")
+    assert client.post(f"/net/{net.pk}/act/arrived/", {"station": st.pk}).status_code == 200
+    st.refresh_from_db()
+    assert st.en_route_to == "" and LogEntry.objects.filter(kind="arrived").count() == 2

@@ -134,6 +134,7 @@ def _panels(request, net):
         st.self_status = me.get("label", "")
         st.self_code = me.get("status", "")
         st.live = dot
+        st.overdue = bool(st.en_route_eta and st.en_route_eta < timezone.now())
         where = dot["location"] if dot else st.location
         st.lat, st.lon = (where.y, where.x) if where is not None else (None, None)
     recent_out = list(
@@ -514,6 +515,9 @@ def net_map(request, pk):
                 "tracking": bool(me.get("tracking")),
                 "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",
                 "self": me.get("label", ""),
+                "enRoute": s.en_route_to,
+                "eta": s.en_route_eta.isoformat().replace("+00:00", "Z")
+                if s.en_route_eta else None,
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
         })  # fmt: skip
@@ -523,6 +527,46 @@ def net_map(request, pk):
             "stations": {"type": "FeatureCollection", "features": stations},
         }
     )
+
+
+@require_POST
+def en_route(request, pk):
+    """A checked-in person tells net control they're departing for somewhere, or that they've
+    arrived (owner request 2026-12-08; from My status). Departing sets their status to In
+    service (unless they're Responding / On site / Mobile) and live tracking as they chose;
+    arriving sets Home, Work or On site. Answers JSON: {"enRoute", "status", "tracking"}."""
+    from apps.accounts import presence
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in first."}, status=403)
+    net = get_object_or_404(Net, pk=pk)
+    data = json.loads(request.body or b"{}") if request.content_type == "application/json" \
+        else request.POST  # fmt: skip
+    place = data.get("place") or "other"
+    try:
+        if data.get("action") == "arrive":
+            _, destination = service.arrive(net, request.user)
+            # Arriving at Home or Work (picked from the list) sets that status.
+            kind = {"Home": "home", "Work": "work"}.get(destination, "on_site")
+            result = presence.update(request.user, kind)
+        else:
+            label = {"home": "Home", "work": "Work"}.get(place, data.get("destination", ""))
+            service.depart(net, request.user, label, data.get("eta"))
+            now = presence.get(request.user).status
+            status = None if now in ("responding", "on_site", "mobile", "in_service") \
+                else "in_service"  # fmt: skip
+            track = data.get("track")
+            result = presence.update(request.user, status,
+                                     tracking=None if track is None else bool(track))  # fmt: skip
+    except service.NetError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    station = service.own_station(net, request.user)
+    return JsonResponse({**result, "enRoute": service.en_route_info(station)})
+
+
+@action("arrived")
+def _arrived(request, net):
+    service.arrive(net, request.user, _int(request, "station"))
 
 
 @never_cache

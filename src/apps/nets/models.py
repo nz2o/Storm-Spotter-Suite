@@ -232,6 +232,11 @@ class Station(models.Model):
         max_length=10, choices=LocationSource.choices, blank=True, default=""
     )
     telemetry = models.CharField(max_length=16, choices=Telemetry.choices, blank=True, default="")
+    # Travelling (owner request 2026-12-08): the station told net control it's departing for
+    # somewhere, until it says it has arrived (or checks out).
+    en_route_to = models.CharField(max_length=200, blank=True, default="")
+    en_route_since = models.DateTimeField(null=True, blank=True)
+    en_route_eta = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField()
     checked_out_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
@@ -261,6 +266,15 @@ class Station(models.Model):
                 condition=Q(location_source__in=["", "geocoded", "pinned", "previous"]),
                 name="nets_station_location_source",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(en_route_to="")
+                    & Q(en_route_since__isnull=True)
+                    & Q(en_route_eta__isnull=True)
+                )
+                | (~Q(en_route_to="") & Q(en_route_since__isnull=False)),
+                name="nets_station_en_route",
+            ),  # fmt: skip
         ]
         indexes = [models.Index(fields=["net", "checked_in_at"], name="nets_station_net_idx")]
 
@@ -289,6 +303,8 @@ LOG_KINDS = [
     "station_id",
     "frequency",
     "report_edited",
+    "departing",
+    "arrived",
 ]
 
 
@@ -330,6 +346,8 @@ class LogEntry(models.Model):
         STATION_ID = "station_id", "Station ID"
         FREQUENCY = "frequency", "Frequency"
         REPORT_EDITED = "report_edited", "Storm report edited by its sender"
+        DEPARTING = "departing", "Departing"
+        ARRIVED = "arrived", "Arrived"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()

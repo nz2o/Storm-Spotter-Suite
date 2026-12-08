@@ -786,3 +786,16 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 /* Home / Work: the saved place, a static position (no age). */
 .age-static { background: #60a5fa; }
 .age-ring-static { --age-ring: #60a5fa; }
+/* Departing / arrived (net): the status menu's net section and the roster line. */
+.me-net { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--panel-border); display: grid; gap: 6px; }
+.me-net-head { font-weight: 600; font-size: 12px; color: var(--muted); }
+.me-net label { display: grid; gap: 2px; }
+.me-net label.me-check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; }
+.me-net label.me-check input { width: auto; margin: 0; }
+.me-net input[type=text], .me-net input[type=number], .me-net select { width: 100%; }
+.me-menu .menu .me-net-btn { border: 1px solid var(--panel-border); text-align: center; }
+.me-net .err:empty { display: none; }
+.me-net .err { color: #fca5a5; }
+.en-route { margin-top: 2px; color: #93c5fd; }
+.en-route.overdue { color: #fca5a5; }
+.net-log-table tr.kind-departing .net-kind, .net-log-table tr.kind-arrived .net-kind { color: #93c5fd; }

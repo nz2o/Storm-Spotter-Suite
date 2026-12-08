@@ -168,11 +168,15 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
 
 
 def _result(presence, record, user):
+    from apps.nets.service import en_route_info
+
+    station = checked_in(user)
     return {
         "status": presence.status,
         "tracking": presence.tracking,
         "record": record,
-        "share": checked_in(user) is not None,
+        "share": station is not None,
+        "enRoute": en_route_info(station),
     }
 
 
@@ -274,6 +278,7 @@ def map_config(user, sign_in=False):
     presence = get(user)
     zip_point = user.zip_location
     dot = live(presence) if presence.status not in STATIC else None
+    station = checked_in(user)
     return {
         "presenceUrl": reverse("account_presence"),
         "status": presence.status,
@@ -292,5 +297,26 @@ def map_config(user, sign_in=False):
         "profileUrl": reverse("account_profile"),
         "trailUrl": reverse("person-trail", args=[user.pk]),
         "recordMode": config()["record_mode"],
-        "checkedIn": checked_in(user) is not None,
+        "checkedIn": station is not None,
+        "net": _net_config(station, user),
     }  # fmt: skip
+
+
+def _net_config(station, user):
+    """Checked in to the active net: telling net control you're departing / arrived."""
+    if station is None:
+        return None
+    from django.urls import reverse
+
+    from apps.nets.service import en_route_info
+
+    from .places import for_user
+
+    places = for_user(user)
+    return {
+        "url": reverse("net-en-route", args=[station.net_id]),
+        "callsign": station.callsign,
+        "enRoute": en_route_info(station),
+        "home": "home" in places or bool(user.zip_location),
+        "work": "work" in places,
+    }

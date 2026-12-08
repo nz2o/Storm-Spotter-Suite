@@ -162,6 +162,8 @@ def test_map_layers(client, ncs, net):
         "tracking": False,
         "trailUrl": "",
         "self": "",
+        "enRoute": "",
+        "eta": None,
         "since": station["properties"]["since"],
     }
 

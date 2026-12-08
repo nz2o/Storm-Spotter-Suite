@@ -370,6 +370,71 @@ def set_location(net, by, station_id, lat, lon):
         )
 
 
+ETA_MAX_MINUTES = 12 * 60
+
+
+def own_station(net, user):
+    """The person's open check-in on this net, or None."""
+    if not getattr(user, "is_authenticated", False):
+        return None
+    return net.stations.filter(user=user, checked_out_at__isnull=True).first()
+
+
+def depart(net, user, destination, eta_minutes=None):
+    """A checked-in person tells net control they're departing for somewhere (owner request
+    2026-12-08): logged, and shown on the roster until they arrive."""
+    destination = " ".join((destination or "").split())[:200]
+    if not destination:
+        raise NetError("Say where you're going.")
+    eta = None
+    if eta_minutes not in (None, ""):
+        try:
+            eta = int(eta_minutes)
+        except (TypeError, ValueError) as exc:
+            raise NetError("ETA is a number of minutes.") from exc
+        if not 1 <= eta <= ETA_MAX_MINUTES:
+            raise NetError(f"ETA is 1 to {ETA_MAX_MINUTES} minutes.")
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        station = own_station(net, user)
+        if station is None:
+            raise NetError("You aren't checked in to this net.")
+        now = timezone.now()
+        station.en_route_to, station.en_route_since = destination, now
+        station.en_route_eta = now + timedelta(minutes=eta) if eta else None
+        station.save(update_fields=["en_route_to", "en_route_since", "en_route_eta"])
+        text = f"for {destination}" + (f" · ETA {eta} min" if eta else "")  # "Departing …"
+        return _log(net, K.DEPARTING, text, station.callsign, by=user, at=now)
+
+
+def en_route_info(station):
+    """For the person's own My status menu."""
+    if station is None or not station.en_route_to:
+        return None
+    iso = lambda t: t.isoformat().replace("+00:00", "Z") if t else None  # noqa: E731
+    return {"to": station.en_route_to, "since": iso(station.en_route_since),
+            "eta": iso(station.en_route_eta)}  # fmt: skip
+
+
+def arrive(net, by, station_id=None):
+    """The station arrived where it was going: its own button, or net control's (heard on
+    the air). Returns (log entry, destination)."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        station = _open_station(net, station_id) if station_id else own_station(net, by)
+        if station is None:
+            raise NetError("You aren't checked in to this net.")
+        if not station.en_route_to:
+            raise NetError(f"{station.callsign} isn't on the way anywhere.")
+        destination = station.en_route_to
+        station.en_route_to, station.en_route_since, station.en_route_eta = "", None, None
+        station.save(update_fields=["en_route_to", "en_route_since", "en_route_eta"])
+        entry = _log(net, K.ARRIVED, f"at {destination}", station.callsign, by=by)  # "Arrived …"
+        return entry, destination
+
+
 def add_note(net, by, callsign, text, traffic=False):
     """A net log line: station callsign (optional) plus free text (FR-129)."""
     text = (text or "").strip()

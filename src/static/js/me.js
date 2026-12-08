@@ -199,6 +199,7 @@
           if (!d) return;
           var was = record;
           record = !!d.record; share = !!d.share;
+          if (cfg.net && "enRoute" in d) cfg.net.enRoute = d.enRoute;
           // Recording just became possible (checked in, under "only during nets"): send now.
           if (record && !was && tracking && here && source === "device") send(true);
           refreshNote();
@@ -298,12 +299,66 @@
       }).join("");
       return '<div class="me-control"><label>My status <select data-me-status>' + opts2 + "</select></label>" +
         '<button type="button" class="btn small me-track" data-me-track></button>' +
-        '<div class="small muted" data-me-note></div></div>';
+        '<div class="small muted" data-me-note></div>' +
+        (cfg.net ? '<div class="me-net" data-me-net></div>' : "") + "</div>";
+    }
+
+    // Checked in to a net: tell net control you're departing for somewhere, then arrived
+    // (owner request 2026-12-08). Logged on the net and shown on its roster.
+    var netSig = null;
+    function netHtml() {
+      var n = cfg.net, e = n.enRoute;
+      if (e) {
+        return '<div class="me-net-head">Net · ' + esc(n.callsign) + "</div>" +
+          '<div class="small">On the way to <b>' + esc(e.to) + "</b>" +
+          (e.eta ? ", ETA " + esc(window.sssTime.hm(e.eta)) : "") + "</div>" +
+          '<button type="button" class="btn small me-net-btn" data-me-arrive>✓ Arrived</button>' +
+          '<div class="small err" data-me-net-err></div>';
+      }
+      var opts3 = (n.home ? '<option value="home">Home</option>' : "") +
+        (n.work ? '<option value="work">Work</option>' : "") + '<option value="other">Somewhere else…</option>';
+      return '<div class="me-net-head">Net · ' + esc(n.callsign) + "</div>" +
+        '<label class="small">Departing for <select data-me-dest>' + opts3 + "</select></label>" +
+        '<input type="text" maxlength="200" placeholder="Where (e.g. Hwy 31 &amp; I-65)" data-me-dest-text' +
+        (n.home || n.work ? " hidden" : "") + ">" +
+        '<label class="small">ETA in minutes (optional) <input type="number" min="1" max="720" placeholder="e.g. 20" data-me-eta></label>' +
+        '<label class="small me-check"><input type="checkbox" data-me-dep-track' + (tracking || !(n.home || n.work) ? " checked" : "") +
+        "> Live tracking on the way</label>" +
+        '<button type="button" class="btn small primary me-net-btn" data-me-depart>Tell net control</button>' +
+        '<div class="small err" data-me-net-err></div>';
+    }
+    function syncNet(root) {
+      var box = root.querySelector("[data-me-net]");
+      if (!box || !cfg.net) return;
+      var sig = JSON.stringify(cfg.net.enRoute || null);
+      if (sig === netSig && box.firstChild) return;  // don't wipe what's being typed
+      netSig = sig;
+      box.innerHTML = netHtml();
+    }
+    function netSend(root, body) {
+      var err = root.querySelector("[data-me-net-err]");
+      if (err) err.textContent = "";
+      fetch(cfg.net.url, {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+        body: JSON.stringify(body),
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          if (!res.ok) { if (err) err.textContent = res.d.error || "That didn't work."; return; }
+          cfg.net.enRoute = res.d.enRoute;
+          status = res.d.status; tracking = !!res.d.tracking; record = !!res.d.record;
+          lastSentAt = 0;
+          apply();
+          syncControls(root);
+          document.dispatchEvent(new CustomEvent("sss:net-changed"));
+        })
+        .catch(function () { if (err) err.textContent = "Couldn't reach the server; try again."; });
     }
     var controlRoot = null;
     function refreshNote() { if (controlRoot) syncControls(controlRoot); }
     function syncControls(root) {
       controlRoot = root;
+      syncNet(root);
       var sel = root.querySelector("[data-me-status]");
       if (sel && document.activeElement !== sel) sel.value = status;
       var btn = root.querySelector("[data-me-track]");
@@ -330,6 +385,23 @@
       if (!target || !target.matches) return false;
       if (target.matches("[data-me-status]")) { choose(target.value); return true; }
       if (target.matches("[data-me-track]")) { setTracking(!tracking); return true; }
+      var root = target.closest("[data-me-net]");
+      if (root && target.matches("[data-me-dest]")) {
+        root.querySelector("[data-me-dest-text]").hidden = target.value !== "other";
+        if (target.value === "other") root.querySelector("[data-me-dest-text]").focus();
+        return true;
+      }
+      if (root && target.matches("[data-me-depart]")) {
+        var place = root.querySelector("[data-me-dest]").value;
+        netSend(controlRoot, {
+          action: "depart", place: place,
+          destination: place === "other" ? root.querySelector("[data-me-dest-text]").value : "",
+          eta: root.querySelector("[data-me-eta]").value,
+          track: root.querySelector("[data-me-dep-track]").checked,
+        });
+        return true;
+      }
+      if (root && target.matches("[data-me-arrive]")) { netSend(controlRoot, { action: "arrive" }); return true; }
       return false;
     }
 

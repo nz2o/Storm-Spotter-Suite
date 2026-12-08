@@ -526,6 +526,7 @@
       layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(kind) + '</span>' +
         (p.place ? '<div class="small">' + esc(p.place) + (p.located === "geocoded" ? ' <span class="muted">(approx.)</span>' : '') + '</div>' : '') +
         (p.self ? '<div class="small">Status: <b>' + esc(p.self) + '</b></div>' : '') +
+        (p.enRoute ? '<div class="small">→ On the way to <b>' + esc(p.enRoute) + '</b>' + (p.eta ? ', ETA ' + esc(hhmmz(p.eta)) : '') + '</div>' : '') +
         (p.located === "live" ? '<div class="small muted"><span class="age-dot age-' + esc(p.age) + '"></span> Live tracking, ' + esc(hhmmz(p.locatedAt)) +
             (p.accuracy ? ' (±' + esc(p.accuracy) + ' m)' : '') + (p.tracking ? '' : ' · tracking stopped') + '</div>'
           : p.located === "static" ? '<div class="small muted"><span class="age-dot age-static"></span> At their saved ' + esc(p.self) + ' place</div>'
@@ -769,7 +770,7 @@
     var wire = function (div) {
       div.addEventListener("change", function (ev) { me.handle(ev.target); me.syncControls(div); });
       div.addEventListener("click", function (ev) {
-        var b = ev.target.closest("[data-me-track]");
+        var b = ev.target.closest("[data-me-track], [data-me-depart], [data-me-arrive]");
         if (b) { me.handle(b); me.syncControls(div); }
       });
       me.onChange(function () { me.syncControls(div); });

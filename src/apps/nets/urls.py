@@ -9,5 +9,6 @@ urlpatterns = [
     path("net/<int:pk>/poll/", views.poll, name="net-poll"),
     path("net/<int:pk>/map/", views.net_map, name="net-map"),
     path("net/<int:pk>/log/recent/", views.log_recent, name="net-log-recent"),
+    path("net/<int:pk>/en-route/", views.en_route, name="net-en-route"),
     path("net/<int:pk>/act/<str:name>/", views.act, name="net-act"),
 ]

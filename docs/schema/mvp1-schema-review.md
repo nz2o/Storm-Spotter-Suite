@@ -403,6 +403,13 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`accounts_location_fix`**: `id` bigserial, `user_id` (CASCADE, no single-column index), `at`, `location` point, `accuracy_m`, `status`; index (`user_id`, `at`) | Location history (owner decision 2026-12-08): one row per recorded position, at most one a minute per person while tracking (about 1,440 a day for someone tracking all day). Read by person and time range (trails), and pruned nightly by `at` against each person's limit, which the (user, at) index serves. Not partitioned: with a 30-day default the table stays modest; if a deployment raises the limit and has many people tracking, monthly partitioning like `slack_post` is the next step |
 | `core_site_setting` key `location.settings` (`record_mode`: `always` / `net`, `history_days`) | Config → Map → Location tracking |
 
+## 29. Round 24: departing and arrived (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| **`nets_station.en_route_to`** varchar(200) NOT NULL default '', **`en_route_since`** / **`en_route_eta`** timestamptz NULL; CHECK `nets_station_en_route` (all empty, or a destination with `en_route_since`; ETA optional) (`nets/0008`) | FR-152: a checked-in station is on its way somewhere until it arrives. Kept on the check-in row (one at a time per check-in); the log keeps the history |
+| `nets_log_entry.kind` CHECK adds **`departing`** and **`arrived`** (`nets/0008`) | The net log lines for them |
+
 ## Regenerating the DDL
 
 ```

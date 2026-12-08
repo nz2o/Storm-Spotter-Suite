@@ -846,7 +846,7 @@ CREATE TABLE public.nets_log_entry (
     created_by_id bigint,
     report_id bigint,
     net_id bigint NOT NULL,
-    CONSTRAINT nets_log_entry_kind CHECK (((kind)::text = ANY ((ARRAY['activated'::character varying, 'secured'::character varying, 'ncs_change'::character varying, 'check_in'::character varying, 'check_out'::character varying, 'status'::character varying, 'note'::character varying, 'traffic'::character varying, 'report_received'::character varying, 'report_verified'::character varying, 'report_disposition'::character varying, 'checklist'::character varying, 'station_id'::character varying, 'frequency'::character varying, 'report_edited'::character varying])::text[])))
+    CONSTRAINT nets_log_entry_kind CHECK (((kind)::text = ANY ((ARRAY['activated'::character varying, 'secured'::character varying, 'ncs_change'::character varying, 'check_in'::character varying, 'check_out'::character varying, 'status'::character varying, 'note'::character varying, 'traffic'::character varying, 'report_received'::character varying, 'report_verified'::character varying, 'report_disposition'::character varying, 'checklist'::character varying, 'station_id'::character varying, 'frequency'::character varying, 'report_edited'::character varying, 'departing'::character varying, 'arrived'::character varying])::text[])))
 );
 
 -- Name: nets_log_entry_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1065,7 +1065,11 @@ CREATE TABLE public.nets_station (
     user_id bigint,
     location_source character varying(10) NOT NULL,
     telemetry character varying(16) NOT NULL,
+    en_route_eta timestamp with time zone,
+    en_route_since timestamp with time zone,
+    en_route_to character varying(200) NOT NULL,
     CONSTRAINT nets_station_callsign_format CHECK (((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text)),
+    CONSTRAINT nets_station_en_route CHECK (((((en_route_to)::text = ''::text) AND (en_route_since IS NULL) AND (en_route_eta IS NULL)) OR ((NOT ((en_route_to)::text = ''::text)) AND (en_route_since IS NOT NULL)))),
     CONSTRAINT nets_station_location_source CHECK (((location_source)::text = ANY ((ARRAY[''::character varying, 'geocoded'::character varying, 'pinned'::character varying, 'previous'::character varying])::text[]))),
     CONSTRAINT nets_station_status CHECK (((status)::text = ANY ((ARRAY['mobile'::character varying, 'fixed'::character varying, 'standby'::character varying])::text[]))),
     CONSTRAINT nets_station_telemetry_mobile CHECK ((((telemetry)::text = ''::text) OR (((status)::text = 'mobile'::text) AND ((telemetry)::text = ANY ((ARRAY['aprs'::character varying, 'spotter_network'::character varying])::text[])))))
