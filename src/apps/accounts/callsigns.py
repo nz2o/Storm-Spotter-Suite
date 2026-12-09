@@ -97,8 +97,16 @@ def managed_by(user):
 
     qs = CallsignAuthority.objects.all()
     if not is_admin(user):
-        qs = qs.filter(trustee=user)
+        qs = qs.filter(Q(trustee=user) | Q(backup_trustees=user)).distinct()
     return qs.select_related("trustee").order_by(Upper("callsign"))
+
+
+def keeps_any(user):
+    """Is this person the trustee or a backup trustee of any callsign? (The Authorizations
+    tab.)"""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    return CallsignAuthority.objects.filter(Q(trustee=user) | Q(backup_trustees=user)).exists()
 
 
 # --- keeping the lists (administrators, and each callsign's trustee) ----------------------

@@ -12,8 +12,8 @@
   <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
 </section>
 {% else %}
-<section class="panel">
-  <h2>Start a net</h2>
+<details class="panel fold"{% if pre %} open{% endif %}>
+  <summary><h2>Start a net</h2>{% if not can_start %}<span class="muted small">not available now</span>{% endif %}</summary>
   {% if can_start %}
   {% if opened_under %}<p class="result warn">{{ opened_under.event_type.name }}{% if opened_under.warning_id %} {{ opened_under.warning_id }}{% endif %} is in effect, so you can start the net. You become the net control station (NCS); someone with the Net control role can take over later.</p>{% endif %}
   {% if pre %}<p class="result">From the schedule: <b>{{ pre.name }}</b>. Check the details and open it.</p>{% endif %}
@@ -60,7 +60,7 @@
   <h3 class="net-sub">In effect now</h3>
   <ul class="links">{% for a in qualifying %}<li>{{ a.event_type.emoji }} {{ a.event_type.name }}{% if a.warning_id %} <span class="mono small">{{ a.warning_id }}</span>{% endif %} <span class="muted small">until {{ a.expires_at|local:"H:i" }}</span></li>{% endfor %}</ul>
   {% endif %}
-</section>
+</details>
 {% endif %}
 
 <section class="panel">
@@ -78,8 +78,6 @@
   {% else %}<p class="muted">None in the next 7 days.</p>{% endif %}
   {% if can_schedule %}<p class="small"><a href="{% url 'net-schedules' %}">Net schedule</a> <span class="muted">— add, change or pause scheduled and recurring nets</span></p>{% endif %}
 </section>
-
-{% if can_manage_callsigns %}<p class="small"><a href="{% url 'net-callsigns' %}">Callsign authorizations</a> <span class="muted">— who may operate as a club or office callsign</span></p>{% endif %}
 
 <section class="panel">
   <h2>Past nets</h2>

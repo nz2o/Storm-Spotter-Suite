@@ -1,6 +1,8 @@
-"""Nets → Callsign authorizations (owner decision 2026-12-08): who may operate as a club or
-office callsign, and when. Administrators see and edit every list and add callsigns; a
-callsign's trustee edits that callsign's list. Data admin has the same lists."""
+"""Authorizations (owner decisions 2026-12-08): who may operate as a club or office
+callsign, and when. Administrators see and edit every list, add callsigns and set trustees;
+a callsign's trustee edits its list and names backup trustees, who edit the list too. The
+top bar's Authorizations tab shows for trustees and backup trustees. Data admin has the
+same lists."""
 
 from datetime import date
 
@@ -37,11 +39,15 @@ def page(request):
     if not access.can_view(request.user):
         return redirect("account_pending")
     admin = access.is_admin(request.user)
-    lists = list(callsigns.managed_by(request.user).prefetch_related("entries__user"))
+    lists = list(
+        callsigns.managed_by(request.user).prefetch_related("entries__user", "backup_trustees")
+    )
     if not lists and not admin:
         return HttpResponseForbidden("Only administrators and callsign trustees keep these lists.")
     today = timezone.localdate()
     for authority in lists:
+        authority.can_delegate = admin or authority.trustee_id == request.user.pk
+        authority.backups = list(authority.backup_trustees.all())
         authority.rows = sorted(
             authority.entries.all(), key=lambda e: (e.starts_on, e.pk), reverse=True
         )
@@ -106,6 +112,19 @@ def change(request, pk):
             authority.modified_by = request.user
             authority.save(update_fields=["trustee", "modified_by", "modified_at"])
             messages.success(request, f"{authority.callsign}: trustee saved.")
+        elif what in ("backup_add", "backup_remove"):
+            if not (access.is_admin(request.user) or authority.trustee_id == request.user.pk):
+                return HttpResponseForbidden("Only the trustee or an administrator names backups.")
+            if what == "backup_add":
+                person = callsigns.find_user(request.POST.get("who"))
+                if person.pk == authority.trustee_id:
+                    raise ValueError("That's the trustee.")
+                authority.backup_trustees.add(person)
+                label = person.callsign or person.username
+                messages.success(request, f"{authority.callsign}: {label} is a backup trustee.")
+            else:
+                authority.backup_trustees.remove(int(request.POST.get("user") or 0))
+                messages.success(request, f"{authority.callsign}: backup trustee removed.")
         elif what == "add":
             person = callsigns.find_user(request.POST.get("who"))
             callsigns.add_entry(

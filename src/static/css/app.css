@@ -810,3 +810,4 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 /* Trails toggled on the map: the link takes the trail's colour while it's shown. */
 [data-trail-toggle].trail-on { color: var(--trail-colour, #f472b6); font-weight: 600; }
 [data-trail-toggle].trail-on::before { content: "● "; }
+form.inline { display: inline; }

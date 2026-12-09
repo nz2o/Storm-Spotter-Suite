@@ -476,8 +476,8 @@ class CallsignAuthorityAdmin(admin.ModelAdmin):
 
     list_display = ["callsign", "mode", "trustee", "people"]
     search_fields = ["callsign", "trustee__callsign", "trustee__username"]
-    autocomplete_fields = ["trustee"]
-    fields = ["callsign", "mode", "trustee", "notes"]
+    autocomplete_fields = ["trustee", "backup_trustees"]
+    fields = ["callsign", "mode", "trustee", "backup_trustees", "notes"]
     inlines = [CallsignAuthorizationInline]
 
     @admin.display(description="People listed")

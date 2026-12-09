@@ -616,7 +616,8 @@ class CallsignAuthority(AuditModel):
     means: *allow* (only the people listed, while their dates are current) or *deny*
     (anyone with an amateur callsign of their own, except the people listed while their
     dates are current). The person whose own callsign it is, and the trustee, may always
-    use it. GMRS and chat nets don't use this (GMRS unit numbers are self-declared)."""
+    use it; backup trustees help keep the list. GMRS and chat nets don't use this (GMRS
+    unit numbers are self-declared)."""
 
     class Mode(models.TextChoices):
         ALLOW = "allow", "Allow list: only the people listed"
@@ -631,6 +632,13 @@ class CallsignAuthority(AuditModel):
         blank=True,
         related_name="trusteeships",
     )
+    # Backup trustees (owner request 2026-12-08): the trustee delegates keeping the list.
+    # They add, end and change entries like the trustee, but don't get to use the callsign
+    # or change who the trustees are, unless they're on the list.
+    backup_trustees = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="backup_trusteeships",
+        db_table="accounts_callsign_authority_backup",
+    )  # fmt: skip
     notes = models.TextField(blank=True, default="")
 
     class Meta:

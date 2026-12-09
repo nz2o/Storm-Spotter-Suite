@@ -83,8 +83,6 @@ def index(request):
             (code, label, callsigns.choices(request.user, code))
             for code, label in Net.Service.choices
         ],
-        "can_manage_callsigns": callsigns.managed_by(request.user).exists()
-        or access.is_admin(request.user),
     }
     return render(request, "nets/index.html", context)
 

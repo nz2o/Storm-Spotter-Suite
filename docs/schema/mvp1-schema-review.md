@@ -437,6 +437,12 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`nets_net.schedule_id`** FK → nets_schedule ON DELETE SET NULL (`nets/0011`) | Which schedule a net was opened from |
 | `auth_group` row **`net_manager`** (`nets/0011` data) | The Net Manager role: keeps schedules, includes net control |
 
+## 33. Round 28: backup trustees (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New M2M table **`accounts_callsign_authority_backup`** (authority_id, user_id; both FK CASCADE; UNIQUE pair) (`accounts/0017`) | A callsign's trustee can delegate keeping its list to backup trustees. Cleared when an account is removed |
+
 ## Regenerating the DDL
 
 ```

@@ -25,12 +25,18 @@ def active_net(request):
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated or not getattr(user, "is_approved", False):
         return {}
+    # The report log (FR-81): public safety, net control, administrators, acting NCS,
+    # moderators.
+    from apps.accounts.callsigns import keeps_any
     from apps.nets.models import Net
     from apps.reports.access import can_see_log
 
-    # The report log (FR-81): public safety, net control, administrators, acting NCS,
-    # moderators.
-    base = {"show_net_link": True, "show_report_log": can_see_log(user)}
+    base = {
+        "show_net_link": True,
+        "show_report_log": can_see_log(user),
+        # Callsign trustees and backup trustees (owner request 2026-12-08).
+        "show_authorizations": keeps_any(user),
+    }
     from apps.reports import moderation
 
     if moderation.can_moderate(user):  # FR-107: the Moderation tab, with open flags

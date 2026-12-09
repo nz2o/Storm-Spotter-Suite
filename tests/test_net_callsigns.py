@@ -291,3 +291,39 @@ def test_net_status_for_the_top_bar(client, office):  # noqa: F811
     assert "STANDBY" in panel and "Wx" in panel
     client.logout()
     assert client.get("/net/status/").json() == {"net": None}
+
+
+def test_backup_trustees_and_authorizations_tab(client):
+    trustee, backup, other = (
+        person("trus", "W4TRU"),
+        person("bak", "KD4BAK"),
+        person("oth", "KD4OTH"),
+    )
+    club = authority("W4CLB", trustee=trustee)
+    client.force_login(other)
+    assert ">Authorizations<" not in client.get("/").content.decode()
+    client.force_login(trustee)
+    assert ">Authorizations<" in client.get("/").content.decode()
+    client.post(f"/net/callsigns/{club.pk}/", {"do": "backup_add", "who": "kd4bak"})
+    assert list(club.backup_trustees.all()) == [backup]
+    client.force_login(backup)
+    page = client.get("/").content.decode()
+    assert ">Authorizations<" in page
+    assert "W4CLB" in client.get("/net/callsigns/").content.decode()
+    client.post(f"/net/callsigns/{club.pk}/", {"do": "add", "who": "KD4OTH"})
+    assert callsigns.may_use(other, "W4CLB")
+    assert not callsigns.may_use(backup, "W4CLB")  # keeps the list; doesn't get to use it
+    # Only the trustee (or an administrator) names backups.
+    bad = client.post(f"/net/callsigns/{club.pk}/", {"do": "backup_add", "who": "KD4OTH"})
+    assert bad.status_code == 403
+    client.force_login(trustee)
+    client.post(f"/net/callsigns/{club.pk}/", {"do": "backup_remove", "user": backup.pk})
+    assert not club.backup_trustees.exists()
+    client.force_login(backup)
+    assert client.get("/net/callsigns/").status_code == 403
+
+
+def test_start_a_net_is_folded(client, office):  # noqa: F811
+    client.force_login(person("nc", "K4NC", role=True))
+    page = client.get("/net/").content.decode()
+    assert '<details class="panel fold">' in page and "<h2>Start a net</h2>" in page
