@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{% if schedule %}{{ schedule.name }}{% else %}Schedule a net{% endif %} · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage nets-index{% endblock %}
+{% block content %}
+<h1>{% if schedule %}{{ schedule.name }}{% else %}Schedule a net{% endif %}</h1>
+<section class="panel">
+  <form method="post" class="stack">{% csrf_token %}
+    {% include "accounts/_form_fields.html" %}
+    <p class="muted small">Weekly uses the ticked days (none ticked: the first date's weekday). Monthly by weekday repeats the first date's weekday, e.g. the 2nd Thursday, unless you pick another week. Monthly by date on a day a month doesn't have (e.g. the 31st) falls on its last day.</p>
+    <button class="btn primary" type="submit">Save</button>
+    <a class="btn" href="{% url 'net-schedules' %}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

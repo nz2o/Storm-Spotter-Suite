@@ -30,7 +30,7 @@ def auto_attach(report):
     """Called once a report's location is settled (after geocoding, if any)."""
     from .service import attach_report
 
-    net = Net.objects.filter(status=Net.Status.ACTIVE).first()
+    net = Net.objects.filter(status__in=Net.OPEN).first()
     if net is None or report.created_at < net.activated_at:
         return None
     if report.moderation_status not in ("published", "approved"):

@@ -9,6 +9,7 @@ enforces it, which is also what makes "first person to start a net wins" safe.
 
 from django.conf import settings
 from django.contrib.gis.db import models as gis
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Upper
@@ -86,11 +87,17 @@ class Repeater(AuditModel):
         parts = [f"{self.frequency_mhz:.4f} MHz"]
         if self.offset_khz:
             parts.append(f"{'+' if self.offset_khz > 0 else '−'}{abs(self.offset_khz)} kHz")
-        if self.tone_type == "ctcss":
-            parts.append(f"PL {self.tone}")
-        elif self.tone_type == "dcs":
-            parts.append(f"DCS {self.tone}")
+        if self.tone_label:
+            parts.append(self.tone_label)
         return " · ".join(parts)
+
+    @property
+    def tone_label(self):
+        if self.tone_type == "ctcss":
+            return f"PL {self.tone}"
+        if self.tone_type == "dcs":
+            return f"DCS {self.tone}"
+        return ""
 
 
 class NetType(AuditModel):
@@ -112,8 +119,15 @@ class NetType(AuditModel):
 
 class Net(AuditModel):
     class Status(models.TextChoices):
+        """Active: running on the air. Standby: open but not running, e.g. during a watch,
+        until net control makes it active (owner request 2026-12-08); stations can still
+        check in and reports still join it. Secured: closed."""
+
         ACTIVE = "active", "Active"
+        STANDBY = "standby", "Standby"
         SECURED = "secured", "Secured"
+
+    OPEN = ("active", "standby")
 
     class Service(models.TextChoices):
         """How the net is held (owner request 2026-12-08). It decides what identifies a
@@ -158,16 +172,29 @@ class Net(AuditModel):
     frequency_repeater = models.ForeignKey(
         Repeater, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    # The schedule it was opened from, if any (owner request 2026-12-08).
+    schedule = models.ForeignKey(
+        "NetSchedule", on_delete=models.SET_NULL, null=True, blank=True, related_name="nets"
+    )
+    # A GMRS net is on a channel (1–22, or 15R–22R through a repeater); frequency_mhz then
+    # holds the channel's output frequency (owner request 2026-12-08).
+    channel = models.CharField(max_length=3, blank=True, default="")
 
     class Meta:
         db_table = "nets_net"
         ordering = ["-activated_at"]
         constraints = [
+            # At most one open (active or standby) net.
             models.UniqueConstraint(
-                fields=["status"], condition=Q(status="active"), name="nets_net_one_active"
+                models.Value(True),
+                condition=Q(status__in=["active", "standby"]),
+                name="nets_net_one_open",
+            ),  # fmt: skip
+            models.CheckConstraint(
+                condition=Q(status__in=["active", "standby", "secured"]), name="nets_net_status"
             ),
             models.CheckConstraint(
-                condition=Q(status__in=["active", "secured"]), name="nets_net_status"
+                condition=Q(channel="") | Q(service="gmrs"), name="nets_net_channel_gmrs"
             ),
             models.CheckConstraint(
                 condition=Q(service__in=["amateur", "gmrs", "chat"]), name="nets_net_service"
@@ -178,7 +205,7 @@ class Net(AuditModel):
                 name="nets_net_frequency_range",
             ),
             models.CheckConstraint(
-                condition=(Q(status="active") & Q(secured_at__isnull=True))
+                condition=(Q(status__in=["active", "standby"]) & Q(secured_at__isnull=True))
                 | (Q(status="secured") & Q(secured_at__isnull=False)),
                 name="nets_net_secured_at",
             ),
@@ -189,11 +216,30 @@ class Net(AuditModel):
 
     @property
     def is_active(self):
+        """Running on the air (not standby, not secured)."""
         return self.status == self.Status.ACTIVE
 
     @property
+    def is_open(self):
+        """Active or standby: not secured."""
+        return self.status in self.OPEN
+
+    @property
+    def is_standby(self):
+        return self.status == self.Status.STANDBY
+
+    @property
     def frequency_label(self):
-        """ "146.8800 MHz · W4SHL · −600 kHz · PL 88.5", or "" when none is marked."""
+        """ "146.8800 MHz · W4SHL · −600 kHz · PL 88.5", or "" when none is marked. GMRS:
+        "Channel 18R · 462.6250 MHz · WRQB638 · PL 141.3"."""
+        if self.channel:
+            from .gmrs import label
+
+            text = label(self.channel)
+            r = self.frequency_repeater
+            if r is not None and r.frequency_mhz == self.frequency_mhz:
+                text += f" · {r.callsign}" + (f" · {r.tone_label}" if r.tone_label else "")
+            return text
         if self.frequency_mhz is None:
             return ""
         r = self.frequency_repeater
@@ -207,6 +253,101 @@ class Net(AuditModel):
 
     def current_shift(self):
         return self.shifts.filter(ended_at__isnull=True).select_related("user").first()
+
+
+class NetSchedule(AuditModel):
+    """A scheduled net, once or recurring (owner request 2026-12-08). Times are wall-clock
+    in ``time_zone``, so "Tuesdays 19:30" stays 19:30 across daylight saving. At the start
+    time the net is either just listed as starting, with a one-click Open, or opened by
+    itself on standby with the planned NCS (``at_start``). An optional Slack reminder goes
+    to a relay stream's channel ``remind_minutes`` before. Kept by administrators and Net
+    Managers (or, when there are no Net Managers, the Net control role); see
+    apps.nets.schedules."""
+
+    class Recurrence(models.TextChoices):
+        NONE = "none", "Once"
+        DAILY = "daily", "Daily"
+        WEEKLY = "weekly", "Weekly, on chosen days"
+        MONTHLY_DATE = "monthly_date", "Monthly, on the same date"
+        MONTHLY_WEEKDAY = "monthly_weekday", "Monthly, on the same weekday (e.g. 2nd Thursday)"
+
+    class AtStart(models.TextChoices):
+        LIST = "list", "List it as starting, with an Open button"
+        STANDBY = "standby", "Open it on standby with the planned NCS"
+
+    name = models.CharField(max_length=150)
+    service = models.CharField(
+        max_length=8, choices=Net.Service.choices, default=Net.Service.AMATEUR
+    )
+    net_type = models.ForeignKey(NetType, on_delete=models.PROTECT, related_name="schedules")
+    organization = models.ForeignKey(
+        Organization, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    offices = models.ManyToManyField("alerts.Office", related_name="+", blank=True)
+    repeaters = models.ManyToManyField(Repeater, related_name="+", blank=True)
+    notes = models.TextField(blank=True, default="")
+    ncs = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+", verbose_name="planned NCS",
+    )  # fmt: skip
+    ncs_callsign = models.CharField(
+        "operating as", max_length=150, blank=True, default="",
+        help_text="Blank: the NCS's own callsign for the service",
+    )  # fmt: skip
+    time_zone = models.CharField(max_length=40, default="America/Chicago")
+    start_date = models.DateField(help_text="The first (or only) date")
+    start_time = models.TimeField()
+    duration_minutes = models.PositiveSmallIntegerField(default=60)
+    recurrence = models.CharField(
+        max_length=16, choices=Recurrence.choices, default=Recurrence.NONE
+    )
+    # Weekly: 0 = Monday … 6 = Sunday. Monthly by weekday: 1–4, or -1 for the last.
+    weekdays = ArrayField(models.PositiveSmallIntegerField(), default=list, blank=True)
+    month_week = models.SmallIntegerField(null=True, blank=True)
+    ends_on = models.DateField(null=True, blank=True, help_text="No more after this date")
+    at_start = models.CharField(max_length=8, choices=AtStart.choices, default=AtStart.LIST)
+    remind_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+    remind_stream = models.ForeignKey(
+        "slack.RelayStream", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    is_active = models.BooleanField(default=True)
+    last_opened_for = models.DateTimeField(null=True, blank=True)
+    last_reminded_for = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        db_table = "nets_schedule"
+        ordering = ["start_time", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    recurrence__in=["none", "daily", "weekly", "monthly_date", "monthly_weekday"]
+                ),
+                name="nets_schedule_recurrence",
+            ),  # fmt: skip
+            models.CheckConstraint(
+                condition=Q(at_start__in=["list", "standby"]), name="nets_schedule_at_start"
+            ),
+            models.CheckConstraint(
+                condition=Q(service__in=["amateur", "gmrs", "chat"]),
+                name="nets_schedule_service",
+            ),
+            models.CheckConstraint(
+                condition=Q(month_week__isnull=True) | Q(month_week__in=[1, 2, 3, 4, -1]),
+                name="nets_schedule_month_week",
+            ),
+            models.CheckConstraint(
+                condition=Q(duration_minutes__gte=5) & Q(duration_minutes__lte=1440),
+                name="nets_schedule_duration",
+            ),
+            models.CheckConstraint(
+                condition=Q(ends_on__isnull=True) | Q(ends_on__gte=models.F("start_date")),
+                name="nets_schedule_ends_on",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
 
 
 class NcsShift(models.Model):
@@ -359,6 +500,8 @@ LOG_KINDS = [
     "report_edited",
     "departing",
     "arrived",
+    "standby",
+    "resumed",
 ]
 
 
@@ -402,6 +545,8 @@ class LogEntry(models.Model):
         REPORT_EDITED = "report_edited", "Storm report edited by its sender"
         DEPARTING = "departing", "Departing"
         ARRIVED = "arrived", "Arrived"
+        STANDBY = "standby", "Net on standby"
+        RESUMED = "resumed", "Net active"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()

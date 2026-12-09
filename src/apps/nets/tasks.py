@@ -40,3 +40,11 @@ def attach_report(report_id):
     report = SpotterReport.objects.filter(pk=report_id).first()
     if report is not None:
         auto_attach(report)
+
+
+@shared_task
+def run_schedules():
+    """Every minute: open scheduled nets due on standby, send due reminders."""
+    from . import schedules
+
+    return len(schedules.run())

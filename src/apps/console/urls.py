@@ -43,6 +43,7 @@ urlpatterns = [
     path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
     path("placefiles/<int:pk>/", placefile_console.placefile_change, name="placefile-change"),
     path("nets/role/", views.nets_role_add, name="nets-role-add"),
+    path("nets/managers/", views.nets_manager, name="nets-manager"),
     path("accounts/add/", views.account_add, name="account-add"),
     path("accounts/settings/", views.account_settings, name="account-settings"),
     path("accounts/notify-test/", views.account_notify_test, name="account-notify-test"),

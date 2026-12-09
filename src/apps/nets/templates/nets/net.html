@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}{{ net.name }} · Net control{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
-{% block main_class %}net-grid{% if not net.is_active %} net-secured{% endif %}{% endblock %}
+{% block main_class %}net-grid{% if not net.is_open %} net-secured{% endif %}{% endblock %}
 {% block content %}
   {% include "nets/_poll.html" %}
   {% include "nets/_header.html" %}

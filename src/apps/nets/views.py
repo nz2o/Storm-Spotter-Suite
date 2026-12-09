@@ -27,6 +27,7 @@ from .models import (
     DispositionReason,
     Net,
     NetReport,
+    NetSchedule,
     NetType,
     Organization,
     Repeater,
@@ -49,6 +50,15 @@ def index(request):
         return blocked
     active = access.active_net()
     allowed, reason, alert = access.start_check(request.user)
+    from . import schedules
+
+    sid = request.GET.get("schedule", "")
+    pre = NetSchedule.objects.filter(pk=int(sid)).first() if sid.isdigit() else None
+    upcoming = schedules.upcoming()
+    now = timezone.now()
+    upcoming = [
+        {"at": at, "s": s, "now": at <= now, "summary": schedules.describe(s)} for at, s in upcoming
+    ]
     context = {
         "active": active,
         "active_ncs": active.current_shift() if active else None,
@@ -61,7 +71,12 @@ def index(request):
         "organizations": Organization.objects.filter(is_active=True),
         "repeaters": Repeater.objects.filter(is_active=True),
         "offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
-        "default_name": f"Severe weather net {timezone.localdate():%Y-%m-%d}",
+        "default_name": pre.name if pre else f"Severe weather net {timezone.localdate():%Y-%m-%d}",
+        "pre": pre,
+        "pre_repeaters": set(pre.repeaters.values_list("pk", flat=True)) if pre else set(),
+        "pre_offices": set(pre.offices.values_list("code", flat=True)) if pre else set(),
+        "upcoming": upcoming,
+        "can_schedule": access.can_schedule(request.user),
         "services": Net.Service.choices,
         "net_types": NetType.objects.filter(is_active=True),
         "acting": [
@@ -114,6 +129,8 @@ def start(request):
             organization=organization,
             notes=request.POST.get("notes", "").strip()[:2000],
             opened_under=alert,
+            standby=request.POST.get("standby") == "1",
+            schedule=NetSchedule.objects.filter(pk=int(request.POST.get("schedule") or 0)).first(),
             service=kind,
             net_type=net_type,
             acting_as=request.POST.get(f"acting_as_{kind}", ""),
@@ -123,8 +140,33 @@ def start(request):
         current = access.active_net()
         return redirect("net", pk=current.pk) if current else redirect("nets")
     shift = net.current_shift()
-    messages.success(request, f"Net activated. You are NCS ({shift.callsign}).")
+    opened = "Net opened on standby" if net.is_standby else "Net activated"
+    messages.success(request, f"{opened}. You are NCS ({shift.callsign}).")
     return redirect("net", pk=net.pk)
+
+
+def _channel_choices(net):
+    """GMRS channels for net control's picker: [(value, label)], each R channel once per
+    repeater on it (the net's own repeaters first)."""
+    from . import gmrs
+
+    repeaters = sorted(
+        Repeater.objects.filter(is_active=True, frequency_mhz__in=set(gmrs.CHANNELS.values())),
+        key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.callsign),
+    )
+    out = []
+    for key in gmrs.ORDER:
+        if key.endswith("R"):
+            on = [r for r in repeaters if r.frequency_mhz == gmrs.CHANNELS[key]]
+            for r in on:
+                tone = f" · {r.tone_label}" if r.tone_label else ""
+                city = f" · {r.city}" if r.city else ""
+                out.append((f"{key} {r.callsign}", f"{gmrs.label(key)} · {r.callsign}{tone}{city}"))
+            if not on:
+                out.append((key, f"{gmrs.label(key)} · repeater"))
+        else:
+            out.append((key, gmrs.label(key)))
+    return out
 
 
 def _version(net):
@@ -133,7 +175,7 @@ def _version(net):
 
 
 def _warning_count(net):
-    if not net.is_active:
+    if not net.is_open:
         return 0
     return (
         access.qualifying_alerts()
@@ -147,7 +189,7 @@ def _panels(request, net):
     user = request.user
     settings_ = config.get()
     operate = access.can_operate(user, net)
-    shift = net.current_shift() if net.is_active else None
+    shift = net.current_shift() if net.is_open else None
     stations = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
     from apps.accounts.presence import for_net
 
@@ -200,8 +242,11 @@ def _panels(request, net):
                 Repeater.objects.filter(is_active=True),
                 key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.frequency_mhz),
             )
-            if operate
+            if operate and net.service == Net.Service.AMATEUR
             else []
+        ),
+        "channel_choices": (
+            _channel_choices(net) if operate and net.service == Net.Service.GMRS else []
         ),
         "standby_count": sum(1 for s in stations if s.status == "standby"),
         "recent_out": recent_out,
@@ -479,6 +524,16 @@ def _take_over(request, net):
     service.take_over(net, request.user, request.POST.get("acting_as", ""))
 
 
+@action("standby")
+def _standby(request, net):
+    service.set_standby(net, request.user, True)
+
+
+@action("resume")
+def _resume(request, net):
+    service.set_standby(net, request.user, False)
+
+
 @action("secure")
 def _secure(request, net):
     service.secure(net, request.user)
@@ -603,6 +658,30 @@ def _arrived(request, net):
 
 @never_cache
 @require_GET
+@never_cache
+@require_GET
+def net_status(request):
+    """The open net, for every page's top bar (static/js/net-status.js): it notices a net
+    being opened, put on standby, made active or secured without a reload."""
+    net = access.active_net() if access.can_view(request.user) else None
+    if net is None:
+        return JsonResponse({"net": None})
+    shift = net.current_shift()
+    return JsonResponse({"net": {
+        "id": net.pk, "name": net.name, "status": net.status,
+        "ncs": shift.callsign if shift else "", "url": reverse("net", args=[net.pk]),
+    }})  # fmt: skip
+
+
+@never_cache
+@require_GET
+def home_panel(request):
+    """The home page's Net log panel, re-fetched when the open net changes."""
+    from apps.core.context_processors import active_net
+
+    return render(request, "nets/_home_panel.html", active_net(request))
+
+
 def log_recent(request, pk):
     """The last few net log lines, for the home page's Log panel."""
     if not access.can_view(request.user):

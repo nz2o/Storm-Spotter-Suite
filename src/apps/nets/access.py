@@ -18,6 +18,7 @@ from . import config
 from .models import Net
 
 ROLE = "net_control"
+MANAGER = "net_manager"
 
 
 def is_admin(user):
@@ -28,7 +29,28 @@ def is_admin(user):
 
 
 def has_role(user):
-    return bool(user.is_authenticated and user.groups.filter(name=ROLE).exists()) or is_admin(user)
+    """Net control: the Net control role, the Net Manager role (which includes it), or an
+    administrator."""
+    return bool(
+        user.is_authenticated and user.groups.filter(name__in=[ROLE, MANAGER]).exists()
+    ) or is_admin(user)
+
+
+def is_manager(user):
+    return bool(user.is_authenticated and user.groups.filter(name=MANAGER).exists())
+
+
+def can_schedule(user):
+    """Keep net schedules (owner decision 2026-12-08): administrators and Net Managers; while
+    no one holds Net Manager, members of the Net control role."""
+    if not can_view(user):
+        return False
+    if is_admin(user) or is_manager(user):
+        return True
+    from django.contrib.auth import get_user_model
+
+    managers = get_user_model().objects.filter(groups__name=MANAGER, is_active=True)
+    return not managers.exists() and user.groups.filter(name=ROLE).exists()
 
 
 def can_view(user):
@@ -57,7 +79,7 @@ def why_not_ncs(user, service=None):
 
 
 def active_net():
-    return Net.objects.filter(status=Net.Status.ACTIVE).first()
+    return Net.objects.filter(status__in=Net.OPEN).first()
 
 
 def qualifying_alerts(now=None):
@@ -103,13 +125,13 @@ def can_start(user):
 
 
 def is_ncs(user, net):
-    shift = net.current_shift() if net.is_active else None
+    shift = net.current_shift() if net.is_open else None
     return bool(shift and user.is_authenticated and shift.user_id == user.pk)
 
 
 def can_take_over(user, net):
     return (
-        net.is_active
+        net.is_open
         and has_role(user)
         and why_not_ncs(user, net.service) is None
         and not is_ncs(user, net)
@@ -118,7 +140,7 @@ def can_take_over(user, net):
 
 def can_operate(user, net):
     """Check stations in and out, write the log, verify and disposition reports."""
-    if not can_view(user) or not net.is_active:
+    if not can_view(user) or not net.is_open:
         return False
     return is_ncs(user, net) or has_role(user)
 
@@ -128,6 +150,6 @@ def can_disposition(user, net):
     holders and anyone who was NCS on it."""
     if not can_view(user):
         return False
-    if net.is_active:
+    if net.is_open:
         return can_operate(user, net)
     return has_role(user) or net.shifts.filter(user=user).exists()

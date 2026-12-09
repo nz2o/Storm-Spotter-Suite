@@ -17,7 +17,7 @@
     </li>
     {% endfor %}
   </ul>
-  {% else %}<p class="muted">{% if net.is_active %}No stations checked in.{% else %}Everyone was checked out when the net was secured.{% endif %}</p>{% endif %}
+  {% else %}<p class="muted">{% if net.is_open %}No stations checked in.{% else %}Everyone was checked out when the net was secured.{% endif %}</p>{% endif %}
   {% if recent_out %}
   <h3 class="net-sub">Checked out</h3>
   <ul class="net-out">{% for s in recent_out %}<li><span class="mono">{{ s.label }}</span> <span class="muted small">out {{ s.checked_out_at|local:"H:i" }}</span></li>{% endfor %}</ul>

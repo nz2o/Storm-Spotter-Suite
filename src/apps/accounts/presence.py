@@ -100,7 +100,7 @@ def checked_in(user):
     """The open check-in of this person on the active net, or None."""
     from apps.nets.models import Net, Station
 
-    net = Net.objects.filter(status=Net.Status.ACTIVE).first()
+    net = Net.objects.filter(status__in=Net.OPEN).first()
     if net is None:
         return None
     return Station.objects.filter(net=net, user=user, checked_out_at__isnull=True).first()

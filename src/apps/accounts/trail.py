@@ -24,7 +24,7 @@ def windows(viewer, subject):
 
     nets = Net.objects.filter(shifts__user=viewer)
     if net_access.has_role(viewer):
-        nets = Net.objects.filter(Q(pk__in=nets) | Q(status=Net.Status.ACTIVE))
+        nets = Net.objects.filter(Q(pk__in=nets) | Q(status__in=Net.OPEN))
     return list(
         Station.objects.filter(net__in=nets, user=subject)
         .values_list("checked_in_at", "checked_out_at")

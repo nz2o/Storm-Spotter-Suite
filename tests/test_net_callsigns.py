@@ -201,3 +201,93 @@ def test_account_removal_clears_lists_and_chat_names(office):  # noqa: F811
     assert station.user is None and station.name.startswith("Removed account")
     assert not net.log.filter(station_callsign__iexact="Other Op").exists()
     assert not net.log.filter(text__icontains="Other Op").exists()
+
+
+def test_standby_and_back(office):  # noqa: F811
+    from django.db import IntegrityError, transaction
+
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Watch net", [office], standby=True)
+    assert net.is_standby and net.is_open and not net.is_active
+    assert "opened on standby" in net.log.get(kind="activated").text
+    service.check_in(net, ncs, "KD4ABC")  # check-ins still work on standby
+    with pytest.raises(service.NetError, match="just opened"):
+        service.activate(person("two", "K4TWO", role=True), "Another", [office])
+    with transaction.atomic(), pytest.raises(IntegrityError):
+        Net.objects.create(name="x", status="active", activated_at=timezone.now())
+    service.set_standby(net, ncs, False)
+    net.refresh_from_db()
+    assert net.is_active and net.log.first().kind == "resumed"
+    assert service.last_station_id(net) == net.log.first().at  # the ID countdown restarts
+    service.set_standby(net, ncs, True)
+    net.refresh_from_db()
+    assert net.is_standby and net.log.first().kind == "standby"
+    service.secure(net, ncs)
+    net.refresh_from_db()
+    assert net.status == "secured"
+
+
+def test_standby_buttons_on_the_net_page(client, office):  # noqa: F811
+    from .test_net_views import act
+
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Net", [office])
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "Stand by" in page and "ACTIVE" in page
+    act(client, net, "standby")
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "STANDBY" in page and ">Activate<" in page
+    assert "Net on standby" in client.get("/").content.decode()
+
+
+def test_gmrs_channels(office):  # noqa: F811
+    from decimal import Decimal
+
+    from apps.nets import gmrs
+    from apps.nets.models import Repeater
+
+    assert gmrs.CHANNELS["1"] == Decimal("462.5625")
+    assert gmrs.CHANNELS["8"] == Decimal("467.5625")
+    assert gmrs.CHANNELS["22"] == gmrs.CHANNELS["22R"] == Decimal("462.7250")
+    assert gmrs.clean("ch 18r") == "18R" and gmrs.clean("23") is None
+    rpt = Repeater.objects.create(
+        callsign="WRQB638", frequency_mhz=Decimal("462.6250"), offset_khz=5000,
+        tone_type="ctcss", tone="141.3",
+    )  # fmt: skip
+    holder = person("holder", None, role=True)
+    holder.gmrs_callsign = "WRQB638"
+    holder.save()
+    net = service.activate(holder, "GMRS", [office], service="gmrs", repeaters=[rpt])
+    assert net.channel == "18R" and net.frequency_repeater == rpt
+    assert net.frequency_label == "Channel 18R · 462.6250 MHz · WRQB638 · PL 141.3"
+    service.set_frequency(net, holder, "20", qsy=True)
+    net.refresh_from_db()
+    assert (net.channel, net.frequency_mhz, net.frequency_repeater) == (
+        "20",
+        Decimal("462.6750"),
+        None,
+    )
+    assert net.log.first().text.startswith("QSY from Channel 18R")
+    with pytest.raises(service.NetError, match="GMRS channel"):
+        service.set_frequency(net, holder, "146.88")
+    from apps.nets.views import _channel_choices
+
+    values = [v for v, _ in _channel_choices(net)]
+    assert "18R WRQB638" in values and "17R" in values and "1" in values
+
+
+def test_net_status_for_the_top_bar(client, office):  # noqa: F811
+    viewer = person("view", "KD4VEW")
+    client.force_login(viewer)
+    assert client.get("/net/status/").json() == {"net": None}
+    page = client.get("/").content.decode()
+    assert "data-net-link" in page and 'data-net-sig=""' in page and "No net is open." in page
+    net = service.activate(person("ncs", "K4NCS", role=True), "Wx", [office], standby=True)
+    data = client.get("/net/status/").json()["net"]
+    assert data == {"id": net.pk, "name": "Wx", "status": "standby", "ncs": "K4NCS",
+                    "url": f"/net/{net.pk}/"}  # fmt: skip
+    panel = client.get("/net/home-panel/").content.decode()
+    assert "STANDBY" in panel and "Wx" in panel
+    client.logout()
+    assert client.get("/net/status/").json() == {"net": None}

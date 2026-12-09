@@ -157,7 +157,7 @@ def test_only_one_active_net(office):
     second = person("two", "K4TWO", role=True)
     start(first, office)
     assert not access.can_start(second)
-    with pytest.raises(service.NetError, match="just activated by NCS K4ONE"):
+    with pytest.raises(service.NetError, match="just opened by NCS K4ONE"):
         start(second, office)
     with pytest.raises(IntegrityError), transaction.atomic():
         Net.objects.create(name="x", activated_at=timezone.now(), activated_by=second)

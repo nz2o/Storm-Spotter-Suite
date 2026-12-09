@@ -1,0 +1,8 @@
+    {% if active_net %}
+    <h2>Net log · <a href="{% url 'net' active_net.pk %}">{{ active_net.name }}</a> {% if active_net.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %}{% if active_ncs %} <span class="muted small">NCS <span class="mono">{{ active_ncs }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log"></span></h2>
+    <div id="home-net-log" hx-get="{% url 'net-log-recent' active_net.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
+    {% else %}
+    <h2>Net log</h2>
+    {% load nets_extras %}{% if show_net_link %}{% next_scheduled_net as nxt %}{% endif %}
+    <p class="muted">No net is open.{% if nxt %} Next: <b>{{ nxt.s.name }}</b> <span class="mono">{{ nxt.at|local:"D H:i" }}</span>{% if nxt.s.ncs_callsign %} · NCS <span class="mono">{{ nxt.s.ncs_callsign }}</span>{% endif %}.{% endif %}{% if show_net_link %} <a href="{% url 'nets' %}">Nets</a>{% endif %}</p>
+    {% endif %}

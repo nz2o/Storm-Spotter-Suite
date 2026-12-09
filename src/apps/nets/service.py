@@ -15,6 +15,7 @@ from apps.accounts import callsigns
 from apps.accounts.models import User
 from apps.core.models import Place
 
+from . import gmrs
 from .models import (
     KIND_KEYS,
     STATION_KINDS,
@@ -68,7 +69,7 @@ def _locked(net):
 
 
 def _require_active(net):
-    if not net.is_active:
+    if not net.is_open:
         raise NetError("This net has been secured.")
 
 
@@ -102,7 +103,7 @@ def _operator(user, service, chosen):
 
 def activate(
     user, name, offices, repeaters=(), organization=None, notes="", opened_under=None,
-    service="amateur", net_type=None, acting_as="",
+    service="amateur", net_type=None, acting_as="", standby=False, schedule=None,
 ):  # fmt: skip
     """Open a net with `user` as NCS, operating as `acting_as` (their own callsign if not
     given; owner decision 2026-12-08). Only one net can be active: if someone else got there
@@ -124,6 +125,8 @@ def activate(
         with transaction.atomic():
             net = Net.objects.create(
                 name=name[:150],
+                status=Net.Status.STANDBY if standby else Net.Status.ACTIVE,
+                schedule=schedule,
                 service=service,
                 net_type=net_type,
                 organization=organization,
@@ -135,10 +138,10 @@ def activate(
                 modified_by=user,
             )
     except IntegrityError:
-        current = Net.objects.filter(status=Net.Status.ACTIVE).first()
+        current = Net.objects.filter(status__in=Net.OPEN).first()
         shift = current.current_shift() if current else None
         who = f" by NCS {shift.callsign}" if shift else ""
-        raise NetError(f"A net was just activated{who}.") from None
+        raise NetError(f"A net was just opened{who}.") from None
     with transaction.atomic():
         net.offices.set(offices)
         net.repeaters.set(repeaters)
@@ -148,7 +151,8 @@ def activate(
             Task.objects.bulk_create(
                 Task(net=net, label=item.label, sort=item.sort) for item in template.items.all()
             )
-        text = f"{net.net_type} net activated on {net.get_service_display()}. NCS {call}"
+        text = f"{net.net_type} net {'opened on standby' if standby else 'activated'} on "
+        text += f"{net.get_service_display()}. NCS {call}"
         own = (user.callsign or "").upper()
         if service == Net.Service.AMATEUR and call != own:
             text += f" (operated by {own or callsigns.chat_name(user)})"
@@ -163,7 +167,14 @@ def activate(
         first = next(iter(sorted(repeaters, key=lambda r: (r.callsign, r.frequency_mhz))), None)
         if first is not None:
             net.frequency_mhz, net.frequency_repeater = first.frequency_mhz, first
-            net.save(update_fields=["frequency_mhz", "frequency_repeater"])
+            if service == Net.Service.GMRS:
+                net.channel = gmrs.for_frequency(first.frequency_mhz, repeater=True) or ""
+                if not net.channel:  # not a GMRS repeater: no channel to put the net on
+                    net.frequency_mhz = net.frequency_repeater = None
+            if service == Net.Service.CHAT:
+                net.frequency_mhz = net.frequency_repeater = None
+        if net.frequency_mhz is not None:
+            net.save(update_fields=["frequency_mhz", "frequency_repeater", "channel"])
             _log(net, K.FREQUENCY, f"Net on {net.frequency_label}", call, by=user, at=now)
     from .attach import attach_recent
 
@@ -186,6 +197,24 @@ def take_over(net, user, acting_as=""):
         NcsShift.objects.create(net=net, user=user, callsign=call, how="took_over", started_at=now)
         was = f" from {current.callsign}" if current else ""
         return _log(net, K.NCS_CHANGE, f"{call} took over as NCS{was}.", call, by=user)
+
+
+def set_standby(net, by, standby):
+    """Net control puts the net on standby, or makes it active again (owner request
+    2026-12-08). Logged; a resumed net's station ID countdown starts again."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        want = Net.Status.STANDBY if standby else Net.Status.ACTIVE
+        if net.status == want:
+            raise NetError("The net is already on standby." if standby else "The net is active.")
+        net.status, net.modified_by = want, by
+        net.save(update_fields=["status", "modified_by", "modified_at"])
+        shift = net.current_shift()
+        call = (shift.callsign if shift else "") or operating_as(net, by)
+        if standby:
+            return _log(net, K.STANDBY, "", call, by=by)
+        return _log(net, K.RESUMED, "", call, by=by)
 
 
 def secure(net, user):
@@ -542,6 +571,26 @@ FREQ_RE = re.compile(
 )
 
 
+def parse_channel(net, text):
+    """GMRS: (channel, Decimal MHz, Repeater or None) from "18", "ch 18R", "18R · WRQB638".
+    An R channel links the net's (or the only) repeater on that output frequency."""
+    channel = gmrs.clean(text)
+    if channel is None:
+        raise NetError("Choose a GMRS channel: 1–22, or 15R–22R through a repeater.")
+    mhz = gmrs.CHANNELS[channel]
+    repeater = None
+    if channel.endswith("R"):
+        found = Repeater.objects.filter(frequency_mhz=mhz, is_active=True)
+        words = (text or "").replace("·", " ").split()
+        named = [w.upper() for w in words[1:] if not w.upper().startswith("CH")]
+        if named:
+            repeater = found.filter(callsign__in=named).first()
+        else:
+            own = list(found.filter(nets=net)) or list(found)
+            repeater = own[0] if len(own) == 1 else None
+    return channel, mhz, repeater
+
+
 def parse_frequency(net, text):
     """(Decimal MHz, Repeater or None) from what net control typed or picked: "146.88",
     "146.8800 MHz · W4SHL", "147.12 w4xyz". A matching repeater is linked."""
@@ -569,15 +618,29 @@ def set_frequency(net, by, text, qsy=False):
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
-        mhz, repeater = parse_frequency(net, text)
+        if net.is_chat:
+            raise NetError("A chat net has no frequency.")
+        if net.service == Net.Service.GMRS:
+            channel, mhz, repeater = parse_channel(net, text)
+        else:
+            channel, (mhz, repeater) = "", parse_frequency(net, text)
         before = net.frequency_label
-        if net.frequency_mhz == mhz and net.frequency_repeater_id == (repeater and repeater.pk):
-            raise NetError("The net is already on that frequency.")
-        net.frequency_mhz, net.frequency_repeater = mhz, repeater
+        if (net.channel, net.frequency_mhz, net.frequency_repeater_id) == (
+            channel,
+            mhz,
+            repeater and repeater.pk,
+        ):
+            raise NetError(
+                "The net is already on that channel." if channel
+                else "The net is already on that frequency."
+            )  # fmt: skip
+        net.channel, net.frequency_mhz, net.frequency_repeater = channel, mhz, repeater
         net.modified_by = by
         net.save(
-            update_fields=["frequency_mhz", "frequency_repeater", "modified_by", "modified_at"]
-        )
+            update_fields=[
+                "channel", "frequency_mhz", "frequency_repeater", "modified_by", "modified_at",
+            ]
+        )  # fmt: skip
         after = net.frequency_label
         if qsy and before:
             text = f"QSY from {before} to {after}"
@@ -589,8 +652,9 @@ def set_frequency(net, by, text, qsy=False):
 
 
 def last_station_id(net):
-    """When the last station ID was given (the net's activation counts as one)."""
-    entry = net.log.filter(kind=K.STATION_ID).order_by("-at").first()
+    """When the last station ID was given (the net's activation, and making it active again
+    after standby, count as one)."""
+    entry = net.log.filter(kind__in=[K.STATION_ID, K.RESUMED]).order_by("-at").first()
     return entry.at if entry else net.activated_at
 
 
@@ -781,9 +845,7 @@ def note_report_edit(report, edit):
         text += f": {public}"
     if private:
         text += f"{'; ' if public else ': '}{' and '.join(private)} changed (see Details)"
-    rows = NetReport.objects.filter(report=report, net__status=Net.Status.ACTIVE).select_related(
-        "net"
-    )
+    rows = NetReport.objects.filter(report=report, net__status__in=Net.OPEN).select_related("net")
     for row in rows:
         _log(
             row.net,

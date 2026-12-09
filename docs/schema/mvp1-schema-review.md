@@ -421,6 +421,22 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | New **`accounts_callsign_authority`** (AuditModel; `callsign` UNIQUE on UPPER, format CHECK; `mode` allow / deny CHECK; `trustee_id` FK → accounts_user ON DELETE SET NULL; `notes`) (`accounts/0016`) | Club / office callsigns others may operate as; the trustee keeps the list |
 | New **`accounts_callsign_authorization`** (bigint id; AuditModel; `authority_id` FK CASCADE, `user_id` FK CASCADE, `starts_on` date, `ends_on` date NULL, `note`; CHECK `ends_on >= starts_on`; index (user, authority)) (`accounts/0016`) | One person on an allow or deny list, with dates. Removed with the account |
 
+## 31. Round 26: net standby and GMRS channels (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net.status` CHECK adds **`standby`**; `nets_net_secured_at` treats standby like active; partial UNIQUE `nets_net_one_active` replaced by **`nets_net_one_open`**: a unique index on the constant `true` WHERE status IN ('active', 'standby') (`nets/0010`) | FR-154: a net can be open but not running; still at most one open net |
+| **`nets_net.channel`** varchar(3) NOT NULL default ''; CHECK `nets_net_channel_gmrs` (only GMRS nets have one) (`nets/0010`) | A GMRS net is on a channel (1–22, 15R–22R); `frequency_mhz` keeps the channel's output frequency |
+| `nets_log_entry.kind` CHECK adds **`standby`** and **`resumed`** (`nets/0010`) | The log lines for switching |
+
+## 32. Round 27: scheduled nets (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New **`nets_schedule`** (AuditModel): name, service, `net_type_id` FK PROTECT, `organization_id` FK PROTECT NULL, `ncs_id` FK → accounts_user SET NULL, `ncs_callsign`, `time_zone`, `start_date` date, `start_time` time, `duration_minutes` (CHECK 5–1440), `recurrence` (CHECK none / daily / weekly / monthly_date / monthly_weekday), `weekdays` smallint[], `month_week` (CHECK 1–4 or -1), `ends_on` (CHECK ≥ start_date), `at_start` (CHECK list / standby), `remind_minutes`, `remind_stream_id` FK → slack_relay_stream SET NULL, `is_active`, `last_opened_for`, `last_reminded_for`, `last_error`; M2M tables `nets_schedule_offices`, `nets_schedule_repeaters` (`nets/0011`) | FR-155: scheduled and recurring nets. Dates and times are wall-clock in the schedule's zone so a weekly net stays at 19:30 across DST; `last_*_for` keep the minute job from opening or reminding twice |
+| **`nets_net.schedule_id`** FK → nets_schedule ON DELETE SET NULL (`nets/0011`) | Which schedule a net was opened from |
+| `auth_group` row **`net_manager`** (`nets/0011` data) | The Net Manager role: keeps schedules, includes net control |
+
 ## Regenerating the DDL
 
 ```

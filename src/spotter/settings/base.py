@@ -323,6 +323,8 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_BEAT_SCHEDULE.update(
     {
         "dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5},
+        # Scheduled nets: open on standby at the start time, Slack reminders.
+        "net-schedules": {"task": "apps.nets.tasks.run_schedules", "schedule": 60},
         # Suspensions that have run out (FR-109): the account comes back within a minute.
         # Location history past each person's limit (5 days to the site's, default 30).
         "purge-location-history": {

@@ -43,10 +43,10 @@ def test_signed_out_sent_to_sign_in(client):
 def test_start_from_the_page_under_a_warning(client, spotter, office):  # noqa: F811
     client.force_login(spotter)
     page = client.get("/net/").content.decode()
-    assert "Activate the net" not in page and "watch or warning" in page
+    assert "Open the net" not in page and "watch or warning" in page
     warning(office)
     page = client.get("/net/").content.decode()
-    assert "Activate the net" in page and "Tornado Warning" in page
+    assert "Open the net" in page and "Tornado Warning" in page
     weather = NetType.objects.get(code="weather").pk
     response = client.post(
         "/net/start/", {"name": "Severe net", "offices": ["BMX"], "net_type": weather}

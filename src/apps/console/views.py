@@ -1277,9 +1277,52 @@ def nets_page(request):
         .order_by("callsign", "username")
         .distinct()
     )
-    return render(
-        request, "console/nets.html", {"form": form, "counts": counts, "holders": holders}
+    managers = (
+        User.objects.filter(groups__name="net_manager").order_by("callsign", "username").distinct()
     )
+    return render(
+        request,
+        "console/nets.html",
+        {"form": form, "counts": counts, "holders": holders, "managers": managers},
+    )
+
+
+@staff_member_required
+@require_POST
+def nets_manager(request):
+    """Config → Nets: give the Net Manager role (by callsign, username or email) or take it
+    away (owner decision 2026-12-08: keeps net schedules, and is net control too)."""
+    from django.db.models import Q
+
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    back = redirect(reverse("console:nets") + "#managers")
+    if request.POST.get("remove", "").isdigit():
+        user = get_object_or_404(User, pk=int(request.POST["remove"]))
+        approval.set_net_manager(user, request.user, False)
+        messages.success(
+            request, f"{user.get_full_name() or user.username} is no longer a Net Manager."
+        )
+        return back
+    who = request.POST.get("who", "").strip()
+    found = (
+        User.objects.filter(approval_status=User.Approval.APPROVED, is_active=True)
+        .filter(Q(callsign__iexact=who) | Q(username__iexact=who) | Q(email__iexact=who))
+        .distinct()
+        if who
+        else User.objects.none()
+    )
+    if len(found) != 1:
+        messages.error(
+            request,
+            f"No approved account matches “{who}”." if not found
+            else f"More than one account matches “{who}”.",
+        )  # fmt: skip
+        return back
+    approval.set_net_manager(found[0], request.user, True)
+    messages.success(request, f"{found[0].get_full_name() or found[0].username} is a Net Manager.")
+    return back
 
 
 @staff_member_required
