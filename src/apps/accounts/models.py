@@ -606,3 +606,77 @@ class LocationFix(models.Model):
     class Meta:
         db_table = "accounts_location_fix"
         indexes = [models.Index(fields=["user", "at"], name="accounts_location_fix_user_at")]
+
+
+class CallsignAuthority(AuditModel):
+    """Who may operate as an amateur callsign that isn't their own (owner decision
+    2026-12-08), e.g. a club or NWS office callsign: NZ2O may act as K4NWS between two dates.
+
+    An administrator or the callsign's trustee keeps the list. ``mode`` says what the list
+    means: *allow* (only the people listed, while their dates are current) or *deny*
+    (anyone with an amateur callsign of their own, except the people listed while their
+    dates are current). The person whose own callsign it is, and the trustee, may always
+    use it. GMRS and chat nets don't use this (GMRS unit numbers are self-declared)."""
+
+    class Mode(models.TextChoices):
+        ALLOW = "allow", "Allow list: only the people listed"
+        DENY = "deny", "Deny list: everyone except the people listed"
+
+    callsign = models.CharField(max_length=10)
+    mode = models.CharField(max_length=5, choices=Mode.choices, default=Mode.ALLOW)
+    trustee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="trusteeships",
+    )
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_callsign_authority"
+        ordering = ["callsign"]
+        constraints = [
+            models.UniqueConstraint(Upper("callsign"), name="accounts_callsign_authority_uniq"),
+            models.CheckConstraint(
+                condition=Q(callsign__regex=CALLSIGN_RE),
+                name="accounts_callsign_authority_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(mode__in=["allow", "deny"]), name="accounts_callsign_authority_mode"
+            ),
+        ]
+
+    def __str__(self):
+        return self.callsign
+
+
+class CallsignAuthorization(AuditModel):
+    """One person on a callsign's list, from ``starts_on`` to ``ends_on`` (inclusive; no end
+    date = until removed). On an allow list they may use the callsign then; on a deny list
+    they may not."""
+
+    id = models.BigAutoField(primary_key=True)
+    authority = models.ForeignKey(
+        CallsignAuthority, on_delete=models.CASCADE, related_name="entries"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="callsign_entries"
+    )
+    starts_on = models.DateField()
+    ends_on = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        db_table = "accounts_callsign_authorization"
+        ordering = ["authority", "starts_on"]
+        indexes = [models.Index(fields=["user", "authority"], name="accounts_callsign_auth_user")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ends_on__isnull=True) | Q(ends_on__gte=models.F("starts_on")),
+                name="accounts_callsign_authorization_dates",
+            ),
+        ]
+
+    def current(self, on):
+        return self.starts_on <= on and (self.ends_on is None or on <= self.ends_on)

@@ -25,7 +25,12 @@
   var cfg = JSON.parse(document.getElementById("trail-config").textContent);
   var dark = !!cfg.tileUrlDark;
   var map = L.map("trail-map");
-  L.tileLayer(dark ? cfg.tileUrlDark : cfg.tileUrl, { attribution: dark ? cfg.tileAttributionDark : cfg.tileAttribution, maxZoom: 18 }).addTo(map);
+  L.tileLayer(dark ? cfg.tileUrlDark : cfg.tileUrl, {
+    attribution: dark ? cfg.tileAttributionDark : cfg.tileAttribution, maxZoom: 18,
+    // OpenStreetMap's tile policy needs a Referer; the site's default policy (same-origin)
+    // sends none to other sites, so ask for the origin like the other maps do.
+    referrerPolicy: "strict-origin-when-cross-origin",
+  }).addTo(map);
   if (!dark) map.getPane("tilePane").style.filter = "brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7)";
   var pts = cfg.points;
   if (!pts.length) { map.setView([39, -95], 4); return; }

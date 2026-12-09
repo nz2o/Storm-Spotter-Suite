@@ -226,9 +226,14 @@ def test_trail_visibility(client, office):  # noqa: F811
     client.force_login(spotter)
     page = client.get(f"/people/{sam.pk}/trail/?hours=24").content.decode()
     assert "2 positions" in page and "trail-config" in page
+    assert 'referrerPolicy: "strict-origin-when-cross-origin"' in page  # OSM tile policy
+    # The map's trail toggle asks for the points alone.
+    data = client.get(f"/people/{sam.pk}/trail/?hours=24&format=json").json()
+    assert data["name"] == "KD4SAM" and len(data["points"]) == 2
     sam.profile_sharing = {}
     sam.save()
     assert client.get(f"/people/{sam.pk}/trail/").status_code == 403
+    assert client.get(f"/people/{sam.pk}/trail/?format=json").json()["error"]
 
 
 def test_net_map_live_dot_with_age(client, office):  # noqa: F811
@@ -246,6 +251,7 @@ def test_net_map_live_dot_with_age(client, office):  # noqa: F811
     assert props["trailUrl"] == f"/people/{sam.pk}/trail/"
     page = client.get(f"/net/{net.pk}/").content.decode()
     assert "age-dot age-yellow" in page and f"/people/{sam.pk}/trail/?net={net.pk}" in page
+    assert "data-trail-toggle" in page
     # Aged out (default 1 h): not shown.
     UserPresence.objects.filter(user=sam).update(located_at=at_minutes(-70))
     assert client.get(f"/net/{net.pk}/map/").json()["stations"]["features"] == []
@@ -340,7 +346,8 @@ def test_departing_and_arrived_are_logged_for_net_control(client, office):  # no
     assert r["status"] == "in_service" and r["tracking"]
     assert r["enRoute"]["to"] == "Hwy 31 & I-65" and r["enRoute"]["eta"]
     line = LogEntry.objects.filter(net=net, kind="departing").get()
-    assert (line.station_callsign, line.text) == ("KD4SAM", "for Hwy 31 & I-65 · ETA 20 min")
+    assert line.station_callsign == "KD4SAM"
+    assert line.text == "for Hwy 31 & I-65 · ETA 20 min · In service"
     # Net control sees it on the roster and the map.
     client.force_login(ncs)
     page = client.get(f"/net/{net.pk}/").content.decode()
@@ -351,9 +358,14 @@ def test_departing_and_arrived_are_logged_for_net_control(client, office):  # no
     assert r["status"] == "on_site" and r["enRoute"] is None
     assert LogEntry.objects.get(net=net, kind="arrived").text == "at Hwy 31 & I-65"
     assert depart(client, net, action="arrive").status_code == 400  # not on the way
-    # Home from the list; arriving there sets Home. Net control can log the arrival too.
-    depart(client, net, place="home")
-    assert LogEntry.objects.filter(net=net, kind="departing").first().text == "for Home"
+    # Home from the list, departing with another status (default: the current moving one);
+    # a status not in the list is refused. Net control can log the arrival too.
+    assert depart(client, net, place="home", status="home").status_code == 400
+    r = depart(client, net, place="home", status="responding", track=False).json()
+    assert r["status"] == "responding" and not r["tracking"]
+    assert (
+        LogEntry.objects.filter(net=net, kind="departing").first().text == "for Home · Responding"
+    )
     client.force_login(ncs)
     st = Station.objects.get(net=net, callsign="KD4SAM")
     assert client.post(f"/net/{net.pk}/act/arrived/", {"station": st.pk}).status_code == 200

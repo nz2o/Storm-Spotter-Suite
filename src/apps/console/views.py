@@ -1232,8 +1232,15 @@ def account_notify_test(request):
 @staff_member_required
 def nets_page(request):
     """Config → Nets: who may start a net, refresh speed, roster length."""
+    from apps.accounts.models import CallsignAuthority
     from apps.nets import config
-    from apps.nets.models import ChecklistTemplate, DispositionReason, Organization, Repeater
+    from apps.nets.models import (
+        ChecklistTemplate,
+        DispositionReason,
+        NetType,
+        Organization,
+        Repeater,
+    )
 
     from .forms import NetSettingsForm
 
@@ -1247,6 +1254,7 @@ def nets_page(request):
                 poll_seconds=int(data["poll_seconds"]),
                 recent_checkouts=data["recent_checkouts"],
                 id_minutes=int(data["id_minutes"]),
+                gmrs_id_minutes=int(data["gmrs_id_minutes"]),
             )
             messages.success(request, "Net settings saved.")
             return redirect("console:nets")
@@ -1258,6 +1266,8 @@ def nets_page(request):
         "repeaters_on_map": Repeater.objects.filter(is_active=True, location__isnull=False).count(),
         "reasons": DispositionReason.objects.filter(is_active=True).count(),
         "checklists": ChecklistTemplate.objects.count(),
+        "net_types": NetType.objects.filter(is_active=True).count(),
+        "callsign_lists": CallsignAuthority.objects.count(),
     }
     from apps.accounts.approval import NET_CONTROL_ROLE
     from apps.accounts.models import User

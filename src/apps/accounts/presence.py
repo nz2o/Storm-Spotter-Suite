@@ -315,7 +315,7 @@ def _net_config(station, user):
     places = for_user(user)
     return {
         "url": reverse("net-en-route", args=[station.net_id]),
-        "callsign": station.callsign,
+        "callsign": station.label,
         "enRoute": en_route_info(station),
         "home": "home" in places or bool(user.zip_location),
         "work": "work" in places,

@@ -131,10 +131,16 @@ def test_role_holder_may_start_any_time(office):
     assert access.can_start(ncs)
 
 
-def test_callsign_needed(office):
+def test_callsign_needed_for_radio_nets_not_chat(office):
     user = person("nocall", None, role=True)
-    allowed, reason, _ = access.start_check(user)
-    assert not allowed and "callsign" in reason
+    assert access.start_check(user)[0]  # a chat net needs no callsign
+    assert "callsign" in access.why_not_ncs(user, "amateur")
+    assert "GMRS callsign" in access.why_not_ncs(user, "gmrs")
+    assert access.why_not_ncs(user, "chat") is None
+    with pytest.raises(service.NetError, match="callsign"):
+        service.activate(user, "Net", [office])
+    net = service.activate(user, "Chat net", [office], service="chat")
+    assert net.current_shift().callsign == "Nocall Op"
 
 
 def test_start_rule_settings(office, spotter, admin_user):  # noqa: F811

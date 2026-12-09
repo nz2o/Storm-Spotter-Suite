@@ -532,7 +532,8 @@
           : p.located === "static" ? '<div class="small muted"><span class="age-dot age-static"></span> At their saved ' + esc(p.self) + ' place</div>'
           : p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
         '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div>' +
-        (p.trailUrl ? '<div class="small"><a href="' + esc(p.trailUrl) + '">Location history</a></div>' : '') + '</div>');
+        (p.trailUrl ? '<div class="small"><a href="' + esc(p.trailUrl + (cfg.net && cfg.net.id ? "?net=" + cfg.net.id : "")) +
+          '" data-trail-toggle data-trail-name="' + esc(p.callsign) + '" data-trail-label="Show trail|Hide trail">Show trail</a></div>' : '') + '</div>');
     },
   });
 
@@ -874,7 +875,84 @@
     if (!ev.target.matches || !ev.target.matches("[data-nearest]")) return;
     prefs.nearestFirst = ev.target.checked; savePrefs(); sortNearest();
   });
-  document.body.addEventListener("htmx:afterSwap", function () { annotateDistances(); });
+  document.body.addEventListener("htmx:afterSwap", function () { annotateDistances(); markTrails(); });
+
+  // --- Trails on the map (owner request 2026-12-08) -----------------------------------
+  // A "trail" link (the net roster, a station's popup, or Show my trail in My status)
+  // draws that person's location history on this map and hides it again; the server
+  // decides who may see whose (apps.accounts.trail). Ctrl/⌘-click still opens the page.
+  map.createPane("trailPane").style.zIndex = 590;
+  var trails = {}, trailColours = ["#f472b6", "#a78bfa", "#fbbf24", "#34d399", "#fb923c", "#22d3ee"], trailN = 0;
+  function trailKey(href) { return (href || "").split("?")[0]; }
+  function trailFetchUrl(href) {
+    var url = href + (href.indexOf("?") < 0 ? "?" : "&") + "format=json";
+    return /[?&](net|hours)=/.test(href) ? url + (/[?&]hours=/.test(href) ? "" : "&hours=all") : url + "&hours=24";
+  }
+  function drawTrail(t, data, first) {
+    t.layer.clearLayers();
+    var pts = data.points || [];
+    if (!pts.length) {
+      if (first) L.popup().setLatLng(map.getCenter()).setContent("No recorded positions for " + esc(t.name) + " in this time.").openOn(map);
+      return;
+    }
+    var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
+    L.polyline(latlngs, { pane: "trailPane", color: t.colour, weight: 3, opacity: 0.85, interactive: false }).addTo(t.layer);
+    pts.forEach(function (p, i) {
+      var last = i === pts.length - 1;
+      L.circleMarker([p.lat, p.lon], {
+        pane: "trailPane", radius: last ? 6 : 3, color: last ? "#0b0f17" : t.colour, weight: last ? 2 : 1,
+        fillColor: t.colour, fillOpacity: 0.9,
+      }).bindTooltip(esc(t.name) + " · " + esc(window.sssTime.dayHm(p.at)) + (p.status ? " · " + esc(p.status.replace("_", " ")) : "") +
+        (p.acc ? " · ±" + esc(p.acc) + " m" : ""), { direction: "top" }).addTo(t.layer);
+    });
+    if (first) {
+      var b = L.latLngBounds(latlngs);
+      if (!map.getBounds().contains(b)) map.fitBounds(b.extend(map.getBounds()).pad(0.05), { maxZoom: 14 });
+    }
+  }
+  function loadTrail(key, first) {
+    var t = trails[key];
+    if (!t) return;
+    fetch(trailFetchUrl(t.href), { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!trails[key]) return;
+        if (!res.ok) { toggleTrail(t.href); L.popup().setLatLng(map.getCenter()).setContent(esc(res.d.error || "Can't show that trail.")).openOn(map); return; }
+        drawTrail(t, res.d, first);
+      })
+      .catch(function () { /* the next refresh tries again */ });
+  }
+  function toggleTrail(href, name) {
+    var key = trailKey(href);
+    if (trails[key]) {
+      clearInterval(trails[key].timer);
+      map.removeLayer(trails[key].layer);
+      delete trails[key];
+    } else {
+      trails[key] = { href: href, name: name || "Trail", colour: trailColours[trailN++ % trailColours.length], layer: L.layerGroup().addTo(map) };
+      trails[key].timer = setInterval(function () { loadTrail(key, false); }, 60000);
+      loadTrail(key, true);
+    }
+    markTrails();
+  }
+  function markTrails() {
+    document.querySelectorAll("[data-trail-toggle]").forEach(function (el) {
+      var t = trails[trailKey(el.getAttribute("href"))], on = !!t;
+      el.classList.toggle("trail-on", on);
+      el.setAttribute("aria-pressed", on ? "true" : "false");
+      el.style.setProperty("--trail-colour", on ? t.colour : "");
+      var labels = (el.getAttribute("data-trail-label") || "").split("|");
+      if (labels.length === 2) el.textContent = on ? labels[1] : labels[0];
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest("[data-trail-toggle]");
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button) return;
+    ev.preventDefault();
+    toggleTrail(a.getAttribute("href"), a.getAttribute("data-trail-name"));
+  });
+  map.on("popupopen", markTrails);
+  window.sssTrails = { mark: markTrails };
 
   var legend = L.control({ position: "bottomleft" });
   legend.onAdd = function () {

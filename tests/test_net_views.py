@@ -6,7 +6,7 @@ import pytest
 from django.contrib.auth.models import Group
 
 from apps.nets import service
-from apps.nets.models import Net
+from apps.nets.models import Net, NetType
 from apps.reports.models import CasualtyReport
 
 from .test_nets import make_report, office, person, warning  # noqa: F401  (fixture)
@@ -47,7 +47,10 @@ def test_start_from_the_page_under_a_warning(client, spotter, office):  # noqa: 
     warning(office)
     page = client.get("/net/").content.decode()
     assert "Activate the net" in page and "Tornado Warning" in page
-    response = client.post("/net/start/", {"name": "Severe net", "offices": ["BMX"]})
+    weather = NetType.objects.get(code="weather").pk
+    response = client.post(
+        "/net/start/", {"name": "Severe net", "offices": ["BMX"], "net_type": weather}
+    )
     net = Net.objects.get()
     assert response["Location"] == f"/net/{net.pk}/"
     assert net.opened_under is not None and net.current_shift().callsign == "KD4PAT"
@@ -181,7 +184,13 @@ def test_console_nets_and_role(admin_client, spotter):  # noqa: F811
     assert "Who may start a net" in page
     admin_client.post(
         "/config/nets/",
-        {"start_rule": "role", "poll_seconds": "10", "recent_checkouts": "5", "id_minutes": "15"},
+        {
+            "start_rule": "role",
+            "poll_seconds": "10",
+            "recent_checkouts": "5",
+            "id_minutes": "15",
+            "gmrs_id_minutes": "15",
+        },  # fmt: skip
     )
     from apps.nets import config
 
@@ -190,6 +199,7 @@ def test_console_nets_and_role(admin_client, spotter):  # noqa: F811
         "poll_seconds": 10,
         "recent_checkouts": 5,
         "id_minutes": 15,
+        "gmrs_id_minutes": 15,
     }
     admin_client.post(f"/config/accounts/{spotter.pk}/net-control/", {"on": "1"})
     assert spotter.groups.filter(name="net_control").exists()

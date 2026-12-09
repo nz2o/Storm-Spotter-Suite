@@ -1,6 +1,6 @@
 """Who may do what with a net (owner decision 2026-12-01).
 
-- Anyone approved, with a complete profile and a callsign, may *start* a net when none is
+- Anyone approved, with a complete profile, may *start* a net when none is
   active and a watch or warning is in effect for the site's CWAs (the rule is a Config →
   Nets setting). The first to start it becomes NCS.
 - People with the Net control role (and administrators) may start a net at any time and
@@ -35,12 +35,21 @@ def can_view(user):
     return bool(user.is_authenticated and user.is_active and user.is_approved)
 
 
-def why_not_ncs(user):
-    """Why this person can't act as NCS at all, or None."""
+def why_not_ncs(user, service=None):
+    """Why this person can't act as NCS (on a net of this service), or None. An amateur net
+    needs a callsign they may use (their own or an authorized one), a GMRS net their GMRS
+    callsign; a chat net needs none (owner decision 2026-12-08)."""
+    from apps.accounts import callsigns
+
     if not can_view(user):
         return "Sign in with an approved account."
-    if not user.callsign:
-        return "Net control needs an amateur radio callsign on your profile."
+    if service and not callsigns.choices(user, service):
+        return (
+            "Net control of a GMRS net needs a GMRS callsign on your profile."
+            if service == "gmrs"
+            else "Net control of an amateur radio net needs a callsign you may use: your "
+            "own on your profile, or one you're authorized for."
+        )
     missing = user.missing_profile_items()
     if missing:
         return "Add " + ", ".join(missing) + " to your profile first."
@@ -99,7 +108,12 @@ def is_ncs(user, net):
 
 
 def can_take_over(user, net):
-    return net.is_active and has_role(user) and why_not_ncs(user) is None and not is_ncs(user, net)
+    return (
+        net.is_active
+        and has_role(user)
+        and why_not_ncs(user, net.service) is None
+        and not is_ncs(user, net)
+    )
 
 
 def can_operate(user, net):

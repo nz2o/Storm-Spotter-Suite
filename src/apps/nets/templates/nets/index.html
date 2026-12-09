@@ -5,8 +5,8 @@
 <h1>Nets</h1>
 {% if active %}
 <section class="panel net-card">
-  <h2>{{ active.name }} <span class="chip net-active">ACTIVE</span></h2>
-  <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.organization %} · {{ active.organization }}{% endif %}</p>
+  <h2>{{ active.name }} <span class="chip net-active">ACTIVE</span> <span class="chip net-service">{{ active.get_service_display }}</span></h2>
+  <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.net_type %} · {{ active.net_type }}{% endif %}{% if active.organization %} · {{ active.organization }}{% endif %}</p>
   {% with reps=active.repeaters.all %}{% if reps %}<p class="muted small">Repeaters: {% for r in reps %}{{ r.callsign }} {{ r.summary }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>{% endif %}{% endwith %}
   <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
 </section>
@@ -17,6 +17,18 @@
   {% if opened_under %}<p class="result warn">{{ opened_under.event_type.name }}{% if opened_under.warning_id %} {{ opened_under.warning_id }}{% endif %} is in effect, so you can start the net. You become the net control station (NCS); someone with the Net control role can take over later.</p>{% endif %}
   <form method="post" action="{% url 'net-start' %}" class="stack">{% csrf_token %}
     <label>Net name <input type="text" name="name" value="{{ default_name }}" maxlength="150" required></label>
+    <fieldset class="net-service-pick"><legend>Held on</legend>
+      {% for code, label in services %}<label class="check"><input type="radio" name="service" value="{{ code }}"{% if forloop.first %} checked{% endif %} data-net-service> <span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <label>Type of net <select name="net_type" required><option value="">— choose —</option>{% for t in net_types %}<option value="{{ t.pk }}"{% if t.code == "weather" %} selected{% endif %}>{{ t.label }}</option>{% endfor %}</select></label>
+    {% for code, label, options in acting %}
+    <div class="net-acting" data-acting="{{ code }}"{% if not forloop.first %} hidden{% endif %}>
+      {% if code == "chat" %}<p class="muted small">On a chat net you're NCS as <strong>{{ options.0 }}</strong>, and stations check in by name.</p>
+      {% elif options|length > 1 %}<label>Operate as <select name="acting_as_{{ code }}">{% for c in options %}<option value="{{ c }}">{{ c }}{% if forloop.first and code == "amateur" and c == request.user.callsign|upper %} (your own){% endif %}</option>{% endfor %}</select></label>
+      {% elif options %}<p class="muted small">You'll be NCS as <strong class="mono">{{ options.0 }}</strong>.</p><input type="hidden" name="acting_as_{{ code }}" value="{{ options.0 }}">
+      {% else %}<p class="result warn">{% if code == "gmrs" %}A GMRS net needs a GMRS callsign on your profile (with your unit number if you use a family member's license, e.g. WRQB638/2).{% else %}An amateur radio net needs a callsign you may use: your own on your profile, or one you're authorized for.{% endif %}</p>{% endif %}
+    </div>
+    {% endfor %}
     {% if organizations %}<label>Sponsoring organization <select name="organization"><option value="">— none —</option>{% for o in organizations %}<option value="{{ o.pk }}">{{ o.name }}</option>{% endfor %}</select></label>{% endif %}
     {% if repeaters %}<fieldset><legend>Repeaters</legend>
       {% for r in repeaters %}<label class="check"><input type="checkbox" name="repeaters" value="{{ r.pk }}"> <span><span class="mono">{{ r.callsign }}</span> {{ r.summary }}{% if r.city %} <span class="muted small">{{ r.city }}{% if r.state %}, {{ r.state }}{% endif %}</span>{% endif %}</span></label>{% endfor %}
@@ -25,9 +37,16 @@
       {% for o in offices %}<label class="check"><input type="checkbox" name="offices" value="{{ o.code }}" checked> <span>{{ o.code }} · {{ o.name }}</span></label>{% empty %}<p class="muted">No CWAs are selected yet (Config → CWAs).</p>{% endfor %}
     </fieldset>
     <label>Note (optional) <textarea name="notes" rows="2" maxlength="2000"></textarea></label>
-    <p class="muted small">You'll be NCS as <strong class="mono">{{ request.user.callsign }}</strong>. Activating writes the first line of the net log and copies the activation checklist.</p>
+    <p class="muted small">Activating writes the first line of the net log and copies the activation checklist.</p>
     <button class="btn primary" type="submit">Activate the net</button>
   </form>
+  <script>
+    document.querySelectorAll("[data-net-service]").forEach(function (r) {
+      r.addEventListener("change", function () {
+        document.querySelectorAll("[data-acting]").forEach(function (d) { d.hidden = d.dataset.acting !== r.value; });
+      });
+    });
+  </script>
   {% else %}
   <p class="muted">{{ start_reason }}</p>
   {% endif %}
@@ -38,13 +57,16 @@
 </section>
 {% endif %}
 
+{% if can_manage_callsigns %}<p class="small"><a href="{% url 'net-callsigns' %}">Callsign authorizations</a> <span class="muted">— who may operate as a club or office callsign</span></p>{% endif %}
+
 <section class="panel">
   <h2>Past nets</h2>
   {% if past %}
   <table class="data">
-    <tr><th>Net</th><th>Activated</th><th>Secured</th><th></th></tr>
+    <tr><th>Net</th><th>Type</th><th>Activated</th><th>Secured</th><th></th></tr>
     {% for n in past %}
     <tr><td>{{ n.name }}{% if n.organization %} <span class="muted small">{{ n.organization }}</span>{% endif %}</td>
+      <td class="small">{{ n.net_type|default:"" }} <span class="muted">{{ n.get_service_display }}</span></td>
       <td class="mono">{{ n.activated_at|local:"Y-m-d H:i" }}</td><td class="mono">{{ n.secured_at|local:"Y-m-d H:i" }}</td>
       <td><a href="{% url 'net' n.pk %}">Net log</a></td></tr>
     {% endfor %}

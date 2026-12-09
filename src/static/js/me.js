@@ -306,6 +306,7 @@
     // Checked in to a net: tell net control you're departing for somewhere, then arrived
     // (owner request 2026-12-08). Logged on the net and shown on its roster.
     var netSig = null;
+    var DEPART = { in_service: "In service", responding: "Responding", mobile: "Mobile", on_site: "On site" };
     function netHtml() {
       var n = cfg.net, e = n.enRoute;
       if (e) {
@@ -315,12 +316,17 @@
           '<button type="button" class="btn small me-net-btn" data-me-arrive>✓ Arrived</button>' +
           '<div class="small err" data-me-net-err></div>';
       }
+      var depStatus = DEPART[status] ? status : "in_service";
+      var depOpts = Object.keys(DEPART).map(function (k) {
+        return '<option value="' + k + '"' + (k === depStatus ? " selected" : "") + ">" + esc((ICON[k] ? ICON[k] + " " : "") + DEPART[k]) + "</option>";
+      }).join("");
       var opts3 = (n.home ? '<option value="home">Home</option>' : "") +
         (n.work ? '<option value="work">Work</option>' : "") + '<option value="other">Somewhere else…</option>';
       return '<div class="me-net-head">Net · ' + esc(n.callsign) + "</div>" +
         '<label class="small">Departing for <select data-me-dest>' + opts3 + "</select></label>" +
         '<input type="text" maxlength="200" placeholder="Where (e.g. Hwy 31 &amp; I-65)" data-me-dest-text' +
         (n.home || n.work ? " hidden" : "") + ">" +
+        '<label class="small">Depart with status <select data-me-dep-status>' + depOpts + "</select></label>" +
         '<label class="small">ETA in minutes (optional) <input type="number" min="1" max="720" placeholder="e.g. 20" data-me-eta></label>' +
         '<label class="small me-check"><input type="checkbox" data-me-dep-track' + (tracking || !(n.home || n.work) ? " checked" : "") +
         "> Live tracking on the way</label>" +
@@ -378,7 +384,9 @@
         if (note) parts.push(note);
         n.innerHTML = esc(parts.join(" · ")) +
           (note && cfg.profileUrl && /profile/.test(note) ? ' <a href="' + esc(cfg.profileUrl) + '#my-places">Profile</a>' : "") +
-          (cfg.trailUrl ? (parts.length ? " · " : "") + '<a href="' + esc(cfg.trailUrl) + '">My history</a>' : "");
+          (cfg.trailUrl ? (parts.length ? " · " : "") + '<a href="' + esc(cfg.trailUrl) + '?hours=24" data-trail-toggle data-trail-name="You"' +
+            ' data-trail-label="Show my trail|Hide my trail">Show my trail</a> · <a href="' + esc(cfg.trailUrl) + '">History page</a>' : "");
+        if (window.sssTrails) window.sssTrails.mark();
       }
     }
     function handle(target) {
@@ -397,6 +405,7 @@
           action: "depart", place: place,
           destination: place === "other" ? root.querySelector("[data-me-dest-text]").value : "",
           eta: root.querySelector("[data-me-eta]").value,
+          status: root.querySelector("[data-me-dep-status]").value,
           track: root.querySelector("[data-me-dep-track]").checked,
         });
         return true;

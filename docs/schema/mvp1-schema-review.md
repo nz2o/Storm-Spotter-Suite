@@ -410,6 +410,17 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`nets_station.en_route_to`** varchar(200) NOT NULL default '', **`en_route_since`** / **`en_route_eta`** timestamptz NULL; CHECK `nets_station_en_route` (all empty, or a destination with `en_route_since`; ETA optional) (`nets/0008`) | FR-152: a checked-in station is on its way somewhere until it arrives. Kept on the check-in row (one at a time per check-in); the log keeps the history |
 | `nets_log_entry.kind` CHECK adds **`departing`** and **`arrived`** (`nets/0008`) | The net log lines for them |
 
+## 30. Round 25: net service, type and operating callsign (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New **`nets_net_type`** (AuditModel; `code` slug UNIQUE, `label`, `is_active`, `sort`); seeded with 11 types incl. Traffic and NTS traffic (`nets/0009`) | FR-153: what kind of net it is; administrators edit the list |
+| **`nets_net.service`** varchar(8) NOT NULL default 'amateur', CHECK `nets_net_service` (amateur / gmrs / chat); **`nets_net.net_type_id`** FK → nets_net_type ON DELETE PROTECT, NULL (existing nets set to Weather) (`nets/0009`) | How the net is held decides what identifies a station |
+| **`nets_ncs_shift.callsign`** and **`nets_log_entry.station_callsign`** widened varchar(10) → varchar(150) (`nets/0009`) | The callsign NCS operated as, which on a chat net is a display name; the shift keeps the person (`user_id`) too |
+| **`nets_station.callsign`** may be '' (chat nets): CHECK `nets_station_callsign_format` is now "callsign format, or '' with a name"; `nets_station_one_open_checkin` only for non-empty callsigns; new partial UNIQUE **`nets_station_one_open_name`** (net, UPPER(name)) WHERE open AND callsign = '' (`nets/0009`) | Chat check-ins by name, one open check-in per name |
+| New **`accounts_callsign_authority`** (AuditModel; `callsign` UNIQUE on UPPER, format CHECK; `mode` allow / deny CHECK; `trustee_id` FK → accounts_user ON DELETE SET NULL; `notes`) (`accounts/0016`) | Club / office callsigns others may operate as; the trustee keeps the list |
+| New **`accounts_callsign_authorization`** (bigint id; AuditModel; `authority_id` FK CASCADE, `user_id` FK CASCADE, `starts_on` date, `ends_on` date NULL, `note`; CHECK `ends_on >= starts_on`; index (user, authority)) (`accounts/0016`) | One person on an allow or deny list, with dates. Removed with the account |
+
 ## Regenerating the DDL
 
 ```

@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Upper
 
 from apps.accounts.models import CALLSIGN_RE
 from apps.core.models import AuditModel
@@ -92,12 +93,43 @@ class Repeater(AuditModel):
         return " · ".join(parts)
 
 
+class NetType(AuditModel):
+    """What kind of net it is: check-in, weather, training, emergency, traffic, NTS...
+    (owner request 2026-12-08). Administrators edit the list."""
+
+    code = models.SlugField(max_length=30, unique=True)
+    label = models.CharField(max_length=80)
+    is_active = models.BooleanField(default=True)
+    sort = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = "nets_net_type"
+        ordering = ["sort", "label"]
+
+    def __str__(self):
+        return self.label
+
+
 class Net(AuditModel):
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         SECURED = "secured", "Secured"
 
+    class Service(models.TextChoices):
+        """How the net is held (owner request 2026-12-08). It decides what identifies a
+        station: an amateur callsign, a GMRS callsign (with unit number), or, on a chat
+        net, the person's display name."""
+
+        AMATEUR = "amateur", "Amateur radio"
+        GMRS = "gmrs", "GMRS"
+        CHAT = "chat", "Chat"
+
     name = models.CharField(max_length=150)
+    service = models.CharField(max_length=8, choices=Service.choices, default=Service.AMATEUR)
+    net_type = models.ForeignKey(
+        NetType, on_delete=models.PROTECT, null=True, blank=True, related_name="nets",
+        verbose_name="type",
+    )  # fmt: skip
     organization = models.ForeignKey(
         Organization, on_delete=models.PROTECT, null=True, blank=True, related_name="nets"
     )
@@ -138,6 +170,9 @@ class Net(AuditModel):
                 condition=Q(status__in=["active", "secured"]), name="nets_net_status"
             ),
             models.CheckConstraint(
+                condition=Q(service__in=["amateur", "gmrs", "chat"]), name="nets_net_service"
+            ),
+            models.CheckConstraint(
                 condition=Q(frequency_mhz__isnull=True)
                 | (Q(frequency_mhz__gte=1) & Q(frequency_mhz__lt=3000)),
                 name="nets_net_frequency_range",
@@ -166,12 +201,18 @@ class Net(AuditModel):
             return r.summary.replace(" MHz", f" MHz · {r.callsign}", 1)
         return f"{self.frequency_mhz:.4f} MHz"
 
+    @property
+    def is_chat(self):
+        return self.service == self.Service.CHAT
+
     def current_shift(self):
         return self.shifts.filter(ended_at__isnull=True).select_related("user").first()
 
 
 class NcsShift(models.Model):
-    """Who was net control station (NCS), when. One open shift per active net."""
+    """Who was net control station (NCS), when. One open shift per active net. ``user`` is
+    the person; ``callsign`` what they operated as (their own, one they're authorized for,
+    a GMRS callsign, or on a chat net their display name; owner decision 2026-12-08)."""
 
     class How(models.TextChoices):
         ACTIVATED = "activated", "Activated the net"
@@ -181,7 +222,7 @@ class NcsShift(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
-    callsign = models.CharField(max_length=10)
+    callsign = models.CharField(max_length=150)
     how = models.CharField(max_length=10, choices=How.choices)
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
@@ -199,7 +240,8 @@ class NcsShift(models.Model):
 
 
 class Station(models.Model):
-    """One check-in of a station on a net's roster (FR-126)."""
+    """One check-in of a station on a net's roster (FR-126). On a chat net there's no
+    callsign: the station is the person's name (owner decision 2026-12-08)."""
 
     class Status(models.TextChoices):
         MOBILE = "mobile", "Mobile"
@@ -220,7 +262,7 @@ class Station(models.Model):
         PREVIOUS = "previous", "Last known location"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="stations")
-    callsign = models.CharField(max_length=10)
+    callsign = models.CharField(max_length=10, blank=True, default="")
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
@@ -248,14 +290,21 @@ class Station(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["net", "callsign"],
-                condition=Q(checked_out_at__isnull=True),
+                condition=Q(checked_out_at__isnull=True) & ~Q(callsign=""),
                 name="nets_station_one_open_checkin",
+            ),
+            models.UniqueConstraint(
+                "net",
+                Upper("name"),
+                condition=Q(checked_out_at__isnull=True, callsign=""),
+                name="nets_station_one_open_name",
             ),
             models.CheckConstraint(
                 condition=Q(status__in=["mobile", "fixed", "standby"]), name="nets_station_status"
             ),
             models.CheckConstraint(
-                condition=Q(callsign__regex=CALLSIGN_RE), name="nets_station_callsign_format"
+                condition=Q(callsign__regex=CALLSIGN_RE) | (Q(callsign="") & ~Q(name="")),
+                name="nets_station_callsign_format",
             ),
             models.CheckConstraint(
                 condition=Q(telemetry="")
@@ -277,6 +326,11 @@ class Station(models.Model):
             ),  # fmt: skip
         ]
         indexes = [models.Index(fields=["net", "checked_in_at"], name="nets_station_net_idx")]
+
+    @property
+    def label(self):
+        """The callsign, or on a chat net the name."""
+        return self.callsign or self.name
 
     @property
     def kind(self):
@@ -352,7 +406,8 @@ class LogEntry(models.Model):
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()
     kind = models.CharField(max_length=20, choices=Kind.choices)
-    station_callsign = models.CharField(max_length=10, blank=True, default="")
+    # The station's callsign, or its name on a chat net.
+    station_callsign = models.CharField(max_length=150, blank=True, default="")
     text = models.TextField(blank=True, default="")
     report = models.ForeignKey(
         "reports.SpotterReport", on_delete=models.CASCADE, null=True, blank=True, related_name="+"

@@ -10,6 +10,7 @@ from .models import (
     NcsShift,
     Net,
     NetReport,
+    NetType,
     Organization,
     Repeater,
     Station,
@@ -112,6 +113,17 @@ class DispositionReasonAdmin(AuditAdmin):
     list_editable = ["note_required", "is_active", "sort"]
     list_filter = ["applies_to", "is_active"]
     exclude = ["created_by", "modified_by"]
+
+
+@admin.register(NetType)
+class NetTypeAdmin(AuditAdmin):
+    list_display = ["label", "code", "is_active", "sort"]
+    list_editable = ["is_active", "sort"]
+    exclude = ["created_by", "modified_by"]
+
+    def has_delete_permission(self, request, obj=None):
+        # Past nets keep their type: retire a type by unticking Active.
+        return obj is None or not obj.nets.exists()
 
 
 class ChecklistItemInline(admin.TabularInline):

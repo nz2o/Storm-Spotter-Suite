@@ -18,6 +18,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.accounts import callsigns
 from apps.alerts.models import Office
 
 from . import access, config, service
@@ -26,6 +27,7 @@ from .models import (
     DispositionReason,
     Net,
     NetReport,
+    NetType,
     Organization,
     Repeater,
 )
@@ -59,7 +61,15 @@ def index(request):
         "organizations": Organization.objects.filter(is_active=True),
         "repeaters": Repeater.objects.filter(is_active=True),
         "offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
-        "default_name": f"Severe weather net {timezone.now():%Y-%m-%d}",
+        "default_name": f"Severe weather net {timezone.localdate():%Y-%m-%d}",
+        "services": Net.Service.choices,
+        "net_types": NetType.objects.filter(is_active=True),
+        "acting": [
+            (code, label, callsigns.choices(request.user, code))
+            for code, label in Net.Service.choices
+        ],
+        "can_manage_callsigns": callsigns.managed_by(request.user).exists()
+        or access.is_admin(request.user),
     }
     return render(request, "nets/index.html", context)
 
@@ -85,6 +95,16 @@ def start(request):
         else None
     )
     repeater_ids = [int(r) for r in request.POST.getlist("repeaters") if r.isdigit()]
+    kind = request.POST.get("service", "amateur")
+    type_id = request.POST.get("net_type", "")
+    net_type = (
+        NetType.objects.filter(pk=int(type_id), is_active=True).first()
+        if type_id.isdigit()
+        else None
+    )
+    if net_type is None:
+        messages.error(request, "Choose the type of net.")
+        return redirect("nets")
     try:
         net = service.activate(
             request.user,
@@ -94,12 +114,16 @@ def start(request):
             organization=organization,
             notes=request.POST.get("notes", "").strip()[:2000],
             opened_under=alert,
+            service=kind,
+            net_type=net_type,
+            acting_as=request.POST.get(f"acting_as_{kind}", ""),
         )
     except service.NetError as exc:
         messages.error(request, str(exc))
         current = access.active_net()
         return redirect("net", pk=current.pk) if current else redirect("nets")
-    messages.success(request, f"Net activated. You are NCS ({request.user.callsign}).")
+    shift = net.current_shift()
+    messages.success(request, f"Net activated. You are NCS ({shift.callsign}).")
     return redirect("net", pk=net.pk)
 
 
@@ -166,6 +190,9 @@ def _panels(request, net):
         "operate": operate,
         "disposition_ok": access.can_disposition(user, net),
         "take_over_ok": access.can_take_over(user, net),
+        "take_over_as": (
+            callsigns.choices(user, net.service) if access.can_take_over(user, net) else []
+        ),
         "warning_count": _warning_count(net),
         "stations": stations,
         "freq_choices": (
@@ -188,10 +215,10 @@ def _panels(request, net):
         "log": list(net.log.select_related(None)[:200]),
         "version": _version(net),
         "poll_seconds": settings_["poll_seconds"],
-        "id_minutes": settings_["id_minutes"],
+        "id_minutes": config.id_minutes(net, settings_),
         "id_due": (
-            service.last_station_id(net) + timedelta(minutes=settings_["id_minutes"])
-            if net.is_active and settings_["id_minutes"]
+            service.last_station_id(net) + timedelta(minutes=config.id_minutes(net, settings_))
+            if net.is_active and config.id_minutes(net, settings_)
             else None
         ),
     }
@@ -254,7 +281,7 @@ def _map_config(net, user=None, request=None):
         "prefsKey": "sss.netmap",
         "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
         "lsrDetailUrl": reverse("lsr-detail", args=[0]),
-        "net": {"dataUrl": reverse("net-map", args=[net.pk])},
+        "net": {"dataUrl": reverse("net-map", args=[net.pk]), "id": net.pk},
         **my_places_config(user, request),
     }
 
@@ -449,7 +476,7 @@ def _disposition(request, net):
 
 @action("take_over")
 def _take_over(request, net):
-    service.take_over(net, request.user)
+    service.take_over(net, request.user, request.POST.get("acting_as", ""))
 
 
 @action("secure")
@@ -501,7 +528,7 @@ def net_map(request, pk):
             "type": "Feature",
             "geometry": json.loads(where.geojson),
             "properties": {
-                "callsign": s.callsign,
+                "callsign": s.label,
                 "status": s.status,
                 "kind": s.kind_label,
                 "telemetry": s.telemetry,
@@ -532,9 +559,10 @@ def net_map(request, pk):
 @require_POST
 def en_route(request, pk):
     """A checked-in person tells net control they're departing for somewhere, or that they've
-    arrived (owner request 2026-12-08; from My status). Departing sets their status to In
-    service (unless they're Responding / On site / Mobile) and live tracking as they chose;
-    arriving sets Home, Work or On site. Answers JSON: {"enRoute", "status", "tracking"}."""
+        arrived (owner request 2026-12-08; from My status). Departing sets their status to In
+        service, or the status they depart with (In service, Responding, Mobile, On site), and
+    live tracking as they chose;
+        arriving sets Home, Work or On site. Answers JSON: {"enRoute", "status", "tracking"}."""
     from apps.accounts import presence
 
     if not request.user.is_authenticated:
@@ -551,10 +579,14 @@ def en_route(request, pk):
             result = presence.update(request.user, kind)
         else:
             label = {"home": "Home", "work": "Work"}.get(place, data.get("destination", ""))
-            service.depart(net, request.user, label, data.get("eta"))
-            now = presence.get(request.user).status
-            status = None if now in ("responding", "on_site", "mobile", "in_service") \
-                else "in_service"  # fmt: skip
+            status = data.get("status") or ""
+            if status and status not in service.DEPART_STATUSES:
+                raise service.NetError("Pick a status from the list.")
+            if not status:
+                now = presence.get(request.user).status
+                status = now if now in service.DEPART_STATUSES else "in_service"
+            service.depart(net, request.user, label, data.get("eta"),
+                           status_label=service.DEPART_STATUSES[status])  # fmt: skip
             track = data.get("track")
             result = presence.update(request.user, status,
                                      tracking=None if track is None else bool(track))  # fmt: skip

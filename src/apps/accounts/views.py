@@ -493,7 +493,9 @@ TRAIL_HOURS = [("6", "Last 6 hours"), ("24", "Last 24 hours"), ("72", "Last 3 da
 
 
 def person_trail(request, pk):
-    """A person's location history on a map, for those allowed (apps.accounts.trail)."""
+    """A person's location history on a map, for those allowed (apps.accounts.trail).
+    ``?format=json`` answers the points alone, for toggling a trail on the live and net maps
+    (owner request 2026-12-08)."""
     from datetime import timedelta
 
     from django.conf import settings
@@ -505,8 +507,13 @@ def person_trail(request, pk):
     from . import trail
     from .models import User
 
+    as_json = request.GET.get("format") == "json"
     ctx = _profile_viewer(request)
     if ctx is None:
+        if as_json:
+            from django.http import JsonResponse
+
+            return JsonResponse({"error": "Sign in first."}, status=403)
         return redirect_to_login(request.get_full_path())
     subject = get_object_or_404(User, pk=pk)
     hours = request.GET.get("hours", "24")
@@ -515,6 +522,10 @@ def person_trail(request, pk):
     since = None if hours == "all" else dj_tz.now() - timedelta(hours=int(hours))
     net_id = request.GET.get("net", "")
     points = trail.fixes(request.user, subject, since=since)
+    if points is None and as_json:
+        from django.http import JsonResponse
+
+        return JsonResponse({"error": "You can't see this person's location history."}, status=403)
     if points is None:
         raise PermissionDenied("You can't see this person's location history.")
     if net_id.isdigit():
@@ -530,6 +541,11 @@ def person_trail(request, pk):
          "lon": round(loc.x, 6), "acc": acc, "status": st}
         for at, loc, acc, st in points
     ]  # fmt: skip
+    if as_json:
+        from django.http import JsonResponse
+
+        name = subject.callsign or subject.display_name
+        return JsonResponse({"name": name, "points": data})
     return render(
         request,
         "accounts/trail.html",

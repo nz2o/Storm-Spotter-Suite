@@ -16,6 +16,7 @@ Staff accounts can't be removed here: take away their admin access first.
 """
 
 import logging
+import re
 
 from django.db import models, transaction
 from django.utils import timezone
@@ -90,6 +91,10 @@ def _sign_in_data(user):
 
     LocationFix.objects.filter(user=user).delete()  # location history (FR-85)
     UserPresence.objects.filter(user=user).delete()
+    from .models import CallsignAuthority, CallsignAuthorization
+
+    CallsignAuthorization.objects.filter(user=user).delete()  # callsign lists (FR-153)
+    CallsignAuthority.objects.filter(trustee=user).update(trustee=None)
 
 
 def _slack_posts_to_delete(reports):
@@ -130,9 +135,25 @@ def _clear_references(user):
 def _net_roster(user):
     """Their name on net rosters goes. The callsign stays in net logs: it's the record of
     what went out over the air, and callsigns are public (FCC ULS)."""
-    from apps.nets.models import Station
+    from apps.nets.models import LogEntry, NcsShift, Net, Station
 
+    # On chat nets the station *is* the name (FR-153): it goes from the roster, the NCS
+    # shifts and the log, unlike a callsign.
+    gone = "Removed account"
+    names = {s.name for s in Station.objects.filter(user=user, callsign="")}
+    names.add((user.get_full_name() or user.username)[:150])
+    chat_nets = Net.objects.filter(service=Net.Service.CHAT)
+    for station in Station.objects.filter(user=user, callsign=""):
+        station.name, station.user = f"{gone} #{station.pk}", None
+        station.save(update_fields=["name", "user"])
     Station.objects.filter(user=user).update(name="", user=None)
+    NcsShift.objects.filter(user=user, net__in=chat_nets).update(callsign=gone)
+    for name in filter(None, names):
+        entries = LogEntry.objects.filter(net__in=chat_nets)
+        entries.filter(station_callsign__iexact=name).update(station_callsign=gone)
+        for row in entries.filter(text__icontains=name):
+            row.text = re.sub(re.escape(name), gone, row.text, flags=re.IGNORECASE)
+            row.save(update_fields=["text"])
 
 
 def _delete_everything(user):

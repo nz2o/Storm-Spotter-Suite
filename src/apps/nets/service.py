@@ -8,9 +8,10 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib.gis.geos import Point
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
+from apps.accounts import callsigns
 from apps.accounts.models import User
 from apps.core.models import Place
 
@@ -22,6 +23,7 @@ from .models import (
     NcsShift,
     Net,
     NetReport,
+    NetType,
     Repeater,
     Station,
     Task,
@@ -78,19 +80,52 @@ def checklist_for(organization):
     return ChecklistTemplate.objects.filter(organization__isnull=True).first()
 
 
-def activate(user, name, offices, repeaters=(), organization=None, notes="", opened_under=None):
-    """Open a net with `user` as NCS. Only one net can be active: if someone else got there
+def operating_as(net, user):
+    """What this person goes by on this net: what they operated as when they were NCS on it,
+    else their own callsign for the net's service (or name, on a chat net)."""
+    shift = net.shifts.filter(user=user).order_by("-started_at").first() if user.pk else None
+    if shift is not None:
+        return shift.callsign
+    if net.service == Net.Service.CHAT:
+        return callsigns.chat_name(user)
+    if net.service == Net.Service.GMRS:
+        return (user.gmrs_callsign or "").upper()
+    return (user.callsign or "").upper()
+
+
+def _operator(user, service, chosen):
+    try:
+        return callsigns.check(user, service, chosen)
+    except ValueError as exc:
+        raise NetError(str(exc)) from None
+
+
+def activate(
+    user, name, offices, repeaters=(), organization=None, notes="", opened_under=None,
+    service="amateur", net_type=None, acting_as="",
+):  # fmt: skip
+    """Open a net with `user` as NCS, operating as `acting_as` (their own callsign if not
+    given; owner decision 2026-12-08). Only one net can be active: if someone else got there
     first, NetError says who."""
     now = timezone.now()
     name = (name or "").strip()
     if not name:
         raise NetError("Give the net a name.")
+    if service not in Net.Service.values:
+        raise NetError("Choose amateur radio, GMRS or chat.")
+    if net_type is None:  # callers that don't ask: a weather net, as before
+        net_type = NetType.objects.filter(code="weather").first()
+    if net_type is None:
+        raise NetError("Choose the type of net.")
     if not offices:
         raise NetError("Choose at least one CWA for the net's area.")
+    call = _operator(user, service, acting_as)
     try:
         with transaction.atomic():
             net = Net.objects.create(
                 name=name[:150],
+                service=service,
+                net_type=net_type,
                 organization=organization,
                 activated_at=now,
                 activated_by=user,
@@ -107,34 +142,37 @@ def activate(user, name, offices, repeaters=(), organization=None, notes="", ope
     with transaction.atomic():
         net.offices.set(offices)
         net.repeaters.set(repeaters)
-        NcsShift.objects.create(
-            net=net, user=user, callsign=user.callsign, how="activated", started_at=now
-        )
+        NcsShift.objects.create(net=net, user=user, callsign=call, how="activated", started_at=now)
         template = checklist_for(organization)
         if template is not None:
             Task.objects.bulk_create(
                 Task(net=net, label=item.label, sort=item.sort) for item in template.items.all()
             )
-        text = f"Net activated. NCS {user.callsign}."
+        text = f"{net.net_type} net activated on {net.get_service_display()}. NCS {call}"
+        own = (user.callsign or "").upper()
+        if service == Net.Service.AMATEUR and call != own:
+            text += f" (operated by {own or callsigns.chat_name(user)})"
+        text += "."
         if opened_under is not None:
             text += f" Opened under {opened_under.event_type.name}"
             if opened_under.warning_id:
                 text += f" {opened_under.warning_id}"
             text += "."
-        _log(net, K.ACTIVATED, text, user.callsign, by=user, at=now)
+        _log(net, K.ACTIVATED, text, call, by=user, at=now)
         # The first repeater chosen is where the net starts; net control can change it.
         first = next(iter(sorted(repeaters, key=lambda r: (r.callsign, r.frequency_mhz))), None)
         if first is not None:
             net.frequency_mhz, net.frequency_repeater = first.frequency_mhz, first
             net.save(update_fields=["frequency_mhz", "frequency_repeater"])
-            _log(net, K.FREQUENCY, f"Net on {net.frequency_label}", user.callsign, by=user, at=now)
+            _log(net, K.FREQUENCY, f"Net on {net.frequency_label}", call, by=user, at=now)
     from .attach import attach_recent
 
     attach_recent(net, since=now - ATTACH_RECENT)
     return net
 
 
-def take_over(net, user):
+def take_over(net, user, acting_as=""):
+    call = _operator(user, net.service, acting_as)
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
@@ -145,13 +183,9 @@ def take_over(net, user):
         if current:
             current.ended_at = now
             current.save(update_fields=["ended_at"])
-        NcsShift.objects.create(
-            net=net, user=user, callsign=user.callsign, how="took_over", started_at=now
-        )
+        NcsShift.objects.create(net=net, user=user, callsign=call, how="took_over", started_at=now)
         was = f" from {current.callsign}" if current else ""
-        return _log(
-            net, K.NCS_CHANGE, f"{user.callsign} took over as NCS{was}.", user.callsign, by=user
-        )
+        return _log(net, K.NCS_CHANGE, f"{call} took over as NCS{was}.", call, by=user)
 
 
 def secure(net, user):
@@ -170,7 +204,7 @@ def secure(net, user):
         text = "Net secured."
         if count:
             text += f" {count} station{'s' if count != 1 else ''} checked out."
-        return _log(net, K.SECURED, text, user.callsign or "", by=user, at=now)
+        return _log(net, K.SECURED, text, operating_as(net, user), by=user, at=now)
 
 
 def _kind(kind):
@@ -209,7 +243,13 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
     station, where that callsign last checked in from."""
     from apps.core import places
 
-    call = clean_callsign(callsign)
+    chat = net.service == Net.Service.CHAT
+    if chat:  # a chat net: the station is the person's name (owner decision 2026-12-08)
+        call, who = "", " ".join((callsign or "").split())[:150]
+        if not who:
+            raise NetError("Enter a name.")
+    else:
+        call = who = clean_callsign(callsign)
     status, telemetry, label = _kind(kind)[:3]
     location_text = (location_text or "").strip()[:200]
     pinned = _point(lat, lon)
@@ -225,8 +265,11 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
-        station = net.stations.filter(callsign=call, checked_out_at__isnull=True).first()
-        if where is None and not location_text and status == "fixed":
+        open_ = net.stations.filter(checked_out_at__isnull=True)
+        station = (
+            open_.filter(callsign="", name__iexact=who) if chat else open_.filter(callsign=call)
+        ).first()
+        if where is None and not location_text and status == "fixed" and not chat:
             last = _previous_location(call)
             if last is not None and (station is None or station.location is None):
                 where, source = last.location, Station.LocationSource.PREVIOUS
@@ -244,14 +287,16 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
                 station.location, station.location_source = where, source
                 fields += ["location_text", "location", "location_source"]
             station.save(update_fields=fields)
-            entry = _log(net, K.STATUS, text, call, by=by)
+            entry = _log(net, K.STATUS, text, who, by=by)
         else:
-            person = User.objects.filter(callsign__iexact=call, is_active=True).first()
+            person = _person(net.service, who)
             station = Station.objects.create(
                 net=net,
                 callsign=call,
                 user=person,
-                name=(name or "").strip()[:150] or (person.get_full_name() if person else ""),
+                name=who
+                if chat
+                else ((name or "").strip()[:150] or (person.get_full_name() if person else "")),
                 status=status,
                 telemetry=telemetry,
                 location_text=location_text,
@@ -260,7 +305,7 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
                 checked_in_at=timezone.now(),
                 created_by=by,
             )
-            entry = _log(net, K.CHECK_IN, text, call, by=by)
+            entry = _log(net, K.CHECK_IN, text, who, by=by)
     if location_text and station.location is None:
         from .tasks import locate_station
 
@@ -268,7 +313,24 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
     return entry
 
 
-def parse_check_ins(text, kind, location_text=""):
+def _person(service, who):
+    """The account behind a check-in: by amateur or GMRS callsign, or on a chat net by full
+    name or username when exactly one account matches."""
+    people = User.objects.filter(is_active=True)
+    if service == Net.Service.GMRS:
+        return people.filter(gmrs_callsign__iexact=who).first()
+    if service == Net.Service.CHAT:
+        first, _, last = who.partition(" ")
+        found = list(
+            people.filter(
+                Q(username__iexact=who) | Q(first_name__iexact=first, last_name__iexact=last)
+            )[:2]
+        )
+        return found[0] if len(found) == 1 else None
+    return people.filter(callsign__iexact=who).first()
+
+
+def parse_check_ins(text, kind, location_text="", chat=False):
     """What net control typed in the callsign box, as [(callsign, kind, location)].
 
     Several stations at once, separated by commas or semicolons; each may be followed by a
@@ -276,7 +338,10 @@ def parse_check_ins(text, kind, location_text=""):
     type chosen in the form applies; the form's place field applies when there's one."""
     entries = [e.strip() for e in re.split(r"[,;\n]+", text or "") if e.strip()]
     if not entries:
-        raise NetError("Enter a callsign.")
+        raise NetError("Enter a callsign (or a name, on a chat net).")
+    if chat:  # names: no type keys or places after them
+        place = location_text if len(entries) == 1 else ""
+        return [(entry, kind, place) for entry in entries]
     out = []
     for entry in entries:
         words = entry.split()
@@ -292,13 +357,13 @@ def parse_check_ins(text, kind, location_text=""):
 
 def check_in_many(net, by, text, kind="fixed", location_text="", lat=None, lon=None):
     """Check in everyone typed; the good ones go in even if one callsign is wrong."""
-    rows = parse_check_ins(text, kind, location_text)
+    rows = parse_check_ins(text, kind, location_text, chat=net.service == Net.Service.CHAT)
     done, bad = [], []
     for call, this_kind, place in rows:
         pin = (lat, lon) if len(rows) == 1 else (None, None)
         try:
             check_in(net, by, call, this_kind, place, lat=pin[0], lon=pin[1])
-            done.append(call.upper())
+            done.append(call if net.service == Net.Service.CHAT else call.upper())
         except NetError as exc:
             if len(rows) == 1:
                 raise
@@ -330,7 +395,7 @@ def check_out(net, by, station_id):
         station = _open_station(net, station_id)
         station.checked_out_at = timezone.now()
         station.save(update_fields=["checked_out_at"])
-        return _log(net, K.CHECK_OUT, "", station.callsign, by=by, at=station.checked_out_at)
+        return _log(net, K.CHECK_OUT, "", station.label, by=by, at=station.checked_out_at)
 
 
 def set_status(net, by, station_id, kind):
@@ -343,7 +408,7 @@ def set_status(net, by, station_id, kind):
             return None
         station.status, station.telemetry = status, telemetry
         station.save(update_fields=["status", "telemetry"])
-        return _log(net, K.STATUS, label, station.callsign, by=by)
+        return _log(net, K.STATUS, label, station.label, by=by)
 
 
 def set_location(net, by, station_id, lat, lon):
@@ -365,7 +430,7 @@ def set_location(net, by, station_id, lat, lon):
             net,
             K.STATUS,
             f"Location pinned ({pinned.y:.4f}, {pinned.x:.4f})",
-            station.callsign,
+            station.label,
             by=by,
         )
 
@@ -380,7 +445,16 @@ def own_station(net, user):
     return net.stations.filter(user=user, checked_out_at__isnull=True).first()
 
 
-def depart(net, user, destination, eta_minutes=None):
+# The statuses someone can depart with (owner request 2026-12-08).
+DEPART_STATUSES = {
+    "in_service": "In service",
+    "responding": "Responding",
+    "mobile": "Mobile",
+    "on_site": "On site",
+}
+
+
+def depart(net, user, destination, eta_minutes=None, status_label=""):
     """A checked-in person tells net control they're departing for somewhere (owner request
     2026-12-08): logged, and shown on the roster until they arrive."""
     destination = " ".join((destination or "").split())[:200]
@@ -405,7 +479,9 @@ def depart(net, user, destination, eta_minutes=None):
         station.en_route_eta = now + timedelta(minutes=eta) if eta else None
         station.save(update_fields=["en_route_to", "en_route_since", "en_route_eta"])
         text = f"for {destination}" + (f" · ETA {eta} min" if eta else "")  # "Departing …"
-        return _log(net, K.DEPARTING, text, station.callsign, by=user, at=now)
+        if status_label:
+            text += f" · {status_label}"
+        return _log(net, K.DEPARTING, text, station.label, by=user, at=now)
 
 
 def en_route_info(station):
@@ -427,11 +503,11 @@ def arrive(net, by, station_id=None):
         if station is None:
             raise NetError("You aren't checked in to this net.")
         if not station.en_route_to:
-            raise NetError(f"{station.callsign} isn't on the way anywhere.")
+            raise NetError(f"{station.label} isn't on the way anywhere.")
         destination = station.en_route_to
         station.en_route_to, station.en_route_since, station.en_route_eta = "", None, None
         station.save(update_fields=["en_route_to", "en_route_since", "en_route_eta"])
-        entry = _log(net, K.ARRIVED, f"at {destination}", station.callsign, by=by)  # "Arrived …"
+        entry = _log(net, K.ARRIVED, f"at {destination}", station.label, by=by)  # "Arrived …"
         return entry, destination
 
 
@@ -440,7 +516,10 @@ def add_note(net, by, callsign, text, traffic=False):
     text = (text or "").strip()
     if not text:
         raise NetError("Type something to log.")
-    call = clean_callsign(callsign) if (callsign or "").strip() else ""
+    if net.service == Net.Service.CHAT:
+        call = " ".join((callsign or "").split())[:150]
+    else:
+        call = clean_callsign(callsign) if (callsign or "").strip() else ""
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
@@ -454,7 +533,7 @@ def station_id(net, by):
         net = _locked(net)
         _require_active(net)
         shift = net.current_shift()
-        call = (shift.callsign if shift else "") or by.callsign or ""
+        call = (shift.callsign if shift else "") or operating_as(net, by)
         return _log(net, K.STATION_ID, "Station identification given", call, by=by)
 
 
@@ -505,7 +584,7 @@ def set_frequency(net, by, text, qsy=False):
         else:
             text = f"Net on {after}"
         shift = net.current_shift()
-        call = (shift.callsign if shift else "") or by.callsign or ""
+        call = (shift.callsign if shift else "") or operating_as(net, by)
         return _log(net, K.FREQUENCY, text, call, by=by)
 
 
@@ -687,7 +766,7 @@ def set_task(net, by, task_id, done):
         task.done_by = by if done else None
         task.save(update_fields=["done_at", "done_by"])
         text = f"✓ {task.label}" if done else f"Unticked: {task.label}"
-        return _log(net, K.CHECKLIST, text, by.callsign or "", by=by)
+        return _log(net, K.CHECKLIST, text, operating_as(net, by), by=by)
 
 
 def note_report_edit(report, edit):
