@@ -183,11 +183,19 @@ def activate(
 
 
 def take_over(net, user, acting_as=""):
+    """Take over NCS; on a net waiting for an NCS, take NCS, which makes it active."""
     call = _operator(user, net.service, acting_as)
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
         now = timezone.now()
+        if net.is_waiting:
+            NcsShift.objects.create(
+                net=net, user=user, callsign=call, how="claimed", started_at=now
+            )
+            net.status, net.modified_by = Net.Status.ACTIVE, user
+            net.save(update_fields=["status", "modified_by", "modified_at"])
+            return _log(net, K.NCS_CHANGE, f"{call} took NCS. Net active.", call, by=user)
         current = net.current_shift()
         if current and current.user_id == user.pk:
             raise NetError("You're already NCS.")
@@ -205,6 +213,8 @@ def set_standby(net, by, standby):
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
+        if net.is_waiting:
+            raise NetError("No one is NCS yet: take NCS first.")
         want = Net.Status.STANDBY if standby else Net.Status.ACTIVE
         if net.status == want:
             raise NetError("The net is already on standby." if standby else "The net is active.")
@@ -215,6 +225,54 @@ def set_standby(net, by, standby):
         if standby:
             return _log(net, K.STANDBY, "", call, by=by)
         return _log(net, K.RESUMED, "", call, by=by)
+
+
+def open_waiting(schedule):
+    """A scheduled net that came due opens with no NCS (owner request 2026-12-08)."""
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            net = Net.objects.create(
+                name=schedule.name[:150], status=Net.Status.WAITING, service=schedule.service,
+                net_type=schedule.net_type, organization=schedule.organization,
+                activated_at=now, notes=schedule.notes, schedule=schedule,
+            )  # fmt: skip
+    except IntegrityError:
+        raise NetError("Another net was open at the start time.") from None
+    with transaction.atomic():
+        from apps.alerts.models import Office
+
+        offices = list(schedule.offices.all()) or list(Office.objects.filter(is_selected=True))
+        net.offices.set(offices)
+        repeaters = list(schedule.repeaters.all())
+        net.repeaters.set(repeaters)
+        template = checklist_for(schedule.organization)
+        if template is not None:
+            Task.objects.bulk_create(
+                Task(net=net, label=item.label, sort=item.sort) for item in template.items.all()
+            )
+        _log(net, K.ACTIVATED, f"Scheduled {net.net_type} net opened on "
+             f"{net.get_service_display()}, waiting for an NCS.", at=now)  # fmt: skip
+    from .attach import attach_recent
+
+    attach_recent(net, since=now - ATTACH_RECENT)
+    return net
+
+
+def secure_unclaimed(net):
+    """No one took NCS by the end of the scheduled time: secure it."""
+    with transaction.atomic():
+        net = _locked(net)
+        if not net.is_waiting:
+            return None
+        now = timezone.now()
+        count = net.stations.filter(checked_out_at__isnull=True).update(checked_out_at=now)
+        net.status, net.secured_at = Net.Status.SECURED, now
+        net.save(update_fields=["status", "secured_at", "modified_at"])
+        text = "Net secured: no one took NCS by the scheduled end."
+        if count:
+            text += f" {count} station{'s' if count != 1 else ''} checked out."
+        return _log(net, K.SECURED, text, at=now)
 
 
 def secure(net, user):

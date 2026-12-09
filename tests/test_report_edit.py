@@ -32,6 +32,8 @@ def quiet(monkeypatch):
     monkeypatch.setattr(slack_tasks.refresh_spotter_post, "delay", lambda *a, **k: None)
     monkeypatch.setattr(slack_tasks.announce_report_edit, "delay", lambda *a, **k: None)
     monkeypatch.setattr(tasks.after_edit, "delay", lambda *a, **k: None)
+    monkeypatch.setattr(slack_tasks.withdraw_spotter_post, "delay", lambda *a, **k: None)
+    monkeypatch.setattr(slack_tasks.restore_spotter_post, "delay", lambda *a, **k: None)
 
 
 def sent(client, user, **overrides):
@@ -307,3 +309,78 @@ def test_config_reports_edit_settings(admin_client):
         "allow",
         "census",
     )
+
+
+def test_moderator_controls_in_the_report_popup(client, spotter):  # noqa: F811
+    report = sent(client, spotter)  # no flags
+    mod = person("mod", "K4MOD")
+    mod.groups.add(Group.objects.get(name="moderator"))
+    client.force_login(mod)
+    popup = client.get(f"/reports/{report.public_id}/").content.decode()
+    assert "report-moderation" in popup and "Hide report" in popup
+    assert "Delete permanently" not in popup  # administrators only (FR-118)
+    json_ = {"HTTP_ACCEPT": "application/json"}
+    r = client.post(
+        f"/moderation/{report.public_id}/hide/", {"reason": "false", "note": "x"}, **json_
+    )
+    assert r.json() == {"ok": True, "message": f"Report #{report.pk} hidden.", "deleted": False}
+    report.refresh_from_db()
+    assert report.rejected_at and moderation.hidden_by_moderation(report)
+    assert "Unhide" in client.get(f"/reports/{report.public_id}/").content.decode()
+    assert client.post(f"/moderation/{report.public_id}/delete/", **json_).status_code == 400
+    client.force_login(spotter)  # not a moderator
+    assert (
+        "report-moderation"
+        not in client.get(f"/reports/{sent(client, spotter).public_id}/").content.decode()
+    )
+
+
+def test_admin_deletes_from_the_popup(client, spotter):  # noqa: F811
+    report = sent(client, spotter)
+    boss = person("boss", "K4BOS")
+    boss.groups.add(Group.objects.get(name="administrator"))
+    client.force_login(boss)
+    assert "Delete permanently" in client.get(f"/reports/{report.public_id}/").content.decode()
+    r = client.post(f"/moderation/{report.public_id}/delete/", HTTP_ACCEPT="application/json")
+    assert r.json()["deleted"] and not SpotterReport.objects.filter(pk=report.pk).exists()
+
+
+def test_hide_withdraws_slack_and_unhide_reposts(client, spotter, bot, request):  # noqa: F811
+    django_capture_on_commit_callbacks = request.getfixturevalue(
+        "django_capture_on_commit_callbacks"
+    )
+    from apps.slack import tasks as slack_tasks
+
+    report = sent(client, spotter)
+    assert relay.relay_spotter_report(report.pk) == "new"
+    first = [c for c in bot.calls if c[0] == "post"][0]
+    mod = person("mod", "K4MOD")
+    mod.groups.add(Group.objects.get(name="moderator"))
+    queued = []
+    slack_tasks.withdraw_spotter_post.delay = lambda pk: queued.append(("withdraw", pk))
+    slack_tasks.restore_spotter_post.delay = lambda pk: queued.append(("restore", pk))
+    with django_capture_on_commit_callbacks(execute=True):
+        moderation.hide(report, mod, "false")
+    assert queued == [("withdraw", report.pk)]
+    assert relay.withdraw_spotter_post(report.pk) == "cancelled"
+    deletes = [c for c in bot.calls if c[0] == "delete"]
+    assert deletes == [("delete", first[1], "1764400000.000001")]
+    assert relay.withdraw_spotter_post(report.pk) == "skip"  # nothing left to delete
+    with django_capture_on_commit_callbacks(execute=True):
+        moderation.unhide(report, mod)
+    assert queued[-1] == ("restore", report.pk)
+    assert relay.restore_spotter_post(report.pk) == "new"  # posted again
+    assert len([c for c in bot.calls if c[0] == "post"]) == 2
+    assert relay.relay_spotter_report(report.pk) == "skip"  # once
+
+
+def test_net_control_reject_still_shows_removed(client, spotter, bot):  # noqa: F811
+    report = sent(client, spotter)
+    relay.relay_spotter_report(report.pk)
+    SpotterReport.objects.filter(pk=report.pk).update(
+        rejected_at=timezone.now(), rejected_reason="Low quality"
+    )
+    assert relay.refresh_spotter_post(report.pk) == "updated"
+    assert [c for c in bot.calls if c[0] == "update"] and not [
+        c for c in bot.calls if c[0] == "delete"
+    ]

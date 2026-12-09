@@ -33,6 +33,18 @@ logger = logging.getLogger(__name__)
 
 INITIAL_ACTIONS = (Action.NEW.value, Action.MANUAL.value)
 CONTENT_ACTIONS = (Action.NEW.value, Action.MANUAL.value, Action.UPDATED.value)
+# A spotter report's posts taken out of Slack (a moderator hid it): logged as "cancelled".
+WITHDRAWN = Action.CANCELLED.value
+
+
+def _spotter_posts(stream, report):
+    """A spotter report's successful posts since it was last taken out of Slack."""
+    posts = SlackPost.objects.filter(stream=stream, spotter_report=report, succeeded=True)
+    down = (
+        posts.filter(action=WITHDRAWN).order_by("-posted_at")
+        .values_list("posted_at", flat=True).first()
+    )  # fmt: skip
+    return posts.filter(posted_at__gt=down) if down else posts
 
 
 class NotConfigured(DeliveryError):
@@ -743,7 +755,7 @@ def relay_spotter_report(report_id, now=None):
         return Action.SKIP
     if report.rejected_at is not None:
         return Action.SKIP
-    if SlackPost.objects.filter(stream=stream, spotter_report=report, succeeded=True).exists():
+    if _spotter_posts(stream, report).exists():
         return Action.SKIP
     action = Action.NEW
     config = _config()
@@ -810,9 +822,7 @@ def relay_spotter_photos(report_id, now=None):
         .prefetch_related("photos", "observations")
         .get(id=report_id)
     )
-    posted_before = SlackPost.objects.filter(
-        stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
-    ).exists()
+    posted_before = _spotter_posts(stream, report).filter(action__in=INITIAL_ACTIONS).exists()
     waiting = [p for p in photo_mod.slack_photos(report) if p.slack_posted_at is None]
     if not posted_before or not waiting:
         return Action.SKIP  # the first post will carry them
@@ -886,12 +896,9 @@ def refresh_spotter_post(report_id, now=None):
     if not stream.is_enabled:
         return Action.SKIP
     root = (
-        SlackPost.objects.filter(
-            stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
-        )
-        .order_by("posted_at")
-        .first()
-    )
+        _spotter_posts(stream, report).filter(action__in=INITIAL_ACTIONS)
+        .order_by("posted_at").first()
+    )  # fmt: skip
     if root is None:
         return Action.SKIP
     relayed = None if report.rejected_at else _relayed(report)
@@ -946,6 +953,55 @@ def refresh_spotter_post(report_id, now=None):
         return Action.UPDATED
 
 
+def withdraw_spotter_post(report_id, now=None):
+    """A moderator hid the report (owner decision 2026-12-08): bot mode deletes its post,
+    thread replies and photo uploads from Slack. Webhook posts can't be deleted, so they're
+    left as they are."""
+    from apps.reports import photos as photo_mod
+    from apps.reports.models import SpotterReport
+
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    report = SpotterReport.objects.get(id=report_id)
+    config = _config()
+    posts = list(_spotter_posts(stream, report).exclude(ts="").exclude(action=WITHDRAWN))
+    if config.delivery_method != DeliveryMethod.BOT or not posts:
+        return Action.SKIP
+    subject = {"spotter_report": report, "source_issued_at": report.observed_at}
+    try:
+        bot = make_bot(decrypt(config.bot_token_encrypted))
+    except SecretUnavailable as exc:
+        _log(stream, DeliveryMethod.BOT, WITHDRAWN, False, now, error=str(exc), **subject)
+        return Action.SKIP
+    try:
+        # Replies first, then the post itself.
+        for post in sorted(posts, key=lambda p: (not p.thread_ts, p.posted_at), reverse=False):
+            bot.delete(post.channel_id, post.ts)
+    except DeliveryError as exc:
+        _log(stream, DeliveryMethod.BOT, WITHDRAWN, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return Action.SKIP
+    in_slack = report.photos.exclude(slack_file_id="")
+    uploaded = list(in_slack.values_list("slack_file_id", flat=True))
+    report.photos.update(slack_file_id="", slack_posted_at=None)
+    photo_mod.forget_in_slack(uploaded)
+    _log(stream, DeliveryMethod.BOT, WITHDRAWN, True, now, **subject)
+    return WITHDRAWN
+
+
+def restore_spotter_post(report_id, now=None):
+    """A moderator unhid the report: post it again if it was taken out of Slack, else
+    redraw the post that's there."""
+    from apps.reports.models import SpotterReport
+
+    stream = RelayStream.objects.get(code=RelayStream.Code.SPOTTER)
+    report = SpotterReport.objects.get(id=report_id)
+    if _spotter_posts(stream, report).filter(action__in=INITIAL_ACTIONS).exists():
+        return refresh_spotter_post(report_id, now=now)
+    return relay_spotter_report(report_id, now=now)
+
+
 def announce_report_edit(report_id, edit_id, now=None):
     """A sender edited their report (FR-66; owner decision 2026-12-04). Bot mode: redraw the
     post (it gets an "edited" mark) and reply in its thread with what changed. Webhook mode:
@@ -962,12 +1018,9 @@ def announce_report_edit(report_id, edit_id, now=None):
     if not any(c.get("public") for c in edit.changes):
         return Action.SKIP
     root = (
-        SlackPost.objects.filter(
-            stream=stream, spotter_report=report, succeeded=True, action__in=INITIAL_ACTIONS
-        )
-        .order_by("posted_at")
-        .first()
-    )
+        _spotter_posts(stream, report).filter(action__in=INITIAL_ACTIONS)
+        .order_by("posted_at").first()
+    )  # fmt: skip
     if root is None:
         return Action.SKIP
     config = _config()

@@ -174,7 +174,7 @@ table.events input[type=color] {
 .small { font-size: 12px; }
 .result.warn { border-color: var(--warn); color: var(--warn); }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
-input[type=email], input[type=tel], input[type=date], input[type=number], input[type=url] {
+input[type=email], input[type=tel], input[type=date], input[type=time], input[type=number], input[type=url] {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
   border-radius: 6px; padding: 8px 10px; font: inherit;
 }
@@ -811,3 +811,16 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 [data-trail-toggle].trail-on { color: var(--trail-colour, #f472b6); font-weight: 600; }
 [data-trail-toggle].trail-on::before { content: "● "; }
 form.inline { display: inline; }
+fieldset.check-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+fieldset.check-list > legend { padding: 0 4px; }
+fieldset.check-list > .muted, fieldset.check-list > .errorlist { flex-basis: 100%; }
+.chip.net-waiting { color: #06121c; background: #fbbf24; border-color: #fbbf24; font-weight: 700; }
+.topbar .net-link.live.waiting::before { color: #fbbf24; }
+table.net-coming th { text-align: left; }
+details.report-moderation { border: 1px solid var(--panel-border); border-radius: 6px; margin: 8px 0; padding: 6px 10px; }
+details.report-moderation > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.report-moderation > summary::-webkit-details-marker { display: none; }
+details.report-moderation > summary h3 { margin: 0; }
+details.report-moderation > summary::before { content: "▸"; color: var(--muted); }
+details.report-moderation[open] > summary::before { content: "▾"; }
+details.report-moderation form { margin: 6px 0; }

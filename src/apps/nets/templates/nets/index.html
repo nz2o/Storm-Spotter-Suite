@@ -6,10 +6,11 @@
 <div data-nets-index data-net-sig="{% if active %}{{ active.pk }}:{{ active.status }}:{{ active_ncs.callsign }}{% endif %}"></div>
 {% if active %}
 <section class="panel net-card">
-  <h2>{{ active.name }} {% if active.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %} <span class="chip net-service">{{ active.get_service_display }}</span></h2>
+  <h2>{{ active.name }} {% if active.is_waiting %}<span class="chip net-waiting">WAITING FOR NCS</span>{% elif active.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %} <span class="chip net-service">{{ active.get_service_display }}</span></h2>
   <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.net_type %} · {{ active.net_type }}{% endif %}{% if active.organization %} · {{ active.organization }}{% endif %}</p>
   {% with reps=active.repeaters.all %}{% if reps %}<p class="muted small">Repeaters: {% for r in reps %}{{ r.callsign }} {{ r.summary }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>{% endif %}{% endwith %}
-  <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
+  {% if active.is_waiting %}<p class="result warn">This scheduled net is waiting for a net control station.{% if can_take %} Open it and press <b>Take NCS</b> to run it.{% endif %}</p>{% endif %}
+  <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if active.is_waiting and can_take %}Open it to take NCS{% elif has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
 </section>
 {% else %}
 <details class="panel fold"{% if pre %} open{% endif %}>

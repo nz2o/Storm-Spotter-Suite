@@ -2,13 +2,13 @@
   <div class="net-title">
     <span class="muted small">Net</span>
     <strong>{{ net.name }}</strong>
-    {% if net.is_active %}<span class="chip net-active">ACTIVE</span>{% elif net.is_standby %}<span class="chip net-standby" title="Open but not running: stations can check in and reports still come in">STANDBY</span>{% else %}<span class="chip">SECURED</span>{% endif %}
+    {% if net.is_active %}<span class="chip net-active">ACTIVE</span>{% elif net.is_waiting %}<span class="chip net-waiting" title="A scheduled net that came due: anyone who may start a net can take NCS">WAITING FOR NCS</span>{% elif net.is_standby %}<span class="chip net-standby" title="Open but not running: stations can check in and reports still come in">STANDBY</span>{% else %}<span class="chip">SECURED</span>{% endif %}
     {% if net.organization %}<span class="muted small">{{ net.organization }}</span>{% endif %}
     <span class="chip net-service net-service-{{ net.service }}" title="How the net is held">{{ net.get_service_display }}</span>{% if net.net_type %} <span class="muted small">{{ net.net_type }}</span>{% endif %}
   </div>
   <div class="net-facts">
     {% if net.is_open %}
-    <span>NCS <strong class="mono">{{ shift.callsign|default:"—" }}</strong></span>
+    <span>NCS <strong class="mono">{% if net.is_waiting %}waiting…{% else %}{{ shift.callsign|default:"—" }}{% endif %}</strong></span>
     {% if net.service == "gmrs" %}<span class="net-freq" title="The GMRS channel the net is on">On <strong class="mono">{{ net.frequency_label|default:"not marked" }}</strong></span>{% elif not net.is_chat %}<span class="net-freq" title="The frequency the net is on">Freq <strong class="mono">{{ net.frequency_label|default:"not marked" }}</strong></span>{% endif %}
     <span>Warnings <strong class="mono{% if warning_count %} err{% endif %}">{{ warning_count }}</strong></span>
     <span>Stations <strong class="mono">{{ stations|length }}</strong>{% if standby_count %} <span class="muted small">({{ standby_count }} standby)</span>{% endif %}</span>
@@ -51,9 +51,9 @@
   </form>
   {% endif %}
   <div class="net-actions">
-    {% if take_over_ok %}<form class="net-take-over" hx-post="{% url 'net-act' net.pk 'take_over' %}" hx-swap="none" hx-confirm="Take over as net control station from {{ shift.callsign|default:'the current NCS' }}?">
+    {% if take_over_ok %}<form class="net-take-over" hx-post="{% url 'net-act' net.pk 'take_over' %}" hx-swap="none" hx-confirm="{% if net.is_waiting %}Take NCS of this net? It becomes active with you as net control.{% else %}Take over as net control station from {{ shift.callsign|default:'the current NCS' }}?{% endif %}">
       {% if take_over_as|length > 1 %}<select name="acting_as" aria-label="Operate as" title="The callsign you'll operate as">{% for c in take_over_as %}<option value="{{ c }}">as {{ c }}</option>{% endfor %}</select>{% else %}<input type="hidden" name="acting_as" value="{{ take_over_as.0 }}">{% endif %}
-      <button class="btn small" type="submit">Take over NCS</button>
+      <button class="btn small{% if net.is_waiting %} primary{% endif %}" type="submit">{% if net.is_waiting %}Take NCS{% else %}Take over NCS{% endif %}</button>
     </form>{% endif %}
     {% if operate and net.is_active %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'standby' %}" hx-swap="none" title="Keep the net open but not running (e.g. during a watch). Stations can still check in; reports still come in.">Stand by</button>{% elif operate and net.is_standby %}<button class="btn small primary" hx-post="{% url 'net-act' net.pk 'resume' %}" hx-swap="none" title="Make the net active: it's running on the air">Activate</button>{% endif %}
     {% if operate %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}

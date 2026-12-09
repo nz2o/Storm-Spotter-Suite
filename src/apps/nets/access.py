@@ -94,14 +94,15 @@ def qualifying_alerts(now=None):
     )
 
 
-def start_check(user):
+def start_check(user, service=None, ignore_open=False):
     """(allowed, reason, opened_under_alert). opened_under is set when the person may start
-    only because of an active watch or warning."""
-    problem = why_not_ncs(user)
+    only because of an active watch or warning. ignore_open: whether they could, if no
+    net were open (taking NCS of a net waiting for one)."""
+    problem = why_not_ncs(user, service)
     if problem:
         return False, problem, None
-    if active_net() is not None:
-        return False, "A net is already active.", None
+    if not ignore_open and active_net() is not None:
+        return False, "A net is already open.", None
     if has_role(user):
         return True, "", None
     rule = config.get()["start_rule"]
@@ -130,6 +131,9 @@ def is_ncs(user, net):
 
 
 def can_take_over(user, net):
+    """Take over NCS; on a net waiting for an NCS, anyone who may start a net can take it."""
+    if net.is_waiting:
+        return start_check(user, net.service, ignore_open=True)[0]
     return (
         net.is_open
         and has_role(user)

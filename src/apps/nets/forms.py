@@ -76,7 +76,9 @@ class ScheduleForm(forms.ModelForm):
         self.fields["net_type"].queryset = NetType.objects.filter(is_active=True)
         self.fields["organization"].queryset = Organization.objects.filter(is_active=True)
         self.fields["offices"].queryset = Office.objects.filter(is_selected=True)
+        self.fields["offices"].label_from_instance = lambda o: f"{o.code} · {o.name}"
         self.fields["repeaters"].queryset = Repeater.objects.filter(is_active=True)
+        self.fields["repeaters"].label_from_instance = lambda r: f"{r.callsign} · {r.summary}"
         self.fields["remind_stream"].queryset = RelayStream.objects.all()
         self.fields["time_zone"] = forms.ChoiceField(
             choices=timezones.US_ZONES, initial=timezones.DEFAULT, label="Time zone"

@@ -143,12 +143,21 @@ def upcoming(now=None, days=7, limit=10):
 
 
 def run(now=None):
-    """Open due standby-at-start nets and send due reminders. Returns what it did."""
+    """Open scheduled nets that came due (waiting for an NCS, or on standby with the planned
+    NCS), secure ones no one took NCS of by their end, and send due reminders. Returns
+    what it did."""
     now = now or timezone.now()
     done = []
+    from . import service
+
+    for net in Net.objects.filter(status=Net.Status.WAITING, schedule__isnull=False):
+        end = net.activated_at + timedelta(minutes=net.schedule.duration_minutes)
+        if end <= now:
+            service.secure_unclaimed(net)
+            done.append(("secured", net.schedule_id, net))
     for schedule in NetSchedule.objects.filter(is_active=True):
         for at in occurrences(schedule, now - LATE_START, now + timedelta(seconds=1)):
-            if schedule.at_start == NetSchedule.AtStart.STANDBY and schedule.last_opened_for != at:
+            if schedule.at_start != NetSchedule.AtStart.LIST and schedule.last_opened_for != at:
                 done.append(("opened", schedule.pk, _open(schedule, at)))
         if schedule.remind_minutes and schedule.remind_stream_id:
             ahead = timedelta(minutes=schedule.remind_minutes)
@@ -168,26 +177,36 @@ def _mark(schedule, error="", **fields):
 
 
 def _open(schedule, at):
-    """Open the scheduled net on standby with the planned NCS. Returns the net or None."""
+    """Open the scheduled net: on standby with the planned NCS when the schedule says so and
+    they can operate it, else waiting for an NCS. Returns the net or None."""
     from . import service
 
-    if schedule.ncs is None:
-        _mark(schedule, "No planned NCS: open it from the Nets page.", last_opened_for=at)
-        return None
     if Net.objects.filter(status__in=Net.OPEN).exists():
         _mark(schedule, "Another net was open at the start time.", last_opened_for=at)
         return None
+    note = ""
+    if schedule.at_start == NetSchedule.AtStart.STANDBY:
+        if schedule.ncs is None:
+            note = "No planned NCS: opened waiting for an NCS."
+        else:
+            try:
+                net = service.activate(
+                    schedule.ncs, schedule.name, list(schedule.offices.all()),
+                    repeaters=list(schedule.repeaters.all()),
+                    organization=schedule.organization, notes=schedule.notes,
+                    service=schedule.service, net_type=schedule.net_type,
+                    acting_as=schedule.ncs_callsign, standby=True, schedule=schedule,
+                )  # fmt: skip
+                _mark(schedule, last_opened_for=at)
+                return net
+            except service.NetError as exc:
+                note = f"{exc} Opened waiting for an NCS."
     try:
-        net = service.activate(
-            schedule.ncs, schedule.name, list(schedule.offices.all()),
-            repeaters=list(schedule.repeaters.all()), organization=schedule.organization,
-            notes=schedule.notes, service=schedule.service, net_type=schedule.net_type,
-            acting_as=schedule.ncs_callsign, standby=True, schedule=schedule,
-        )  # fmt: skip
+        net = service.open_waiting(schedule)
     except service.NetError as exc:
         _mark(schedule, str(exc), last_opened_for=at)
         return None
-    _mark(schedule, last_opened_for=at)
+    _mark(schedule, note, last_opened_for=at)
     return net
 
 

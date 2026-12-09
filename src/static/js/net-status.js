@@ -17,9 +17,11 @@
   function apply(net) {
     link.classList.toggle("live", !!net);
     link.classList.toggle("standby", !!net && net.status === "standby");
+    link.classList.toggle("waiting", !!net && net.status === "waiting");
     link.href = net ? net.url : link.dataset.netsUrl;
     link.title = net
-      ? "Net " + (net.status === "standby" ? "on standby" : "active") + ": " + net.name +
+      ? "Net " + ({ standby: "on standby", waiting: "waiting for NCS" }[net.status] || "active") +
+        ": " + net.name +
         (net.ncs ? " · NCS " + net.ncs : "")
       : "Nets";
     document.querySelectorAll("[data-net-panel]").forEach(function (el) {

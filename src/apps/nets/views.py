@@ -67,6 +67,9 @@ def index(request):
         "opened_under": alert,
         "qualifying": list(access.qualifying_alerts()[:5]),
         "has_role": access.has_role(request.user),
+        "can_take": bool(
+            active and active.is_waiting and access.can_take_over(request.user, active)
+        ),
         "past": Net.objects.filter(status=Net.Status.SECURED)[:20],
         "organizations": Organization.objects.filter(is_active=True),
         "repeaters": Repeater.objects.filter(is_active=True),
@@ -141,6 +144,19 @@ def start(request):
     opened = "Net opened on standby" if net.is_standby else "Net activated"
     messages.success(request, f"{opened}. You are NCS ({shift.callsign}).")
     return redirect("net", pk=net.pk)
+
+
+def _take_over_as(user, net):
+    """What they may operate as when taking (over) NCS; a scheduled net's planned callsign
+    first when they may use it."""
+    if not access.can_take_over(user, net):
+        return []
+    options = callsigns.choices(user, net.service)
+    planned = net.schedule.ncs_callsign if net.schedule_id and net.schedule else ""
+    if planned in options:
+        options.remove(planned)
+        options.insert(0, planned)
+    return options
 
 
 def _channel_choices(net):
@@ -230,9 +246,7 @@ def _panels(request, net):
         "operate": operate,
         "disposition_ok": access.can_disposition(user, net),
         "take_over_ok": access.can_take_over(user, net),
-        "take_over_as": (
-            callsigns.choices(user, net.service) if access.can_take_over(user, net) else []
-        ),
+        "take_over_as": _take_over_as(user, net),
         "warning_count": _warning_count(net),
         "stations": stations,
         "freq_choices": (

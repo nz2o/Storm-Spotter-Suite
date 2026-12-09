@@ -146,3 +146,67 @@ def test_schedule_pages_and_prefill(client, office):  # noqa: F811
     page = client.get(f"/net/?schedule={s.pk}").content.decode()
     assert "From the schedule" in page and 'value="Tuesday net"' in page
     assert f'name="schedule" value="{s.pk}"' in page
+
+
+def test_due_net_opens_waiting_for_ncs_and_is_taken(client, office):  # noqa: F811
+    from .test_net_views import act
+
+    s = make(start_date=date(2026, 12, 8))  # default: open waiting for an NCS
+    s.offices.set([office])
+    start = datetime(2026, 12, 8, 19, 30, tzinfo=CHI)
+    schedules.run(now=start + timedelta(seconds=30))
+    net = Net.objects.get()
+    assert net.is_waiting and net.is_open and net.current_shift() is None and net.schedule == s
+    assert "waiting for an NCS" in net.log.get(kind="activated").text
+    plain = person("plain", "K4PLN")  # can't start a net without a warning (default rule)
+    assert not access.can_take_over(plain, net)
+    nc = person("nc", "K4NC", role=True)
+    assert access.can_take_over(nc, net)
+    client.force_login(nc)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "WAITING FOR NCS" in page and "Take NCS" in page
+    assert "WAITING FOR NCS" in client.get("/net/").content.decode()
+    act(client, net, "take_over", acting_as="K4NC")
+    net.refresh_from_db()
+    shift = net.current_shift()
+    assert net.is_active and (shift.user, shift.callsign, shift.how) == (nc, "K4NC", "claimed")
+    assert net.log.first().text == "K4NC took NCS. Net active."
+
+
+def test_standby_falls_back_to_waiting(office):  # noqa: F811
+    s = make(at_start="standby", ncs=person("nocall", None), start_date=date(2026, 12, 8))
+    schedules.run(now=datetime(2026, 12, 8, 19, 30, 30, tzinfo=CHI))
+    s.refresh_from_db()
+    assert Net.objects.get().is_waiting and "Opened waiting for an NCS" in s.last_error
+
+
+def test_unclaimed_net_secured_at_its_end(office):  # noqa: F811
+    s = make(start_date=date(2026, 12, 8), duration_minutes=30)
+    start = datetime(2026, 12, 8, 19, 30, tzinfo=CHI)
+    schedules.run(now=start + timedelta(seconds=5))
+    net = Net.objects.get()
+    Net.objects.filter(pk=net.pk).update(activated_at=start)
+    schedules.run(now=start + timedelta(minutes=10))
+    net.refresh_from_db()
+    assert net.is_waiting
+    schedules.run(now=start + timedelta(minutes=31))
+    net.refresh_from_db()
+    assert net.status == "secured" and "no one took NCS" in net.log.first().text
+    assert s.nets.count() == 1
+
+
+def test_list_only_doesnt_open(office):  # noqa: F811
+    make(at_start="list", start_date=date(2026, 12, 8))
+    schedules.run(now=datetime(2026, 12, 8, 19, 30, 30, tzinfo=CHI))
+    assert not Net.objects.exists()
+
+
+def test_home_pane_lists_next_ten(client):
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    make(name="Daily net", recurrence="daily", start_date=today)
+    client.force_login(person("v", "KD4VVV"))
+    page = client.get("/").content.decode()
+    assert "Next scheduled nets" in page and page.count("Daily net") == 10
+    assert 'href="/net/">Nets</a>' not in page.split("Next scheduled nets")[0][-400:]

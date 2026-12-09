@@ -125,9 +125,12 @@ class Net(AuditModel):
 
         ACTIVE = "active", "Active"
         STANDBY = "standby", "Standby"
+        WAITING = "waiting", "Waiting for NCS"
         SECURED = "secured", "Secured"
 
-    OPEN = ("active", "standby")
+    # Waiting for NCS (owner request 2026-12-08): a scheduled net that came due opens with no
+    # NCS; whoever may start a net can take NCS, which makes it active.
+    OPEN = ("active", "standby", "waiting")
 
     class Service(models.TextChoices):
         """How the net is held (owner request 2026-12-08). It decides what identifies a
@@ -191,7 +194,8 @@ class Net(AuditModel):
                 name="nets_net_one_open",
             ),  # fmt: skip
             models.CheckConstraint(
-                condition=Q(status__in=["active", "standby", "secured"]), name="nets_net_status"
+                condition=Q(status__in=["active", "standby", "waiting", "secured"]),
+                name="nets_net_status",
             ),
             models.CheckConstraint(
                 condition=Q(channel="") | Q(service="gmrs"), name="nets_net_channel_gmrs"
@@ -205,7 +209,9 @@ class Net(AuditModel):
                 name="nets_net_frequency_range",
             ),
             models.CheckConstraint(
-                condition=(Q(status__in=["active", "standby"]) & Q(secured_at__isnull=True))
+                condition=(
+                    Q(status__in=["active", "standby", "waiting"]) & Q(secured_at__isnull=True)
+                )
                 | (Q(status="secured") & Q(secured_at__isnull=False)),
                 name="nets_net_secured_at",
             ),
@@ -227,6 +233,10 @@ class Net(AuditModel):
     @property
     def is_standby(self):
         return self.status == self.Status.STANDBY
+
+    @property
+    def is_waiting(self):
+        return self.status == self.Status.WAITING
 
     @property
     def frequency_label(self):
@@ -258,11 +268,11 @@ class Net(AuditModel):
 class NetSchedule(AuditModel):
     """A scheduled net, once or recurring (owner request 2026-12-08). Times are wall-clock
     in ``time_zone``, so "Tuesdays 19:30" stays 19:30 across daylight saving. At the start
-    time the net is either just listed as starting, with a one-click Open, or opened by
-    itself on standby with the planned NCS (``at_start``). An optional Slack reminder goes
-    to a relay stream's channel ``remind_minutes`` before. Kept by administrators and Net
-    Managers (or, when there are no Net Managers, the Net control role); see
-    apps.nets.schedules."""
+    time the net opens by itself waiting for an NCS (default), or on standby with the
+    planned NCS, or is only listed as starting with a one-click Open (``at_start``). An
+    optional Slack reminder goes to a relay stream's channel ``remind_minutes`` before.
+    Kept by administrators and Net Managers (or, when there are no Net Managers, the Net
+    control role); see apps.nets.schedules."""
 
     class Recurrence(models.TextChoices):
         NONE = "none", "Once"
@@ -272,8 +282,9 @@ class NetSchedule(AuditModel):
         MONTHLY_WEEKDAY = "monthly_weekday", "Monthly, on the same weekday (e.g. 2nd Thursday)"
 
     class AtStart(models.TextChoices):
-        LIST = "list", "List it as starting, with an Open button"
-        STANDBY = "standby", "Open it on standby with the planned NCS"
+        WAITING = "waiting", "Open it waiting for an NCS (anyone who may start a net takes it)"
+        STANDBY = "standby", "Open it on standby with the planned NCS (else waiting for an NCS)"
+        LIST = "list", "Only list it as starting, with an Open button"
 
     name = models.CharField(max_length=150)
     service = models.CharField(
@@ -305,7 +316,7 @@ class NetSchedule(AuditModel):
     weekdays = ArrayField(models.PositiveSmallIntegerField(), default=list, blank=True)
     month_week = models.SmallIntegerField(null=True, blank=True)
     ends_on = models.DateField(null=True, blank=True, help_text="No more after this date")
-    at_start = models.CharField(max_length=8, choices=AtStart.choices, default=AtStart.LIST)
+    at_start = models.CharField(max_length=8, choices=AtStart.choices, default=AtStart.WAITING)
     remind_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     remind_stream = models.ForeignKey(
         "slack.RelayStream", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -326,7 +337,8 @@ class NetSchedule(AuditModel):
                 name="nets_schedule_recurrence",
             ),  # fmt: skip
             models.CheckConstraint(
-                condition=Q(at_start__in=["list", "standby"]), name="nets_schedule_at_start"
+                condition=Q(at_start__in=["waiting", "standby", "list"]),
+                name="nets_schedule_at_start",
             ),
             models.CheckConstraint(
                 condition=Q(service__in=["amateur", "gmrs", "chat"]),
@@ -358,6 +370,7 @@ class NcsShift(models.Model):
     class How(models.TextChoices):
         ACTIVATED = "activated", "Activated the net"
         TOOK_OVER = "took_over", "Took over"
+        CLAIMED = "claimed", "Took NCS of a net waiting for one"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="shifts")
     user = models.ForeignKey(
@@ -375,7 +388,8 @@ class NcsShift(models.Model):
                 fields=["net"], condition=Q(ended_at__isnull=True), name="nets_ncs_shift_one_open"
             ),
             models.CheckConstraint(
-                condition=Q(how__in=["activated", "took_over"]), name="nets_ncs_shift_how"
+                condition=Q(how__in=["activated", "took_over", "claimed"]),
+                name="nets_ncs_shift_how",
             ),
         ]
 

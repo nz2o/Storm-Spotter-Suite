@@ -9,6 +9,27 @@
     <p class="muted small">Report #{{ r.pk }} · {{ category }}{% if relayed %} · <span class="chip relayed-chip">✓ Relayed to NWS{% if relayed.by %} by {{ relayed.by }}{% endif %}{% if relayed.at %} at {{ relayed.at|local:"H:i" }}{% endif %}</span>{% elif not r.is_test %} · spotter report, not an official NWS report{% endif %}</p>
     {% if r.rejected_at %}<p class="report-rejected">🚫 Rejected by net control{% if r.rejected_reason %}: {{ r.rejected_reason }}{% endif %} · hidden from the map, lists and Slack</p>{% endif %}
   </header>
+  {% if moderator %}
+  <details class="report-moderation"{% if flags or r.rejected_at %} open{% endif %}>
+    <summary><h3>Moderation</h3>{% if flags %} <span class="chip">🚩 {{ flags|length }}</span>{% endif %}{% if r.rejected_at %} <span class="chip">{% if hidden_by_moderation %}hidden{% else %}rejected{% endif %}</span>{% endif %}</summary>
+    <p class="err small" data-moderate-error hidden></p>
+    {% for f in flags %}<p class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by|person:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></p>{% endfor %}
+    {% if r.rejected_at %}<p class="small">{% if hidden_by_moderation %}Hidden{% else %}Rejected by net control{% endif %}: {{ r.rejected_reason }} <span class="muted">· {{ r.rejected_by|person:"" }} · {{ r.rejected_at|local:"m-d H:i" }}</span></p>{% endif %}
+    {% if hidden_by_moderation %}
+    <form method="post" action="{% url 'moderate' r.public_id 'unhide' %}" data-moderate>{% csrf_token %}<button class="btn small" type="submit">Unhide</button></form>
+    {% elif not r.rejected_at %}
+    <form method="post" action="{% url 'moderate' r.public_id 'hide' %}" class="row" data-moderate>{% csrf_token %}
+      <select name="reason" required aria-label="Why hide it">{% for value, label in flag_reasons %}<option value="{{ value }}"{% if flags and flags.0.reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <input type="text" name="note" maxlength="500" placeholder="Note (optional)" aria-label="Note">
+      <button class="btn small danger" type="submit">Hide report</button>
+    </form>
+    {% endif %}
+    {% if flags %}<form method="post" action="{% url 'moderate' r.public_id 'dismiss' %}" data-moderate>{% csrf_token %}<button class="btn small" type="submit">Dismiss flags</button></form>{% endif %}
+    <p class="muted small">Hiding takes it off the map and lists and deletes its Slack post (bot mode); unhiding posts it again.{% if not can_delete %} Only administrators can delete a report.{% endif %}</p>
+    {% if can_delete %}<form method="post" action="{% url 'moderate' r.public_id 'delete' %}" data-moderate data-confirm="Delete report #{{ r.pk }} for good? This can't be undone. Its Slack messages are deleted too (bot mode).">{% csrf_token %}<button class="btn small danger" type="submit">Delete permanently</button></form>{% endif %}
+  </details>
+  {% endif %}
+
 
   <section>
     <h3>What</h3>
@@ -91,25 +112,6 @@
     <p><strong>{{ casualties.injuries }}</strong> injured · <strong>{{ casualties.fatalities }}</strong> killed</p>
     {% if casualties.notes %}<p class="small">{{ casualties.notes|linebreaksbr }}</p>{% endif %}
     {% else %}<p class="muted">None reported.</p>{% endif %}
-  </section>
-  {% endif %}
-
-  {% if moderator and flags or moderator and hidden_by_moderation %}
-  <section class="report-moderation">
-    <h3>Moderation</h3>
-    {% for f in flags %}<p class="small">🚩 {{ f.get_reason_display }}{% if f.note %}: “{{ f.note }}”{% endif %} <span class="muted">· {{ f.flagged_by|person:"(removed account)" }} · {{ f.flagged_at|local:"m-d H:i" }}</span></p>{% endfor %}
-    {% if hidden_by_moderation %}
-    <form method="post" action="{% url 'moderate' r.public_id 'unhide' %}">{% csrf_token %}<button class="btn small" type="submit">Unhide</button></form>
-    {% else %}
-    <div class="row">
-      <form method="post" action="{% url 'moderate' r.public_id 'hide' %}" class="row">{% csrf_token %}
-        <select name="reason" required aria-label="Why hide it">{% for value, label in flag_reasons %}<option value="{{ value }}"{% if flags and flags.0.reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-        <button class="btn small danger" type="submit">Hide report</button>
-      </form>
-      {% if flags %}<form method="post" action="{% url 'moderate' r.public_id 'dismiss' %}">{% csrf_token %}<button class="btn small" type="submit">Dismiss flags</button></form>{% endif %}
-    </div>
-    <p class="muted small">Hiding takes it off the map and lists and replaces its Slack post with “removed”. Only administrators can delete a report.</p>
-    {% endif %}
   </section>
   {% endif %}
 

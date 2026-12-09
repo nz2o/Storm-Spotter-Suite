@@ -1129,6 +1129,14 @@
   }
   setInterval(countdown, 1000);
 
+  // A moderator hid, unhid or deleted a report from its popup: redraw now.
+  document.addEventListener("sss:report-moderated", function () {
+    refresh(true);
+    refreshNet();
+    var list = document.getElementById("recent-list");
+    if (list && window.htmx) window.htmx.trigger(list, "sss:filter-changed");
+  });
+
   var again = false;
   function refresh(force) {
     if (inflight) { if (force) again = true; return; }  // a filter change waits its turn

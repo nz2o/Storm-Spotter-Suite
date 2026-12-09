@@ -3,7 +3,7 @@
    What it contains (injuries / fatalities or not) is decided by the server. */
 (function () {
   "use strict";
-  var dialog = null, body = null, seq = 0;
+  var dialog = null, body = null, seq = 0, current = "";
 
   function ensure() {
     if (dialog) return;
@@ -19,6 +19,7 @@
 
   function open(url) {
     ensure();
+    current = url;
     var mine = ++seq;
     body.innerHTML = '<p class="muted">Loading…</p>';
     if (!dialog.open) dialog.showModal();
@@ -61,6 +62,31 @@
       })
       .catch(function () { out.hidden = false; note.textContent = "Couldn't reach the server."; });
   }
+
+  // Moderator actions in the popup (owner request 2026-12-08): sent in the background; the
+  // popup reloads to show the new state, and the map and report list refresh.
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target.closest && ev.target.closest("form[data-moderate]");
+    if (!form || !body || !body.contains(form)) return;
+    ev.preventDefault();
+    if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
+    var note = body.querySelector("[data-moderate-error]");
+    fetch(form.action, {
+      method: "POST", credentials: "same-origin", body: new FormData(form),
+      headers: { Accept: "application/json" },
+    }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.body.ok) throw new Error((res.body && res.body.error) || "That didn't work.");
+        document.dispatchEvent(new CustomEvent("sss:report-moderated"));
+        if (res.body.deleted) {
+          body.innerHTML = "";
+          var p = document.createElement("p"); p.className = "result"; p.textContent = res.body.message; body.appendChild(p);
+        } else {
+          open(current);
+        }
+      })
+      .catch(function (e) { if (note) { note.hidden = false; note.textContent = e.message; } });
+  });
 
   document.addEventListener("click", function (ev) {
     var make = ev.target.closest && ev.target.closest("[data-share-make]");

@@ -443,6 +443,14 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 |---|---|
 | New M2M table **`accounts_callsign_authority_backup`** (authority_id, user_id; both FK CASCADE; UNIQUE pair) (`accounts/0017`) | A callsign's trustee can delegate keeping its list to backup trustees. Cleared when an account is removed |
 
+## 34. Round 29: nets waiting for an NCS (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net.status` CHECK adds **`waiting`**; `nets_net_one_open` and `nets_net_secured_at` count it as open (`nets/0012`) | A scheduled net that came due opens with no NCS until someone takes it |
+| `nets_ncs_shift.how` CHECK adds **`claimed`** (`nets/0012`) | The shift of whoever took NCS of a waiting net |
+| `nets_schedule.at_start` CHECK adds **`waiting`** (now the default) (`nets/0012`) | Open waiting for an NCS / on standby with the planned NCS / only list it |
+
 ## Regenerating the DDL
 
 ```

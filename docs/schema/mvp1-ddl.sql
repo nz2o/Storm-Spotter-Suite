@@ -943,7 +943,7 @@ CREATE TABLE public.nets_ncs_shift (
     ended_at timestamp with time zone,
     user_id bigint,
     net_id bigint NOT NULL,
-    CONSTRAINT nets_ncs_shift_how CHECK (((how)::text = ANY ((ARRAY['activated'::character varying, 'took_over'::character varying])::text[])))
+    CONSTRAINT nets_ncs_shift_how CHECK (((how)::text = ANY ((ARRAY['activated'::character varying, 'took_over'::character varying, 'claimed'::character varying])::text[])))
 );
 
 -- Name: nets_ncs_shift_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -982,9 +982,9 @@ CREATE TABLE public.nets_net (
     schedule_id bigint,
     CONSTRAINT nets_net_channel_gmrs CHECK ((((channel)::text = ''::text) OR ((service)::text = 'gmrs'::text))),
     CONSTRAINT nets_net_frequency_range CHECK (((frequency_mhz IS NULL) OR ((frequency_mhz >= (1)::numeric) AND (frequency_mhz < (3000)::numeric)))),
-    CONSTRAINT nets_net_secured_at CHECK (((((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying])::text[])) AND (secured_at IS NULL)) OR (((status)::text = 'secured'::text) AND (secured_at IS NOT NULL)))),
+    CONSTRAINT nets_net_secured_at CHECK (((((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying])::text[])) AND (secured_at IS NULL)) OR (((status)::text = 'secured'::text) AND (secured_at IS NOT NULL)))),
     CONSTRAINT nets_net_service CHECK (((service)::text = ANY ((ARRAY['amateur'::character varying, 'gmrs'::character varying, 'chat'::character varying])::text[]))),
-    CONSTRAINT nets_net_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'secured'::character varying])::text[])))
+    CONSTRAINT nets_net_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying, 'secured'::character varying])::text[])))
 );
 
 -- Name: nets_net_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1184,7 +1184,7 @@ CREATE TABLE public.nets_schedule (
     net_type_id bigint NOT NULL,
     organization_id bigint,
     remind_stream_id bigint,
-    CONSTRAINT nets_schedule_at_start CHECK (((at_start)::text = ANY ((ARRAY['list'::character varying, 'standby'::character varying])::text[]))),
+    CONSTRAINT nets_schedule_at_start CHECK (((at_start)::text = ANY ((ARRAY['waiting'::character varying, 'standby'::character varying, 'list'::character varying])::text[]))),
     CONSTRAINT nets_schedule_duration CHECK (((duration_minutes >= 5) AND (duration_minutes <= 1440))),
     CONSTRAINT nets_schedule_duration_minutes_check CHECK ((duration_minutes >= 0)),
     CONSTRAINT nets_schedule_ends_on CHECK (((ends_on IS NULL) OR (ends_on >= start_date))),
