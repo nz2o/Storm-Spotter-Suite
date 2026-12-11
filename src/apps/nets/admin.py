@@ -10,6 +10,7 @@ from .models import (
     NcsShift,
     Net,
     NetReport,
+    NetType,
     Organization,
     Repeater,
     Station,
@@ -114,6 +115,17 @@ class DispositionReasonAdmin(AuditAdmin):
     exclude = ["created_by", "modified_by"]
 
 
+@admin.register(NetType)
+class NetTypeAdmin(AuditAdmin):
+    list_display = ["label", "code", "is_active", "sort"]
+    list_editable = ["is_active", "sort"]
+    exclude = ["created_by", "modified_by"]
+
+    def has_delete_permission(self, request, obj=None):
+        # Past nets keep their type: retire a type by unticking Active.
+        return obj is None or not obj.nets.exists()
+
+
 class ChecklistItemInline(admin.TabularInline):
     model = ChecklistTemplateItem
     extra = 1
@@ -161,7 +173,7 @@ class QueueInline(ReadOnlyInline):
 
 class LogInline(ReadOnlyInline):
     model = LogEntry
-    fields = ["at", "kind", "station_callsign", "text"]
+    fields = ["at", "kind", "station_callsign", "to_station", "text"]
 
 
 @admin.register(Net)

@@ -11,7 +11,7 @@
   </section>
   <section class="panel" id="role">
     <h2>Net control role</h2>
-    <p class="muted small">Role holders may start a net at any time and take over NCS. Administrators always can. NCS needs a callsign on the profile.</p>
+    <p class="muted small">Role holders may start a net at any time and take over NCS. Administrators always can. An amateur net's NCS needs a callsign they may use (their own, or one on a <a href="/accounts/callsignauthority/">callsign list</a>); a GMRS net's, a GMRS callsign; a chat net's, none.</p>
     <form method="post" action="{% url 'console:nets-role-add' %}" class="row">{% csrf_token %}
       <input type="text" name="who" placeholder="Callsign, username or email" required aria-label="Callsign, username or email">
       <button type="submit" class="btn small primary">Give role</button>
@@ -31,17 +31,41 @@
     <p class="muted">No one has the role yet.</p>
     {% endif %}
   </section>
+  <section class="panel" id="managers">
+    <h2>Net Manager role</h2>
+    <p class="muted small">Net Managers keep the net schedule (scheduled and recurring nets) on the public site's Nets page, and are net control too. While no one has this role, members of the Net control role keep the schedule instead. Administrators always can.</p>
+    <form method="post" action="{% url 'console:nets-manager' %}" class="row">{% csrf_token %}
+      <input type="text" name="who" placeholder="Callsign, username or email" required aria-label="Callsign, username or email">
+      <button type="submit" class="btn small primary">Make Net Manager</button>
+    </form>
+    {% if managers %}
+    <table class="data">
+      <tr><th>Callsign</th><th>Name</th><th></th></tr>
+      {% for u in managers %}
+      <tr>
+        <td class="mono">{{ u.callsign|default:"—" }}</td>
+        <td>{{ u.get_full_name|default:u.username }}{% if not u.is_active or u.approval_status != "approved" %} <span class="muted small">(not active)</span>{% endif %}</td>
+        <td><form method="post" action="{% url 'console:nets-manager' %}">{% csrf_token %}<input type="hidden" name="remove" value="{{ u.pk }}"><button type="submit" class="btn small">Remove</button></form></td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">No Net Managers: the Net control role keeps the schedule.</p>
+    {% endif %}
+  </section>
   <section class="panel">
     <h2>Net records</h2>
     <p class="muted">Kept in Data admin. Nets themselves are run from the public site's <b>Net</b> page.</p>
     <table class="data">
       <tr><th><a href="/nets/organization/">Sponsoring organizations</a></th><td class="mono">{{ counts.organizations }}</td></tr>
       <tr><th><a href="/nets/repeater/">Repeaters</a></th><td class="mono">{{ counts.repeaters }} <span class="muted small">({{ counts.repeaters_on_map }} on the map)</span></td></tr>
+      <tr><th><a href="/nets/nettype/">Net types</a></th><td class="mono">{{ counts.net_types }}</td></tr>
+      <tr><th><a href="/accounts/callsignauthority/">Callsign authorizations</a></th><td class="mono">{{ counts.callsign_lists }} <span class="muted small">callsigns</span></td></tr>
       <tr><th><a href="/nets/checklisttemplate/">Activation checklists</a></th><td class="mono">{{ counts.checklists }}</td></tr>
       <tr><th><a href="/nets/dispositionreason/">“Not relayed” reasons</a></th><td class="mono">{{ counts.reasons }}</td></tr>
       <tr><th><a href="/nets/net/">Past and active nets</a></th><td></td></tr>
     </table>
-    <p class="muted small">The checklist with no organization is the default; an organization's own checklist is used for its nets. The role can also be given from the <a href="{% url 'console:accounts' %}#trained">Accounts</a> tab.</p>
+    <p class="muted small">Callsign authorizations: who may operate as a club or office callsign (e.g. K4NWS) and when. Each callsign is an allow list or a deny list; its trustee can also keep it from the public site's Nets page. The checklist with no organization is the default; an organization's own checklist is used for its nets. The role can also be given from the <a href="{% url 'console:accounts' %}#trained">Accounts</a> tab.</p>
   </section>
 </div>
 {% endblock %}

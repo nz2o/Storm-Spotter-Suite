@@ -15,7 +15,7 @@
 
   var defaults = {
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
-    netReports: true, stations: true, myPlaces: true,
+    netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
   };
@@ -109,12 +109,15 @@
 
   // One pane per layer; their z-index comes from the drawing order (applyOrder below).
   var LAYER_PANES = {
-    myPlaces: "myPlacePane", stations: "stationPane", netReports: "netReportPane",
+    myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", alerts: "alertPane", mds: "mdPane",
     spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
+  // You (me.js, FR-85/86/87): your status, where you are, and distances to what's on the map.
+  map.createPane("mePane").style.zIndex = 645;
+  var me = window.sssMe && cfg.me ? window.sssMe.create(map, cfg.me, cfg.myPlaces, { pane: "mePane" }) : null;
 
   // --- Radar: product + site ----------------------------------------------------------
   // The server says what to draw (/map/radar/): IEM tiles for reflectivity and velocity,
@@ -511,7 +514,7 @@
       return L.marker(latlng, {
         pane: "stationPane",
         icon: L.divIcon({
-          className: "station-icon", iconSize: [14, 14],
+          className: "station-icon" + (p.age ? " live-age age-ring-" + p.age : ""), iconSize: [14, 14],
           html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>',
         }),
       });
@@ -522,15 +525,44 @@
       layer.bindTooltip(esc(p.callsign) + " · " + esc(kind), { direction: "top", permanent: false });
       layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(kind) + '</span>' +
         (p.place ? '<div class="small">' + esc(p.place) + (p.located === "geocoded" ? ' <span class="muted">(approx.)</span>' : '') + '</div>' : '') +
-        (p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
-        '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div></div>');
+        (p.self ? '<div class="small">Status: <b>' + esc(p.self) + '</b></div>' : '') +
+        (p.enRoute ? '<div class="small">→ On the way to <b>' + esc(p.enRoute) + '</b>' + (p.eta ? ', ETA ' + esc(hhmmz(p.eta)) : '') + '</div>' : '') +
+        (p.located === "live" ? '<div class="small muted"><span class="age-dot age-' + esc(p.age) + '"></span> Live tracking, ' + esc(hhmmz(p.locatedAt)) +
+            (p.accuracy ? ' (±' + esc(p.accuracy) + ' m)' : '') + (p.tracking ? '' : ' · tracking stopped') + '</div>'
+          : p.located === "static" ? '<div class="small muted"><span class="age-dot age-static"></span> At their saved ' + esc(p.self) + ' place</div>'
+          : p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
+        '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div>' +
+        (p.trailUrl ? '<div class="small"><a href="' + esc(p.trailUrl + (cfg.net && cfg.net.id ? "?net=" + cfg.net.id : "")) +
+          '" data-trail-toggle data-trail-name="' + esc(p.callsign) + '" data-trail-label="Show trail|Hide trail">Show trail</a></div>' : '') + '</div>');
+    },
+  });
+
+  // Net log notes net control put on the map (owner request 2026-12-10).
+  var noteLayers = {};
+  var netNotes = L.geoJSON(null, {
+    pointToLayer: function (f, latlng) {
+      return L.marker(latlng, {
+        pane: "netNotePane",
+        icon: L.divIcon({ className: "note-icon" + (f.properties.kind === "traffic" ? " note-traffic" : ""), iconSize: [20, 20], html: "<span>✎</span>" }),
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      noteLayers[p.id] = layer;
+      var who = (p.callsign ? esc(p.callsign) : "") + (p.to ? " → " + esc(p.to) : "");
+      layer.bindTooltip((p.kind === "traffic" ? "Traffic" : "Note") + (who ? " · " + who : "") + " · " + esc(hhmmz(p.at)), { direction: "top" });
+      layer.bindPopup('<div class="map-popup"><b>' + (p.kind === "traffic" ? "Traffic" : "Net log note") + '</b>' +
+        (who ? ' <span class="mono">' + who + '</span>' : '') +
+        '<div>' + esc(p.text) + '</div>' +
+        (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
+        '<div class="small mono">' + esc(hhmmz(p.at)) + '</div></div>', { maxWidth: 280 });
     },
   });
 
   function applyLayers() {
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
-    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations]);
+    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
@@ -551,17 +583,17 @@
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.
   var ORDER_LABELS = {
-    myPlaces: "My places", stations: "Net stations", netReports: "The net's reports",
+    myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "stations", "netReports", "reports", "repeaters", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "pf:*",
     "alerts", "mds", "spc", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
     if (k === "myPlaces") return hasPlaces;
-    if (k === "stations" || k === "netReports") return netMode;
+    if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     return !!LAYER_PANES[k];
   }
@@ -753,6 +785,197 @@
   });
   new Controls().addTo(map);
 
+  // --- You and distances (FR-85/86/87) -------------------------------------------------
+  // Your status (top right of the page, left of your name; on the map if there's no slot)
+  // and, once you're placed, how far things are: in map popups, the alerts and recent
+  // reports lists, and the net's queue and roster.
+  if (me) {
+    var wire = function (div) {
+      div.addEventListener("change", function (ev) { me.handle(ev.target); me.syncControls(div); });
+      div.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-me-track], [data-me-depart], [data-me-arrive]");
+        if (b) { me.handle(b); me.syncControls(div); }
+      });
+      me.onChange(function () { me.syncControls(div); });
+      me.syncControls(div);
+    };
+    var slot = document.querySelector("[data-me-slot]");
+    if (slot) {
+      var labels = {};
+      (cfg.me.statuses || []).forEach(function (s) { labels[s[0]] = s[1]; });
+      slot.innerHTML = '<details class="usermenu me-menu"><summary title="My status and live tracking">' +
+        '<span class="me-led" data-me-led></span><span data-me-label></span></summary>' +
+        '<div class="menu me-box"></div></details>';
+      var menu = slot.querySelector(".me-box"), details = slot.querySelector("details");
+      menu.innerHTML = me.controlsHtml();
+      var summary = function () {
+        var led = slot.querySelector("[data-me-led]");
+        var st = me.status();
+        led.className = "me-led" + (st === "home" || st === "work" ? " on age-static"
+          : me.tracking() ? " on age-" + (me.age() || "green") : "");
+        slot.querySelector("[data-me-label]").textContent =
+          (labels[me.status()] || "Offline") + (me.tracking() ? " · tracking" : "");
+      };
+      wire(menu);
+      me.onChange(summary);
+      summary();
+      setInterval(summary, 30000);
+      document.addEventListener("click", function (ev) {
+        if (details.open && !details.contains(ev.target)) details.open = false;
+      });
+    } else {
+      var MeControl = L.Control.extend({
+        options: { position: "topleft" },
+        onAdd: function () {
+          var div = L.DomUtil.create("div", "map-control me-box");
+          div.innerHTML = me.controlsHtml();
+          L.DomEvent.disableClickPropagation(div);
+          L.DomEvent.disableScrollPropagation(div);
+          wire(div);
+          return div;
+        },
+      });
+      new MeControl().addTo(map);
+    }
+    me.onChange(annotateDistances);
+    map.on("popupopen", function (ev) {
+      var src = ev.popup._source, box = ev.popup.getElement();
+      if (!src || !box || !me.here()) return;
+      var content = box.querySelector(".leaflet-popup-content");
+      if (!content || content.querySelector(".popup-dist")) return;
+      var text = me.describe(src);
+      if (!text || text === "Here") return;
+      var div = document.createElement("div");
+      div.className = "small popup-dist";
+      div.textContent = "📏 " + (text === "You're inside" ? "You're inside this" : text + " of you");
+      (content.querySelector(".map-popup") || content).appendChild(div);
+    });
+  }
+  function targetFor(node) {
+    var a = node.closest("[data-alert-id]");
+    if (a) return alertLayers[a.getAttribute("data-alert-id")] || null;
+    var p = node.closest("[data-lat]");
+    if (p) return L.latLng(parseFloat(p.getAttribute("data-lat")), parseFloat(p.getAttribute("data-lon")));
+    var r = node.closest("[data-report-id]");
+    if (r && reportLayers[r.getAttribute("data-report-id")]) return reportLayers[r.getAttribute("data-report-id")];
+    return null;
+  }
+  function annotateDistances() {
+    if (!me) return;
+    var here = me.here();
+    document.querySelectorAll("[data-dist]").forEach(function (slot) {
+      var t = here ? targetFor(slot) : null;
+      var text = t ? me.describe(t) : "";
+      slot.textContent = text ? " · " + (text === "You're inside" ? "📍 you're inside" : text) : "";
+      var row = slot.closest("[data-lat], [data-report-id], [data-alert-id]");
+      var metres = t ? me.metresTo(t) : null;
+      if (row) row.setAttribute("data-dist-m", metres === null ? "" : String(metres));
+    });
+    sortNearest();
+  }
+  // Recent reports: "Nearest first" (kept with the display settings).
+  function sortNearest() {
+    var box = document.querySelector("[data-nearest]"), list = document.getElementById("recent-list");
+    if (!box || !list) return;
+    box.closest("label").hidden = !(me && me.here());
+    box.checked = !!prefs.nearestFirst;
+    var rows = Array.prototype.slice.call(list.querySelectorAll(".recent-report"));
+    if (!rows.length) return;
+    rows.forEach(function (r, i) { if (!r.hasAttribute("data-order")) r.setAttribute("data-order", i); });
+    var near = prefs.nearestFirst && me && me.here();
+    rows.sort(function (a, b) {
+      if (near) {
+        var da = parseFloat(a.getAttribute("data-dist-m")), db = parseFloat(b.getAttribute("data-dist-m"));
+        da = isNaN(da) ? Infinity : da; db = isNaN(db) ? Infinity : db;
+        if (da !== db) return da - db;
+      }
+      return a.getAttribute("data-order") - b.getAttribute("data-order");
+    });
+    rows.forEach(function (r) { list.appendChild(r); });
+  }
+  document.addEventListener("change", function (ev) {
+    if (!ev.target.matches || !ev.target.matches("[data-nearest]")) return;
+    prefs.nearestFirst = ev.target.checked; savePrefs(); sortNearest();
+  });
+  document.body.addEventListener("htmx:afterSwap", function () { annotateDistances(); markTrails(); });
+
+  // --- Trails on the map (owner request 2026-12-08) -----------------------------------
+  // A "trail" link (the net roster, a station's popup, or Show my trail in My status)
+  // draws that person's location history on this map and hides it again; the server
+  // decides who may see whose (apps.accounts.trail). Ctrl/⌘-click still opens the page.
+  map.createPane("trailPane").style.zIndex = 590;
+  var trails = {}, trailColours = ["#f472b6", "#a78bfa", "#fbbf24", "#34d399", "#fb923c", "#22d3ee"], trailN = 0;
+  function trailKey(href) { return (href || "").split("?")[0]; }
+  function trailFetchUrl(href) {
+    var url = href + (href.indexOf("?") < 0 ? "?" : "&") + "format=json";
+    return /[?&](net|hours)=/.test(href) ? url + (/[?&]hours=/.test(href) ? "" : "&hours=all") : url + "&hours=24";
+  }
+  function drawTrail(t, data, first) {
+    t.layer.clearLayers();
+    var pts = data.points || [];
+    if (!pts.length) {
+      if (first) L.popup().setLatLng(map.getCenter()).setContent("No recorded positions for " + esc(t.name) + " in this time.").openOn(map);
+      return;
+    }
+    var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
+    L.polyline(latlngs, { pane: "trailPane", color: t.colour, weight: 3, opacity: 0.85, interactive: false }).addTo(t.layer);
+    pts.forEach(function (p, i) {
+      var last = i === pts.length - 1;
+      L.circleMarker([p.lat, p.lon], {
+        pane: "trailPane", radius: last ? 6 : 3, color: last ? "#0b0f17" : t.colour, weight: last ? 2 : 1,
+        fillColor: t.colour, fillOpacity: 0.9,
+      }).bindTooltip(esc(t.name) + " · " + esc(window.sssTime.dayHm(p.at)) + (p.status ? " · " + esc(p.status.replace("_", " ")) : "") +
+        (p.acc ? " · ±" + esc(p.acc) + " m" : "") + (p.ncs ? " · pinned by net control" : ""), { direction: "top" }).addTo(t.layer);
+    });
+    if (first) {
+      var b = L.latLngBounds(latlngs);
+      if (!map.getBounds().contains(b)) map.fitBounds(b.extend(map.getBounds()).pad(0.05), { maxZoom: 14 });
+    }
+  }
+  function loadTrail(key, first) {
+    var t = trails[key];
+    if (!t) return;
+    fetch(trailFetchUrl(t.href), { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!trails[key]) return;
+        if (!res.ok) { toggleTrail(t.href); L.popup().setLatLng(map.getCenter()).setContent(esc(res.d.error || "Can't show that trail.")).openOn(map); return; }
+        drawTrail(t, res.d, first);
+      })
+      .catch(function () { /* the next refresh tries again */ });
+  }
+  function toggleTrail(href, name) {
+    var key = trailKey(href);
+    if (trails[key]) {
+      clearInterval(trails[key].timer);
+      map.removeLayer(trails[key].layer);
+      delete trails[key];
+    } else {
+      trails[key] = { href: href, name: name || "Trail", colour: trailColours[trailN++ % trailColours.length], layer: L.layerGroup().addTo(map) };
+      trails[key].timer = setInterval(function () { loadTrail(key, false); }, 60000);
+      loadTrail(key, true);
+    }
+    markTrails();
+  }
+  function markTrails() {
+    document.querySelectorAll("[data-trail-toggle]").forEach(function (el) {
+      var t = trails[trailKey(el.getAttribute("href"))], on = !!t;
+      el.classList.toggle("trail-on", on);
+      el.setAttribute("aria-pressed", on ? "true" : "false");
+      el.style.setProperty("--trail-colour", on ? t.colour : "");
+      var labels = (el.getAttribute("data-trail-label") || "").split("|");
+      if (labels.length === 2) el.textContent = on ? labels[1] : labels[0];
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest("[data-trail-toggle]");
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button) return;
+    ev.preventDefault();
+    toggleTrail(a.getAttribute("href"), a.getAttribute("data-trail-name"));
+  });
+  map.on("popupopen", markTrails);
+  window.sssTrails = { mark: markTrails };
+
   var legend = L.control({ position: "bottomleft" });
   legend.onAdd = function () {
     this._div = L.DomUtil.create("div", "map-legend");
@@ -860,8 +1083,25 @@
   }
   function shown(f) { return !prefs.hidden[keyOf(f)]; }
 
+  // An alert or report popup left open stays open when the data is redrawn (a refresh, or
+  // the wider alerts re-fetched after the map moves to a clicked item).
+  var openItem = null, redrawing = false;
+  map.on("popupopen", function (ev) {
+    var f = ev.popup._source && ev.popup._source.feature;
+    openItem = f && f.properties && f.properties.id !== undefined
+      ? { id: String(f.properties.id), alert: !!alertLayers[f.properties.id] && alertLayers[f.properties.id] === ev.popup._source }
+      : null;
+  });
+  map.on("popupclose", function () { if (!redrawing) openItem = null; });
+  function reopen() {
+    if (!openItem) return;
+    var layer = openItem.alert ? alertLayers[openItem.id] : reportLayers[openItem.id];
+    if (layer && !layer.isPopupOpen()) layer.openPopup();
+  }
+
   function render(data) {
     lastData = data;
+    redrawing = true;
     alertLayers = {}; reportLayers = {};
     alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers(); repeaters.clearLayers();
     // Highest priority last, so it draws on top. Types hidden in the legend are left out.
@@ -871,6 +1111,8 @@
     cwas.addData(data.cwas);
     if (data.repeaters) repeaters.addData(data.repeaters);
     netReports.eachLayer(function (l) { reportLayers[l.feature.properties.id] = l; });
+    redrawing = false;
+    reopen();
     legend.update(data);
     if (!fitted) {
       fitted = true;
@@ -879,6 +1121,7 @@
     }
     var n = data.alerts.features.length, r = data.reports.features.length;
     var w = data.wideAlerts ? data.wideAlerts.features.length : 0;
+    annotateDistances();
     statusBase = n + " alert" + (n === 1 ? "" : "s") + (w ? " (+" + w + " beyond your CWAs in view)" : "") +
       " · " + r + " report" + (r === 1 ? "" : "s") +
       " · updated " + window.sssTime.hms(data.generated);
@@ -908,6 +1151,14 @@
   }
   setInterval(countdown, 1000);
 
+  // A moderator hid, unhid or deleted a report from its popup: redraw now.
+  document.addEventListener("sss:report-moderated", function () {
+    refresh(true);
+    refreshNet();
+    var list = document.getElementById("recent-list");
+    if (list && window.htmx) window.htmx.trigger(list, "sss:filter-changed");
+  });
+
   var again = false;
   function refresh(force) {
     if (inflight) { if (force) again = true; return; }  // a filter change waits its turn
@@ -930,9 +1181,15 @@
       .then(function () { inflight = false; if (again) { again = false; refresh(); } });
   }
   function renderNet(data) {
-    netReports.clearLayers(); stations.clearLayers();
+    redrawing = true;
+    netReports.clearLayers(); stations.clearLayers(); netNotes.clearLayers(); noteLayers = {};
     netReports.addData(data.reports);
     stations.addData(data.stations);
+    if (data.notes) netNotes.addData(data.notes);
+    netReports.eachLayer(function (l) { reportLayers[l.feature.properties.id] = l; });
+    redrawing = false;
+    reopen();
+    annotateDistances();
   }
   function refreshNet() {
     if (!netMode) return;
@@ -1019,8 +1276,18 @@
     window.sssNetMap = {
       refresh: refreshNet,
       pick: pickPoint,
+      // Show a spot (a log note's pin): turn notes on, centre there, open its popup.
+      focus: function (lat, lon) {
+        if (!prefs.netNotes) { prefs.netNotes = true; savePrefs(); syncControls(); applyLayers(); }
+        map.setView([lat, lon], Math.max(map.getZoom(), 12));
+        Object.keys(noteLayers).some(function (id) {
+          var ll = noteLayers[id].getLatLng();
+          if (Math.abs(ll.lat - lat) < 1e-5 && Math.abs(ll.lng - lon) < 1e-5) { noteLayers[id].openPopup(); return true; }
+          return false;
+        });
+      },
       layer: function (name, on) {
-        var key = { warnings: "alerts", reports: "netReports", stations: "stations" }[name];
+        var key = { warnings: "alerts", reports: "netReports", stations: "stations", notes: "netNotes" }[name];
         if (on === undefined) return !!prefs[key];
         prefs[key] = !!on; savePrefs(); syncControls(); applyLayers();
         return prefs[key];

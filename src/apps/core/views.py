@@ -21,15 +21,19 @@ from .partitions import missing_partitions
 logger = logging.getLogger(__name__)
 
 
-def my_places_config(user):
-    """The viewer's own Home / Work (private; only ever in their own page)."""
+def my_places_config(user, request=None):
+    """The viewer's own Home / Work (private; only ever in their own page), and their
+    status / live tracking (me.js). The first map after signing in gets the person's
+    "live tracking at sign-in" choice."""
     if not getattr(user, "is_authenticated", False):
         return {}
-    from apps.accounts import places
+    from apps.accounts import places, presence
 
+    sign_in = bool(request is not None and request.session.pop("sss_signed_in", False))
     return {
         "myPlaces": places.geojson(user),
         "myPlacesUrl": reverse("account_profile") + "#my-places",
+        "me": presence.map_config(user, sign_in=sign_in),
     }
 
 
@@ -66,7 +70,7 @@ def home(request):
     from apps.reports.access import can_see_details
 
     config["lsrDetailUrl"] = reverse("lsr-detail", args=[0])  # NWS LSRs are public
-    config.update(my_places_config(request.user))
+    config.update(my_places_config(request.user, request))
     if can_see_details(request.user):  # the full report popup (signed-in, approved)
         config["reportDetailUrl"] = reverse(
             "report-detail", args=["00000000-0000-0000-0000-000000000000"]

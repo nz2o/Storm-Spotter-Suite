@@ -502,8 +502,9 @@ class NetSettingsForm(forms.Form):
     start_rule = forms.ChoiceField(
         label="Who may start a net without the Net control role",
         help_text="People with the Net control role (and administrators) can always start a "
-        "net and take over NCS. Everyone needs an approved account, a complete profile and a "
-        "callsign.",
+        "net and take over NCS. Everyone needs an approved account and a complete profile; "
+        "an amateur radio net needs a callsign they may use (their own or an authorized "
+        "one), a GMRS net a GMRS callsign.",
     )
     poll_seconds = forms.TypedChoiceField(
         label="Net control screen refresh",
@@ -514,10 +515,23 @@ class NetSettingsForm(forms.Form):
         label="Checked-out stations listed", min_value=0, max_value=50
     )
     id_minutes = forms.TypedChoiceField(
-        label="Station ID reminder",
+        label="Station ID reminder (amateur radio nets)",
         coerce=int,
         help_text="Net control's countdown to the next station identification (FCC rules: "
         "every 10 minutes). Pressing Station ID logs it and restarts the countdown.",
+    )
+    gmrs_id_minutes = forms.TypedChoiceField(
+        label="Station ID reminder (GMRS nets)",
+        coerce=int,
+        help_text="FCC rules: every 15 minutes. Chat nets have no station ID.",
+    )
+    notice_stream = forms.ChoiceField(
+        label="Net notices go to",
+        required=False,
+        help_text="Post to this relay stream's Slack channel (Config → Slack Streams) when "
+        "someone opens a net (as net control, or under a watch or warning) or takes NCS of "
+        "a scheduled net waiting for one, with a link to join; when a net is secured or "
+        "cancelled; and when a scheduled net is cancelled ahead or put back on.",
     )
 
     def __init__(self, *args, **kwargs):
@@ -526,9 +540,13 @@ class NetSettingsForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["start_rule"].choices = list(config.START_RULES.items())
         self.fields["poll_seconds"].choices = [(s, f"every {s} s") for s in config.POLL_SECONDS]
-        self.fields["id_minutes"].choices = [
-            (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES
+        self.fields["notice_stream"].choices = [("", "Off")] + [
+            (s.code, s.get_code_display()) for s in RelayStream.objects.order_by("code")
         ]
+        for key in ("id_minutes", "gmrs_id_minutes"):
+            self.fields[key].choices = [
+                (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES
+            ]
 
 
 class PhotoSettingsForm(forms.Form):

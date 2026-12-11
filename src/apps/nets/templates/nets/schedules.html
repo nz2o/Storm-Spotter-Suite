@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Net schedule · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage nets-index{% endblock %}
+{% block content %}
+<h1>Net schedule</h1>
+<p class="muted">Scheduled and recurring nets. At the start time each is either listed on the Nets page as starting, with an <b>Open</b> button, or opened by itself on standby with its planned NCS, who then presses <b>Activate</b>. A Slack reminder can go out before.</p>
+<p><a class="btn primary" href="{% url 'net-schedule-new' %}">Schedule a net</a> <a class="btn" href="{% url 'nets' %}">Nets</a></p>
+<section class="panel">
+  {% if rows %}
+  <table class="data">
+    <tr><th>Net</th><th>When</th><th>Next</th><th>NCS</th><th>At start</th><th></th></tr>
+    {% for s in rows %}
+    <tr{% if not s.is_active %} class="muted"{% endif %}>
+      <td><a href="{% url 'net-schedule-edit' s.pk %}">{{ s.name }}</a><div class="muted small">{{ s.net_type }} · {{ s.get_service_display }}{% if not s.is_active %} · paused{% endif %}</div></td>
+      <td class="small">{{ s.summary }}</td>
+      <td class="mono small">{% if s.next_at %}{{ s.next_at|local:"D Y-m-d H:i" }}{% else %}—{% endif %}</td>
+      <td class="mono small">{{ s.ncs_callsign|default:"—" }}</td>
+      <td class="small">{% if s.at_start == "standby" %}Opens on standby{% else %}Listed{% endif %}{% if s.remind_minutes %} · 🔔 {{ s.remind_minutes }} min{% endif %}{% if s.last_error %}<div class="err small" title="Last time">{{ s.last_error }}</div>{% endif %}</td>
+      <td><form method="post" action="{% url 'net-schedule-delete' s.pk %}" onsubmit="return confirm('Remove {{ s.name|escapejs }} from the schedule?')">{% csrf_token %}<button class="btn small" type="submit">Remove</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Nothing scheduled yet.</p>{% endif %}
+</section>
+{% endblock %}

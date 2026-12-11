@@ -30,13 +30,15 @@
     {% endif %}
     {% if service_role != "admin" %}<nav class="tabs">
       <a href="{{ home_url|default:'/' }}" class="home-link{% if request.path == home_url %} on{% endif %}">Home</a>
-      {% if show_net_link %}{% url "nets" as u %}<a href="{% if active_net %}{% url 'net' active_net.pk %}{% else %}{{ u }}{% endif %}" class="net-link{% if active_net %} live{% endif %}{% if request.resolver_match.url_name == 'nets' or request.resolver_match.url_name == 'net' %} on{% endif %}" title="{% if active_net %}Net active: {{ active_net.name }}{% if active_ncs %} · NCS {{ active_ncs }}{% endif %}{% else %}Nets{% endif %}">Net</a>{% endif %}
-      {% if show_net_link %}{% url "people" as u %}<a href="{{ u }}"{% if request.resolver_match.url_name == 'people' or request.resolver_match.url_name == 'person' %} class="on"{% endif %} title="Spotter directory">Spotters</a>{% endif %}
+      {% if show_net_link %}{% url "nets" as u %}{% url "net-status" as status_u %}<a data-net-link data-nets-url="{{ u }}" data-status-url="{{ status_u }}" data-net-sig="{{ nets_sig|default:'' }}" href="{% if active_net %}{% url 'net' active_net.pk %}{% else %}{{ u }}{% endif %}" class="net-link{% if open_nets %} live{% if nets_status == 'standby' %} standby{% elif nets_status == 'waiting' %} waiting{% endif %}{% endif %}{% if request.resolver_match.url_name == 'nets' or request.resolver_match.url_name == 'net' %} on{% endif %}" title="{% if active_net %}Net {% if active_net.is_waiting %}waiting for NCS{% elif active_net.is_standby %}on standby{% else %}active{% endif %}: {{ active_net.name }}{% if active_ncs %} · NCS {{ active_ncs }}{% endif %}{% elif open_nets %}{{ open_nets|length }} nets open: {% for n in open_nets %}{{ n.name }}{% if not forloop.last %}; {% endif %}{% endfor %}{% else %}Nets{% endif %}">Net{% if open_nets|length > 1 %} <span class="net-count">{{ open_nets|length }}</span>{% endif %}</a>{% endif %}
+      {% if show_authorizations %}{% url "net-callsigns" as u %}<a href="{{ u }}"{% if request.resolver_match.url_name == 'net-callsigns' %} class="on"{% endif %} title="Callsigns you're trustee or backup trustee of: who may operate as them">Authorizations</a>{% endif %}
+      {% if show_net_link %}{% url "people" as u %}<a href="{{ u }}"{% if request.resolver_match.url_name == 'people' or request.resolver_match.url_name == 'person' %} class="on"{% endif %} title="Directory of spotters and operators">Directory</a>{% endif %}
       {% if show_moderation %}{% url "moderation" as u %}<a href="{{ u }}"{% if request.path == u %} class="on"{% endif %} title="Code of Conduct flags">Moderation{% if open_flags %} <span class="count-badge">{{ open_flags }}</span>{% endif %}</a>{% endif %}
       {% if show_report_log %}{% url "report-log" as u %}<a href="{{ u }}"{% if request.path == u %} class="on"{% endif %} title="All storm reports, dispositions and exports">Report log</a>{% endif %}
     </nav>{% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-clock>--:--:--Z</span>
+    {% if request.user.is_authenticated %}<span class="me-slot" data-me-slot></span>{% endif %}
     {% include "accounts/_usermenu.html" %}
   </header>
   <main class="{% block main_class %}{% endblock %}">
@@ -98,6 +100,7 @@
   {% if user_prefs %}{{ user_prefs|json_script:"user-prefs" }}{% endif %}
   <script src="{% static 'js/prefs.js' %}"></script>
   <script src="{% static 'js/refresh-countdown.js' %}"></script>
+  <script src="{% static 'js/net-status.js' %}" defer></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>

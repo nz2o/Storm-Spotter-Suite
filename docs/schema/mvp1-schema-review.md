@@ -393,6 +393,78 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 | **`accounts_user_suspension.expires_at`** timestamptz NULL, CHECK `expires_at > suspended_at` | Moderators suspend for 48 hours at most (checked by the application, which knows who is acting); administrators may set an end or none. A row lifted with `lifted_by` empty ran out on its own |
 | Partial index **`accounts_susp_open_expiry_idx`** on (`expires_at`) WHERE `lifted_at IS NULL AND expires_at IS NOT NULL` | The once-a-minute job that restores accounts reads only open suspensions with an end; the index stays as small as that set |
 
+## 28. Round 23: your location (2026-12-07, MVP2)
+
+| Change | Why |
+|---|---|
+| **`core_zip_centroid`** (`core/0004`): `zip_code` char(5) PRIMARY KEY (CHECK five digits), `location` point 4326 | FR-86: the Census ZCTA internal point of each US ZIP (about 33,800 rows), replaced whole on each load. Only ever read by key, so no spatial index |
+| **`accounts_user.zip_code`** varchar(5) NOT NULL default '' (CHECK '' or five digits), **`zip_location`** point NULL (`accounts/0015`) | FR-86: placing someone when the device can't. The point is resolved when the profile is saved, so the map never looks it up |
+| **`accounts_user_presence`**: `user_id` PRIMARY KEY (CASCADE), `status` (CHECK in the eight statuses), `tracking` (live tracking on), `at_sign_in` (CHECK `ask` / `start` / `off`), `age_out_minutes` (CHECK in 15, 30, 60, 120, 240, 480, 1440), `history_days` NULL (CHECK ≥ 5; NULL = the site's limit; the application also caps it at the limit), the latest recorded `location` / `accuracy_m` / `located_at` (CHECK set together), `updated_at` | FR-85: the status and live-tracking choices, and the live dot (coloured by age until the age-out). One row per person |
+| **`accounts_location_fix`**: `id` bigserial, `user_id` (CASCADE, no single-column index), `at`, `location` point, `accuracy_m`, `status`; index (`user_id`, `at`) | Location history (owner decision 2026-12-08): one row per recorded position, at most one a minute per person while tracking (about 1,440 a day for someone tracking all day). Read by person and time range (trails), and pruned nightly by `at` against each person's limit, which the (user, at) index serves. Not partitioned: with a 30-day default the table stays modest; if a deployment raises the limit and has many people tracking, monthly partitioning like `slack_post` is the next step |
+| `core_site_setting` key `location.settings` (`record_mode`: `always` / `net`, `history_days`) | Config → Map → Location tracking |
+
+## 29. Round 24: departing and arrived (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| **`nets_station.en_route_to`** varchar(200) NOT NULL default '', **`en_route_since`** / **`en_route_eta`** timestamptz NULL; CHECK `nets_station_en_route` (all empty, or a destination with `en_route_since`; ETA optional) (`nets/0008`) | FR-152: a checked-in station is on its way somewhere until it arrives. Kept on the check-in row (one at a time per check-in); the log keeps the history |
+| `nets_log_entry.kind` CHECK adds **`departing`** and **`arrived`** (`nets/0008`) | The net log lines for them |
+
+## 30. Round 25: net service, type and operating callsign (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New **`nets_net_type`** (AuditModel; `code` slug UNIQUE, `label`, `is_active`, `sort`); seeded with 11 types incl. Traffic and NTS traffic (`nets/0009`) | FR-153: what kind of net it is; administrators edit the list |
+| **`nets_net.service`** varchar(8) NOT NULL default 'amateur', CHECK `nets_net_service` (amateur / gmrs / chat); **`nets_net.net_type_id`** FK → nets_net_type ON DELETE PROTECT, NULL (existing nets set to Weather) (`nets/0009`) | How the net is held decides what identifies a station |
+| **`nets_ncs_shift.callsign`** and **`nets_log_entry.station_callsign`** widened varchar(10) → varchar(150) (`nets/0009`) | The callsign NCS operated as, which on a chat net is a display name; the shift keeps the person (`user_id`) too |
+| **`nets_station.callsign`** may be '' (chat nets): CHECK `nets_station_callsign_format` is now "callsign format, or '' with a name"; `nets_station_one_open_checkin` only for non-empty callsigns; new partial UNIQUE **`nets_station_one_open_name`** (net, UPPER(name)) WHERE open AND callsign = '' (`nets/0009`) | Chat check-ins by name, one open check-in per name |
+| New **`accounts_callsign_authority`** (AuditModel; `callsign` UNIQUE on UPPER, format CHECK; `mode` allow / deny CHECK; `trustee_id` FK → accounts_user ON DELETE SET NULL; `notes`) (`accounts/0016`) | Club / office callsigns others may operate as; the trustee keeps the list |
+| New **`accounts_callsign_authorization`** (bigint id; AuditModel; `authority_id` FK CASCADE, `user_id` FK CASCADE, `starts_on` date, `ends_on` date NULL, `note`; CHECK `ends_on >= starts_on`; index (user, authority)) (`accounts/0016`) | One person on an allow or deny list, with dates. Removed with the account |
+
+## 31. Round 26: net standby and GMRS channels (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net.status` CHECK adds **`standby`**; `nets_net_secured_at` treats standby like active; partial UNIQUE `nets_net_one_active` replaced by **`nets_net_one_open`**: a unique index on the constant `true` WHERE status IN ('active', 'standby') (`nets/0010`) | FR-154: a net can be open but not running; still at most one open net |
+| **`nets_net.channel`** varchar(3) NOT NULL default ''; CHECK `nets_net_channel_gmrs` (only GMRS nets have one) (`nets/0010`) | A GMRS net is on a channel (1–22, 15R–22R); `frequency_mhz` keeps the channel's output frequency |
+| `nets_log_entry.kind` CHECK adds **`standby`** and **`resumed`** (`nets/0010`) | The log lines for switching |
+
+## 32. Round 27: scheduled nets (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New **`nets_schedule`** (AuditModel): name, service, `net_type_id` FK PROTECT, `organization_id` FK PROTECT NULL, `ncs_id` FK → accounts_user SET NULL, `ncs_callsign`, `time_zone`, `start_date` date, `start_time` time, `duration_minutes` (CHECK 5–1440), `recurrence` (CHECK none / daily / weekly / monthly_date / monthly_weekday), `weekdays` smallint[], `month_week` (CHECK 1–4 or -1), `ends_on` (CHECK ≥ start_date), `at_start` (CHECK list / standby), `remind_minutes`, `remind_stream_id` FK → slack_relay_stream SET NULL, `is_active`, `last_opened_for`, `last_reminded_for`, `last_error`; M2M tables `nets_schedule_offices`, `nets_schedule_repeaters` (`nets/0011`) | FR-155: scheduled and recurring nets. Dates and times are wall-clock in the schedule's zone so a weekly net stays at 19:30 across DST; `last_*_for` keep the minute job from opening or reminding twice |
+| **`nets_net.schedule_id`** FK → nets_schedule ON DELETE SET NULL (`nets/0011`) | Which schedule a net was opened from |
+| `auth_group` row **`net_manager`** (`nets/0011` data) | The Net Manager role: keeps schedules, includes net control |
+
+## 33. Round 28: backup trustees (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| New M2M table **`accounts_callsign_authority_backup`** (authority_id, user_id; both FK CASCADE; UNIQUE pair) (`accounts/0017`) | A callsign's trustee can delegate keeping its list to backup trustees. Cleared when an account is removed |
+
+## 34. Round 29: nets waiting for an NCS (2026-12-08, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net.status` CHECK adds **`waiting`**; `nets_net_secured_at` counts it as open (`nets/0012`) | A scheduled net that came due opens with no NCS until someone takes it |
+| `nets_ncs_shift.how` CHECK adds **`claimed`** (`nets/0012`) | The shift of whoever took NCS of a waiting net |
+| `nets_schedule.at_start` CHECK adds **`waiting`** (now the default) (`nets/0012`) | Open waiting for an NCS / on standby with the planned NCS / only list it |
+
+## 35. Round 30: several open nets, cancelling, traffic and notes on the map (2026-12-10, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net_one_open` replaced by **`nets_net_one_open_per_org`**: UNIQUE (COALESCE(organization_id, 0)) WHERE status IN (active, standby, waiting) (`nets/0013`) | Several nets can be open at once, one per organization (and one with none) |
+| `nets_net.status` widened to 10 characters; CHECK adds **`cancelled`**; `nets_net_secured_at` requires `secured_at` for cancelled too (`nets/0013`) | A net closed without running: no one checked in, or no one took NCS |
+| `nets_log_entry.kind` CHECK adds **`cancelled`** (`nets/0013`) | Its log line |
+| `nets_log_entry` adds **`to_station`** varchar(150) (`nets/0013`) | The station traffic is for (optional) |
+| `nets_log_entry` adds **`location`** geometry(Point,4326) NULL (GiST index) and **`location_text`** varchar(200) (`nets/0013`) | A note or traffic placed on the net map. Chat-net names in `to_station` are anonymised when an account is removed, like `station_callsign` |
+| `nets_schedule` adds **`cancelled_for`** timestamptz[] (`nets/0013`) | Occurrences cancelled ahead: not opened, no reminder |
+| `accounts_location_fix` adds **`source`** varchar(4) ("" or `ncs`) (`accounts/0018`) | A spot net control pinned goes on the person's trail, marked as such |
+
+Config → Nets' **notice stream** (a relay stream code) is stored in `core_site_setting` `nets.settings`; no table change.
+
 ## Regenerating the DDL
 
 ```

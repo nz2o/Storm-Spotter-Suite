@@ -456,8 +456,40 @@ def map_page(request):
             "layer_rows": [(key, names[key]) for key in order],
             "top_layer": names[order[0]] if order else "",
             "open": request.GET.get("open", ""),
+            "location": _location_context(),
         },
     )
+
+
+def _location_context():
+    from apps.accounts import presence
+
+    cfg = presence.config()
+    return {
+        **cfg,
+        "mode_label": presence.RECORD_MODES[cfg["record_mode"]],
+        "modes": list(presence.RECORD_MODES.items()),
+        "day_choices": presence.HISTORY_LIMIT_CHOICES,
+    }
+
+
+@staff_member_required
+@require_POST
+def location_settings(request):
+    """Config → Map → Location tracking (FR-85; owner decision 2026-12-08)."""
+    from apps.accounts import presence
+
+    mode = request.POST.get("record_mode", "")
+    try:
+        days = int(request.POST.get("history_days", ""))
+    except ValueError:
+        days = 0
+    if mode in presence.RECORD_MODES and days in presence.HISTORY_LIMIT_CHOICES:
+        presence.save_config(by=request.user, record_mode=mode, history_days=days)
+        messages.success(request, "Location tracking settings saved.")
+    else:
+        messages.error(request, "Pick a recording choice and a history limit from the lists.")
+    return _map_section("location-tracking")
 
 
 @staff_member_required
@@ -1200,8 +1232,15 @@ def account_notify_test(request):
 @staff_member_required
 def nets_page(request):
     """Config → Nets: who may start a net, refresh speed, roster length."""
+    from apps.accounts.models import CallsignAuthority
     from apps.nets import config
-    from apps.nets.models import ChecklistTemplate, DispositionReason, Organization, Repeater
+    from apps.nets.models import (
+        ChecklistTemplate,
+        DispositionReason,
+        NetType,
+        Organization,
+        Repeater,
+    )
 
     from .forms import NetSettingsForm
 
@@ -1215,6 +1254,8 @@ def nets_page(request):
                 poll_seconds=int(data["poll_seconds"]),
                 recent_checkouts=data["recent_checkouts"],
                 id_minutes=int(data["id_minutes"]),
+                gmrs_id_minutes=int(data["gmrs_id_minutes"]),
+                notice_stream=data["notice_stream"],
             )
             messages.success(request, "Net settings saved.")
             return redirect("console:nets")
@@ -1226,6 +1267,8 @@ def nets_page(request):
         "repeaters_on_map": Repeater.objects.filter(is_active=True, location__isnull=False).count(),
         "reasons": DispositionReason.objects.filter(is_active=True).count(),
         "checklists": ChecklistTemplate.objects.count(),
+        "net_types": NetType.objects.filter(is_active=True).count(),
+        "callsign_lists": CallsignAuthority.objects.count(),
     }
     from apps.accounts.approval import NET_CONTROL_ROLE
     from apps.accounts.models import User
@@ -1235,9 +1278,52 @@ def nets_page(request):
         .order_by("callsign", "username")
         .distinct()
     )
-    return render(
-        request, "console/nets.html", {"form": form, "counts": counts, "holders": holders}
+    managers = (
+        User.objects.filter(groups__name="net_manager").order_by("callsign", "username").distinct()
     )
+    return render(
+        request,
+        "console/nets.html",
+        {"form": form, "counts": counts, "holders": holders, "managers": managers},
+    )
+
+
+@staff_member_required
+@require_POST
+def nets_manager(request):
+    """Config → Nets: give the Net Manager role (by callsign, username or email) or take it
+    away (owner decision 2026-12-08: keeps net schedules, and is net control too)."""
+    from django.db.models import Q
+
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    back = redirect(reverse("console:nets") + "#managers")
+    if request.POST.get("remove", "").isdigit():
+        user = get_object_or_404(User, pk=int(request.POST["remove"]))
+        approval.set_net_manager(user, request.user, False)
+        messages.success(
+            request, f"{user.get_full_name() or user.username} is no longer a Net Manager."
+        )
+        return back
+    who = request.POST.get("who", "").strip()
+    found = (
+        User.objects.filter(approval_status=User.Approval.APPROVED, is_active=True)
+        .filter(Q(callsign__iexact=who) | Q(username__iexact=who) | Q(email__iexact=who))
+        .distinct()
+        if who
+        else User.objects.none()
+    )
+    if len(found) != 1:
+        messages.error(
+            request,
+            f"No approved account matches “{who}”." if not found
+            else f"More than one account matches “{who}”.",
+        )  # fmt: skip
+        return back
+    approval.set_net_manager(found[0], request.user, True)
+    messages.success(request, f"{found[0].get_full_name() or found[0].username} is a Net Manager.")
+    return back
 
 
 @staff_member_required
@@ -1274,7 +1360,25 @@ def reports_page(request):
         "not_found": typed.filter(geocode_status="not_found").count(),
         "pending": typed.filter(geocode_status="pending").count(),
     }
-    return render(request, "console/reports.html", {"form": form, "stats": stats})
+    from apps.core import zipcodes
+
+    return render(
+        request, "console/reports.html",
+        {"form": form, "stats": stats, "zips": zipcodes.status()},
+    )  # fmt: skip
+
+
+@staff_member_required
+@require_POST
+def zip_load(request):
+    """FR-86: (re)load the Census ZIP code centres in the background."""
+    from apps.core.tasks import load_zip_centroids
+
+    load_zip_centroids.delay()
+    messages.success(
+        request, "Loading ZIP code centres in the background; reload this page in a minute."
+    )
+    return redirect(reverse("console:reports") + "#zip-centres")
 
 
 @staff_member_required

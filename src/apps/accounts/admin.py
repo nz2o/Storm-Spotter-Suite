@@ -8,6 +8,8 @@ from django.utils.html import format_html
 
 from . import removal
 from .models import (
+    CallsignAuthority,
+    CallsignAuthorization,
     LoginEvent,
     PolicyAcceptance,
     PolicyDocument,
@@ -459,3 +461,41 @@ class UserRemovalAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class CallsignAuthorizationInline(admin.TabularInline):
+    model = CallsignAuthorization
+    fields = ["user", "starts_on", "ends_on", "note"]
+    autocomplete_fields = ["user"]
+    extra = 1
+
+
+@admin.register(CallsignAuthority)
+class CallsignAuthorityAdmin(admin.ModelAdmin):
+    """Who may operate as a club or office callsign, and when (owner decision 2026-12-08)."""
+
+    list_display = ["callsign", "mode", "trustee", "people"]
+    search_fields = ["callsign", "trustee__callsign", "trustee__username"]
+    autocomplete_fields = ["trustee", "backup_trustees"]
+    fields = ["callsign", "mode", "trustee", "backup_trustees", "notes"]
+    inlines = [CallsignAuthorizationInline]
+
+    @admin.display(description="People listed")
+    def people(self, obj):
+        return obj.entries.count()
+
+    def save_model(self, request, obj, form, change):
+        obj.callsign = obj.callsign.strip().upper()
+        if not change:
+            obj.created_by = request.user
+        obj.modified_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def save_formset(self, request, form, formset, change):
+        for row in formset.save(commit=False):
+            if not row.pk:
+                row.created_by = request.user
+            row.modified_by = request.user
+            row.save()
+        for row in formset.deleted_objects:
+            row.delete()

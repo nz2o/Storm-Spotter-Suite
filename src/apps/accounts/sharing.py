@@ -32,6 +32,9 @@ FIELDS = [
     ("phones", "Phone numbers", OFFICIALS),
     ("email", "Email address", OFFICIALS),
     ("emergency", "Emergency contact", OFFICIALS),
+    # Location history (apps.accounts.trail): "officials" here means administrators, public
+    # safety, and net control for their nets only.
+    ("trail", "Location history (trail)", OFFICIALS),
 ]
 DEFAULTS = {key: default for key, _, default in FIELDS}
 LABELS = {key: label for key, label, _ in FIELDS}
@@ -105,13 +108,12 @@ class Viewer:
             from apps.nets import access as net_access
 
             roles = set(viewer.groups.values_list("name", flat=True))
-            net = net_access.active_net()
             self._always = bool(roles & {MODERATOR_ROLE, PUBLIC_SAFETY_ROLE})
             self._public_safety = PUBLIC_SAFETY_ROLE in roles
             self._moderator = MODERATOR_ROLE in roles
             self._role = net_access.ROLE in roles
-            self._net_active = net is not None
-            self._ncs = net is not None and net_access.is_ncs(viewer, net)
+            self._net_active = net_access.active_net() is not None
+            self._ncs = net_access.ncs_of_open(viewer)
 
     def official(self, subject=None):
         """May this viewer see fields shared with officials (of subject, when given)?"""

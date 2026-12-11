@@ -164,6 +164,16 @@ class DateInput(forms.DateInput):
 
 
 class ProfileForm(forms.ModelForm):
+    # Wider than the column so a ZIP+4 can be typed; clean_zip_code keeps the 5 digits.
+    zip_code = forms.CharField(
+        required=False, max_length=10, label="ZIP code",
+        widget=forms.TextInput(
+            attrs={"inputmode": "numeric", "autocomplete": "postal-code", "maxlength": 10}
+        ),
+        help_text="Puts you on the map when your device's location isn't available and you "
+        "haven't set a Home place. Only you see it.",
+    )  # fmt: skip
+
     class Meta:
         model = User
         fields = [
@@ -178,6 +188,7 @@ class ProfileForm(forms.ModelForm):
             "spotter_training_first",
             "spotter_training_latest",
             "time_zone",
+            "zip_code",
         ]
         labels = {
             "callsign": "Amateur radio callsign",
@@ -188,6 +199,7 @@ class ProfileForm(forms.ModelForm):
             "emergency_contact_phone": "Emergency contact phone",
             "spotter_training_first": "First SKYWARN spotter training",
             "spotter_training_latest": "Most recent spotter training",
+            "zip_code": "ZIP code",
         }
         widgets = {
             "spotter_training_first": DateInput(),
@@ -196,9 +208,16 @@ class ProfileForm(forms.ModelForm):
             "gmrs_callsign": forms.TextInput(attrs={"style": "text-transform:uppercase"}),
             "dmr_id": forms.TextInput(attrs={"inputmode": "numeric", "pattern": "[0-9]*"}),
             "radio_id": forms.TextInput(attrs={"inputmode": "numeric", "pattern": "[0-9]*"}),
+            "zip_code": forms.TextInput(
+                attrs={"inputmode": "numeric", "autocomplete": "postal-code", "maxlength": 10}
+            ),
         }
         help_texts = {
+            "zip_code": "Puts you on the map when your device's location isn't available and "
+            "you haven't set a Home place. Only you see it.",
             "dmr_id": "Your RadioID.net number, if you have one.",
+            "gmrs_callsign": "Yours, or as immediate family on a licence holder's callsign, "
+            "the callsign with your unit number (e.g. WRQB638/2).",
             "radio_id": "Numeric unit or radio ID on a public safety system, if you have one.",
         }
 
@@ -236,6 +255,24 @@ class ProfileForm(forms.ModelForm):
 
     def clean_dmr_id(self):
         return self._digits("dmr_id")
+
+    def clean_zip_code(self):
+        value = (self.cleaned_data.get("zip_code") or "").strip()[:10]
+        value = value.split("-")[0]  # ZIP+4 → ZIP
+        if value and not (len(value) == 5 and value.isdigit()):
+            raise forms.ValidationError("A 5-digit US ZIP code.")
+        return value
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if "zip_code" in self.changed_data or (user.zip_code and user.zip_location is None):
+            from apps.core import zipcodes
+
+            user.zip_location = zipcodes.resolve(user.zip_code) if user.zip_code else None
+        if commit:
+            user.save()
+            self.save_m2m()
+        return user
 
     def clean_radio_id(self):
         return self._digits("radio_id")

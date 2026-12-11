@@ -18,28 +18,50 @@ def pending_accounts(request):
 
 
 def active_net(request):
-    """The active net, for the top bar's Net link and the home banner (public site, signed
-    in and approved only)."""
+    """The open nets, for the top bar's Net link and the home page's Net log pane (public
+    site, signed in and approved only)."""
     if settings.SERVICE_ROLE == "admin":
         return {}
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated or not getattr(user, "is_approved", False):
         return {}
+    # The report log (FR-81): public safety, net control, administrators, acting NCS,
+    # moderators.
+    from apps.accounts.callsigns import keeps_any
     from apps.nets.models import Net
     from apps.reports.access import can_see_log
 
-    # The report log (FR-81): public safety, net control, administrators, acting NCS,
-    # moderators.
-    base = {"show_net_link": True, "show_report_log": can_see_log(user)}
+    base = {
+        "show_net_link": True,
+        "show_report_log": can_see_log(user),
+        # Callsign trustees and backup trustees (owner request 2026-12-08).
+        "show_authorizations": keeps_any(user),
+    }
     from apps.reports import moderation
 
     if moderation.can_moderate(user):  # FR-107: the Moderation tab, with open flags
         base.update(show_moderation=True, open_flags=moderation.open_flag_count())
-    net = Net.objects.filter(status=Net.Status.ACTIVE).first()
-    if net is None:
+    nets = list(
+        Net.objects.filter(status__in=Net.OPEN)
+        .select_related("organization")
+        .order_by("-activated_at")
+    )
+    if not nets:
         return base
-    shift = net.current_shift()
-    return {**base, "active_net": net, "active_ncs": shift.callsign if shift else ""}
+    for net in nets:
+        shift = net.current_shift()
+        net.ncs_shift = shift
+        net.ncs_call = shift.callsign if shift else ""
+    # Several can be open, one per organization (owner request 2026-12-10). The top bar's
+    # link goes to the net when there's one, else to the Nets page; it shows the liveliest.
+    statuses = {n.status for n in nets}
+    status = next(s for s in ("active", "standby", "waiting") if s in statuses)
+    sig = ",".join(f"{n.pk}:{n.status}:{n.ncs_call}" for n in sorted(nets, key=lambda n: n.pk))
+    one = nets[0] if len(nets) == 1 else None
+    return {
+        **base, "open_nets": nets, "nets_status": status, "nets_sig": sig,
+        "active_net": one, "active_ncs": one.ncs_call if one else "",
+    }  # fmt: skip
 
 
 def user_prefs(request):

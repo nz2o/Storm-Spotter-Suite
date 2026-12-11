@@ -42,6 +42,22 @@ def refresh_spotter_post(self, report_id):
 
 
 @shared_task(bind=True, max_retries=5)
+def withdraw_spotter_post(self, report_id):
+    try:
+        return str(relay.withdraw_spotter_post(report_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task(bind=True, max_retries=5)
+def restore_spotter_post(self, report_id):
+    try:
+        return str(relay.restore_spotter_post(report_id))
+    except DeliveryError as exc:
+        _retry(self, exc)
+
+
+@shared_task(bind=True, max_retries=5)
 def announce_report_edit(self, report_id, edit_id):
     try:
         return str(relay.announce_report_edit(report_id, edit_id))

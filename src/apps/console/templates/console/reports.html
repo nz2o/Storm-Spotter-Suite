@@ -19,5 +19,18 @@
     </table>
     <p class="muted small">Lookups use the geocoder(s) above, in that order. Nominatim requests identify this site by its public URL and are limited to 1 a second.</p>
   </section>
+  <section class="panel" id="zip-centres">
+    <h2>ZIP code centres</h2>
+    <p class="muted">When someone's device location isn't available (or they pick Home and have no Home place), the map puts them at the centre of the ZIP code on their profile. Centres come from the US Census Bureau's ZIP (ZCTA) list; a ZIP not in it is looked up with the geocoders above.</p>
+    <table class="data">
+      <tr><th>ZIP codes loaded</th><td class="mono">{{ zips.count }}</td></tr>
+      {% if zips.at %}<tr><th>Last loaded</th><td class="mono">{{ zips.at|local:"Y-m-d H:i" }}</td></tr>{% endif %}
+    </table>
+    {% if zips.error %}<p class="result err">Last load failed: {{ zips.error }}</p>{% endif %}
+    <form method="post" action="{% url 'console:zip-load' %}">{% csrf_token %}
+      <button type="submit" class="btn">{% if zips.count %}Reload from the Census{% else %}Load from the Census{% endif %}</button>
+    </form>
+    <p class="muted small">About a 1 MB download; it runs in the background and takes a few seconds. Or run <span class="mono">manage.py load_zip_centroids</span>.</p>
+  </section>
 </div>
 {% endblock %}

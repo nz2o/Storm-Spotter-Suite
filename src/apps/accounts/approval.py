@@ -287,6 +287,21 @@ def set_net_control(user, by, on):
     user.save(update_fields=["modified_by", "modified_at"])
 
 
+NET_MANAGER_ROLE = "net_manager"
+
+
+def set_net_manager(user, by, on):
+    """An administrator grants (or removes) the Net Manager role: keeps net schedules, and
+    is net control too (owner decision 2026-12-08)."""
+    group, _ = Group.objects.get_or_create(name=NET_MANAGER_ROLE)
+    if on:
+        user.groups.add(group)
+    else:
+        user.groups.remove(group)
+    user.modified_by = by
+    user.save(update_fields=["modified_by", "modified_at"])
+
+
 # --- roles ------------------------------------------------------------------------------------
 
 SITE_ROLES = {

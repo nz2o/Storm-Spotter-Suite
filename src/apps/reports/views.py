@@ -444,6 +444,7 @@ def detail(request, public_id):
                 else []
             ),
             "hidden_by_moderation": moderation.hidden_by_moderation(report),
+            "can_delete": moderation.can_delete(request.user),
             "next": request.GET.get("next", ""),
             **_photo_context(report, request.user, privileged or moderator),
         },
@@ -732,30 +733,44 @@ def moderation_page(request):
 
 @require_POST
 def moderate(request, public_id, action):
+    """Hide / unhide / dismiss flags (moderators), delete (administrators). From the
+    moderation page (redirects back) or the report popup (answers JSON when asked)."""
+    from django.http import Http404, JsonResponse
+
     from . import moderation
 
     denied = _moderator_or_403(request)
     if denied:
         return denied
     report = get_object_or_404(SpotterReport, public_id=public_id)
+    wants_json = "application/json" in request.headers.get("Accept", "")
+    done = ""
     try:
         if action == "hide":
             moderation.hide(
                 report, request.user, request.POST.get("reason", ""), request.POST.get("note", "")
             )
-            messages.success(request, f"Report #{report.pk} hidden.")
+            done = f"Report #{report.pk} hidden."
         elif action == "unhide":
             moderation.unhide(report, request.user)
-            messages.success(request, f"Report #{report.pk} is visible again.")
+            done = f"Report #{report.pk} is visible again."
         elif action == "dismiss":
             moderation.dismiss(report, request.user, request.POST.get("note", ""))
-            messages.success(request, f"Flags on report #{report.pk} dismissed.")
+            done = f"Flags on report #{report.pk} dismissed."
+        elif action == "delete":
+            number = report.pk
+            moderation.delete(report, request.user)
+            done = f"Report #{number} deleted."
         else:
-            from django.http import Http404
-
             raise Http404
     except moderation.ModerationError as exc:
+        if wants_json:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
         messages.error(request, str(exc))
+        return _back(request, "moderation")
+    if wants_json:
+        return JsonResponse({"ok": True, "message": done, "deleted": action == "delete"})
+    messages.success(request, done)
     return _back(request, "moderation")
 
 

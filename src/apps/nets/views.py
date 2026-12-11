@@ -8,6 +8,7 @@ areas sit outside the swapped panels, so a refresh never eats what someone is ty
 
 import json
 from datetime import timedelta
+from urllib.parse import unquote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -18,14 +19,17 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.accounts import callsigns
 from apps.alerts.models import Office
 
-from . import access, config, service
+from . import access, config, notify, service
 from .models import (
     STATION_KINDS,
     DispositionReason,
     Net,
     NetReport,
+    NetSchedule,
+    NetType,
     Organization,
     Repeater,
 )
@@ -45,23 +49,70 @@ def index(request):
     blocked = _viewer_or_redirect(request)
     if blocked:
         return blocked
-    active = access.active_net()
+    open_nets = list(access.open_nets().select_related("organization", "net_type"))
+    for n in open_nets:
+        n.ncs_shift = n.current_shift()
+        n.can_take = n.is_waiting and access.can_take_over(request.user, n)
     allowed, reason, alert = access.start_check(request.user)
+    from . import schedules
+
+    sid = request.GET.get("schedule", "")
+    pre = NetSchedule.objects.filter(pk=int(sid)).first() if sid.isdigit() else None
+    upcoming = schedules.upcoming()
+    now = timezone.now()
+    upcoming = [
+        {
+            "at": at, "s": s, "now": at <= now, "summary": schedules.describe(s),
+            "cancelled": at in s.cancelled_for,
+            "may_cancel": access.can_schedule(request.user) or s.ncs_id == request.user.pk,
+        }
+        for at, s in upcoming
+    ]  # fmt: skip
     context = {
-        "active": active,
-        "active_ncs": active.current_shift() if active else None,
+        "open_nets": open_nets,
+        "nets_sig": _nets_sig(open_nets),
+        # Organizations with a net open now: a second net can't be opened for them.
+        "busy_orgs": {n.organization_id for n in open_nets},
         "can_start": allowed,
         "start_reason": reason,
         "opened_under": alert,
         "qualifying": list(access.qualifying_alerts()[:5]),
         "has_role": access.has_role(request.user),
-        "past": Net.objects.filter(status=Net.Status.SECURED)[:20],
+        "past": Net.objects.filter(status__in=[Net.Status.SECURED, Net.Status.CANCELLED])[:20],
         "organizations": Organization.objects.filter(is_active=True),
         "repeaters": Repeater.objects.filter(is_active=True),
         "offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
-        "default_name": f"Severe weather net {timezone.now():%Y-%m-%d}",
+        "default_name": pre.name if pre else f"Severe weather net {timezone.localdate():%Y-%m-%d}",
+        "pre": pre,
+        "pre_repeaters": set(pre.repeaters.values_list("pk", flat=True)) if pre else set(),
+        "pre_offices": set(pre.offices.values_list("code", flat=True)) if pre else set(),
+        "upcoming": upcoming,
+        "can_schedule": access.can_schedule(request.user),
+        "services": Net.Service.choices,
+        "net_types": NetType.objects.filter(is_active=True),
+        "acting": [
+            (code, label, callsigns.choices(request.user, code))
+            for code, label in Net.Service.choices
+        ],
     }
     return render(request, "nets/index.html", context)
+
+
+@login_required
+def join(request):
+    """The link in Slack posts: the scheduled net's page once it's open (without a schedule,
+    the open net when there's just one), else the Nets page, which shows it when it opens."""
+    sid = request.GET.get("schedule", "")
+    open_nets = Net.objects.filter(status__in=Net.OPEN).order_by("-activated_at")
+    if sid.isdigit():
+        net = open_nets.filter(schedule_id=int(sid)).first()
+    else:
+        net = open_nets.first() if open_nets.count() == 1 else None
+    if net is None:
+        if sid.isdigit() or not open_nets.exists():
+            messages.info(request, "The net isn't open yet. This page shows it when it opens.")
+        return redirect("nets")
+    return redirect("net", pk=net.pk)
 
 
 @login_required
@@ -70,11 +121,6 @@ def start(request):
     blocked = _viewer_or_redirect(request)
     if blocked:
         return blocked
-    allowed, reason, alert = access.start_check(request.user)
-    if not allowed:
-        current = access.active_net()
-        messages.error(request, reason)
-        return redirect("net", pk=current.pk) if current else redirect("nets")
     offices = list(
         Office.objects.filter(is_selected=True, code__in=request.POST.getlist("offices"))
     )
@@ -84,7 +130,22 @@ def start(request):
         if org_id.isdigit()
         else None
     )
+    allowed, reason, alert = access.start_check(request.user, organization=organization)
+    if not allowed:
+        current = access.open_for(organization)
+        messages.error(request, reason)
+        return redirect("net", pk=current.pk) if current else redirect("nets")
     repeater_ids = [int(r) for r in request.POST.getlist("repeaters") if r.isdigit()]
+    kind = request.POST.get("service", "amateur")
+    type_id = request.POST.get("net_type", "")
+    net_type = (
+        NetType.objects.filter(pk=int(type_id), is_active=True).first()
+        if type_id.isdigit()
+        else None
+    )
+    if net_type is None:
+        messages.error(request, "Choose the type of net.")
+        return redirect("nets")
     try:
         net = service.activate(
             request.user,
@@ -94,13 +155,58 @@ def start(request):
             organization=organization,
             notes=request.POST.get("notes", "").strip()[:2000],
             opened_under=alert,
+            standby=request.POST.get("standby") == "1",
+            schedule=NetSchedule.objects.filter(pk=int(request.POST.get("schedule") or 0)).first(),
+            service=kind,
+            net_type=net_type,
+            acting_as=request.POST.get(f"acting_as_{kind}", ""),
         )
     except service.NetError as exc:
         messages.error(request, str(exc))
-        current = access.active_net()
+        current = access.open_for(organization)
         return redirect("net", pk=current.pk) if current else redirect("nets")
-    messages.success(request, f"Net activated. You are NCS ({request.user.callsign}).")
+    notify.queue(net, "opened")
+    shift = net.current_shift()
+    opened = "Net opened on standby" if net.is_standby else "Net activated"
+    messages.success(request, f"{opened}. You are NCS ({shift.callsign}).")
     return redirect("net", pk=net.pk)
+
+
+def _take_over_as(user, net):
+    """What they may operate as when taking (over) NCS; a scheduled net's planned callsign
+    first when they may use it."""
+    if not access.can_take_over(user, net):
+        return []
+    options = callsigns.choices(user, net.service)
+    planned = net.schedule.ncs_callsign if net.schedule_id and net.schedule else ""
+    if planned in options:
+        options.remove(planned)
+        options.insert(0, planned)
+    return options
+
+
+def _channel_choices(net):
+    """GMRS channels for net control's picker: [(value, label)], each R channel once per
+    repeater on it (the net's own repeaters first)."""
+    from . import gmrs
+
+    repeaters = sorted(
+        Repeater.objects.filter(is_active=True, frequency_mhz__in=set(gmrs.CHANNELS.values())),
+        key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.callsign),
+    )
+    out = []
+    for key in gmrs.ORDER:
+        if key.endswith("R"):
+            on = [r for r in repeaters if r.frequency_mhz == gmrs.CHANNELS[key]]
+            for r in on:
+                tone = f" · {r.tone_label}" if r.tone_label else ""
+                city = f" · {r.city}" if r.city else ""
+                out.append((f"{key} {r.callsign}", f"{gmrs.label(key)} · {r.callsign}{tone}{city}"))
+            if not on:
+                out.append((key, f"{gmrs.label(key)} · repeater"))
+        else:
+            out.append((key, gmrs.label(key)))
+    return out
 
 
 def _version(net):
@@ -109,7 +215,7 @@ def _version(net):
 
 
 def _warning_count(net):
-    if not net.is_active:
+    if not net.is_open:
         return 0
     return (
         access.qualifying_alerts()
@@ -123,8 +229,20 @@ def _panels(request, net):
     user = request.user
     settings_ = config.get()
     operate = access.can_operate(user, net)
-    shift = net.current_shift() if net.is_active else None
+    shift = net.current_shift() if net.is_open else None
     stations = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
+    from apps.accounts.presence import for_net
+
+    live = for_net([st.user_id for st in stations])
+    for st in stations:
+        me = live.get(st.user_id) or {}
+        dot = me.get("live")
+        st.self_status = me.get("label", "")
+        st.self_code = me.get("status", "")
+        st.live = dot
+        st.overdue = bool(st.en_route_eta and st.en_route_eta < timezone.now())
+        where = dot["location"] if dot else st.location
+        st.lat, st.lon = (where.y, where.x) if where is not None else (None, None)
     recent_out = list(
         net.stations.filter(checked_out_at__isnull=False).order_by("-checked_out_at")[
             : settings_["recent_checkouts"]
@@ -154,6 +272,8 @@ def _panels(request, net):
         "operate": operate,
         "disposition_ok": access.can_disposition(user, net),
         "take_over_ok": access.can_take_over(user, net),
+        "cancel_ok": access.can_cancel(user, net),
+        "take_over_as": _take_over_as(user, net),
         "warning_count": _warning_count(net),
         "stations": stations,
         "freq_choices": (
@@ -161,8 +281,11 @@ def _panels(request, net):
                 Repeater.objects.filter(is_active=True),
                 key=lambda r: (not net.repeaters.filter(pk=r.pk).exists(), r.frequency_mhz),
             )
-            if operate
+            if operate and net.service == Net.Service.AMATEUR
             else []
+        ),
+        "channel_choices": (
+            _channel_choices(net) if operate and net.service == Net.Service.GMRS else []
         ),
         "standby_count": sum(1 for s in stations if s.status == "standby"),
         "recent_out": recent_out,
@@ -174,12 +297,13 @@ def _panels(request, net):
         "tasks": tasks,
         "tasks_done": sum(1 for t in tasks if t.done_at),
         "log": list(net.log.select_related(None)[:200]),
+        "note_kinds": service.NOTE_KINDS,
         "version": _version(net),
         "poll_seconds": settings_["poll_seconds"],
-        "id_minutes": settings_["id_minutes"],
+        "id_minutes": config.id_minutes(net, settings_),
         "id_due": (
-            service.last_station_id(net) + timedelta(minutes=settings_["id_minutes"])
-            if net.is_active and settings_["id_minutes"]
+            service.last_station_id(net) + timedelta(minutes=config.id_minutes(net, settings_))
+            if net.is_active and config.id_minutes(net, settings_)
             else None
         ),
     }
@@ -193,14 +317,14 @@ def net_page(request, pk):
         return blocked
     net = get_object_or_404(Net, pk=pk)
     context = _panels(request, net)
-    context["map_config"] = _map_config(net, request.user)
+    context["map_config"] = _map_config(net, request.user, request)
     return render(request, "nets/net.html", context)
 
 
 REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
 
 
-def _map_config(net, user=None):
+def _map_config(net, user=None, request=None):
     from django.conf import settings
 
     from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
@@ -242,8 +366,8 @@ def _map_config(net, user=None):
         "prefsKey": "sss.netmap",
         "reportDetailUrl": reverse("report-detail", args=[REPORT_ID_PLACEHOLDER]),
         "lsrDetailUrl": reverse("lsr-detail", args=[0]),
-        "net": {"dataUrl": reverse("net-map", args=[net.pk])},
-        **my_places_config(user),
+        "net": {"dataUrl": reverse("net-map", args=[net.pk]), "id": net.pk},
+        **my_places_config(user, request),
     }
 
 
@@ -307,6 +431,8 @@ def act(request, pk, name):
         else (
             access.can_take_over(user, net)
             if name == "take_over"
+            else access.can_cancel(user, net)
+            if name == "cancel"
             else access.can_operate(user, net)
         )
     )
@@ -375,6 +501,17 @@ def _note(request, net):
         request.POST.get("callsign", ""),
         request.POST.get("text", ""),
         traffic=request.POST.get("traffic") == "1",
+        to=request.POST.get("to_station", ""),
+        place=request.POST.get("place", ""),
+        lat=request.POST.get("lat"),
+        lon=request.POST.get("lon"),
+    )
+
+
+@action("note_locate")
+def _note_locate(request, net):
+    service.locate_note(
+        net, request.user, _int(request, "entry"), request.POST.get("lat"), request.POST.get("lon")
     )
 
 
@@ -437,13 +574,38 @@ def _disposition(request, net):
 
 @action("take_over")
 def _take_over(request, net):
-    service.take_over(net, request.user)
+    waiting = net.is_waiting
+    service.take_over(net, request.user, request.POST.get("acting_as", ""))
+    if waiting:  # taking NCS of a net waiting for one opens it
+        notify.queue(net, "opened")
+
+
+@action("standby")
+def _standby(request, net):
+    service.set_standby(net, request.user, True)
+
+
+@action("resume")
+def _resume(request, net):
+    service.set_standby(net, request.user, False)
 
 
 @action("secure")
 def _secure(request, net):
     service.secure(net, request.user)
+    notify.queue(net, "secured")
     messages.success(request, "Net secured. The net log is kept; dispositions can still be set.")
+    response = HttpResponse("")
+    response["HX-Redirect"] = reverse("net", args=[net.pk])
+    return response
+
+
+@action("cancel")
+def _cancel(request, net):
+    reason = request.POST.get("reason") or unquote(request.headers.get("HX-Prompt", ""))
+    service.cancel(net, request.user, reason)
+    notify.queue(net, "cancelled")
+    messages.success(request, "Net cancelled. The net log is kept.")
     response = HttpResponse("")
     response["HX-Redirect"] = reverse("net", args=[net.pk])
     return response
@@ -472,32 +634,150 @@ def net_map(request, pk):
     from apps.core.mapdata import add_reporters
 
     add_reporters(reports)
-    stations = [
-        {
+    from apps.accounts.presence import for_net
+
+    open_stations = list(net.stations.filter(checked_out_at__isnull=True))
+    live = for_net([s.user_id for s in open_stations])
+    stations = []
+    for s in open_stations:
+        me = live.get(s.user_id) or {}
+        dot = me.get("live")
+        # The person's live tracking dot (FR-85; until their age-out), else where net
+        # control put them.
+        where = dot["location"] if dot else s.location
+        if where is None:
+            continue
+        stations.append({
             "type": "Feature",
-            "geometry": json.loads(s.location.geojson),
+            "geometry": json.loads(where.geojson),
             "properties": {
-                "callsign": s.callsign,
+                "callsign": s.label,
                 "status": s.status,
                 "kind": s.kind_label,
                 "telemetry": s.telemetry,
                 "place": s.location_text,
-                "located": s.location_source,
+                "located": ("static" if dot["colour"] == "static" else "live")
+                if dot else s.location_source,
+                "accuracy": dot["accuracy"] if dot else None,
+                "locatedAt": dot["at"].isoformat().replace("+00:00", "Z")
+                if dot and dot["at"] else None,
+                "age": dot["colour"] if dot else "",
+                "tracking": bool(me.get("tracking")),
+                "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",
+                "self": me.get("label", ""),
+                "enRoute": s.en_route_to,
+                "eta": s.en_route_eta.isoformat().replace("+00:00", "Z")
+                if s.en_route_eta else None,
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
-        }
-        for s in net.stations.filter(checked_out_at__isnull=True, location__isnull=False)
+        })  # fmt: skip
+    notes = [
+        {
+            "type": "Feature",
+            "geometry": json.loads(e.location.geojson),
+            "properties": {
+                "id": e.pk,
+                "kind": e.kind,
+                "callsign": e.station_callsign,
+                "to": e.to_station,
+                "text": e.text[:300],
+                "place": e.location_text,
+                "at": e.at.isoformat().replace("+00:00", "Z"),
+            },
+        }  # fmt: skip
+        for e in net.log.filter(kind__in=service.NOTE_KINDS, location__isnull=False)[:500]
     ]
     return JsonResponse(
         {
             "reports": {"type": "FeatureCollection", "features": reports},
             "stations": {"type": "FeatureCollection", "features": stations},
+            "notes": {"type": "FeatureCollection", "features": notes},
         }
     )
 
 
+@require_POST
+def en_route(request, pk):
+    """A checked-in person tells net control they're departing for somewhere, or that they've
+        arrived (owner request 2026-12-08; from My status). Departing sets their status to In
+        service, or the status they depart with (In service, Responding, Mobile, On site), and
+    live tracking as they chose;
+        arriving sets Home, Work or On site. Answers JSON: {"enRoute", "status", "tracking"}."""
+    from apps.accounts import presence
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in first."}, status=403)
+    net = get_object_or_404(Net, pk=pk)
+    data = json.loads(request.body or b"{}") if request.content_type == "application/json" \
+        else request.POST  # fmt: skip
+    place = data.get("place") or "other"
+    try:
+        if data.get("action") == "arrive":
+            _, destination = service.arrive(net, request.user)
+            # Arriving at Home or Work (picked from the list) sets that status.
+            kind = {"Home": "home", "Work": "work"}.get(destination, "on_site")
+            result = presence.update(request.user, kind)
+        else:
+            label = {"home": "Home", "work": "Work"}.get(place, data.get("destination", ""))
+            status = data.get("status") or ""
+            if status and status not in service.DEPART_STATUSES:
+                raise service.NetError("Pick a status from the list.")
+            if not status:
+                now = presence.get(request.user).status
+                status = now if now in service.DEPART_STATUSES else "in_service"
+            service.depart(net, request.user, label, data.get("eta"),
+                           status_label=service.DEPART_STATUSES[status])  # fmt: skip
+            track = data.get("track")
+            result = presence.update(request.user, status,
+                                     tracking=None if track is None else bool(track))  # fmt: skip
+    except service.NetError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    station = service.own_station(net, request.user)
+    return JsonResponse({**result, "enRoute": service.en_route_info(station)})
+
+
+@action("arrived")
+def _arrived(request, net):
+    service.arrive(net, request.user, _int(request, "station"))
+
+
 @never_cache
 @require_GET
+@never_cache
+@require_GET
+def net_status(request):
+    """The open nets, for every page's top bar (static/js/net-status.js): it notices a net
+    being opened, put on standby, made active or secured without a reload."""
+    nets = list(access.open_nets()) if access.can_view(request.user) else []
+    rows = []
+    for net in nets:
+        shift = net.current_shift()
+        rows.append({
+            "id": net.pk, "name": net.name, "status": net.status,
+            "ncs": shift.callsign if shift else "", "url": reverse("net", args=[net.pk]),
+        })  # fmt: skip
+    return JsonResponse({"nets": rows, "net": rows[0] if len(rows) == 1 else None,
+                         "sig": _nets_sig(nets), "url": reverse("nets")})  # fmt: skip
+
+
+def _nets_sig(nets):
+    """Changes when a net opens or closes, or its status or NCS changes."""
+    parts = []
+    for net in sorted(nets, key=lambda n: n.pk):
+        shift = getattr(net, "ncs_shift", None) or net.current_shift()
+        parts.append(f"{net.pk}:{net.status}:{shift.callsign if shift else ''}")
+    return ",".join(parts)
+
+
+@never_cache
+@require_GET
+def home_panel(request):
+    """The home page's Net log panel, re-fetched when the open net changes."""
+    from apps.core.context_processors import active_net
+
+    return render(request, "nets/_home_panel.html", active_net(request))
+
+
 def log_recent(request, pk):
     """The last few net log lines, for the home page's Log panel."""
     if not access.can_view(request.user):

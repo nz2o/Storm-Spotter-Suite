@@ -7,3 +7,11 @@ def lift_expired_suspensions():
     from .suspension import lift_expired
 
     return lift_expired()
+
+
+@shared_task
+def purge_location_history():
+    """Delete live-tracking history older than each person's limit (FR-85)."""
+    from .presence import purge
+
+    return purge()

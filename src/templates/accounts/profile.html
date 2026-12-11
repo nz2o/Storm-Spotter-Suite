@@ -75,7 +75,7 @@
 
 <section class="panel my-places" id="my-places">
   <h2>My places on the map</h2>
-  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>: they're never shown to anyone else, put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept.</p>
+  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept.</p>
   <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
     <div class="places-grid">
       <div class="stack">
@@ -99,6 +99,29 @@
       <div id="places-map" class="places-map" role="application" aria-label="Map for placing Home and Work"></div>
     </div>
   </form>
+</section>
+<section class="panel" id="tracking">
+  <h2>Location tracking</h2>
+  <p class="muted small">Pick your status from the menu at the top right of the map pages, next to your name. <b>Live tracking</b> follows your device and records where you are at most once a minute ({{ tracking.record_mode|lower }}, as this site is set up); start or stop it there any time. Stopping keeps the history. Net control sees your live dot while you're checked in to a net, coloured by age: <span class="age-dot age-green"></span> under 5 min, <span class="age-dot age-yellow"></span> under 15, <span class="age-dot age-red"></span> under 1 hour, <span class="age-dot age-gray"></span> older. Who can see your history: you, administrators, public safety, net control for the time you were checked in to their net{% if share %}, and other spotters if you choose so under Who sees my profile{% endif %}.</p>
+  <form method="post" action="{% url 'account_tracking' %}" class="stack tracking-form">{% csrf_token %}
+    <label>When I sign in
+      <select name="at_sign_in">{% for v, l in tracking.at_sign_in %}<option value="{{ v }}"{% if tracking.p.at_sign_in == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </label>
+    <label>Stop showing my last position after
+      <select name="age_out">{% for v, l in tracking.age_outs %}<option value="{{ v }}"{% if tracking.p.age_out_minutes == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </label>
+    <label>Keep my location history for
+      <select name="history_days">{% for d in tracking.day_choices %}<option value="{{ d }}"{% if tracking.days == d %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
+      <span class="muted small">5 days up to this site's limit of {{ tracking.limit }}; older positions are deleted every night.</span>
+    </label>
+    <div class="row"><button class="btn primary" type="submit">Save tracking settings</button></div>
+  </form>
+  <p class="small">{{ tracking.count }} position{{ tracking.count|pluralize }} kept. {% if request.user.is_approved %}<a href="{% url 'person-trail' request.user.pk %}">See my location history</a>{% endif %}</p>
+  {% if tracking.count %}
+  <form method="post" action="{% url 'account_tracking' %}" onsubmit="return confirm('Delete all of your location history now?')">{% csrf_token %}
+    <input type="hidden" name="delete_history" value="1"><button class="btn small danger" type="submit">Delete my location history</button>
+  </form>
+  {% endif %}
 </section>
 {% include "placefiles/_mine.html" %}
 

@@ -143,3 +143,23 @@ class Place(models.Model):
 
     def __str__(self):
         return self.text
+
+
+class ZipCentroid(models.Model):
+    """US ZIP code centres (Census ZCTA internal points), for placing someone on the map
+    from their profile's ZIP when the device can't (FR-86). Loaded with
+    `manage.py load_zip_centroids` or from Config → Reports; replaced whole on each load."""
+
+    zip_code = models.CharField(max_length=5, primary_key=True)
+    location = gis.PointField(srid=4326, spatial_index=False)
+
+    class Meta:
+        db_table = "core_zip_centroid"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(zip_code__regex=r"^[0-9]{5}$"), name="core_zip_centroid_format"
+            ),
+        ]
+
+    def __str__(self):
+        return self.zip_code

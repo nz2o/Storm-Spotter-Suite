@@ -59,6 +59,9 @@ class FakeBot:
     def update(self, channel, ts, text, blocks):
         self.calls.append(("update", channel, ts, text))
 
+    def delete(self, channel, ts):
+        self.calls.append(("delete", channel, ts))
+
     def auth_test(self):
         return {"team": "Test WS", "team_id": "T1", "user": "spotterbot", "user_id": "U1"}
 

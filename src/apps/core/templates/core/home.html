@@ -37,18 +37,13 @@
         <button type="reset" class="btn small">Reset</button>
       </form>
     </details>
+    <label class="small nearest-sort" hidden><input type="checkbox" data-nearest> Nearest first</label>
     <div id="recent-list" hx-get="{% url 'reports-recent' %}" hx-include="#report-filter" hx-trigger="sss:filter-ready, every 60s, sss:filter-changed" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
   </section>
   <section class="panel panel-bottom" data-pane="bottom" data-pane-title="Net log">
-    {% if active_net %}
-    <h2>Net log · <a href="{% url 'net' active_net.pk %}">{{ active_net.name }}</a> <span class="chip net-active">ACTIVE</span>{% if active_ncs %} <span class="muted small">NCS <span class="mono">{{ active_ncs }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log"></span></h2>
-    <div id="home-net-log" hx-get="{% url 'net-log-recent' active_net.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
-    {% else %}
-    <h2>Net log</h2>
-    <p class="muted">No net is active.{% if show_net_link %} <a href="{% url 'nets' %}">Nets</a>{% endif %}</p>
-    {% endif %}
+    <div data-net-panel hx-get="{% url 'net-home-panel' %}" hx-trigger="sss:net-changed" hx-swap="innerHTML">{% include "nets/_home_panel.html" %}</div>
   </section>
   {{ map_config|json_script:"map-config" }}
 {% endblock %}
@@ -56,6 +51,7 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
 <script src="{% static 'js/report-filter.js' %}"></script>
 <script src="{% static 'js/placefiles.js' %}"></script>
+<script src="{% static 'js/me.js' %}"></script>
 <script src="{% static 'js/live-map.js' %}"></script>
 <script src="{% static 'js/report-detail.js' %}"></script>
 <script src="{% static 'js/panes.js' %}"></script>

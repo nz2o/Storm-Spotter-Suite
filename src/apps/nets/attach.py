@@ -30,14 +30,15 @@ def auto_attach(report):
     """Called once a report's location is settled (after geocoding, if any)."""
     from .service import attach_report
 
-    net = Net.objects.filter(status=Net.Status.ACTIVE).first()
-    if net is None or report.created_at < net.activated_at:
-        return None
     if report.moderation_status not in ("published", "approved"):
         return None
-    if not in_area(net, report):
-        return None
-    return attach_report(net, report)
+    # Every open net whose area it's in (several can be open, one per organization; they
+    # share the reports).
+    done = None
+    for net in Net.objects.filter(status__in=Net.OPEN):
+        if report.created_at >= net.activated_at and in_area(net, report):
+            done = attach_report(net, report) or done
+    return done
 
 
 def attach_recent(net, since):

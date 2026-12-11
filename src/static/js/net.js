@@ -120,6 +120,37 @@
       });
     });
   }
+  // The log entry form: 📍 puts the note on the net map (owner request 2026-12-10).
+  var logForm = document.querySelector("form.net-log-entry");
+  if (logForm) {
+    logForm.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-pin-clear]")) { clearPin(logForm); return; }
+      if (!ev.target.closest("[data-pin-note]") || !window.sssNetMap) return;
+      window.sssNetMap.pick("Click where this note is about", function (lat, lon) {
+        logForm.querySelector("input[name=lat]").value = lat;
+        logForm.querySelector("input[name=lon]").value = lon;
+        var note = logForm.querySelector(".net-pin-note");
+        note.innerHTML = '📍 Pinned <span class="mono">' + lat.toFixed(4) + ", " + lon.toFixed(4) + '</span> <button type="button" class="linkish" data-pin-clear>clear</button>';
+        note.hidden = false;
+        logForm.querySelector("input[name=text]").focus();
+      });
+    });
+  }
+  // A log line: 📍 place shows it on the map; "pin" / "move pin" puts it there.
+  document.body.addEventListener("click", function (ev) {
+    var focus = ev.target.closest && ev.target.closest("[data-note-focus]");
+    if (focus && window.sssNetMap && window.sssNetMap.focus) {
+      window.sssNetMap.focus(parseFloat(focus.getAttribute("data-lat")), parseFloat(focus.getAttribute("data-lon")));
+      return;
+    }
+    var pin = ev.target.closest && ev.target.closest("[data-pin-entry]");
+    if (!pin || !window.sssNetMap || !window.htmx || !logForm) return;
+    var url = logForm.getAttribute("hx-post").replace(/note\/$/, "note_locate/");
+    window.sssNetMap.pick("Click where this note is about", function (lat, lon) {
+      window.htmx.ajax("POST", url, { swap: "none", values: { entry: pin.getAttribute("data-pin-entry"), lat: lat, lon: lon } });
+    });
+  });
+
   // 📍 on a roster row: pin that station.
   document.body.addEventListener("click", function (ev) {
     var btn = ev.target.closest && ev.target.closest("[data-pin-station]");

@@ -174,7 +174,7 @@ table.events input[type=color] {
 .small { font-size: 12px; }
 .result.warn { border-color: var(--warn); color: var(--warn); }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
-input[type=email], input[type=tel], input[type=date], input[type=number], input[type=url] {
+input[type=email], input[type=tel], input[type=date], input[type=time], input[type=number], input[type=url] {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
   border-radius: 6px; padding: 8px 10px; font: inherit;
 }
@@ -481,6 +481,14 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 @keyframes net-id-pulse { to { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .net-id.overdue .net-id-due { animation: none; } }
 .net-actions { margin-left: auto; display: flex; gap: 6px; }
+.net-take-over { display: inline-flex; gap: 4px; align-items: center; }
+.net-take-over select { padding: 2px 4px; }
+.chip.net-service { font-size: .75em; }
+.chip.net-standby { color: #06121c; background: #94a3b8; border-color: #94a3b8; font-weight: 700; }
+.topbar .net-link.live.standby::before { color: #94a3b8; }
+.net-freq-form select { max-width: 26em; }
+.chip.net-service-gmrs { border-color: #a78bfa; color: #c4b5fd; }
+.chip.net-service-chat { border-color: #60a5fa; color: #93c5fd; }
 .net-freq strong { color: var(--accent); }
 .net-freq-form { display: flex; gap: 6px; align-items: center; }
 .net-freq-form input { width: 15em; }
@@ -539,6 +547,10 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-log-entry { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .net-log-entry input[name=callsign] { width: 8em; text-transform: uppercase; }
 .net-log-entry input[name=text] { flex: 1; }
+.net-log-entry input[name=to_station] { width: 8em; }
+.net-log-entry:not(:has(input[name=traffic]:checked)) input[name=to_station] { display: none; }
+.net-log-entry input[name=to_station].mono { text-transform: uppercase; }
+.net-to { white-space: nowrap; }
 .net-log-lines { flex: 1; overflow-y: auto; min-height: 0; }
 .net-log-table td:first-child, .net-log-table td:nth-child(2) { white-space: nowrap; width: 1%; }
 .net-kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; margin-right: 4px; }
@@ -738,3 +750,92 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 .person-fields dd { margin-bottom: 6px; }
 .share-table td { padding: 4px 6px; }
 .share-table select { width: 100%; }
+
+/* You on the map and distances (FR-85/86/87) */
+.me-box { padding: 6px 8px; max-width: 220px; }
+.me-box select { width: 100%; margin-top: 2px; }
+.me-box [data-me-note] { margin-top: 4px; line-height: 1.3; }
+.me-box [data-me-note]:empty { display: none; }
+.me-icon span {
+  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: 50%; background: #0b0f17; border: 2px solid #7cc4fa; font-size: 15px;
+  box-shadow: 0 0 0 3px rgba(124, 196, 250, 0.35);
+}
+.dist { color: var(--muted, #9aa4b2); white-space: nowrap; }
+.popup-dist { margin-top: 4px; color: #7cc4fa; }
+.nearest-sort { display: block; margin: 2px 0 6px; }
+.chip.self-status { border-color: #7cc4fa; color: #7cc4fa; }
+.chip.self-responding, .chip.self-on_site { border-color: #f0a830; color: #f0a830; }
+.trail-map { height: 60vh; min-height: 320px; border-radius: 8px; margin-top: 8px; }
+.trail-page { max-width: 1100px; }
+/* Live tracking age (owner decision 2026-12-08): green < 5 min, yellow < 15, red < 1 h, gray after. */
+.age-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.age-green { background: #22c55e; } .age-yellow { background: #eab308; }
+.age-red { background: #ef4444; } .age-gray { background: #9ca3af; }
+.me-box .me-track { display: block; width: 100%; margin-top: 6px; }
+.me-box .me-track.on { border-color: #ef4444; color: #fca5a5; }
+.me-icon.me-green span { border-color: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.35); }
+.me-icon.me-yellow span { border-color: #eab308; box-shadow: 0 0 0 3px rgba(234, 179, 8, 0.35); }
+.me-icon.me-red span { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35); }
+.me-icon.me-gray span { border-color: #9ca3af; box-shadow: none; opacity: 0.8; }
+.station-icon.live-age span { box-shadow: 0 0 0 3px var(--age-ring, #9ca3af); }
+.age-ring-green { --age-ring: #22c55e; } .age-ring-yellow { --age-ring: #eab308; }
+.age-ring-red { --age-ring: #ef4444; } .age-ring-gray { --age-ring: #9ca3af; }
+/* My status in the top bar, left of the user menu (map pages). */
+.me-slot:empty { display: none; }
+.topbar { position: relative; z-index: 1100; } /* menus open over the map's controls */
+.me-menu summary { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.me-menu .menu.me-box { min-width: 240px; max-width: 280px; padding: 8px 10px; gap: 0; }
+.me-led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #4b5563; }
+.me-led.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12); }
+@media (max-width: 600px) {
+  .me-menu summary { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+  .me-menu .menu.me-box { position: fixed; left: 8px; right: 8px; top: auto; max-width: none; margin-top: 6px; }
+}
+.me-menu .menu .me-track { border: 1px solid var(--panel-border); text-align: center; margin-top: 8px; }
+.me-menu .menu .me-track.on { border-color: #ef4444; }
+.me-menu .menu [data-me-note] a { display: inline; padding: 0; color: var(--accent); text-decoration: underline; }
+/* Home / Work: the saved place, a static position (no age). */
+.age-static { background: #60a5fa; }
+.age-ring-static { --age-ring: #60a5fa; }
+/* Departing / arrived (net): the status menu's net section and the roster line. */
+.me-net { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--panel-border); display: grid; gap: 6px; }
+.me-net-head { font-weight: 600; font-size: 12px; color: var(--muted); }
+.me-net label { display: grid; gap: 2px; }
+.me-net label.me-check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; }
+.me-net label.me-check input { width: auto; margin: 0; }
+.me-net input[type=text], .me-net input[type=number], .me-net select { width: 100%; }
+.me-menu .menu .me-net-btn { border: 1px solid var(--panel-border); text-align: center; }
+.me-net .err:empty { display: none; }
+.me-net .err { color: #fca5a5; }
+.en-route { margin-top: 2px; color: #93c5fd; }
+.en-route.overdue { color: #fca5a5; }
+.net-log-table tr.kind-departing .net-kind, .net-log-table tr.kind-arrived .net-kind { color: #93c5fd; }
+/* Trails toggled on the map: the link takes the trail's colour while it's shown. */
+[data-trail-toggle].trail-on { color: var(--trail-colour, #f472b6); font-weight: 600; }
+[data-trail-toggle].trail-on::before { content: "● "; }
+form.inline { display: inline; }
+fieldset.check-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+fieldset.check-list > legend { padding: 0 4px; }
+fieldset.check-list > .muted, fieldset.check-list > .errorlist { flex-basis: 100%; }
+.chip.net-waiting { color: #06121c; background: #fbbf24; border-color: #fbbf24; font-weight: 700; }
+.topbar .net-link.live.waiting::before { color: #fbbf24; }
+table.net-coming th { text-align: left; }
+details.report-moderation { border: 1px solid var(--panel-border); border-radius: 6px; margin: 8px 0; padding: 6px 10px; }
+details.report-moderation > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.report-moderation > summary::-webkit-details-marker { display: none; }
+details.report-moderation > summary h3 { margin: 0; }
+details.report-moderation > summary::before { content: "▸"; color: var(--muted); }
+details.report-moderation[open] > summary::before { content: "▾"; }
+details.report-moderation form { margin: 6px 0; }
+
+/* Net log notes on the net map (owner request 2026-12-10). */
+.note-icon span { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 4px; background: #fde68a; color: #1f2937; border: 1px solid #0b0f17; font-size: 12px; line-height: 1; }
+.note-icon.note-traffic span { background: #c4b5fd; }
+.net-log-entry input[name=place] { width: 10em; }
+.net-log-entry { flex-wrap: wrap; }
+.net-log-entry .net-pin-note { flex-basis: 100%; margin: 0; }
+.net-note-place { font-size: 0.85em; }
+.net-count { display: inline-block; min-width: 1.3em; padding: 0 4px; border-radius: 8px; background: var(--warn);
+  color: #0b0f17; font-size: 0.75em; font-weight: 700; line-height: 1.3em; text-align: center; }
