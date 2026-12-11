@@ -498,8 +498,10 @@ def test_reject_hides_and_undo_restores(office, django_capture_on_commit_callbac
     from apps.reports import feed
     from apps.slack import tasks as slack_tasks
 
-    refreshed = []
+    refreshed, withdrawn, restored = [], [], []
     monkeypatch.setattr(slack_tasks.refresh_spotter_post, "delay", refreshed.append)
+    monkeypatch.setattr(slack_tasks.withdraw_spotter_post, "delay", withdrawn.append)
+    monkeypatch.setattr(slack_tasks.restore_spotter_post, "delay", restored.append)
     ncs = person("ncs", "K4NCS", role=True)
     net = start(ncs, office)
     report = make_report()
@@ -513,20 +515,25 @@ def test_reject_hides_and_undo_restores(office, django_capture_on_commit_callbac
     report.refresh_from_db()
     assert report.rejected_at is not None and report.rejected_reason == "Spam"
     assert all(i["id"] != str(report.public_id) for i in feed.items())
-    assert refreshed == [report.pk]
+    assert withdrawn == [report.pk] and refreshed == []  # rejecting deletes the Slack post
     with django_capture_on_commit_callbacks(execute=True):
         service.undo_disposition(net, ncs, row.pk)
     report.refresh_from_db()
     assert report.rejected_at is None and NetReport.objects.get(pk=row.pk).state == "new"
     assert any(i["id"] == str(report.public_id) for i in feed.items())
-    assert refreshed == [report.pk, report.pk]
+    assert restored == [report.pk] and refreshed == []  # undone: posted again
     # Not relayed doesn't touch Slack; relayed does, and shows in the feed.
     with django_capture_on_commit_callbacks(execute=True):
         service.disposition(net, ncs, row.pk, "not_relayed", reason=no_time)
-    assert len(refreshed) == 2
+    assert refreshed == []
     service.undo_disposition(net, ncs, row.pk)
     with django_capture_on_commit_callbacks(execute=True):
         service.disposition(net, ncs, row.pk, "relayed")
-    assert len(refreshed) == 3
+    assert refreshed == [report.pk]
+    # Relayed, then rejected after all: deleted; changed back to relayed: posted again.
+    with django_capture_on_commit_callbacks(execute=True):
+        service.disposition(net, ncs, row.pk, "rejected", reason=spam)
+        service.disposition(net, ncs, row.pk, "relayed")
+    assert withdrawn == [report.pk, report.pk] and restored == [report.pk, report.pk]
     (item,) = [i for i in feed.items() if i["id"] == str(report.public_id)]
     assert item["relayed"] is True

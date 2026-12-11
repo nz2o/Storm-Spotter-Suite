@@ -1267,6 +1267,7 @@ CREATE TABLE public.nets_station (
     en_route_eta timestamp with time zone,
     en_route_since timestamp with time zone,
     en_route_to character varying(200) NOT NULL,
+    online boolean NOT NULL,
     CONSTRAINT nets_station_callsign_format CHECK ((((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text) OR (((callsign)::text = ''::text) AND (NOT ((name)::text = ''::text))))),
     CONSTRAINT nets_station_en_route CHECK (((((en_route_to)::text = ''::text) AND (en_route_since IS NULL) AND (en_route_eta IS NULL)) OR ((NOT ((en_route_to)::text = ''::text)) AND (en_route_since IS NOT NULL)))),
     CONSTRAINT nets_station_location_source CHECK (((location_source)::text = ANY ((ARRAY[''::character varying, 'geocoded'::character varying, 'pinned'::character varying, 'previous'::character varying])::text[]))),

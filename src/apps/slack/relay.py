@@ -879,8 +879,10 @@ def _relayed(report):
 
 def refresh_spotter_post(report_id, now=None):
     """Re-draw a spotter report's Slack post after net control acts on it (owner decision
-    2026-12-02): relayed to NWS marks it so; rejected replaces it with a short "removed"
-    notice; undoing either puts it back. Not relayed changes nothing in Slack.
+    2026-12-02): relayed to NWS marks it so; undoing it puts it back. Not relayed changes
+    nothing in Slack. A rejected report's post is deleted (withdraw_spotter_post, owner
+    decision 2026-12-10); should one still be there, it's redrawn as a short "removed"
+    notice.
 
     Bot mode edits the post. Webhook posts can't be edited, so a relay is announced in a
     new short message and a rejection can't be taken back out of Slack."""
@@ -954,7 +956,8 @@ def refresh_spotter_post(report_id, now=None):
 
 
 def withdraw_spotter_post(report_id, now=None):
-    """A moderator hid the report (owner decision 2026-12-08): bot mode deletes its post,
+    """A moderator hid the report (owner decision 2026-12-08), or net control rejected it
+    (2026-12-10): bot mode deletes its post,
     thread replies and photo uploads from Slack. Webhook posts can't be deleted, so they're
     left as they are."""
     from apps.reports import photos as photo_mod
@@ -991,7 +994,8 @@ def withdraw_spotter_post(report_id, now=None):
 
 
 def restore_spotter_post(report_id, now=None):
-    """A moderator unhid the report: post it again if it was taken out of Slack, else
+    """A moderator unhid the report, or a rejection was undone: post it again if it was
+    taken out of Slack, else
     redraw the post that's there."""
     from apps.reports.models import SpotterReport
 

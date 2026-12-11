@@ -57,7 +57,11 @@ def net_text(net, event):
         where = f" · {net.frequency_label()}" if net.frequency_mhz else ""
         under = f" · under {net.opened_under.event_type}" if net.opened_under_id else ""
         ncs = f" · NCS {shift.callsign}" if shift and shift.callsign else ""
-        return f":radio: {title} {how}{org}{where}{ncs}{under}\n<{url}|Join the net>"
+        checkin = settings.PUBLIC_BASE_URL + reverse("net-check-in", args=[net.pk])
+        return (
+            f":radio: {title} {how}{org}{where}{ncs}{under}\n<{url}|Join the net>"
+            f" · <{checkin}|Check in online>"
+        )
     if event == "secured":
         stations = net.stations.count()
         count = f"{stations} station{'s' if stations != 1 else ''}"

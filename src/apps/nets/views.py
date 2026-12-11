@@ -115,6 +115,39 @@ def join(request):
     return redirect("net", pk=net.pk)
 
 
+SELF_KINDS = ("fixed", "mobile", "standby")
+
+
+@never_cache
+@login_required
+def check_in_link(request, pk):
+    """The net's check-in link (owner request 2026-12-10): anyone signed in and approved
+    checks themselves in by name, no radio needed (on a radio net, marked online)."""
+    blocked = _viewer_or_redirect(request)
+    if blocked:
+        return blocked
+    net = get_object_or_404(Net, pk=pk)
+    mine = service.own_station(net, request.user) if net.is_open else None
+    if request.method == "POST" and net.is_open and mine is None:
+        kind = request.POST.get("kind", "fixed")
+        try:
+            station, _ = service.self_check_in(
+                net, request.user, kind if kind in SELF_KINDS else "fixed",
+                request.POST.get("location", ""),
+            )  # fmt: skip
+        except service.NetError as exc:
+            messages.error(request, str(exc))
+            return redirect("net-check-in", pk=net.pk)
+        messages.success(request, f"You're checked in to {net.name} as {station.name}.")
+        return redirect("net", pk=net.pk)
+    from apps.accounts.callsigns import chat_name
+
+    return render(request, "nets/check_in.html", {
+        "net": net, "mine": mine, "name": chat_name(request.user),
+        "kinds": [(k, STATION_KINDS[k][2]) for k in SELF_KINDS],
+    })  # fmt: skip
+
+
 @login_required
 @require_POST
 def start(request):
@@ -298,6 +331,10 @@ def _panels(request, net):
         "tasks_done": sum(1 for t in tasks if t.done_at),
         "log": list(net.log.select_related(None)[:200]),
         "note_kinds": service.NOTE_KINDS,
+        # The check-in link (owner request 2026-12-10): for net control to share, and a
+        # "Check me in" for anyone signed in who isn't checked in.
+        "checkin_url": request.build_absolute_uri(reverse("net-check-in", args=[net.pk])),
+        "mine": service.own_station(net, user) if net.is_open else None,
         "version": _version(net),
         "poll_seconds": settings_["poll_seconds"],
         "id_minutes": config.id_minutes(net, settings_),
