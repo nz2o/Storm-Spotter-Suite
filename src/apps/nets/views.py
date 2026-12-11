@@ -8,6 +8,7 @@ areas sit outside the swapped panels, so a refresh never eats what someone is ty
 
 import json
 from datetime import timedelta
+from urllib.parse import unquote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -21,7 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.accounts import callsigns
 from apps.alerts.models import Office
 
-from . import access, config, service
+from . import access, config, notify, service
 from .models import (
     STATION_KINDS,
     DispositionReason,
@@ -48,7 +49,10 @@ def index(request):
     blocked = _viewer_or_redirect(request)
     if blocked:
         return blocked
-    active = access.active_net()
+    open_nets = list(access.open_nets().select_related("organization", "net_type"))
+    for n in open_nets:
+        n.ncs_shift = n.current_shift()
+        n.can_take = n.is_waiting and access.can_take_over(request.user, n)
     allowed, reason, alert = access.start_check(request.user)
     from . import schedules
 
@@ -57,20 +61,24 @@ def index(request):
     upcoming = schedules.upcoming()
     now = timezone.now()
     upcoming = [
-        {"at": at, "s": s, "now": at <= now, "summary": schedules.describe(s)} for at, s in upcoming
-    ]
+        {
+            "at": at, "s": s, "now": at <= now, "summary": schedules.describe(s),
+            "cancelled": at in s.cancelled_for,
+            "may_cancel": access.can_schedule(request.user) or s.ncs_id == request.user.pk,
+        }
+        for at, s in upcoming
+    ]  # fmt: skip
     context = {
-        "active": active,
-        "active_ncs": active.current_shift() if active else None,
+        "open_nets": open_nets,
+        "nets_sig": _nets_sig(open_nets),
+        # Organizations with a net open now: a second net can't be opened for them.
+        "busy_orgs": {n.organization_id for n in open_nets},
         "can_start": allowed,
         "start_reason": reason,
         "opened_under": alert,
         "qualifying": list(access.qualifying_alerts()[:5]),
         "has_role": access.has_role(request.user),
-        "can_take": bool(
-            active and active.is_waiting and access.can_take_over(request.user, active)
-        ),
-        "past": Net.objects.filter(status=Net.Status.SECURED)[:20],
+        "past": Net.objects.filter(status__in=[Net.Status.SECURED, Net.Status.CANCELLED])[:20],
         "organizations": Organization.objects.filter(is_active=True),
         "repeaters": Repeater.objects.filter(is_active=True),
         "offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
@@ -91,16 +99,28 @@ def index(request):
 
 
 @login_required
+def join(request):
+    """The link in Slack posts: the scheduled net's page once it's open (without a schedule,
+    the open net when there's just one), else the Nets page, which shows it when it opens."""
+    sid = request.GET.get("schedule", "")
+    open_nets = Net.objects.filter(status__in=Net.OPEN).order_by("-activated_at")
+    if sid.isdigit():
+        net = open_nets.filter(schedule_id=int(sid)).first()
+    else:
+        net = open_nets.first() if open_nets.count() == 1 else None
+    if net is None:
+        if sid.isdigit() or not open_nets.exists():
+            messages.info(request, "The net isn't open yet. This page shows it when it opens.")
+        return redirect("nets")
+    return redirect("net", pk=net.pk)
+
+
+@login_required
 @require_POST
 def start(request):
     blocked = _viewer_or_redirect(request)
     if blocked:
         return blocked
-    allowed, reason, alert = access.start_check(request.user)
-    if not allowed:
-        current = access.active_net()
-        messages.error(request, reason)
-        return redirect("net", pk=current.pk) if current else redirect("nets")
     offices = list(
         Office.objects.filter(is_selected=True, code__in=request.POST.getlist("offices"))
     )
@@ -110,6 +130,11 @@ def start(request):
         if org_id.isdigit()
         else None
     )
+    allowed, reason, alert = access.start_check(request.user, organization=organization)
+    if not allowed:
+        current = access.open_for(organization)
+        messages.error(request, reason)
+        return redirect("net", pk=current.pk) if current else redirect("nets")
     repeater_ids = [int(r) for r in request.POST.getlist("repeaters") if r.isdigit()]
     kind = request.POST.get("service", "amateur")
     type_id = request.POST.get("net_type", "")
@@ -138,8 +163,9 @@ def start(request):
         )
     except service.NetError as exc:
         messages.error(request, str(exc))
-        current = access.active_net()
+        current = access.open_for(organization)
         return redirect("net", pk=current.pk) if current else redirect("nets")
+    notify.queue(net, "opened")
     shift = net.current_shift()
     opened = "Net opened on standby" if net.is_standby else "Net activated"
     messages.success(request, f"{opened}. You are NCS ({shift.callsign}).")
@@ -246,6 +272,7 @@ def _panels(request, net):
         "operate": operate,
         "disposition_ok": access.can_disposition(user, net),
         "take_over_ok": access.can_take_over(user, net),
+        "cancel_ok": access.can_cancel(user, net),
         "take_over_as": _take_over_as(user, net),
         "warning_count": _warning_count(net),
         "stations": stations,
@@ -270,6 +297,7 @@ def _panels(request, net):
         "tasks": tasks,
         "tasks_done": sum(1 for t in tasks if t.done_at),
         "log": list(net.log.select_related(None)[:200]),
+        "note_kinds": service.NOTE_KINDS,
         "version": _version(net),
         "poll_seconds": settings_["poll_seconds"],
         "id_minutes": config.id_minutes(net, settings_),
@@ -403,6 +431,8 @@ def act(request, pk, name):
         else (
             access.can_take_over(user, net)
             if name == "take_over"
+            else access.can_cancel(user, net)
+            if name == "cancel"
             else access.can_operate(user, net)
         )
     )
@@ -471,6 +501,17 @@ def _note(request, net):
         request.POST.get("callsign", ""),
         request.POST.get("text", ""),
         traffic=request.POST.get("traffic") == "1",
+        to=request.POST.get("to_station", ""),
+        place=request.POST.get("place", ""),
+        lat=request.POST.get("lat"),
+        lon=request.POST.get("lon"),
+    )
+
+
+@action("note_locate")
+def _note_locate(request, net):
+    service.locate_note(
+        net, request.user, _int(request, "entry"), request.POST.get("lat"), request.POST.get("lon")
     )
 
 
@@ -533,7 +574,10 @@ def _disposition(request, net):
 
 @action("take_over")
 def _take_over(request, net):
+    waiting = net.is_waiting
     service.take_over(net, request.user, request.POST.get("acting_as", ""))
+    if waiting:  # taking NCS of a net waiting for one opens it
+        notify.queue(net, "opened")
 
 
 @action("standby")
@@ -549,7 +593,19 @@ def _resume(request, net):
 @action("secure")
 def _secure(request, net):
     service.secure(net, request.user)
+    notify.queue(net, "secured")
     messages.success(request, "Net secured. The net log is kept; dispositions can still be set.")
+    response = HttpResponse("")
+    response["HX-Redirect"] = reverse("net", args=[net.pk])
+    return response
+
+
+@action("cancel")
+def _cancel(request, net):
+    reason = request.POST.get("reason") or unquote(request.headers.get("HX-Prompt", ""))
+    service.cancel(net, request.user, reason)
+    notify.queue(net, "cancelled")
+    messages.success(request, "Net cancelled. The net log is kept.")
     response = HttpResponse("")
     response["HX-Redirect"] = reverse("net", args=[net.pk])
     return response
@@ -615,10 +671,27 @@ def net_map(request, pk):
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
         })  # fmt: skip
+    notes = [
+        {
+            "type": "Feature",
+            "geometry": json.loads(e.location.geojson),
+            "properties": {
+                "id": e.pk,
+                "kind": e.kind,
+                "callsign": e.station_callsign,
+                "to": e.to_station,
+                "text": e.text[:300],
+                "place": e.location_text,
+                "at": e.at.isoformat().replace("+00:00", "Z"),
+            },
+        }  # fmt: skip
+        for e in net.log.filter(kind__in=service.NOTE_KINDS, location__isnull=False)[:500]
+    ]
     return JsonResponse(
         {
             "reports": {"type": "FeatureCollection", "features": reports},
             "stations": {"type": "FeatureCollection", "features": stations},
+            "notes": {"type": "FeatureCollection", "features": notes},
         }
     )
 
@@ -673,16 +746,27 @@ def _arrived(request, net):
 @never_cache
 @require_GET
 def net_status(request):
-    """The open net, for every page's top bar (static/js/net-status.js): it notices a net
+    """The open nets, for every page's top bar (static/js/net-status.js): it notices a net
     being opened, put on standby, made active or secured without a reload."""
-    net = access.active_net() if access.can_view(request.user) else None
-    if net is None:
-        return JsonResponse({"net": None})
-    shift = net.current_shift()
-    return JsonResponse({"net": {
-        "id": net.pk, "name": net.name, "status": net.status,
-        "ncs": shift.callsign if shift else "", "url": reverse("net", args=[net.pk]),
-    }})  # fmt: skip
+    nets = list(access.open_nets()) if access.can_view(request.user) else []
+    rows = []
+    for net in nets:
+        shift = net.current_shift()
+        rows.append({
+            "id": net.pk, "name": net.name, "status": net.status,
+            "ncs": shift.callsign if shift else "", "url": reverse("net", args=[net.pk]),
+        })  # fmt: skip
+    return JsonResponse({"nets": rows, "net": rows[0] if len(rows) == 1 else None,
+                         "sig": _nets_sig(nets), "url": reverse("nets")})  # fmt: skip
+
+
+def _nets_sig(nets):
+    """Changes when a net opens or closes, or its status or NCS changes."""
+    parts = []
+    for net in sorted(nets, key=lambda n: n.pk):
+        shift = getattr(net, "ncs_shift", None) or net.current_shift()
+        parts.append(f"{net.pk}:{net.status}:{shift.callsign if shift else ''}")
+    return ",".join(parts)
 
 
 @never_cache

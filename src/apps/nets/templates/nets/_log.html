@@ -4,8 +4,8 @@
     {% for e in log %}
     <tr class="kind-{{ e.kind }}">
       <td class="mono">{{ e.at|local:"H:i:s" }}</td>
-      <td class="mono">{{ e.station_callsign|default:"" }}</td>
-      <td><span class="net-kind">{{ e.get_kind_display }}</span> {{ e.text }}</td>
+      <td class="mono">{{ e.station_callsign|default:"" }}{% if e.to_station %} <span class="net-to" title="Traffic for">→ {{ e.to_station }}</span>{% endif %}</td>
+      <td><span class="net-kind">{{ e.get_kind_display }}</span> {{ e.text }}{% if e.location %} <button type="button" class="linkish net-note-place" data-note-focus data-lat="{{ e.location.y|stringformat:'.6f' }}" data-lon="{{ e.location.x|stringformat:'.6f' }}" title="Show on the net map">📍{% if e.location_text %} {{ e.location_text }}{% endif %}</button>{% elif e.location_text %} <span class="muted small" title="Looking it up for the map">📍 {{ e.location_text }}…</span>{% endif %}{% if operate and e.kind in note_kinds %} <button type="button" class="linkish small net-note-pin" data-pin-entry="{{ e.pk }}" title="{% if e.location %}Move its pin on the net map{% else %}Pin it on the net map{% endif %}">{% if e.location %}move pin{% else %}pin{% endif %}</button>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

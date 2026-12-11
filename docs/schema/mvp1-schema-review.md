@@ -447,9 +447,23 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 
 | Change | Why |
 |---|---|
-| `nets_net.status` CHECK adds **`waiting`**; `nets_net_one_open` and `nets_net_secured_at` count it as open (`nets/0012`) | A scheduled net that came due opens with no NCS until someone takes it |
+| `nets_net.status` CHECK adds **`waiting`**; `nets_net_secured_at` counts it as open (`nets/0012`) | A scheduled net that came due opens with no NCS until someone takes it |
 | `nets_ncs_shift.how` CHECK adds **`claimed`** (`nets/0012`) | The shift of whoever took NCS of a waiting net |
 | `nets_schedule.at_start` CHECK adds **`waiting`** (now the default) (`nets/0012`) | Open waiting for an NCS / on standby with the planned NCS / only list it |
+
+## 35. Round 30: several open nets, cancelling, traffic and notes on the map (2026-12-10, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_net_one_open` replaced by **`nets_net_one_open_per_org`**: UNIQUE (COALESCE(organization_id, 0)) WHERE status IN (active, standby, waiting) (`nets/0013`) | Several nets can be open at once, one per organization (and one with none) |
+| `nets_net.status` widened to 10 characters; CHECK adds **`cancelled`**; `nets_net_secured_at` requires `secured_at` for cancelled too (`nets/0013`) | A net closed without running: no one checked in, or no one took NCS |
+| `nets_log_entry.kind` CHECK adds **`cancelled`** (`nets/0013`) | Its log line |
+| `nets_log_entry` adds **`to_station`** varchar(150) (`nets/0013`) | The station traffic is for (optional) |
+| `nets_log_entry` adds **`location`** geometry(Point,4326) NULL (GiST index) and **`location_text`** varchar(200) (`nets/0013`) | A note or traffic placed on the net map. Chat-net names in `to_station` are anonymised when an account is removed, like `station_callsign` |
+| `nets_schedule` adds **`cancelled_for`** timestamptz[] (`nets/0013`) | Occurrences cancelled ahead: not opened, no reminder |
+| `accounts_location_fix` adds **`source`** varchar(4) ("" or `ncs`) (`accounts/0018`) | A spot net control pinned goes on the person's trail, marked as such |
+
+Config → Nets' **notice stream** (a relay stream code) is stored in `core_site_setting` `nets.settings`; no table change.
 
 ## Regenerating the DDL
 

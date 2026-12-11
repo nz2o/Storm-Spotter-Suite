@@ -90,7 +90,7 @@ def test_open_skipped_when_another_net_is_open(office):  # noqa: F811
     )
     schedules.run(now=datetime(2026, 12, 8, 19, 31, tzinfo=CHI))
     s.refresh_from_db()
-    assert Net.objects.count() == 1 and "Another net was open" in s.last_error
+    assert Net.objects.count() == 1 and "same organization was open" in s.last_error
 
 
 def test_slack_reminder(monkeypatch):
@@ -112,6 +112,8 @@ def test_slack_reminder(monkeypatch):
     schedules.run(now=datetime(2026, 12, 8, 19, 16, tzinfo=CHI))
     assert len(sent) == 1 and "*Tuesday net*" in sent[0][1] and "19:30 CST" in sent[0][1]
     assert "NCS K4NCS" in sent[0][1]
+    s = NetSchedule.objects.get()
+    assert f"/net/join/?schedule={s.pk}|Join the net>" in sent[0][1]
 
 
 def test_who_may_schedule():
@@ -180,7 +182,7 @@ def test_standby_falls_back_to_waiting(office):  # noqa: F811
     assert Net.objects.get().is_waiting and "Opened waiting for an NCS" in s.last_error
 
 
-def test_unclaimed_net_secured_at_its_end(office):  # noqa: F811
+def test_unclaimed_net_cancelled_at_its_end(office):  # noqa: F811
     s = make(start_date=date(2026, 12, 8), duration_minutes=30)
     start = datetime(2026, 12, 8, 19, 30, tzinfo=CHI)
     schedules.run(now=start + timedelta(seconds=5))
@@ -191,7 +193,7 @@ def test_unclaimed_net_secured_at_its_end(office):  # noqa: F811
     assert net.is_waiting
     schedules.run(now=start + timedelta(minutes=31))
     net.refresh_from_db()
-    assert net.status == "secured" and "no one took NCS" in net.log.first().text
+    assert net.status == "cancelled" and "no one took NCS" in net.log.first().text
     assert s.nets.count() == 1
 
 

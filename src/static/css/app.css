@@ -547,6 +547,10 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-log-entry { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .net-log-entry input[name=callsign] { width: 8em; text-transform: uppercase; }
 .net-log-entry input[name=text] { flex: 1; }
+.net-log-entry input[name=to_station] { width: 8em; }
+.net-log-entry:not(:has(input[name=traffic]:checked)) input[name=to_station] { display: none; }
+.net-log-entry input[name=to_station].mono { text-transform: uppercase; }
+.net-to { white-space: nowrap; }
 .net-log-lines { flex: 1; overflow-y: auto; min-height: 0; }
 .net-log-table td:first-child, .net-log-table td:nth-child(2) { white-space: nowrap; width: 1%; }
 .net-kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; margin-right: 4px; }
@@ -824,3 +828,14 @@ details.report-moderation > summary h3 { margin: 0; }
 details.report-moderation > summary::before { content: "▸"; color: var(--muted); }
 details.report-moderation[open] > summary::before { content: "▾"; }
 details.report-moderation form { margin: 6px 0; }
+
+/* Net log notes on the net map (owner request 2026-12-10). */
+.note-icon span { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border-radius: 4px; background: #fde68a; color: #1f2937; border: 1px solid #0b0f17; font-size: 12px; line-height: 1; }
+.note-icon.note-traffic span { background: #c4b5fd; }
+.net-log-entry input[name=place] { width: 10em; }
+.net-log-entry { flex-wrap: wrap; }
+.net-log-entry .net-pin-note { flex-basis: 100%; margin: 0; }
+.net-note-place { font-size: 0.85em; }
+.net-count { display: inline-block; min-width: 1.3em; padding: 0 4px; border-radius: 8px; background: var(--warn);
+  color: #0b0f17; font-size: 0.75em; font-weight: 700; line-height: 1.3em; text-align: center; }

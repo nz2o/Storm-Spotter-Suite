@@ -3,18 +3,18 @@
 {% block main_class %}auth manage nets-index{% endblock %}
 {% block content %}
 <h1>Nets</h1>
-<div data-nets-index data-net-sig="{% if active %}{{ active.pk }}:{{ active.status }}:{{ active_ncs.callsign }}{% endif %}"></div>
-{% if active %}
+<div data-nets-index data-net-sig="{{ nets_sig }}"></div>
+{% for active in open_nets %}
 <section class="panel net-card">
-  <h2>{{ active.name }} {% if active.is_waiting %}<span class="chip net-waiting">WAITING FOR NCS</span>{% elif active.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %} <span class="chip net-service">{{ active.get_service_display }}</span></h2>
-  <p>NCS <strong class="mono">{{ active_ncs.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.net_type %} · {{ active.net_type }}{% endif %}{% if active.organization %} · {{ active.organization }}{% endif %}</p>
+  <h2>{{ active.name }} {% if active.is_waiting %}<span class="chip net-waiting">WAITING FOR NCS</span>{% elif active.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %} <span class="chip net-service">{{ active.get_service_display }}</span>{% if active.organization %} <span class="muted small">{{ active.organization }}</span>{% endif %}</h2>
+  <p>NCS <strong class="mono">{{ active.ncs_shift.callsign|default:"—" }}</strong> · activated <span class="mono">{{ active.activated_at|local:"Y-m-d H:i" }}</span>{% if active.net_type %} · {{ active.net_type }}{% endif %}</p>
   {% with reps=active.repeaters.all %}{% if reps %}<p class="muted small">Repeaters: {% for r in reps %}{{ r.callsign }} {{ r.summary }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>{% endif %}{% endwith %}
-  {% if active.is_waiting %}<p class="result warn">This scheduled net is waiting for a net control station.{% if can_take %} Open it and press <b>Take NCS</b> to run it.{% endif %}</p>{% endif %}
-  <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if active.is_waiting and can_take %}Open it to take NCS{% elif has_role or active_ncs.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
+  {% if active.is_waiting %}<p class="result warn">This scheduled net is waiting for a net control station.{% if active.can_take %} Open it and press <b>Take NCS</b> to run it.{% endif %}</p>{% endif %}
+  <p><a class="btn primary" href="{% url 'net' active.pk %}">{% if active.is_waiting and active.can_take %}Open it to take NCS{% elif has_role or active.ncs_shift.user_id == request.user.pk %}Open net control{% else %}View the net{% endif %}</a></p>
 </section>
-{% else %}
+{% endfor %}
 <details class="panel fold"{% if pre %} open{% endif %}>
-  <summary><h2>Start a net</h2>{% if not can_start %}<span class="muted small">not available now</span>{% endif %}</summary>
+  <summary><h2>Start {% if open_nets %}another{% else %}a{% endif %} net</h2>{% if not can_start %}<span class="muted small">not available now</span>{% endif %}</summary>
   {% if can_start %}
   {% if opened_under %}<p class="result warn">{{ opened_under.event_type.name }}{% if opened_under.warning_id %} {{ opened_under.warning_id }}{% endif %} is in effect, so you can start the net. You become the net control station (NCS); someone with the Net control role can take over later.</p>{% endif %}
   {% if pre %}<p class="result">From the schedule: <b>{{ pre.name }}</b>. Check the details and open it.</p>{% endif %}
@@ -32,7 +32,8 @@
       {% else %}<p class="result warn">{% if code == "gmrs" %}A GMRS net needs a GMRS callsign on your profile (with your unit number if you use a family member's license, e.g. WRQB638/2).{% else %}An amateur radio net needs a callsign you may use: your own on your profile, or one you're authorized for.{% endif %}</p>{% endif %}
     </div>
     {% endfor %}
-    {% if organizations %}<label>Sponsoring organization <select name="organization"><option value="">— none —</option>{% for o in organizations %}<option value="{{ o.pk }}"{% if pre and pre.organization_id == o.pk %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>{% endif %}
+    {% if organizations %}<label>Sponsoring organization <select name="organization"><option value=""{% if None in busy_orgs %} disabled{% endif %}>— none —{% if None in busy_orgs %} (a net is open){% endif %}</option>{% for o in organizations %}<option value="{{ o.pk }}"{% if pre and pre.organization_id == o.pk %} selected{% endif %}{% if o.pk in busy_orgs %} disabled{% endif %}>{{ o.name }}{% if o.pk in busy_orgs %} (its net is open){% endif %}</option>{% endfor %}</select></label>
+    <p class="muted small">Several nets can be open at once, one per organization; they share the storm reports from their areas.</p>{% endif %}
     {% if repeaters %}<fieldset><legend>Repeaters</legend>
       {% for r in repeaters %}<label class="check"><input type="checkbox" name="repeaters" value="{{ r.pk }}"{% if r.pk in pre_repeaters %} checked{% endif %}> <span><span class="mono">{{ r.callsign }}</span> {{ r.summary }}{% if r.city %} <span class="muted small">{{ r.city }}{% if r.state %}, {{ r.state }}{% endif %}</span>{% endif %}</span></label>{% endfor %}
     </fieldset>{% endif %}
@@ -62,17 +63,17 @@
   <ul class="links">{% for a in qualifying %}<li>{{ a.event_type.emoji }} {{ a.event_type.name }}{% if a.warning_id %} <span class="mono small">{{ a.warning_id }}</span>{% endif %} <span class="muted small">until {{ a.expires_at|local:"H:i" }}</span></li>{% endfor %}</ul>
   {% endif %}
 </details>
-{% endif %}
 
 <section class="panel">
   <h2>Upcoming nets</h2>
   {% if upcoming %}
   <table class="data">
     {% for u in upcoming %}
-    <tr>
-      <td class="mono small">{% if u.now %}<span class="chip net-active">NOW</span>{% else %}{{ u.at|local:"D m-d H:i" }}{% endif %}</td>
+    <tr{% if u.cancelled %} class="muted"{% endif %}>
+      <td class="mono small">{% if u.cancelled %}<span class="chip">CANCELLED</span> {{ u.at|local:"D m-d H:i" }}{% elif u.now %}<span class="chip net-active">NOW</span>{% else %}{{ u.at|local:"D m-d H:i" }}{% endif %}</td>
       <td>{{ u.s.name }} <span class="muted small">{{ u.s.net_type }} · {{ u.s.get_service_display }}{% if u.s.ncs_callsign %} · NCS {{ u.s.ncs_callsign }}{% endif %}</span><div class="muted small">{{ u.summary }}{% if u.s.at_start == "standby" %} · opens on standby by itself{% endif %}</div></td>
-      <td>{% if can_start %}<a class="btn small{% if u.now %} primary{% endif %}" href="?schedule={{ u.s.pk }}">Open…</a>{% endif %}</td>
+      <td class="row">{% if can_start and not u.cancelled %}<a class="btn small{% if u.now %} primary{% endif %}" href="?schedule={{ u.s.pk }}">Open…</a>{% endif %}
+        {% if u.may_cancel %}<form method="post" action="{% url 'net-schedule-cancel' u.s.pk %}" class="inline"{% if not u.cancelled %} onsubmit="return confirm('Cancel {{ u.s.name|escapejs }} on this date? It won\'t open and no reminder goes.')"{% endif %}>{% csrf_token %}<input type="hidden" name="at" value="{{ u.at|date:'c' }}">{% if u.cancelled %}<input type="hidden" name="restore" value="1"><button type="submit" class="btn small">Put back on</button>{% else %}<button type="submit" class="btn small">Cancel</button>{% endif %}</form>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
@@ -84,11 +85,11 @@
   <h2>Past nets</h2>
   {% if past %}
   <table class="data">
-    <tr><th>Net</th><th>Type</th><th>Activated</th><th>Secured</th><th></th></tr>
+    <tr><th>Net</th><th>Type</th><th>Activated</th><th>Closed</th><th></th></tr>
     {% for n in past %}
     <tr><td>{{ n.name }}{% if n.organization %} <span class="muted small">{{ n.organization }}</span>{% endif %}</td>
       <td class="small">{{ n.net_type|default:"" }} <span class="muted">{{ n.get_service_display }}</span></td>
-      <td class="mono">{{ n.activated_at|local:"Y-m-d H:i" }}</td><td class="mono">{{ n.secured_at|local:"Y-m-d H:i" }}</td>
+      <td class="mono">{{ n.activated_at|local:"Y-m-d H:i" }}</td><td class="mono">{{ n.secured_at|local:"Y-m-d H:i" }}{% if n.is_cancelled %} <span class="chip">cancelled</span>{% endif %}</td>
       <td><a href="{% url 'net' n.pk %}">Net log</a></td></tr>
     {% endfor %}
   </table>

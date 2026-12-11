@@ -5,11 +5,13 @@ from . import callsign_views, schedule_views, views
 urlpatterns = [
     path("net/", views.index, name="nets"),
     path("net/start/", views.start, name="net-start"),
+    path("net/join/", views.join, name="net-join"),
     path("net/status/", views.net_status, name="net-status"),
     path("net/home-panel/", views.home_panel, name="net-home-panel"),
     path("net/schedules/", schedule_views.page, name="net-schedules"),
     path("net/schedules/new/", schedule_views.edit, name="net-schedule-new"),
     path("net/schedules/<int:pk>/", schedule_views.edit, name="net-schedule-edit"),
+    path("net/schedules/<int:pk>/cancel/", schedule_views.cancel, name="net-schedule-cancel"),
     path("net/schedules/<int:pk>/delete/", schedule_views.delete, name="net-schedule-delete"),
     path("net/callsigns/", callsign_views.page, name="net-callsigns"),
     path("net/callsigns/add/", callsign_views.add, name="net-callsign-add"),

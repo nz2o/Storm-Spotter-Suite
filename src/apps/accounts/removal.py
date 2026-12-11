@@ -152,6 +152,7 @@ def _net_roster(user):
     for name in filter(None, names):
         entries = LogEntry.objects.filter(net__in=chat_nets)
         entries.filter(station_callsign__iexact=name).update(station_callsign=gone)
+        entries.filter(to_station__iexact=name).update(to_station=gone)
         for row in entries.filter(text__icontains=name):
             row.text = re.sub(re.escape(name), gone, row.text, flags=re.IGNORECASE)
             row.save(update_fields=["text"])

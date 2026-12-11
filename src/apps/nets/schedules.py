@@ -139,6 +139,21 @@ def upcoming(now=None, days=7, limit=10):
     return rows[:limit]
 
 
+def cancel_occurrence(schedule, at, cancel=True):
+    """Cancel one occurrence ahead (it won't open, and no reminder goes), or restore it.
+    Returns True when it changed."""
+    have = [t for t in schedule.cancelled_for if t >= timezone.now() - timedelta(days=2)]
+    if cancel and at not in have:
+        have.append(at)
+    elif not cancel and at in have:
+        have.remove(at)
+    else:
+        return False
+    schedule.cancelled_for = sorted(have)
+    schedule.save(update_fields=["cancelled_for", "modified_at"])
+    return True
+
+
 # --- the minute job ----------------------------------------------------------------------
 
 
@@ -148,15 +163,18 @@ def run(now=None):
     what it did."""
     now = now or timezone.now()
     done = []
-    from . import service
+    from . import notify, service
 
     for net in Net.objects.filter(status=Net.Status.WAITING, schedule__isnull=False):
         end = net.activated_at + timedelta(minutes=net.schedule.duration_minutes)
         if end <= now:
             service.secure_unclaimed(net)
+            notify.queue(net, "cancelled")
             done.append(("secured", net.schedule_id, net))
     for schedule in NetSchedule.objects.filter(is_active=True):
         for at in occurrences(schedule, now - LATE_START, now + timedelta(seconds=1)):
+            if at in schedule.cancelled_for:
+                continue
             if schedule.at_start != NetSchedule.AtStart.LIST and schedule.last_opened_for != at:
                 done.append(("opened", schedule.pk, _open(schedule, at)))
         if schedule.remind_minutes and schedule.remind_stream_id:
@@ -164,7 +182,7 @@ def run(now=None):
             for at in occurrences(
                 schedule, now + ahead - LATE_START, now + ahead + timedelta(seconds=1)
             ):
-                if schedule.last_reminded_for != at:
+                if schedule.last_reminded_for != at and at not in schedule.cancelled_for:
                     done.append(("reminded", schedule.pk, _remind(schedule, at)))
     return done
 
@@ -181,8 +199,9 @@ def _open(schedule, at):
     they can operate it, else waiting for an NCS. Returns the net or None."""
     from . import service
 
-    if Net.objects.filter(status__in=Net.OPEN).exists():
-        _mark(schedule, "Another net was open at the start time.", last_opened_for=at)
+    if Net.objects.filter(status__in=Net.OPEN, organization_id=schedule.organization_id).exists():
+        _mark(schedule, "Another net of the same organization was open at the start time.",
+              last_opened_for=at)  # fmt: skip
         return None
     note = ""
     if schedule.at_start == NetSchedule.AtStart.STANDBY:
@@ -211,8 +230,7 @@ def _open(schedule, at):
 
 
 def _remind(schedule, at):
-    from apps.slack import relay
-    from apps.slack.models import DeliveryMethod
+    from . import notify
 
     zone = _zone(schedule)
     local = at.astimezone(zone)
@@ -221,13 +239,10 @@ def _remind(schedule, at):
         f":radio: *{schedule.name}* ({schedule.net_type}, {schedule.get_service_display()}) "
         f"starts at {local:%H:%M %Z} ({schedule.remind_minutes} min)"
         + (f" · NCS {ncs}" if ncs else "")
+        + f"\n<{notify.join_url(schedule)}|Join the net>"
     )
     try:
-        method, transport = relay._transport(schedule.remind_stream, relay._config())
-        if method == DeliveryMethod.BOT:
-            transport.post(transport.channel, text, None)
-        else:
-            transport.post(text, None)
+        notify.post(schedule.remind_stream, text)
     except Exception as exc:  # noqa: BLE001  a failed reminder mustn't stop the job
         logger.warning("Net reminder for schedule %s failed: %s", schedule.pk, exc)
         _mark(schedule, f"Reminder failed: {exc}", last_reminded_for=at)

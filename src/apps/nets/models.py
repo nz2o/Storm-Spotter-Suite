@@ -12,7 +12,7 @@ from django.contrib.gis.db import models as gis
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Upper
+from django.db.models.functions import Coalesce, Upper
 
 from apps.accounts.models import CALLSIGN_RE
 from apps.core.models import AuditModel
@@ -121,12 +121,14 @@ class Net(AuditModel):
     class Status(models.TextChoices):
         """Active: running on the air. Standby: open but not running, e.g. during a watch,
         until net control makes it active (owner request 2026-12-08); stations can still
-        check in and reports still join it. Secured: closed."""
+        check in and reports still join it. Secured: closed. Cancelled: closed without
+        running, when no one checked in or no one took NCS (owner request 2026-12-10)."""
 
         ACTIVE = "active", "Active"
         STANDBY = "standby", "Standby"
         WAITING = "waiting", "Waiting for NCS"
         SECURED = "secured", "Secured"
+        CANCELLED = "cancelled", "Cancelled"
 
     # Waiting for NCS (owner request 2026-12-08): a scheduled net that came due opens with no
     # NCS; whoever may start a net can take NCS, which makes it active.
@@ -150,7 +152,7 @@ class Net(AuditModel):
     organization = models.ForeignKey(
         Organization, on_delete=models.PROTECT, null=True, blank=True, related_name="nets"
     )
-    status = models.CharField(max_length=8, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     activated_at = models.DateTimeField()
     # Nullable so removing an account (FR-102) can detach it; the log keeps the callsign.
     activated_by = models.ForeignKey(
@@ -187,14 +189,15 @@ class Net(AuditModel):
         db_table = "nets_net"
         ordering = ["-activated_at"]
         constraints = [
-            # At most one open (active or standby) net.
+            # At most one open net (active, standby or waiting for an NCS) per organization,
+            # and one with no organization (owner request 2026-12-10).
             models.UniqueConstraint(
-                models.Value(True),
-                condition=Q(status__in=["active", "standby"]),
-                name="nets_net_one_open",
+                Coalesce("organization", models.Value(0)),
+                condition=Q(status__in=["active", "standby", "waiting"]),
+                name="nets_net_one_open_per_org",
             ),  # fmt: skip
             models.CheckConstraint(
-                condition=Q(status__in=["active", "standby", "waiting", "secured"]),
+                condition=Q(status__in=["active", "standby", "waiting", "secured", "cancelled"]),
                 name="nets_net_status",
             ),
             models.CheckConstraint(
@@ -212,7 +215,7 @@ class Net(AuditModel):
                 condition=(
                     Q(status__in=["active", "standby", "waiting"]) & Q(secured_at__isnull=True)
                 )
-                | (Q(status="secured") & Q(secured_at__isnull=False)),
+                | (Q(status__in=["secured", "cancelled"]) & Q(secured_at__isnull=False)),
                 name="nets_net_secured_at",
             ),
         ]
@@ -229,6 +232,10 @@ class Net(AuditModel):
     def is_open(self):
         """Active or standby: not secured."""
         return self.status in self.OPEN
+
+    @property
+    def is_cancelled(self):
+        return self.status == self.Status.CANCELLED
 
     @property
     def is_standby(self):
@@ -324,6 +331,8 @@ class NetSchedule(AuditModel):
     is_active = models.BooleanField(default=True)
     last_opened_for = models.DateTimeField(null=True, blank=True)
     last_reminded_for = models.DateTimeField(null=True, blank=True)
+    # Occurrences (their start times) cancelled ahead: not opened, no reminder.
+    cancelled_for = ArrayField(models.DateTimeField(), default=list, blank=True)
     last_error = models.CharField(max_length=300, blank=True, default="")
 
     class Meta:
@@ -516,6 +525,7 @@ LOG_KINDS = [
     "arrived",
     "standby",
     "resumed",
+    "cancelled",
 ]
 
 
@@ -561,12 +571,19 @@ class LogEntry(models.Model):
         ARRIVED = "arrived", "Arrived"
         STANDBY = "standby", "Net on standby"
         RESUMED = "resumed", "Net active"
+        CANCELLED = "cancelled", "Net cancelled"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()
     kind = models.CharField(max_length=20, choices=Kind.choices)
     # The station's callsign, or its name on a chat net.
     station_callsign = models.CharField(max_length=150, blank=True, default="")
+    # Traffic: the station it's for (optional; owner request 2026-12-10).
+    to_station = models.CharField(max_length=150, blank=True, default="")
+    # A note or traffic placed on the net map by net control: pinned, or a place typed
+    # (looked up; approximate) (owner request 2026-12-10).
+    location = gis.PointField(srid=4326, null=True, blank=True)
+    location_text = models.CharField(max_length=200, blank=True, default="")
     text = models.TextField(blank=True, default="")
     report = models.ForeignKey(
         "reports.SpotterReport", on_delete=models.CASCADE, null=True, blank=True, related_name="+"

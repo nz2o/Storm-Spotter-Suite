@@ -152,15 +152,37 @@ def test_start_rule_settings(office, spotter, admin_user):  # noqa: F811
     assert access.can_start(person("ncs", "K4NCS", role=True))
 
 
-def test_only_one_active_net(office):
+def test_one_open_net_per_organization(client, office):  # noqa: F811
+    """Several nets can be open, one per organization (owner request 2026-12-10)."""
     first = person("one", "K4ONE", role=True)
     second = person("two", "K4TWO", role=True)
-    start(first, office)
-    assert not access.can_start(second)
-    with pytest.raises(service.NetError, match="just opened by NCS K4ONE"):
+    one = start(first, office)
+    assert access.can_start(second)  # in general: yes
+    assert not access.start_check(second, organization=None)[0]
+    with pytest.raises(service.NetError, match="no organization is already open by NCS K4ONE"):
         start(second, office)
     with pytest.raises(IntegrityError), transaction.atomic():
         Net.objects.create(name="x", activated_at=timezone.now(), activated_by=second)
+    ares = Organization.objects.create(name="County ARES")
+    two = start(second, office, organization=ares)
+    assert {n.pk for n in access.open_nets()} == {one.pk, two.pk}
+    with pytest.raises(service.NetError, match="County ARES's net is already open"):
+        start(person("three", "K4TRE", role=True), office, organization=ares)
+    # The top bar: a count, linking to the Nets page; the Nets page lists both.
+    client.force_login(person("view", "KD4VEW"))
+    status = client.get("/net/status/").json()
+    assert len(status["nets"]) == 2 and status["net"] is None
+    page = client.get("/").content.decode()
+    assert '<span class="net-count">2</span>' in page and page.count("Net log · ") == 2
+    client.force_login(second)  # may start one: sees the form
+    index = client.get("/net/").content.decode()
+    assert "Start another net" in index and "(its net is open)" in index
+    # A report in both areas joins both nets.
+    from apps.nets.attach import auto_attach
+
+    report = make_report()
+    auto_attach(report)
+    assert {r.net_id for r in report.net_entries.all()} == {one.pk, two.pk}
 
 
 # --- Activation, NCS, securing -----------------------------------------------------------

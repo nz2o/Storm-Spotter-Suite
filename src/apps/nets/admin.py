@@ -173,7 +173,7 @@ class QueueInline(ReadOnlyInline):
 
 class LogInline(ReadOnlyInline):
     model = LogEntry
-    fields = ["at", "kind", "station_callsign", "text"]
+    fields = ["at", "kind", "station_callsign", "to_station", "text"]
 
 
 @admin.register(Net)

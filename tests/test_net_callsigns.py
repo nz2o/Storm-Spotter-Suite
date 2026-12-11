@@ -211,7 +211,7 @@ def test_standby_and_back(office):  # noqa: F811
     assert net.is_standby and net.is_open and not net.is_active
     assert "opened on standby" in net.log.get(kind="activated").text
     service.check_in(net, ncs, "KD4ABC")  # check-ins still work on standby
-    with pytest.raises(service.NetError, match="just opened"):
+    with pytest.raises(service.NetError, match="no organization is already open"):
         service.activate(person("two", "K4TWO", role=True), "Another", [office])
     with transaction.atomic(), pytest.raises(IntegrityError):
         Net.objects.create(name="x", status="active", activated_at=timezone.now())
@@ -280,7 +280,7 @@ def test_gmrs_channels(office):  # noqa: F811
 def test_net_status_for_the_top_bar(client, office):  # noqa: F811
     viewer = person("view", "KD4VEW")
     client.force_login(viewer)
-    assert client.get("/net/status/").json() == {"net": None}
+    assert client.get("/net/status/").json()["nets"] == []
     page = client.get("/").content.decode()
     assert "data-net-link" in page and 'data-net-sig=""' in page and "No net is open." in page
     net = service.activate(person("ncs", "K4NCS", role=True), "Wx", [office], standby=True)
@@ -290,7 +290,7 @@ def test_net_status_for_the_top_bar(client, office):  # noqa: F811
     panel = client.get("/net/home-panel/").content.decode()
     assert "STANDBY" in panel and "Wx" in panel
     client.logout()
-    assert client.get("/net/status/").json() == {"net": None}
+    assert client.get("/net/status/").json()["nets"] == []
 
 
 def test_backup_trustees_and_authorizations_tab(client):

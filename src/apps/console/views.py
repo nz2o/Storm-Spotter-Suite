@@ -1255,6 +1255,7 @@ def nets_page(request):
                 recent_checkouts=data["recent_checkouts"],
                 id_minutes=int(data["id_minutes"]),
                 gmrs_id_minutes=int(data["gmrs_id_minutes"]),
+                notice_stream=data["notice_stream"],
             )
             messages.success(request, "Net settings saved.")
             return redirect("console:nets")

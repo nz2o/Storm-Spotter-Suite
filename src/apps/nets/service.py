@@ -70,7 +70,9 @@ def _locked(net):
 
 def _require_active(net):
     if not net.is_open:
-        raise NetError("This net has been secured.")
+        raise NetError(
+            "This net was cancelled." if net.is_cancelled else "This net has been secured."
+        )
 
 
 def checklist_for(organization):
@@ -138,10 +140,11 @@ def activate(
                 modified_by=user,
             )
     except IntegrityError:
-        current = Net.objects.filter(status__in=Net.OPEN).first()
+        current = Net.objects.filter(status__in=Net.OPEN, organization=organization).first()
         shift = current.current_shift() if current else None
         who = f" by NCS {shift.callsign}" if shift else ""
-        raise NetError(f"A net was just opened{who}.") from None
+        whose = f"{organization}'s net" if organization else "A net with no organization"
+        raise NetError(f"{whose} is already open{who}.") from None
     with transaction.atomic():
         net.offices.set(offices)
         net.repeaters.set(repeaters)
@@ -238,7 +241,7 @@ def open_waiting(schedule):
                 activated_at=now, notes=schedule.notes, schedule=schedule,
             )  # fmt: skip
     except IntegrityError:
-        raise NetError("Another net was open at the start time.") from None
+        raise NetError("Another net of the same organization was open at the start time.") from None
     with transaction.atomic():
         from apps.alerts.models import Office
 
@@ -260,19 +263,42 @@ def open_waiting(schedule):
 
 
 def secure_unclaimed(net):
-    """No one took NCS by the end of the scheduled time: secure it."""
+    """No one took NCS by the end of the scheduled time: cancel it."""
     with transaction.atomic():
         net = _locked(net)
         if not net.is_waiting:
             return None
         now = timezone.now()
         count = net.stations.filter(checked_out_at__isnull=True).update(checked_out_at=now)
-        net.status, net.secured_at = Net.Status.SECURED, now
+        net.status, net.secured_at = Net.Status.CANCELLED, now
         net.save(update_fields=["status", "secured_at", "modified_at"])
-        text = "Net secured: no one took NCS by the scheduled end."
+        text = "Net cancelled: no one took NCS by the scheduled end."
         if count:
             text += f" {count} station{'s' if count != 1 else ''} checked out."
-        return _log(net, K.SECURED, text, at=now)
+        return _log(net, K.CANCELLED, text, at=now)
+
+
+def can_cancel(net):
+    """A net can be cancelled instead of run while it's open and no one has checked in."""
+    return net.is_open and not net.stations.exists()
+
+
+def cancel(net, user, reason=""):
+    """Close the net without running it (owner request 2026-12-10): it's waiting for an NCS,
+    or no one checked in."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        if not can_cancel(net):
+            raise NetError("Stations have checked in: secure the net instead.")
+        now = timezone.now()
+        net.shifts.filter(ended_at__isnull=True).update(ended_at=now)
+        net.status, net.secured_at = Net.Status.CANCELLED, now
+        net.secured_by = net.modified_by = user
+        net.save(update_fields=["status", "secured_at", "secured_by", "modified_by", "modified_at"])
+        reason = (reason or "").strip()[:200]
+        text = "Net cancelled." + (f" {reason}" if reason else "")
+        return _log(net, K.CANCELLED, text, operating_as(net, user), by=user, at=now)
 
 
 def secure(net, user):
@@ -393,6 +419,8 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
                 created_by=by,
             )
             entry = _log(net, K.CHECK_IN, text, who, by=by)
+        if source == Station.LocationSource.PINNED:
+            _trail_pin(station, where)
     if location_text and station.location is None:
         from .tasks import locate_station
 
@@ -498,6 +526,19 @@ def set_status(net, by, station_id, kind):
         return _log(net, K.STATUS, label, station.label, by=by)
 
 
+def _trail_pin(station, point):
+    """Net control pinned a person's station: it goes on their trail (owner request
+    2026-12-10), with their station status."""
+    if station.user_id is None or point is None:
+        return
+    from apps.accounts.models import LocationFix
+
+    LocationFix.objects.create(
+        user_id=station.user_id, at=timezone.now(), location=point,
+        status=station.status, source="ncs",
+    )  # fmt: skip
+
+
 def set_location(net, by, station_id, lat, lon):
     """Net control pins a checked-in station on the map."""
     from apps.core import places
@@ -511,6 +552,7 @@ def set_location(net, by, station_id, lat, lon):
         station = _open_station(net, station_id)
         station.location, station.location_source = pinned, Station.LocationSource.PINNED
         station.save(update_fields=["location", "location_source"])
+        _trail_pin(station, pinned)
         if station.location_text:
             places.remember(station.location_text, pinned.y, pinned.x, source=Place.Source.PINNED)
         return _log(
@@ -598,19 +640,73 @@ def arrive(net, by, station_id=None):
         return entry, destination
 
 
-def add_note(net, by, callsign, text, traffic=False):
-    """A net log line: station callsign (optional) plus free text (FR-129)."""
+def _station_ref(net, text):
+    """A station named in the log: a callsign (checked), or a name on a chat net; or ""."""
+    if net.service == Net.Service.CHAT:
+        return " ".join((text or "").split())[:150]
+    return clean_callsign(text) if (text or "").strip() else ""
+
+
+def add_note(net, by, callsign, text, traffic=False, to="", place="", lat=None, lon=None):
+    """A net log line: station callsign (optional) plus free text (FR-129). Traffic can name
+    the station it's for (optional). Net control can put it on the net map: a spot pinned,
+    or a place typed (a known place now, else looked up in the background)."""
+    from apps.core import places
+
     text = (text or "").strip()
     if not text:
         raise NetError("Type something to log.")
-    if net.service == Net.Service.CHAT:
-        call = " ".join((callsign or "").split())[:150]
-    else:
-        call = clean_callsign(callsign) if (callsign or "").strip() else ""
+    call = _station_ref(net, callsign)
+    to = _station_ref(net, to) if traffic else ""
+    place = " ".join((place or "").split())[:200]
+    where = _point(lat, lon)
+    if where is None and place:
+        known = places.find(place)
+        if known:
+            where = Point(known[1], known[0], srid=4326)
+    elif where is not None and place:
+        places.remember(place, where.y, where.x, source=Place.Source.PINNED)
     with transaction.atomic():
         net = _locked(net)
         _require_active(net)
-        return _log(net, K.TRAFFIC if traffic else K.NOTE, text[:2000], call, by=by)
+        entry = _log(net, K.TRAFFIC if traffic else K.NOTE, text[:2000], call, by=by)
+        fields = []
+        if to:
+            entry.to_station = to
+            fields.append("to_station")
+        if where is not None or place:
+            entry.location, entry.location_text = where, place
+            fields += ["location", "location_text"]
+        if fields:
+            entry.save(update_fields=fields)
+    if place and where is None:
+        from .tasks import locate_note
+
+        transaction.on_commit(lambda: locate_note.delay(entry.pk))
+    return entry
+
+
+NOTE_KINDS = (K.NOTE, K.TRAFFIC)
+
+
+def locate_note(net, by, entry_id, lat, lon):
+    """Net control pins a log note (or traffic) on the net map, or moves its pin."""
+    pinned = _point(lat, lon)
+    if pinned is None:
+        raise NetError("Click the map to pin the note.")
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        entry = net.log.filter(pk=entry_id, kind__in=NOTE_KINDS).first()
+        if entry is None:
+            raise NetError("That log line isn't a note.")
+        entry.location = pinned
+        entry.save(update_fields=["location"])
+        # A log line of its own, so everyone's screen refreshes (and it's on the record).
+        return _log(
+            net, K.NOTE, f"Note from {timezone.localtime(entry.at):%H:%M:%S} pinned on the map "
+            f"({pinned.y:.4f}, {pinned.x:.4f})", entry.station_callsign, by=by,
+        )  # fmt: skip
 
 
 def station_id(net, by):

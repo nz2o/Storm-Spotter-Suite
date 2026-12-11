@@ -97,13 +97,14 @@ def get(user):
 
 
 def checked_in(user):
-    """The open check-in of this person on the active net, or None."""
+    """This person's open check-in on an open net (the latest, if on several), or None."""
     from apps.nets.models import Net, Station
 
-    net = Net.objects.filter(status__in=Net.OPEN).first()
-    if net is None:
-        return None
-    return Station.objects.filter(net=net, user=user, checked_out_at__isnull=True).first()
+    return (
+        Station.objects.filter(user=user, checked_out_at__isnull=True, net__status__in=Net.OPEN)
+        .order_by("-checked_in_at")
+        .first()
+    )
 
 
 def records(user, presence=None):

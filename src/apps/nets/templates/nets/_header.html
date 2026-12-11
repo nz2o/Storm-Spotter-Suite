@@ -2,7 +2,7 @@
   <div class="net-title">
     <span class="muted small">Net</span>
     <strong>{{ net.name }}</strong>
-    {% if net.is_active %}<span class="chip net-active">ACTIVE</span>{% elif net.is_waiting %}<span class="chip net-waiting" title="A scheduled net that came due: anyone who may start a net can take NCS">WAITING FOR NCS</span>{% elif net.is_standby %}<span class="chip net-standby" title="Open but not running: stations can check in and reports still come in">STANDBY</span>{% else %}<span class="chip">SECURED</span>{% endif %}
+    {% if net.is_active %}<span class="chip net-active">ACTIVE</span>{% elif net.is_waiting %}<span class="chip net-waiting" title="A scheduled net that came due: anyone who may start a net can take NCS">WAITING FOR NCS</span>{% elif net.is_standby %}<span class="chip net-standby" title="Open but not running: stations can check in and reports still come in">STANDBY</span>{% elif net.is_cancelled %}<span class="chip">CANCELLED</span>{% else %}<span class="chip">SECURED</span>{% endif %}
     {% if net.organization %}<span class="muted small">{{ net.organization }}</span>{% endif %}
     <span class="chip net-service net-service-{{ net.service }}" title="How the net is held">{{ net.get_service_display }}</span>{% if net.net_type %} <span class="muted small">{{ net.net_type }}</span>{% endif %}
   </div>
@@ -56,7 +56,8 @@
       <button class="btn small{% if net.is_waiting %} primary{% endif %}" type="submit">{% if net.is_waiting %}Take NCS{% else %}Take over NCS{% endif %}</button>
     </form>{% endif %}
     {% if operate and net.is_active %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'standby' %}" hx-swap="none" title="Keep the net open but not running (e.g. during a watch). Stations can still check in; reports still come in.">Stand by</button>{% elif operate and net.is_standby %}<button class="btn small primary" hx-post="{% url 'net-act' net.pk 'resume' %}" hx-swap="none" title="Make the net active: it's running on the air">Activate</button>{% endif %}
-    {% if operate %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}
+    {% if cancel_ok %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'cancel' %}" hx-swap="none" hx-prompt="Cancel this net? No one has checked in; it closes without running. Reason (optional):" title="Close the net without running it: no one has checked in">Cancel net</button>{% endif %}
+    {% if operate and not net.is_waiting %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}
     <a class="btn small" href="{% url 'nets' %}">All nets</a>
   </div>
 </header>

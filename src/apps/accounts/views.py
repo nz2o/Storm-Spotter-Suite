@@ -538,8 +538,8 @@ def person_trail(request, pk):
         points = [p for p in points if any(a <= p[0] <= (b or now) for a, b in spans)]
     data = [
         {"at": at.isoformat().replace("+00:00", "Z"), "lat": round(loc.y, 6),
-         "lon": round(loc.x, 6), "acc": acc, "status": st}
-        for at, loc, acc, st in points
+         "lon": round(loc.x, 6), "acc": acc, "status": st, "ncs": src == "ncs"}
+        for at, loc, acc, st, src in points
     ]  # fmt: skip
     if as_json:
         from django.http import JsonResponse

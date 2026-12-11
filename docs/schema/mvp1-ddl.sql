@@ -131,6 +131,7 @@ CREATE TABLE public.accounts_location_fix (
     accuracy_m integer,
     status character varying(10) NOT NULL,
     user_id bigint NOT NULL,
+    source character varying(4) NOT NULL,
     CONSTRAINT accounts_location_fix_accuracy_m_check CHECK ((accuracy_m >= 0))
 );
 
@@ -919,7 +920,10 @@ CREATE TABLE public.nets_log_entry (
     created_by_id bigint,
     report_id bigint,
     net_id bigint NOT NULL,
-    CONSTRAINT nets_log_entry_kind CHECK (((kind)::text = ANY ((ARRAY['activated'::character varying, 'secured'::character varying, 'ncs_change'::character varying, 'check_in'::character varying, 'check_out'::character varying, 'status'::character varying, 'note'::character varying, 'traffic'::character varying, 'report_received'::character varying, 'report_verified'::character varying, 'report_disposition'::character varying, 'checklist'::character varying, 'station_id'::character varying, 'frequency'::character varying, 'report_edited'::character varying, 'departing'::character varying, 'arrived'::character varying, 'standby'::character varying, 'resumed'::character varying])::text[])))
+    location public.geometry(Point,4326),
+    location_text character varying(200) NOT NULL,
+    to_station character varying(150) NOT NULL,
+    CONSTRAINT nets_log_entry_kind CHECK (((kind)::text = ANY ((ARRAY['activated'::character varying, 'secured'::character varying, 'ncs_change'::character varying, 'check_in'::character varying, 'check_out'::character varying, 'status'::character varying, 'note'::character varying, 'traffic'::character varying, 'report_received'::character varying, 'report_verified'::character varying, 'report_disposition'::character varying, 'checklist'::character varying, 'station_id'::character varying, 'frequency'::character varying, 'report_edited'::character varying, 'departing'::character varying, 'arrived'::character varying, 'standby'::character varying, 'resumed'::character varying, 'cancelled'::character varying])::text[])))
 );
 
 -- Name: nets_log_entry_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -964,7 +968,7 @@ CREATE TABLE public.nets_net (
     created_at timestamp with time zone NOT NULL,
     modified_at timestamp with time zone NOT NULL,
     name character varying(150) NOT NULL,
-    status character varying(8) NOT NULL,
+    status character varying(10) NOT NULL,
     activated_at timestamp with time zone NOT NULL,
     secured_at timestamp with time zone,
     notes text NOT NULL,
@@ -982,9 +986,9 @@ CREATE TABLE public.nets_net (
     schedule_id bigint,
     CONSTRAINT nets_net_channel_gmrs CHECK ((((channel)::text = ''::text) OR ((service)::text = 'gmrs'::text))),
     CONSTRAINT nets_net_frequency_range CHECK (((frequency_mhz IS NULL) OR ((frequency_mhz >= (1)::numeric) AND (frequency_mhz < (3000)::numeric)))),
-    CONSTRAINT nets_net_secured_at CHECK (((((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying])::text[])) AND (secured_at IS NULL)) OR (((status)::text = 'secured'::text) AND (secured_at IS NOT NULL)))),
+    CONSTRAINT nets_net_secured_at CHECK (((((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying])::text[])) AND (secured_at IS NULL)) OR (((status)::text = ANY ((ARRAY['secured'::character varying, 'cancelled'::character varying])::text[])) AND (secured_at IS NOT NULL)))),
     CONSTRAINT nets_net_service CHECK (((service)::text = ANY ((ARRAY['amateur'::character varying, 'gmrs'::character varying, 'chat'::character varying])::text[]))),
-    CONSTRAINT nets_net_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying, 'secured'::character varying])::text[])))
+    CONSTRAINT nets_net_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying, 'secured'::character varying, 'cancelled'::character varying])::text[])))
 );
 
 -- Name: nets_net_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1184,6 +1188,7 @@ CREATE TABLE public.nets_schedule (
     net_type_id bigint NOT NULL,
     organization_id bigint,
     remind_stream_id bigint,
+    cancelled_for timestamp with time zone[] NOT NULL,
     CONSTRAINT nets_schedule_at_start CHECK (((at_start)::text = ANY ((ARRAY['waiting'::character varying, 'standby'::character varying, 'list'::character varying])::text[]))),
     CONSTRAINT nets_schedule_duration CHECK (((duration_minutes >= 5) AND (duration_minutes <= 1440))),
     CONSTRAINT nets_schedule_duration_minutes_check CHECK ((duration_minutes >= 0)),
@@ -2846,6 +2851,10 @@ CREATE INDEX nets_disposition_reason_modified_by_id_a38a1280 ON public.nets_disp
 
 CREATE INDEX nets_log_entry_created_by_id_43a2edad ON public.nets_log_entry USING btree (created_by_id);
 
+-- Name: nets_log_entry_location_ef64638b_id; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX nets_log_entry_location_ef64638b_id ON public.nets_log_entry USING gist (location);
+
 -- Name: nets_log_entry_net_at_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX nets_log_entry_net_at_idx ON public.nets_log_entry USING btree (net_id, at DESC);
@@ -2902,9 +2911,9 @@ CREATE INDEX nets_net_offices_office_id_642c4b15 ON public.nets_net_offices USIN
 
 CREATE INDEX nets_net_offices_office_id_642c4b15_like ON public.nets_net_offices USING btree (office_id varchar_pattern_ops);
 
--- Name: nets_net_one_open; Type: INDEX; Schema: public; Owner: -
+-- Name: nets_net_one_open_per_org; Type: INDEX; Schema: public; Owner: -
 
-CREATE UNIQUE INDEX nets_net_one_open ON public.nets_net USING btree ((true)) WHERE ((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying])::text[]));
+CREATE UNIQUE INDEX nets_net_one_open_per_org ON public.nets_net USING btree (COALESCE(organization_id, (0)::bigint)) WHERE ((status)::text = ANY ((ARRAY['active'::character varying, 'standby'::character varying, 'waiting'::character varying])::text[]));
 
 -- Name: nets_net_opened_under_id_5098e0ea; Type: INDEX; Schema: public; Owner: -
 

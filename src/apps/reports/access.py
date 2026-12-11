@@ -40,8 +40,7 @@ def can_see_casualties(user):
 
     if net_access.has_role(user):
         return True
-    net = net_access.active_net()
-    return net is not None and net_access.is_ncs(user, net)
+    return net_access.ncs_of_open(user)
 
 
 def reporter(report, privileged=False, viewer=None):

@@ -13,6 +13,7 @@ from .models import SiteSetting
 KEY = "map.layer_order"
 BUILTIN = [
     ("myPlaces", "My places (Home / Work)"),
+    ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
     ("netReports", "The net's reports (net map)"),
     ("reports", "Storm reports"),

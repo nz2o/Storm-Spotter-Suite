@@ -1,6 +1,8 @@
 """Nets → Schedule (owner request 2026-12-08): scheduled and recurring nets, kept by
 administrators and Net Managers (or the Net control role while there are no Net Managers)."""
 
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
@@ -73,3 +75,36 @@ def delete(request, pk):
     schedule.delete()
     messages.success(request, f"{name} removed from the schedule. Past nets are kept.")
     return redirect("net-schedules")
+
+
+@login_required
+@require_POST
+def cancel(request, pk):
+    """Cancel one coming occurrence (or restore it): schedule keepers and its planned NCS."""
+    from datetime import datetime
+
+    from . import notify
+
+    schedule = get_object_or_404(NetSchedule, pk=pk)
+    if not (access.can_schedule(request.user) or schedule.ncs_id == request.user.pk):
+        return HttpResponseForbidden("Only the planned NCS and schedule keepers can cancel it.")
+    try:
+        at = datetime.fromisoformat(request.POST.get("at", ""))
+    except ValueError:
+        return redirect("nets")
+    if at.tzinfo is None or at not in schedules.occurrences(
+        schedule, at, at + timedelta(seconds=1)
+    ):
+        messages.error(request, "That isn't one of this schedule's nets.")
+        return redirect("nets")
+    restore = request.POST.get("restore") == "1"
+    if schedules.cancel_occurrence(schedule, at, cancel=not restore):
+        local = at.astimezone(schedules._zone(schedule))
+        when = f"{local:%a %m-%d %H:%M %Z}"
+        if restore:
+            messages.success(request, f"{schedule.name} on {when} is back on.")
+            notify.queue_schedule(schedule, at, "restored")
+        else:
+            messages.success(request, f"{schedule.name} on {when} cancelled.")
+            notify.queue_schedule(schedule, at, "cancelled")
+    return redirect("nets")

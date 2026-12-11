@@ -602,6 +602,9 @@ class LocationFix(models.Model):
     location = gis.PointField(srid=4326, spatial_index=False)
     accuracy_m = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=10, blank=True, default="")
+    # "" their own device (or saved place); "ncs": net control pinned them on a net's map
+    # (owner request 2026-12-10).
+    source = models.CharField(max_length=4, blank=True, default="")
 
     class Meta:
         db_table = "accounts_location_fix"

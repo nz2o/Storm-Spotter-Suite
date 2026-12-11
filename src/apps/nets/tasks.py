@@ -32,6 +32,32 @@ def locate_station(station_id):
 
 
 @shared_task
+def locate_note(entry_id):
+    """Put a log note on the net map from the place net control typed (approximate)."""
+    from django.contrib.gis.geos import Point
+
+    from apps.reports import geocode
+
+    from .models import LogEntry
+
+    entry = LogEntry.objects.filter(pk=entry_id, location__isnull=True).first()
+    if entry is None or not entry.location_text:
+        return "skip"
+    try:
+        found = geocode.lookup([entry.location_text])
+    except Exception:
+        logger.exception("Locating log note %s failed", entry_id)
+        return "error"
+    if not found:
+        return "not_found"
+    lat, lon, _provider = found
+    LogEntry.objects.filter(pk=entry_id, location__isnull=True).update(
+        location=Point(lon, lat, srid=4326)
+    )
+    return "found"
+
+
+@shared_task
 def attach_report(report_id):
     from apps.reports.models import SpotterReport
 
@@ -48,3 +74,19 @@ def run_schedules():
     from . import schedules
 
     return len(schedules.run())
+
+
+@shared_task
+def notify_net(net_id, event):
+    """Post a net notice (opened, secured, cancelled) to the channel an administrator chose."""
+    from . import notify
+
+    return notify.send_net(net_id, event)
+
+
+@shared_task
+def notify_schedule(schedule_id, at_iso, event):
+    """Post that a scheduled net was cancelled ahead, or put back on."""
+    from . import notify
+
+    return notify.send_schedule(schedule_id, at_iso, event)

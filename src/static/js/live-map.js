@@ -15,7 +15,7 @@
 
   var defaults = {
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
-    netReports: true, stations: true, myPlaces: true,
+    netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
   };
@@ -109,7 +109,7 @@
 
   // One pane per layer; their z-index comes from the drawing order (applyOrder below).
   var LAYER_PANES = {
-    myPlaces: "myPlacePane", stations: "stationPane", netReports: "netReportPane",
+    myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", alerts: "alertPane", mds: "mdPane",
     spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
   };
@@ -537,10 +537,32 @@
     },
   });
 
+  // Net log notes net control put on the map (owner request 2026-12-10).
+  var noteLayers = {};
+  var netNotes = L.geoJSON(null, {
+    pointToLayer: function (f, latlng) {
+      return L.marker(latlng, {
+        pane: "netNotePane",
+        icon: L.divIcon({ className: "note-icon" + (f.properties.kind === "traffic" ? " note-traffic" : ""), iconSize: [20, 20], html: "<span>✎</span>" }),
+      });
+    },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      noteLayers[p.id] = layer;
+      var who = (p.callsign ? esc(p.callsign) : "") + (p.to ? " → " + esc(p.to) : "");
+      layer.bindTooltip((p.kind === "traffic" ? "Traffic" : "Note") + (who ? " · " + who : "") + " · " + esc(hhmmz(p.at)), { direction: "top" });
+      layer.bindPopup('<div class="map-popup"><b>' + (p.kind === "traffic" ? "Traffic" : "Net log note") + '</b>' +
+        (who ? ' <span class="mono">' + who + '</span>' : '') +
+        '<div>' + esc(p.text) + '</div>' +
+        (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
+        '<div class="small mono">' + esc(hhmmz(p.at)) + '</div></div>', { maxWidth: 280 });
+    },
+  });
+
   function applyLayers() {
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
-    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations]);
+    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
@@ -561,17 +583,17 @@
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.
   var ORDER_LABELS = {
-    myPlaces: "My places", stations: "Net stations", netReports: "The net's reports",
+    myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "stations", "netReports", "reports", "repeaters", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "pf:*",
     "alerts", "mds", "spc", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
     if (k === "myPlaces") return hasPlaces;
-    if (k === "stations" || k === "netReports") return netMode;
+    if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     return !!LAYER_PANES[k];
   }
@@ -903,7 +925,7 @@
         pane: "trailPane", radius: last ? 6 : 3, color: last ? "#0b0f17" : t.colour, weight: last ? 2 : 1,
         fillColor: t.colour, fillOpacity: 0.9,
       }).bindTooltip(esc(t.name) + " · " + esc(window.sssTime.dayHm(p.at)) + (p.status ? " · " + esc(p.status.replace("_", " ")) : "") +
-        (p.acc ? " · ±" + esc(p.acc) + " m" : ""), { direction: "top" }).addTo(t.layer);
+        (p.acc ? " · ±" + esc(p.acc) + " m" : "") + (p.ncs ? " · pinned by net control" : ""), { direction: "top" }).addTo(t.layer);
     });
     if (first) {
       var b = L.latLngBounds(latlngs);
@@ -1160,9 +1182,10 @@
   }
   function renderNet(data) {
     redrawing = true;
-    netReports.clearLayers(); stations.clearLayers();
+    netReports.clearLayers(); stations.clearLayers(); netNotes.clearLayers(); noteLayers = {};
     netReports.addData(data.reports);
     stations.addData(data.stations);
+    if (data.notes) netNotes.addData(data.notes);
     netReports.eachLayer(function (l) { reportLayers[l.feature.properties.id] = l; });
     redrawing = false;
     reopen();
@@ -1253,8 +1276,18 @@
     window.sssNetMap = {
       refresh: refreshNet,
       pick: pickPoint,
+      // Show a spot (a log note's pin): turn notes on, centre there, open its popup.
+      focus: function (lat, lon) {
+        if (!prefs.netNotes) { prefs.netNotes = true; savePrefs(); syncControls(); applyLayers(); }
+        map.setView([lat, lon], Math.max(map.getZoom(), 12));
+        Object.keys(noteLayers).some(function (id) {
+          var ll = noteLayers[id].getLatLng();
+          if (Math.abs(ll.lat - lat) < 1e-5 && Math.abs(ll.lng - lon) < 1e-5) { noteLayers[id].openPopup(); return true; }
+          return false;
+        });
+      },
       layer: function (name, on) {
-        var key = { warnings: "alerts", reports: "netReports", stations: "stations" }[name];
+        var key = { warnings: "alerts", reports: "netReports", stations: "stations", notes: "netNotes" }[name];
         if (on === undefined) return !!prefs[key];
         prefs[key] = !!on; savePrefs(); syncControls(); applyLayers();
         return prefs[key];

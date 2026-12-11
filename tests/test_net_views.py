@@ -200,6 +200,7 @@ def test_console_nets_and_role(admin_client, spotter):  # noqa: F811
         "recent_checkouts": 5,
         "id_minutes": 15,
         "gmrs_id_minutes": 15,
+        "notice_stream": "",
     }
     admin_client.post(f"/config/accounts/{spotter.pk}/net-control/", {"on": "1"})
     assert spotter.groups.filter(name="net_control").exists()

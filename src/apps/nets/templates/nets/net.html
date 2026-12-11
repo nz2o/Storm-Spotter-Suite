@@ -39,6 +39,7 @@
         <button type="button" class="btn small on" data-net-layer="warnings" aria-pressed="true">Warnings</button>
         <button type="button" class="btn small on" data-net-layer="reports" aria-pressed="true">● Reports</button>
         <button type="button" class="btn small on" data-net-layer="stations" aria-pressed="true">■ Stations</button>
+        <button type="button" class="btn small on" data-net-layer="notes" aria-pressed="true">✎ Notes</button>
       </div>
       <span class="muted small" id="map-status" aria-live="polite"></span>
     </div>
@@ -69,7 +70,12 @@
       {% if net.is_chat %}<input type="text" name="callsign" placeholder="Who" aria-label="Station name (optional)" spellcheck="false" maxlength="150">{% else %}<input type="text" name="callsign" placeholder="Station" aria-label="Station callsign (optional)" autocapitalize="characters" spellcheck="false" maxlength="10" class="mono">{% endif %}
       <input type="text" name="text" placeholder="Log entry, then Enter" aria-label="Log entry" maxlength="2000" required>
       <label class="check small"><input type="checkbox" name="traffic" value="1"> Traffic</label>
+      {% if net.is_chat %}<input type="text" name="to_station" placeholder="To (optional)" aria-label="Traffic for (optional)" spellcheck="false" maxlength="150">{% else %}<input type="text" name="to_station" placeholder="To (optional)" aria-label="Traffic for: station callsign (optional)" autocapitalize="characters" spellcheck="false" maxlength="10" class="mono">{% endif %}
+      <input type="text" name="place" placeholder="Place (optional)" aria-label="Where: a place for the net map (optional)" maxlength="200">
+      <button type="button" class="btn small" data-pin-note title="Put this note on the net map: click the spot">📍</button>
       <button class="btn small" type="submit">Log</button>
+      <input type="hidden" name="lat"><input type="hidden" name="lon">
+      <p class="net-pin-note small" hidden></p>
     </form>
     {% endif %}
     {% include "nets/_log.html" %}

@@ -525,6 +525,14 @@ class NetSettingsForm(forms.Form):
         coerce=int,
         help_text="FCC rules: every 15 minutes. Chat nets have no station ID.",
     )
+    notice_stream = forms.ChoiceField(
+        label="Net notices go to",
+        required=False,
+        help_text="Post to this relay stream's Slack channel (Config → Slack Streams) when "
+        "someone opens a net (as net control, or under a watch or warning) or takes NCS of "
+        "a scheduled net waiting for one, with a link to join; when a net is secured or "
+        "cancelled; and when a scheduled net is cancelled ahead or put back on.",
+    )
 
     def __init__(self, *args, **kwargs):
         from apps.nets import config
@@ -532,6 +540,9 @@ class NetSettingsForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["start_rule"].choices = list(config.START_RULES.items())
         self.fields["poll_seconds"].choices = [(s, f"every {s} s") for s in config.POLL_SECONDS]
+        self.fields["notice_stream"].choices = [("", "Off")] + [
+            (s.code, s.get_code_display()) for s in RelayStream.objects.order_by("code")
+        ]
         for key in ("id_minutes", "gmrs_id_minutes"):
             self.fields[key].choices = [
                 (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES

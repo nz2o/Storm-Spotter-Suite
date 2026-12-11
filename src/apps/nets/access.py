@@ -78,8 +78,33 @@ def why_not_ncs(user, service=None):
     return None
 
 
+def open_nets():
+    """Every open net (active, standby or waiting), newest first. Several can be open, one
+    per organization (and one with none) (owner request 2026-12-10)."""
+    return Net.objects.filter(status__in=Net.OPEN).order_by("-activated_at")
+
+
 def active_net():
-    return Net.objects.filter(status__in=Net.OPEN).first()
+    """The most recently opened open net, or None."""
+    return open_nets().first()
+
+
+def open_for(organization):
+    """The open net of this organization (None: the open net with no organization)."""
+    org_id = getattr(organization, "pk", organization)
+    return open_nets().filter(organization_id=org_id).first()
+
+
+def ncs_of_open(user):
+    """Is this person NCS of any open net?"""
+    from .models import NcsShift
+
+    return (
+        bool(user.is_authenticated)
+        and NcsShift.objects.filter(
+            user=user, ended_at__isnull=True, net__status__in=Net.OPEN
+        ).exists()
+    )
 
 
 def qualifying_alerts(now=None):
@@ -94,15 +119,18 @@ def qualifying_alerts(now=None):
     )
 
 
-def start_check(user, service=None, ignore_open=False):
+def start_check(user, service=None, ignore_open=True, organization=False):
     """(allowed, reason, opened_under_alert). opened_under is set when the person may start
-    only because of an active watch or warning. ignore_open: whether they could, if no
-    net were open (taking NCS of a net waiting for one)."""
+    only because of an active watch or warning. With an organization given (None: no
+    organization), it's refused while that organization's net is open."""
     problem = why_not_ncs(user, service)
     if problem:
         return False, problem, None
-    if not ignore_open and active_net() is not None:
-        return False, "A net is already open.", None
+    if organization is not False:
+        current = open_for(organization)
+        if current is not None:
+            whose = f"{organization}'s" if organization else "A"
+            return False, f"{whose} net is already open: {current.name}.", None
     if has_role(user):
         return True, "", None
     rule = config.get()["start_rule"]
@@ -133,13 +161,26 @@ def is_ncs(user, net):
 def can_take_over(user, net):
     """Take over NCS; on a net waiting for an NCS, anyone who may start a net can take it."""
     if net.is_waiting:
-        return start_check(user, net.service, ignore_open=True)[0]
+        return start_check(user, net.service)[0]
     return (
         net.is_open
         and has_role(user)
         and why_not_ncs(user, net.service) is None
         and not is_ncs(user, net)
     )
+
+
+def can_cancel(user, net):
+    """Cancel the net instead of running it (owner request 2026-12-10), while no one has
+    checked in: net control; on a net waiting for an NCS, anyone who could take NCS and
+    whoever keeps the schedules."""
+    from . import service
+
+    if not can_view(user) or not service.can_cancel(net):
+        return False
+    if net.is_waiting:
+        return can_take_over(user, net) or can_schedule(user)
+    return can_operate(user, net)
 
 
 def can_operate(user, net):

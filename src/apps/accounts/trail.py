@@ -62,4 +62,4 @@ def fixes(viewer, subject, since=None):
         for start, end in allowed:
             window_q |= Q(at__gte=start, at__lte=end or timezone.now())
         qs = qs.filter(window_q)
-    return list(qs.order_by("at").values_list("at", "location", "accuracy_m", "status"))
+    return list(qs.order_by("at").values_list("at", "location", "accuracy_m", "status", "source"))

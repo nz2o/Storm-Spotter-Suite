@@ -17,6 +17,7 @@ DEFAULTS = {
     "recent_checkouts": 10,
     "id_minutes": 10,
     "gmrs_id_minutes": 15,
+    "notice_stream": "",  # relay stream code; "" = no net-opened notice
 }
 
 
@@ -32,6 +33,8 @@ def get():
     for key in ("id_minutes", "gmrs_id_minutes"):
         if value[key] not in ID_MINUTES:
             value[key] = DEFAULTS[key]
+    if not isinstance(value["notice_stream"], str):
+        value["notice_stream"] = ""
     if not isinstance(value["recent_checkouts"], int) or not 0 <= value["recent_checkouts"] <= 50:
         value["recent_checkouts"] = DEFAULTS["recent_checkouts"]
     return value

@@ -1,13 +1,15 @@
-    {% if active_net %}
-    <h2>Net log · <a href="{% url 'net' active_net.pk %}">{{ active_net.name }}</a> {% if active_net.is_waiting %}<span class="chip net-waiting">WAITING FOR NCS</span>{% elif active_net.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %}{% if active_ncs %} <span class="muted small">NCS <span class="mono">{{ active_ncs }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log"></span></h2>
-    <div id="home-net-log" hx-get="{% url 'net-log-recent' active_net.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
+    {% if open_nets %}
+    {% for n in open_nets %}
+    <h2>Net log · <a href="{% url 'net' n.pk %}">{{ n.name }}</a> {% if n.is_waiting %}<span class="chip net-waiting">WAITING FOR NCS</span>{% elif n.is_standby %}<span class="chip net-standby">STANDBY</span>{% else %}<span class="chip net-active">ACTIVE</span>{% endif %}{% if n.organization %} <span class="muted small">{{ n.organization }}</span>{% endif %}{% if n.ncs_call %} <span class="muted small">NCS <span class="mono">{{ n.ncs_call }}</span></span>{% endif %} <span class="refresh-in" data-countdown-for="home-net-log-{{ n.pk }}"></span></h2>
+    <div id="home-net-log-{{ n.pk }}" hx-get="{% url 'net-log-recent' n.pk %}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
+    {% endfor %}
     {% else %}
     <h2>Net log</h2>
     {% load nets_extras %}<p class="muted">No net is open.</p>
     {% if show_net_link %}{% next_scheduled_nets as coming %}{% if coming %}
     <table class="data net-coming">
       <tr><th>Next scheduled nets</th><th></th><th></th></tr>
-      {% for u in coming %}<tr><td class="mono small">{{ u.at|local:"D m-d H:i" }}</td><td>{{ u.s.name }} <span class="muted small">{{ u.s.net_type }} · {{ u.s.get_service_display }}</span></td><td class="mono small">{{ u.s.ncs_callsign|default:"" }}</td></tr>{% endfor %}
+      {% for u in coming %}<tr><td class="mono small">{{ u.at|local:"D m-d H:i" }}</td><td>{{ u.s.name }} <span class="muted small">{{ u.s.net_type }} · {{ u.s.get_service_display }}</span>{% if u.cancelled %} <span class="chip">cancelled</span>{% endif %}</td><td class="mono small">{{ u.s.ncs_callsign|default:"" }}</td></tr>{% endfor %}
     </table>
     {% endif %}{% endif %}
     {% endif %}
