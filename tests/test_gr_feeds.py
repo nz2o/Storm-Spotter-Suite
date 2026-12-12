@@ -158,7 +158,8 @@ def test_config_tab(client, admin_user, settings):
     client.force_login(admin_user)
     page = client.get("/config/gr-streams/").content.decode()
     assert "GR Placefile Streams" in page and 'name="feed_stations"' in page
-    assert 'href="/config/gr-streams/"' in page  # its own tab
+    assert 'href="/config/gr-streams/"' in page  # its own page, in the Map group
+    assert '<details class="navgroup on">' in page and "<summary>Map</summary>" in page
     polling = client.get("/config/polling/").content.decode()
     assert 'name="feed_stations"' not in polling  # no longer under Polling → Placefiles
     client.post(

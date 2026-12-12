@@ -280,7 +280,7 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 ## NWS alerts and Slack relay
 
-Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack Streams** (Delivery Configuration, CWA Streams, National Streams, Test messages), **CWAs** and **Polling**.
+Everything here is configured in the admin panel's **Config** pages (`/config/` on the admin service): **Status**, **Slack Streams** (Delivery Configuration, CWA Streams, National Streams, Test messages), **CWAs** and **Polling**. The Config top bar groups its pages: **Status**; **Alerts** (Slack Streams, CWAs, Polling); **People** (Accounts, Sign-in); **Reports** (Reports, Photos); **Nets**; **Map** (Map, GR Placefile Streams); and **Data admin**. Each page keeps its own address.
 
 1. **CWAs:** add each NWS office by its 3-letter code. The app checks the code against api.weather.gov and loads its counties and zones. Turn on the offices to poll and relay, and make one primary. **Pause** an office to stop it for now, or **Remove** it: an office nothing has used yet is deleted; one with alerts, products or reports on record is taken off the list with its history kept, and adding the code again brings it back. Either way its still-active alerts leave the map and home page right away and nothing new is posted for it (existing Slack posts still get marked when they expire). Removing the primary office makes the next one primary.
 2. **Slack Streams → Delivery Configuration:** choose the delivery method:
