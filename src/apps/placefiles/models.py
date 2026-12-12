@@ -93,3 +93,28 @@ class PlacefileAsset(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["placefile", "name"], name="placefiles_asset_unique")
         ]
+
+
+class FeedKey(models.Model):
+    """A person's private link to the site's own data as GR placefiles (FR-79): storm reports,
+    repeaters, net stations and net notes, each at its own URL with this key. Anyone with the
+    link sees what that person may see, so it's shown only to them and can be replaced (the
+    old links stop working at once)."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="placefile_feed"
+    )
+    key = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "placefiles_feed_key"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(key__regex=r"^[A-Za-z0-9_-]{32,64}$"), name="placefiles_feed_key_format"
+            )
+        ]
+
+    def __str__(self):
+        return f"Placefile link for {self.user}"

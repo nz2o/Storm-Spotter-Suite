@@ -151,16 +151,6 @@
     });
   });
 
-  // 🔗 Check-in link: copy it to share (owner request 2026-12-10).
-  document.body.addEventListener("click", function (ev) {
-    var btn = ev.target.closest && ev.target.closest("[data-copy]");
-    if (!btn) return;
-    var text = btn.getAttribute("data-copy"), label = btn.textContent;
-    function done() { btn.textContent = "✓ Copied"; setTimeout(function () { btn.textContent = label; }, 2000); }
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, function () { window.prompt("Copy the check-in link:", text); });
-    else window.prompt("Copy the check-in link:", text);
-  });
-
   // 📍 on a roster row: pin that station.
   document.body.addEventListener("click", function (ev) {
     var btn = ev.target.closest && ev.target.closest("[data-pin-station]");

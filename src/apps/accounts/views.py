@@ -88,6 +88,7 @@ def profile(request):
             "missing": user.missing_profile_items(),
             "next": request.GET.get("next", ""),
             **placefile_views.mine_context(user),
+            **placefile_views.feed_context(user, request),
         },
     )
 

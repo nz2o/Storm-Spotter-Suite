@@ -96,6 +96,9 @@ def _sign_in_data(user):
     CallsignAuthorization.objects.filter(user=user).delete()  # callsign lists (FR-153)
     CallsignAuthority.objects.filter(trustee=user).update(trustee=None)
     CallsignAuthority.backup_trustees.through.objects.filter(user=user).delete()
+    from apps.placefiles.models import FeedKey
+
+    FeedKey.objects.filter(user=user).delete()  # private placefile links (FR-79)
 
 
 def _slack_posts_to_delete(reports):

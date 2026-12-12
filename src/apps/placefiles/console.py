@@ -2,6 +2,7 @@
 an uploaded file, and the placefile settings. Shown as a collapsible section of the Polling
 page; these views save and come back to it."""
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import ValidationError
@@ -9,16 +10,19 @@ from django.core.validators import URLValidator
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from apps.reports.feed import REPORT_HOURS
+
 from . import config, service
-from .models import Placefile
+from .models import FeedKey, Placefile
 from .views import read_upload
+
+PUBLIC = "spotter.urls_public"
 
 
 def _back(anchor="placefiles"):
-    from django.urls import reverse
-
     return redirect(reverse("console:polling") + "?placefiles=open#" + anchor)
 
 
@@ -47,6 +51,17 @@ def section_context():
         "settings": config.get(),
         "user_max_choices": config.USER_MAX_CHOICES,
         "max_mb_choices": config.MAX_MB_CHOICES,
+        "feed_topics": config.FEED_TOPICS,
+        "feed_access_choices": config.FEED_ACCESS_CHOICES,
+        "feed_refresh_choices": config.FEED_REFRESH_CHOICES,
+        "feed_hours_choices": REPORT_HOURS,
+        "feed_keys": FeedKey.objects.count(),
+        # The plain links (public site), for when feed_access is "open".
+        "feed_plain": [
+            (label, settings.PUBLIC_BASE_URL + reverse("gr-feed", args=[code], urlconf=PUBLIC))
+            for code, label, private in config.FEED_TOPICS
+            if not private
+        ],
         "user_counts": users,
         "failing": Placefile.objects.filter(
             Q(kind="url") & ~Q(fetch_error="") & Q(owner__isnull=True)
@@ -201,9 +216,21 @@ def placefile_settings(request):
         max_mb = config.DEFAULTS["max_mb"]
     if max_mb not in config.MAX_MB_CHOICES:
         max_mb = config.DEFAULTS["max_mb"]
+
+    def _choice(name, allowed, cast=int):
+        try:
+            value = cast(request.POST.get(name, ""))
+        except ValueError:
+            return config.DEFAULTS[name]
+        return value if value in allowed else config.DEFAULTS[name]
+
     config.save(
         by=request.user, allow_private=bool(request.POST.get("allow_private")),
         user_max=user_max, max_mb=max_mb,
+        feeds=[c for c, _, _ in config.FEED_TOPICS if request.POST.get(f"feed_{c}")],
+        feed_access=_choice("feed_access", dict(config.FEED_ACCESS_CHOICES), str),
+        feed_hours=_choice("feed_hours", REPORT_HOURS),
+        feed_refresh=_choice("feed_refresh", config.FEED_REFRESH_CHOICES),
     )  # fmt: skip
     messages.success(request, "Placefile settings saved.")
     return _back("placefile-settings")

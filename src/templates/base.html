@@ -100,6 +100,7 @@
   {% if user_prefs %}{{ user_prefs|json_script:"user-prefs" }}{% endif %}
   <script src="{% static 'js/prefs.js' %}"></script>
   <script src="{% static 'js/refresh-countdown.js' %}"></script>
+  <script src="{% static 'js/copy.js' %}" defer></script>
   <script src="{% static 'js/net-status.js' %}" defer></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {% block scripts %}{% endblock %}

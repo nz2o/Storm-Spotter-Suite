@@ -862,3 +862,8 @@ main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
   .aar tr { break-inside: avoid; }
   .aar .chip { border: 1px solid #888; background: none; color: #000; }
 }
+
+/* Profile → Placefiles for GR2Analyst (FR-79). */
+table.gr-feed-links th { white-space: nowrap; }
+table.gr-feed-links td:nth-child(2) { width: 100%; }
+table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }

@@ -1,0 +1,266 @@
+"""The site's own data as GR placefiles (FR-79; owner request 2026-12-11): one file per
+topic, each at its own URL, for GR2Analyst, GRLevel3 and other programs that read the
+GRLevelX placefile format (version 1.2).
+
+- **Storm reports**: spotter reports and NWS LSRs from the last few hours, as the public map
+  shows them (test reports left out), coloured by hazard.
+- **Repeaters**: active repeaters with a location, labelled with their callsign.
+- **Net stations**: stations checked in to open nets, where the net map puts them (the
+  person's live position while they share it, else where net control put them).
+- **Net notes and traffic**: log notes and traffic pinned to the map in open nets.
+
+Who sees what follows the maps: storm reports and repeaters are public; net stations and
+notes need a person's private link (apps.placefiles.models.FeedKey) and an approved account.
+Hover text is plain; quotes are swapped for apostrophes (the format has no escape).
+"""
+
+import io
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
+
+from . import config
+
+ICON = 22  # pixels per icon cell
+STATION_COLORS = {"mobile": "#7cc4fa", "fixed": "#e5e7eb", "standby": "#f0a830"}
+NOTE_COLORS = {"note": "#fde047", "traffic": "#fb923c"}
+REPEATER_COLOR = "#a78bfa"
+
+
+def _report_colors():
+    from apps.reports.feed import OTHER_COLOR
+    from apps.reports.models import HAZARD_PIN_COLORS
+
+    out = []
+    for c in [*HAZARD_PIN_COLORS.values(), OTHER_COLOR, "#FF00FF"]:
+        if c.upper() not in out:
+            out.append(c.upper())
+    return out
+
+
+def _hover(*parts):
+    text = "\\n".join(str(p).strip() for p in parts if p and str(p).strip())
+    return text.replace('"', "'").replace("\r", " ").replace("\n", " ")
+
+
+def _q(text):
+    return '"' + str(text).replace('"', "'").replace("\n", " ") + '"'
+
+
+def _ll(point):
+    return f"{point.y:.5f}, {point.x:.5f}"
+
+
+def _when(value, zone):
+    if not value:
+        return ""
+    return value.astimezone(zone).strftime("%Y-%m-%d %H:%M %Z")
+
+
+# --- icon sheets ----------------------------------------------------------------------------
+
+
+def icon_colors(topic):
+    if topic == "reports":
+        return _report_colors()
+    if topic == "stations":
+        return list(STATION_COLORS.values())
+    if topic == "notes":
+        return list(NOTE_COLORS.values())
+    if topic == "repeaters":
+        return [REPEATER_COLOR]
+    return None
+
+
+@lru_cache(maxsize=8)
+def icon_sheet(topic):
+    """One row of icons: circles for reports, squares for stations, a diamond for
+    repeaters, a folded note for notes; black outline, transparent background."""
+    from PIL import Image, ImageDraw
+
+    colors = icon_colors(topic)
+    scale = 4  # drawn large, then shrunk, for smooth edges
+    big = ICON * scale
+    sheet = Image.new("RGBA", (big * len(colors), big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(sheet)
+    pad, line = 4 * scale, 2 * scale
+    for i, color in enumerate(colors):
+        x0, y0, x1, y1 = i * big + pad, pad, (i + 1) * big - pad, big - pad
+        if topic == "reports":
+            draw.ellipse((x0, y0, x1, y1), fill=color, outline="#000000", width=line)
+        elif topic == "stations":
+            draw.rectangle((x0, y0, x1, y1), fill=color, outline="#000000", width=line)
+        elif topic == "repeaters":
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            r = (x1 - x0) / 2 + scale
+            points = [(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)]
+            draw.polygon(points, fill=color, outline="#000000", width=line)
+        else:
+            fold = (x1 - x0) / 3
+            points = [(x0, y0), (x1 - fold, y0), (x1, y0 + fold), (x1, y1), (x0, y1)]
+            draw.polygon(points, fill=color, outline="#000000", width=line)
+    sheet = sheet.resize((ICON * len(colors), ICON), Image.LANCZOS)
+    out = io.BytesIO()
+    sheet.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+# --- the files ------------------------------------------------------------------------------
+
+
+def _header(topic, icon_url, settings_, note=""):
+    label = config.FEED_LABELS[topic]
+    lines = [
+        f"; Storm Spotter Suite: {label}. Generated {timezone.now():%Y-%m-%dT%H:%MZ}.",
+        "; Spotter reports are unofficial. Not a life-safety tool.",
+    ]
+    if note:
+        lines.append(f"; {note}")
+    lines += [
+        f"Title: Storm Spotter Suite: {label}",
+        f"RefreshSeconds: {settings_['feed_refresh']}",
+        "Threshold: 999",
+        "Color: 255 255 255",
+        'Font: 1, 11, 1, "Arial"',
+        f"IconFile: 1, {ICON}, {ICON}, {ICON // 2}, {ICON // 2}, {_q(icon_url)}",
+        "",
+    ]
+    return lines
+
+
+def _labelled(point, icon, hover, label=None, label_threshold=60):
+    """An icon, and its label just below it while zoomed in (Threshold in nm)."""
+    lines = [f"Icon: {_ll(point)}, 0, 1, {icon}, {_q(hover)}"]
+    if label:
+        lines += [
+            f"Threshold: {label_threshold}",
+            f"Object: {_ll(point)}",
+            f"  Text: 0, -{ICON // 2 + 7}, 1, {_q(label)}",
+            "End:",
+            "Threshold: 999",
+        ]
+    return lines
+
+
+def reports(icon_url, zone, hours=None):
+    from apps.reports.feed import ReportFilter, items
+
+    settings_ = config.get()
+    hours = hours or settings_["feed_hours"]
+    colors = _report_colors()
+    lines = _header("reports", icon_url, settings_, f"The last {hours} hours.")
+    from django.contrib.gis.geos import Point
+
+    for item in items(ReportFilter(hours=hours, tests=False)):
+        if item["lat"] is None:
+            continue
+        index = (
+            colors.index(item["color"].upper()) + 1
+            if item["color"].upper() in colors
+            else len(colors)
+        )
+        what = item["label"] + (f" {item['magnitude']}" if item.get("magnitude") else "")
+        if item["kind"] == "lsr":
+            source = f"NWS local storm report ({item.get('office') or 'NWS'})"
+        else:
+            source = "Spotter report (unofficial)" + (
+                ", relayed to NWS" if item.get("relayed") else ""
+            )
+        hover = _hover(
+            what,
+            item.get("place") or "",
+            _when(item["when"], zone),
+            " · ".join(x for x in (item.get("callsign"), item.get("source")) if x),
+            source,
+            "(location approximate)" if item.get("approximate") else "",
+        )
+        lines += _labelled(Point(item["lon"], item["lat"], srid=4326), index, hover)
+    return "\n".join(lines) + "\n"
+
+
+def repeaters(icon_url, zone):
+    from apps.nets.models import Repeater
+
+    settings_ = config.get()
+    lines = _header("repeaters", icon_url, settings_)
+    rows = Repeater.objects.filter(is_active=True, location__isnull=False).select_related(
+        "organization"
+    )
+    for r in rows:
+        where = ", ".join(x for x in (r.city, r.state) if x)
+        hover = _hover(r.summary, where, str(r.organization or ""), r.notes[:200])
+        lines += _labelled(r.location, 1, hover, label=r.callsign)
+    return "\n".join(lines) + "\n"
+
+
+def stations(icon_url, zone):
+    from apps.accounts.presence import for_net
+    from apps.nets import access
+
+    settings_ = config.get()
+    lines = _header("stations", icon_url, settings_)
+    kinds = list(STATION_COLORS)
+    for net in access.open_nets():
+        rows = list(net.stations.filter(checked_out_at__isnull=True).order_by("checked_in_at"))
+        live = for_net([s.user_id for s in rows])
+        for s in rows:
+            me = live.get(s.user_id) or {}
+            dot = me.get("live")
+            where = dot["location"] if dot else s.location
+            if where is None:
+                continue
+            if dot and dot.get("at"):
+                located = f"Live position {_when(dot['at'], zone)}"
+            elif dot:
+                located = f"At their saved place ({me.get('label', '')})"
+            else:
+                located = s.get_location_source_display() if s.location_source else ""
+            en_route = ""
+            if s.en_route_to:
+                eta = f", ETA {s.en_route_eta.astimezone(zone):%H:%M}" if s.en_route_eta else ""
+                en_route = f"En route to {s.en_route_to}{eta}"
+            hover = _hover(
+                f"{s.label} ({s.kind_label})" + (f" · {s.name}" if s.callsign and s.name else ""),
+                f"Net: {net.name}",
+                s.location_text,
+                me.get("label", ""),
+                en_route,
+                located,
+                f"Checked in {_when(s.checked_in_at, zone)}",
+            )
+            icon = kinds.index(s.status) + 1 if s.status in kinds else 1
+            lines += _labelled(where, icon, hover, label=s.label)
+    return "\n".join(lines) + "\n"
+
+
+def notes(icon_url, zone):
+    from apps.nets import access, service
+
+    settings_ = config.get()
+    lines = _header("notes", icon_url, settings_)
+    kinds = list(NOTE_COLORS)
+    for net in access.open_nets():
+        entries = net.log.filter(kind__in=service.NOTE_KINDS, location__isnull=False)[:500]
+        for e in entries:
+            who = e.station_callsign + (f" -> {e.to_station}" if e.to_station else "")
+            hover = _hover(
+                ("Traffic" if e.kind == "traffic" else "Note") + (f": {who}" if who else ""),
+                e.text[:300],
+                e.location_text,
+                _when(e.at, zone),
+                f"Net: {net.name}",
+            )
+            icon = kinds.index(e.kind) + 1 if e.kind in kinds else 1
+            lines += _labelled(e.location, icon, hover)
+    return "\n".join(lines) + "\n"
+
+
+BUILDERS = {"reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes}
+
+
+def build(topic, icon_url, zone_name, hours=None):
+    zone = ZoneInfo(zone_name)
+    if topic == "reports":
+        return reports(icon_url, zone, hours)
+    return BUILDERS[topic](icon_url, zone)

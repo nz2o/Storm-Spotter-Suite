@@ -1,0 +1,28 @@
+{# Profile → Placefiles for GR2Analyst: this person's private links to the site's own data (FR-79). #}
+{% if feed_links %}
+<section class="panel gr-feeds" id="gr-feeds">
+  <h2>Placefiles for GR2Analyst</h2>
+  <p class="muted small">This site's own data as placefiles for GR2Analyst, GRLevel3 and other programs that read GR placefiles. Each topic is its own placefile: add only the ones you want. In GR2Analyst: <i>Windows → Placefile Manager → +</i>, then paste the link.</p>
+  {% if feed_key %}
+  <p class="small warn-text">These links are yours. Anyone who has them sees what you can see, so don't share them. If one gets out, make new links (the old ones stop working).</p>
+  <table class="data gr-feed-links">
+    {% for link in feed_links %}
+    <tr>
+      <th>{{ link.label }}{% if link.code == "reports" %} <span class="muted small">(last {{ feed_hours }} h; add <span class="mono">?hours=12</span> for more)</span>{% endif %}</th>
+      <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.label }} placefile link" onfocus="this.select()"></td>
+      <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted small">Made {{ feed_key.created_at|date:"Y-m-d" }}{% if feed_key.last_used_at %} · last used {{ feed_key.last_used_at|date:"Y-m-d H:i" }}{% endif %}.</p>
+  <form method="post" action="{% url 'account_placefile_links' %}" class="row wrap">{% csrf_token %}
+    <button class="btn small" type="submit" name="action" value="new" onclick="return confirm('Make new links? The old ones stop working; update them in GR2Analyst.')">Make new links</button>
+    <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Turn your placefile links off?')">Turn off</button>
+  </form>
+  {% else %}
+  <form method="post" action="{% url 'account_placefile_links' %}">{% csrf_token %}
+    <button class="btn primary" type="submit" name="action" value="new">Make my placefile links</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

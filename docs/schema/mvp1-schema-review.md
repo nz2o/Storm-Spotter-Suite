@@ -471,6 +471,12 @@ Config → Nets' **notice stream** (a relay stream code) is stored in `core_site
 |---|---|
 | `nets_station` adds **`online`** boolean NOT NULL (false unless self-checked-in) (`nets/0014`) | Someone checked themselves in with the net's check-in link (by name, not on the air). On an amateur or GMRS net a later on-air check-in by their callsign turns the same row into a callsign check-in |
 
+## 37. Round 32: private placefile links (2026-12-11, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`placefiles_feed_key`**: `user_id` (unique FK to `accounts_user`, CASCADE), `key` varchar(64) unique (CHECK: URL-safe, 32 to 64 characters), `created_at`, `last_used_at` (null until used; updated at most every 10 minutes) (`placefiles/0002`) | Each person's private link to the site's own data as GR placefiles (FR-79): storm reports, repeaters, net stations and net notes, each its own file at `/gr/<key>/<topic>.txt`. One key per person; making new links replaces it, and removing the account deletes it. The key is a random secret (`secrets.token_urlsafe(32)`), looked up by its unique index |
+
 ## Regenerating the DDL
 
 ```
