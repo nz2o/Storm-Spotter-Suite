@@ -374,13 +374,26 @@ def test_hide_withdraws_slack_and_unhide_reposts(client, spotter, bot, request):
     assert relay.relay_spotter_report(report.pk) == "skip"  # once
 
 
-def test_net_control_reject_still_shows_removed(client, spotter, bot):  # noqa: F811
+def test_net_control_reject_deletes_slack_post(client, spotter, bot, request, monkeypatch):  # noqa: F811,E501
+    """Owner decision 2026-12-10: net control's Reject deletes the Slack post (bot mode);
+    undoing the rejection posts it again."""
+    capture = request.getfixturevalue("django_capture_on_commit_callbacks")
+    from apps.nets.models import DispositionReason
+    from apps.slack import tasks as slack_tasks
+
+    monkeypatch.setattr(slack_tasks.withdraw_spotter_post, "delay", relay.withdraw_spotter_post)
+    monkeypatch.setattr(slack_tasks.restore_spotter_post, "delay", relay.restore_spotter_post)
     report = sent(client, spotter)
     relay.relay_spotter_report(report.pk)
-    SpotterReport.objects.filter(pk=report.pk).update(
-        rejected_at=timezone.now(), rejected_reason="Low quality"
-    )
-    assert relay.refresh_spotter_post(report.pk) == "updated"
-    assert [c for c in bot.calls if c[0] == "update"] and not [
-        c for c in bot.calls if c[0] == "delete"
-    ]
+    root = [c for c in bot.calls if c[0] == "post"][0]
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Net", [office()])
+    row = service.attach_report(net, report) or net.queue.get(report=report)
+    with capture(execute=True):
+        service.disposition(net, ncs, row.pk, "rejected",
+                            reason=DispositionReason.objects.get(code="spam"))  # fmt: skip
+    assert [c for c in bot.calls if c[0] == "delete"] == [("delete", root[1], "1764400000.000001")]
+    assert not [c for c in bot.calls if c[0] == "update"]
+    with capture(execute=True):
+        service.undo_disposition(net, ncs, row.pk)
+    assert len([c for c in bot.calls if c[0] == "post"]) == 2  # posted again

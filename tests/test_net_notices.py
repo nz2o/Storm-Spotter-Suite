@@ -204,3 +204,51 @@ def test_log_note_on_the_map(client, office, monkeypatch, django_capture_on_comm
     assert "data-note-focus" in page and 'data-pin-entry="' in page and "📍 Pelham" in page
     assert act(client, net, "note_locate", entry=net.log.get(kind="activated").pk,
                lat="1", lon="1").headers.get("X-Net-Result") != "ok"  # fmt: skip
+
+
+def test_check_in_link(client, office):  # noqa: F811
+    ncs = person("ncs", "K4NCS", role=True)
+    pat = person("pat", "KD4PAT")
+    pat.first_name, pat.last_name = "Pat", "Doe"
+    pat.save()
+    net = service.activate(ncs, "Storm net", [office])
+    client.force_login(ncs)
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert f"/net/{net.pk}/check-in/" in page and "Check-in link" in page
+    client.force_login(pat)
+    assert "Check me in" in client.get(f"/net/{net.pk}/").content.decode()
+    form = client.get(f"/net/{net.pk}/check-in/").content.decode()
+    assert "Pat Doe" in form and "online" in form
+    r = client.post(f"/net/{net.pk}/check-in/", {"kind": "mobile", "location": ""})
+    assert r["Location"] == f"/net/{net.pk}/"
+    station = net.stations.get()
+    assert (station.user, station.name, station.callsign, station.online, station.status) == (
+        pat, "Pat Doe", "", True, "mobile")  # fmt: skip
+    assert "checked in (online)" in net.log.first().text
+    client.post(f"/net/{net.pk}/check-in/", {"kind": "fixed"})  # twice: still one
+    assert net.stations.count() == 1
+    assert "checked in as" in client.get(f"/net/{net.pk}/check-in/").content.decode()
+    # Net control hears them on the air: the same check-in, now by callsign.
+    service.check_in(net, ncs, "KD4PAT", "mobile")
+    station.refresh_from_db()
+    assert net.stations.count() == 1 and (station.callsign, station.online) == ("KD4PAT", False)
+    # Signed out: sent to sign in; a closed net: no form.
+    client.logout()
+    assert "/accounts/login/" in client.get(f"/net/{net.pk}/check-in/")["Location"]
+    service.secure(net, ncs)
+    client.force_login(pat)
+    assert "has been secured" in client.get(f"/net/{net.pk}/check-in/").content.decode()
+
+
+def test_check_in_link_chat_net(client, office):  # noqa: F811
+    ncs = person("ncs", "K4NCS", role=True)
+    net = service.activate(ncs, "Chat net", [office], service="chat",
+                           net_type=NetType.objects.get(code="check_in"))  # fmt: skip
+    viewer = person("v", None)
+    client.force_login(viewer)
+    client.post(f"/net/{net.pk}/check-in/", {"kind": "fixed"})
+    station = net.stations.get()
+    assert station.label == viewer.get_full_name() and "(online)" not in net.log.first().text
+    client.force_login(person("v2", None))
+    page = client.get(f"/net/{net.pk}/").content.decode()
+    assert "online</span>" not in page  # no chip on a chat net

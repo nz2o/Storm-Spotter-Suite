@@ -168,6 +168,11 @@ def test_callsign_page_for_trustee_and_admin(client):
     row = club.entries.get()
     client.post(f"/net/callsigns/{club.pk}/", {"do": "end", "entry": row.pk})
     assert callsigns.may_use(other, "W4CLB")  # no longer denied
+    assert not club.entries.exists()  # it started today: removed
+    older = entry(club, other, start_days=-5)
+    client.post(f"/net/callsigns/{club.pk}/", {"do": "end", "entry": older.pk})
+    older.refresh_from_db()
+    assert older.ends_on < timezone.localdate() and callsigns.may_use(other, "W4CLB")
     # Only administrators add callsigns or change trustees.
     assert client.post("/net/callsigns/add/", {"callsign": "K4NEW"}).status_code == 403
     client.post(f"/net/callsigns/{club.pk}/", {"do": "trustee", "trustee": "KD4OTH"})

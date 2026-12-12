@@ -445,6 +445,9 @@ class Station(models.Model):
     en_route_eta = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField()
     checked_out_at = models.DateTimeField(null=True, blank=True)
+    # They checked themselves in with the net's check-in link (owner request 2026-12-10):
+    # by name, not on the air (on a radio net, "online").
+    online = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )

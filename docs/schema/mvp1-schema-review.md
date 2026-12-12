@@ -465,6 +465,12 @@ New app `nets` (migrations `nets/0001_initial`, `0002_seed`, `0003_station_id`, 
 
 Config → Nets' **notice stream** (a relay stream code) is stored in `core_site_setting` `nets.settings`; no table change.
 
+## 36. Round 31: net check-in link (2026-12-10, MVP2)
+
+| Change | Why |
+|---|---|
+| `nets_station` adds **`online`** boolean NOT NULL (false unless self-checked-in) (`nets/0014`) | Someone checked themselves in with the net's check-in link (by name, not on the air). On an amateur or GMRS net a later on-air check-in by their callsign turns the same row into a callsign check-in |
+
 ## Regenerating the DDL
 
 ```

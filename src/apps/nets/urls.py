@@ -17,6 +17,7 @@ urlpatterns = [
     path("net/callsigns/add/", callsign_views.add, name="net-callsign-add"),
     path("net/callsigns/<int:pk>/", callsign_views.change, name="net-callsign-change"),
     path("net/<int:pk>/", views.net_page, name="net"),
+    path("net/<int:pk>/check-in/", views.check_in_link, name="net-check-in"),
     path("net/<int:pk>/poll/", views.poll, name="net-poll"),
     path("net/<int:pk>/map/", views.net_map, name="net-map"),
     path("net/<int:pk>/log/recent/", views.log_recent, name="net-log-recent"),

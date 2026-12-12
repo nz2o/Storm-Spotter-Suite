@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Check in · {{ net.name }} · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<h1>Check in to {{ net.name }}</h1>
+<p class="muted">{{ net.net_type|default:"" }} · {{ net.get_service_display }}{% if net.organization %} · {{ net.organization }}{% endif %}</p>
+{% if not net.is_open %}
+<p class="result warn">This net {% if net.is_cancelled %}was cancelled{% else %}has been secured{% endif %}.</p>
+<p><a class="btn" href="{% url 'nets' %}">Nets</a></p>
+{% elif mine %}
+<p class="result">You're checked in as <strong>{{ mine.label }}</strong> since {{ mine.checked_in_at|local:"H:i" }}.</p>
+<p><a class="btn primary" href="{% url 'net' net.pk %}">Go to the net</a></p>
+{% else %}
+<form method="post" class="stack">{% csrf_token %}
+  <p>You'll be on the net's roster as <strong>{{ name }}</strong>{% if net.service != "chat" %}, checked in online (no radio needed){% endif %}. Net control sees it at once{% if net.service != "chat" %}; if they hear you on the air later, it becomes your on-air check-in{% endif %}.</p>
+  <fieldset><legend>I'm</legend>
+    {% for code, label in kinds %}<label class="check"><input type="radio" name="kind" value="{{ code }}"{% if forloop.first %} checked{% endif %}> <span>{{ label }}</span></label>{% endfor %}
+  </fieldset>
+  <label>Where (optional) <input type="text" name="location" maxlength="200" placeholder="Town, address or place"></label>
+  <p class="muted small">Your status and live tracking (top bar, <em>My status</em>) work as usual while you're checked in.</p>
+  <button class="btn primary" type="submit">Check me in</button>
+</form>
+{% endif %}
+{% endblock %}

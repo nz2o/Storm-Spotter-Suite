@@ -382,6 +382,14 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
         station = (
             open_.filter(callsign="", name__iexact=who) if chat else open_.filter(callsign=call)
         ).first()
+        if station is None and not chat:
+            # Heard on the air after checking in online: the same check-in, now by callsign.
+            person = _person(net.service, who)
+            online = person and open_.filter(user=person, callsign="", online=True).first()
+            if online:
+                online.callsign, online.online = call, False
+                online.save(update_fields=["callsign", "online"])
+                station = online
         if where is None and not location_text and status == "fixed" and not chat:
             last = _previous_location(call)
             if last is not None and (station is None or station.location is None):
@@ -565,6 +573,48 @@ def set_location(net, by, station_id, lat, lon):
 
 
 ETA_MAX_MINUTES = 12 * 60
+
+
+def self_check_in(net, user, kind="fixed", location_text=""):
+    """Someone checks themselves in with the net's check-in link (owner request 2026-12-10):
+    signed in, by their display name, no radio needed; on a radio net marked online. They're
+    on the roster at once; net control can check them out like anyone. Returns
+    (station, created)."""
+    from apps.accounts.callsigns import chat_name
+
+    status, telemetry, label = _kind(kind)[:3]
+    location_text = " ".join((location_text or "").split())[:200]
+    name = chat_name(user)
+    where, source = None, ""
+    if location_text:
+        from apps.core import places
+
+        known = places.find(location_text)
+        if known:
+            where, source = Point(known[1], known[0], srid=4326), Station.LocationSource.GEOCODED
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        mine = own_station(net, user)
+        if mine is not None:
+            return mine, False
+        if net.stations.filter(
+            checked_out_at__isnull=True, callsign="", name__iexact=name
+        ).exists():
+            raise NetError(f"Someone named {name} is already checked in. Ask net control.")
+        station = Station.objects.create(
+            net=net, user=user, name=name, status=status, telemetry=telemetry,
+            location_text=location_text, location=where, location_source=source,
+            checked_in_at=timezone.now(), created_by=user, online=True,
+        )  # fmt: skip
+        how = "" if net.service == Net.Service.CHAT else " (online)"
+        _log(net, K.CHECK_IN, _station_text(label, location_text) + f" · checked in{how}",
+             name, by=user)  # fmt: skip
+    if location_text and where is None:
+        from .tasks import locate_station
+
+        transaction.on_commit(lambda: locate_station.delay(station.pk))
+    return station, True
 
 
 def own_station(net, user):
@@ -875,6 +925,21 @@ def _refresh_slack(report):
     transaction.on_commit(lambda: refresh_spotter_post.delay(report.pk))
 
 
+def _withdraw_slack(report):
+    """Net control rejected it (owner decision 2026-12-10): take its post out of Slack (bot
+    mode deletes the post, its replies and photos; webhook posts can't be deleted)."""
+    from apps.slack.tasks import withdraw_spotter_post
+
+    transaction.on_commit(lambda: withdraw_spotter_post.delay(report.pk))
+
+
+def _restore_slack(report):
+    """A rejection undone: post it again (or redraw the post still there)."""
+    from apps.slack.tasks import restore_spotter_post
+
+    transaction.on_commit(lambda: restore_spotter_post.delay(report.pk))
+
+
 def _set_rejected(report, by, label):
     if label:
         report.rejected_at, report.rejected_by, report.rejected_reason = timezone.now(), by, label
@@ -887,7 +952,8 @@ def disposition(net, by, row_id, value, reason=None, note=""):
     """What net control did with a report (FR-67; owner decision 2026-12-02): relayed to
     NWS; not relayed, with a reason; or rejected, with a reason, which hides the report from
     the map, the lists and its Slack post. Relaying also marks the Slack post. Allowed after
-    the net is secured, too."""
+    the net is secured, too. Rejecting deletes the report's Slack post (bot mode; owner
+    decision 2026-12-10); undoing it posts it again."""
     note = (note or "").strip()[:500]
     if value not in DISPOSITION_LABELS:
         raise NetError("Choose Relayed to NWS, Not relayed or Reject.")
@@ -924,7 +990,11 @@ def disposition(net, by, row_id, value, reason=None, note=""):
             _set_rejected(row.report, by, reason.label + (f": {note}" if note else ""))
         elif before == "rejected":
             _set_rejected(row.report, by, "")
-        if "relayed" in (value, before) or "rejected" in (value, before):
+        if value == "rejected" and before != "rejected":
+            _withdraw_slack(row.report)
+        elif before == "rejected" and value != "rejected":
+            _restore_slack(row.report)  # posted again, marked relayed when it is
+        elif "relayed" in (value, before):
             _refresh_slack(row.report)
         text = f"{label}: {report_text(row.report)}"
         if note:
@@ -959,7 +1029,8 @@ def undo_disposition(net, by, row_id):
         )
         if before == "rejected":
             _set_rejected(row.report, by, "")
-        if before in ("relayed", "rejected"):
+            _restore_slack(row.report)
+        elif before == "relayed":
             _refresh_slack(row.report)
         return _log(
             net,

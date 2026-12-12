@@ -4,7 +4,7 @@ a callsign's trustee edits its list and names backup trustees, who edit the list
 top bar's Authorizations tab shows for trustees and backup trustees. Data admin has the
 same lists."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -142,11 +142,11 @@ def change(request, pk):
             row = get_object_or_404(
                 CallsignAuthorization, pk=request.POST.get("entry"), authority=authority
             )
-            today = timezone.localdate()
-            if row.starts_on > today:
-                row.delete()  # not started yet: just remove it
-            else:
-                row.ends_on, row.modified_by = today, request.user
+            yesterday = timezone.localdate() - timedelta(days=1)
+            if row.starts_on > yesterday:
+                row.delete()  # started today or not yet: just remove it
+            else:  # ends take effect now: the last day it applied was yesterday
+                row.ends_on, row.modified_by = yesterday, request.user
                 row.save(update_fields=["ends_on", "modified_by", "modified_at"])
             messages.success(request, f"{authority.callsign}: ended.")
         elif what == "delete" and access.is_admin(request.user):

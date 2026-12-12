@@ -839,3 +839,4 @@ details.report-moderation form { margin: 6px 0; }
 .net-note-place { font-size: 0.85em; }
 .net-count { display: inline-block; min-width: 1.3em; padding: 0 4px; border-radius: 8px; background: var(--warn);
   color: #0b0f17; font-size: 0.75em; font-weight: 700; line-height: 1.3em; text-align: center; }
+.chip.net-online { background: #1e3a5f; color: #bfdbfe; }
