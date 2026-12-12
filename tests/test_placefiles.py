@@ -379,27 +379,11 @@ def test_config_page(client, admin_user, settings, monkeypatch):
     assert placefile.name == "Renamed" and placefile.refresh_seconds == 120
     assert placefile.refresh_override and not placefile.on_slack
     client.post(
-        "/config/placefiles/settings/",
-        {
-            "allow_private": "on",
-            "user_max": "3",
-            "max_mb": "20",
-            "feed_reports": "on",
-            "feed_notes": "on",
-            "feed_access": "open",
-            "feed_hours": "6",
-            "feed_refresh": "9",
-        },
+        "/config/placefiles/settings/", {"allow_private": "on", "user_max": "3", "max_mb": "20"}
     )
-    assert config.get() == {
-        "allow_private": True,
-        "user_max": 3,
-        "max_mb": 20,
-        "feeds": ["reports", "notes"],
-        "feed_access": "open",
-        "feed_hours": 6,
-        "feed_refresh": 60,  # 9 s isn't a choice
-    }
+    saved = config.get()
+    assert (saved["allow_private"], saved["user_max"], saved["max_mb"]) == (True, 3, 20)
+    assert saved["feeds"] == config.DEFAULTS["feeds"]  # GR streams live on their own tab
 
 
 # --- Slack maps -----------------------------------------------------------------------------

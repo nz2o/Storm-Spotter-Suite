@@ -1,6 +1,7 @@
 """Config → Polling → Placefiles (admin service): site-wide placefiles, from a live URL or
 an uploaded file, and the placefile settings. Shown as a collapsible section of the Polling
-page; these views save and come back to it."""
+page; these views save and come back to it. Also Config → GR Placefile Streams (the site's
+own data as GR placefiles, FR-79), a page of its own."""
 
 from django.conf import settings
 from django.contrib import messages
@@ -51,17 +52,6 @@ def section_context():
         "settings": config.get(),
         "user_max_choices": config.USER_MAX_CHOICES,
         "max_mb_choices": config.MAX_MB_CHOICES,
-        "feed_topics": config.FEED_TOPICS,
-        "feed_access_choices": config.FEED_ACCESS_CHOICES,
-        "feed_refresh_choices": config.FEED_REFRESH_CHOICES,
-        "feed_hours_choices": REPORT_HOURS,
-        "feed_keys": FeedKey.objects.count(),
-        # The plain links (public site), for when feed_access is "open".
-        "feed_plain": [
-            (label, settings.PUBLIC_BASE_URL + reverse("gr-feed", args=[code], urlconf=PUBLIC))
-            for code, label, private in config.FEED_TOPICS
-            if not private
-        ],
         "user_counts": users,
         "failing": Placefile.objects.filter(
             Q(kind="url") & ~Q(fetch_error="") & Q(owner__isnull=True)
@@ -217,20 +207,55 @@ def placefile_settings(request):
     if max_mb not in config.MAX_MB_CHOICES:
         max_mb = config.DEFAULTS["max_mb"]
 
-    def _choice(name, allowed, cast=int):
-        try:
-            value = cast(request.POST.get(name, ""))
-        except ValueError:
-            return config.DEFAULTS[name]
-        return value if value in allowed else config.DEFAULTS[name]
-
     config.save(
         by=request.user, allow_private=bool(request.POST.get("allow_private")),
         user_max=user_max, max_mb=max_mb,
-        feeds=[c for c, _, _ in config.FEED_TOPICS if request.POST.get(f"feed_{c}")],
-        feed_access=_choice("feed_access", dict(config.FEED_ACCESS_CHOICES), str),
-        feed_hours=_choice("feed_hours", REPORT_HOURS),
-        feed_refresh=_choice("feed_refresh", config.FEED_REFRESH_CHOICES),
     )  # fmt: skip
     messages.success(request, "Placefile settings saved.")
     return _back("placefile-settings")
+
+
+@staff_member_required
+def gr_streams_page(request):
+    """Config → GR Placefile Streams: this site's own data as GR placefiles (FR-79), one
+    per topic. Which topics are offered, who may use them, the report window, the refresh."""
+    from django.shortcuts import render
+
+    if request.method == "POST":
+
+        def _choice(name, allowed, cast=int):
+            try:
+                value = cast(request.POST.get(name, ""))
+            except ValueError:
+                return config.DEFAULTS[name]
+            return value if value in allowed else config.DEFAULTS[name]
+
+        config.save(
+            by=request.user,
+            feeds=[c for c, _, _ in config.FEED_TOPICS if request.POST.get(f"feed_{c}")],
+            feed_access=_choice("feed_access", dict(config.FEED_ACCESS_CHOICES), str),
+            feed_hours=_choice("feed_hours", REPORT_HOURS),
+            feed_refresh=_choice("feed_refresh", config.FEED_REFRESH_CHOICES),
+        )
+        messages.success(request, "GR placefile stream settings saved.")
+        return redirect("console:gr-streams")
+    keys = FeedKey.objects.order_by("-last_used_at")
+    return render(
+        request,
+        "console/gr_streams.html",
+        {
+            "settings": config.get(),
+            "topics": config.FEED_TOPICS,
+            "access_choices": config.FEED_ACCESS_CHOICES,
+            "refresh_choices": config.FEED_REFRESH_CHOICES,
+            "hours_choices": REPORT_HOURS,
+            "key_count": keys.count(),
+            "used_count": keys.filter(last_used_at__isnull=False).count(),
+            # The plain links (public site), for when access is "open".
+            "plain": [
+                (label, settings.PUBLIC_BASE_URL + reverse("gr-feed", args=[code], urlconf=PUBLIC))
+                for code, label, private in config.FEED_TOPICS
+                if not private
+            ],
+        },
+    )

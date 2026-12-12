@@ -41,6 +41,7 @@ urlpatterns = [
     path("placefiles/", placefile_console.placefiles_page, name="placefiles"),
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),
     path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
+    path("gr-streams/", placefile_console.gr_streams_page, name="gr-streams"),
     path("placefiles/<int:pk>/", placefile_console.placefile_change, name="placefile-change"),
     path("nets/role/", views.nets_role_add, name="nets-role-add"),
     path("nets/managers/", views.nets_manager, name="nets-manager"),

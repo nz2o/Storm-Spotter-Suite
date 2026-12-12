@@ -103,22 +103,6 @@
     <label>Placefiles each user may upload
       <select name="user_max">{% for n in pf.user_max_choices %}<option value="{{ n }}" {% if n == pf.settings.user_max %}selected{% endif %}>{% if n == 0 %}None (users can't upload){% else %}{{ n }}{% endif %}</option>{% endfor %}</select>
     </label>
-    <h4>This site's data as placefiles (for GR2Analyst)</h4>
-    <small class="muted">Each topic is its own placefile, for GR2Analyst, GRLevel3 and the like. People get their own private links on Profile → <i>Placefiles for GR2Analyst</i> ({{ pf.feed_keys }} made so far); a link shows what its owner may see.</small>
-    <fieldset class="stack"><legend>Topics offered</legend>
-      {% for code, label, private in pf.feed_topics %}<label class="check"><input type="checkbox" name="feed_{{ code }}" {% if code in pf.settings.feeds %}checked{% endif %}> {{ label }}{% if private %} <span class="muted small">(approved users' own links only)</span>{% endif %}</label>{% endfor %}
-    </fieldset>
-    <label>Who can use them
-      <select name="feed_access">{% for value, label in pf.feed_access_choices %}<option value="{{ value }}" {% if value == pf.settings.feed_access %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    </label>
-    {% if pf.settings.feed_access == "open" %}<small class="muted">Plain links: {% for label, url in pf.feed_plain %}{{ label }} <span class="mono">{{ url }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</small>{% endif %}
-    <small class="muted">Net stations and net notes always need a person's own link: they show where people are.</small>
-    <label>Storm reports from the last
-      <select name="feed_hours">{% for n in pf.feed_hours_choices %}<option value="{{ n }}" {% if n == pf.settings.feed_hours %}selected{% endif %}>{{ n }} hour{{ n|pluralize }}</option>{% endfor %}</select>
-    </label>
-    <label>GR fetches them again every
-      <select name="feed_refresh">{% for n in pf.feed_refresh_choices %}<option value="{{ n }}" {% if n == pf.settings.feed_refresh %}selected{% endif %}>{% if n < 60 %}{{ n }} seconds{% else %}{% widthratio n 60 1 %} minute{% if n > 60 %}s{% endif %}{% endif %}</option>{% endfor %}</select>
-    </label>
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
 </div>

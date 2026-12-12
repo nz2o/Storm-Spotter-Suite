@@ -24,6 +24,7 @@
       {% url "console:photos" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Photos</a>
       {% url "console:nets" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Nets</a>
       {% url "console:map" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Map</a>
+      {% url "console:gr-streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>GR Placefile Streams</a>
       {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
       <a href="/">Data admin</a>
     </nav>

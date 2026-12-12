@@ -150,3 +150,24 @@ def test_removed_account_loses_its_link(data, admin_user):
     FeedKey.objects.create(user=ncs, key="a" * 43)
     removal.remove_user(ncs, admin_user, "other", "anonymize", note="Asked to leave")
     assert not FeedKey.objects.filter(user=ncs).exists()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_config_tab(client, admin_user, settings):
+    settings.SERVICE_ROLE = "admin"
+    client.force_login(admin_user)
+    page = client.get("/config/gr-streams/").content.decode()
+    assert "GR Placefile Streams" in page and 'name="feed_stations"' in page
+    assert 'href="/config/gr-streams/"' in page  # its own tab
+    polling = client.get("/config/polling/").content.decode()
+    assert 'name="feed_stations"' not in polling  # no longer under Polling → Placefiles
+    client.post(
+        "/config/gr-streams/",
+        {"feed_reports": "on", "feed_notes": "on", "feed_access": "open", "feed_hours": "6",
+         "feed_refresh": "9"},
+    )  # fmt: skip
+    saved = config.get()
+    assert saved["feeds"] == ["reports", "notes"] and saved["feed_access"] == "open"
+    assert (saved["feed_hours"], saved["feed_refresh"]) == (6, 60)  # 9 s isn't a choice
+    page = client.get("/config/gr-streams/").content.decode()
+    assert "/gr/reports.txt" in page and "/gr/repeaters.txt" in page
