@@ -576,7 +576,7 @@ def slack_bot(monkeypatch):
 
     fake = Bot()
     monkeypatch.setattr(relay, "make_bot", lambda token: fake)
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF", icon=None: b"png")
     config = SlackConfig.objects.get(id=1)
     config.delivery_method = "bot"
     config.bot_token_encrypted = encrypt("xoxb-test")
@@ -647,7 +647,7 @@ def test_webhook_posts_photos_from_signed_links(client, spotter, monkeypatch):  
 
     hook = FakeWebhook()
     monkeypatch.setattr(relay, "make_webhook", lambda url: hook)
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF", icon=None: b"png")
     monkeypatch.setattr(maps, "publish_png", lambda png: "https://example.org/relay-maps/x.png")
     SlackConfig.objects.filter(id=1).update(delivery_method="webhook")
     RelayStream.objects.filter(code="spotter").update(

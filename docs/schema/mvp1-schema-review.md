@@ -477,6 +477,14 @@ Config → Nets' **notice stream** (a relay stream code) is stored in `core_site
 |---|---|
 | New **`placefiles_feed_key`**: `user_id` (unique FK to `accounts_user`, CASCADE), `key` varchar(64) unique (CHECK: URL-safe, 32 to 64 characters), `created_at`, `last_used_at` (null until used; updated at most every 10 minutes) (`placefiles/0002`) | Each person's private link to the site's own data as GR placefiles (FR-79): storm reports, repeaters, net stations and net notes, each its own file at `/gr/<key>/<topic>.txt`. One key per person; making new links replaces it, and removing the account deletes it. The key is a random secret (`secrets.token_urlsafe(32)`), looked up by its unique index |
 
+## 38. Round 33: rate-limit hits and report-type icons (2026-12-12, MVP2)
+
+| Change | Why |
+|---|---|
+| New **`core_rate_limit_hit`**: `id` bigint identity, `hour` timestamptz, `side` varchar(8) (CHECK `upstream` / `site`), `name` varchar(120), `hits` integer ≥ 0 (default 1), `last_at` timestamptz, `last_detail` varchar(200); UNIQUE (`hour`, `side`, `name`) (`core/0005`) | FR-158: a lasting count of rate limits hit, for Config → Status. `upstream`: an outside API answered HTTP 429 (`name` = its host); `site`: this site turned a person away over one of its own limits (`name` = the limit's key). One row per hour with a hit, upserted with `INSERT … ON CONFLICT … DO UPDATE SET hits = hits + 1`; rows older than about 400 days are deleted when a new hit is recorded. The unique index serves the lookups by time |
+| New **`reports_report_icon`** (audited): `id`, `kinds` varchar(30)[] (sorted observation kinds; UNIQUE; CHECK at least one), `emoji` varchar(32), `image` bytea (null), `image_hash` varchar(16); CHECK an emoji or an image (`reports/0010`) | FR-159: map icons per observation kind, or per exact combination of kinds. A kind with no row uses its built-in emoji. Pictures are small PNGs re-encoded by the server (at most 48×48), so they're kept in the database like placefile assets; `image_hash` versions their public URL (`/report-icons/<id>.png?v=`) |
+| `reports_observation` CHECKs `reports_observation_kind` and `reports_observation_description_required` gain `structural_damage` (description required), `downed_lines` and `fire` (`reports/0010`) | FR-160: new report kinds |
+
 ## Regenerating the DDL
 
 ```

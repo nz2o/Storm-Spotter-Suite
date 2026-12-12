@@ -109,3 +109,20 @@ def test_report_page_has_the_lookup(client, spotter):  # noqa: F811
     page = client.get("/report/").content.decode()
     assert '"locateUrl": "/report/locate/"' in page and 'id="loc-lookup"' in page
     assert SpotterReport.objects.count() == 0
+
+
+def test_lookup_limit_is_set_in_config_and_hits_are_counted(client, spotter, monkeypatch):  # noqa: F811
+    from apps.core import limits
+    from apps.core.models import RateLimitHit
+
+    monkeypatch.setattr(geocode, "lookup", lambda queries, remember=True: (33.2, -86.8, "census"))
+    report_config.save(lookups_per_minute=2)
+    client.force_login(spotter)
+    codes = [client.get("/report/locate/", PLACE).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+    hit = RateLimitHit.objects.get(side="site", name="report_locate")
+    assert hit.hits == 1 and hit.last_detail == spotter.username
+    row = next(r for r in limits.summary() if r["name"] == "report_locate")
+    assert row["counts"] == [1, 1, 1] and row["last_at"]
+    report_config.save(lookups_per_minute=0)  # out of range: back to the default
+    assert report_config.get()["lookups_per_minute"] == 30

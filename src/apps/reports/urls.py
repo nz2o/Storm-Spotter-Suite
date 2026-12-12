@@ -7,6 +7,7 @@ urlpatterns = [
     path("report/submit/", views.submit, name="report-submit"),
     path("report/locate/", views.locate, name="report-locate"),
     path("report/sw.js", views.service_worker, name="report-sw"),
+    path("report-icons/<int:pk>.png", views.report_icon, name="report-icon"),
     path("reports/recent/", views.recent, name="reports-recent"),
     path("reports/mine/", views.mine, name="reports-mine"),
     path("reports/<uuid:public_id>/", views.detail, name="report-detail"),

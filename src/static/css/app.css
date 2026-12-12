@@ -399,6 +399,15 @@ main.report-main { align-items: flex-start; }
 .map-legend .sw-area[data-dashed] { border-style: dashed; }
 .map-legend .sw-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #0b0f17; }
 .map-legend .sw-diamond { width: 9px; height: 9px; transform: rotate(45deg); border: 2px solid #f1f5f9; }
+/* Spotter reports: the report-type icon (Config → Report icons) ringed in the hazard colour. */
+.report-icon b { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%; background: #f8fafc; border: 3px solid #0b0f17; box-shadow: 0 0 0 1px #0b0f17, 0 1px 3px rgba(0,0,0,.5); font-size: 14px; line-height: 1; overflow: hidden; }
+.report-icon img { width: 16px; height: 16px; object-fit: contain; }
+.report-icon.report-test b { border-style: dashed; box-shadow: 0 0 0 2px #c792ea; }
+.report-icon.report-state-new b { box-shadow: 0 0 0 3px #f0a830; }
+.report-icon.report-state-relayed b { box-shadow: 0 0 0 3px #4ade80; }
+.report-icon.report-done { opacity: .6; }
+.sw.sw-icon { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: #f8fafc; border: 2px solid; font-size: 10px; line-height: 1; overflow: hidden; vertical-align: middle; }
+.sw.sw-icon img { width: 11px; height: 11px; object-fit: contain; }
 .lsr-icon span { display: block; width: 10px; height: 10px; margin: 2px; transform: rotate(45deg); border: 2px solid #f1f5f9; box-shadow: 0 0 0 1px #0b0f17; }
 
 /* Live map: dark base map without a dark tile server, radar options, caption + colour bar. */
@@ -886,3 +895,10 @@ main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
 table.gr-feed-links th { white-space: nowrap; }
 table.gr-feed-links td:nth-child(2) { width: 100%; }
 table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
+
+/* Config → Report icons */
+.icon-table td { vertical-align: middle; }
+.icon-preview { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #f8fafc; border: 2px solid #0b0f17; font-size: 16px; line-height: 1; }
+.icon-preview img { width: 18px; height: 18px; object-fit: contain; }
+#report-icons .emoji-input { width: 4.5em; font-size: 20px; text-align: center; padding: 2px; }
+.kind-picks { display: flex; flex-wrap: wrap; gap: 4px 14px; }

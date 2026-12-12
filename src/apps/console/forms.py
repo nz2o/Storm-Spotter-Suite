@@ -1,6 +1,7 @@
 import re
 
 from django import forms
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from apps.alerts.models import EventType, NwwsConfig, SpcProduct
 from apps.core.crypto import encrypt
@@ -482,12 +483,29 @@ class ReportSettingsForm(forms.Form):
         label="Once net control has relayed, not relayed or rejected a report",
         required=False,
     )
+    lookups_per_minute = forms.IntegerField(
+        label="Address look-ups per person per minute",
+        required=False,
+        help_text="On the report form (checking a typed location on the map) and in Profile → "
+        "My places, each counted on its own. Over it, the form says to wait a minute. Keeps "
+        "one device from using up the free geocoders' allowance. Default 30.",
+    )
+    reports_per_hour = forms.IntegerField(
+        label="Reports a person can send per hour",
+        required=False,
+        help_text="Past it, the report waits on their device and is retried. Default 30.",
+    )
 
     def __init__(self, *args, **kwargs):
         from apps.core import timezones
         from apps.reports import config
 
         super().__init__(*args, **kwargs)
+        for key, (low, high) in config.LIMIT_RANGES.items():
+            field = self.fields[key]
+            field.min_value, field.max_value = low, high
+            field.validators += [MinValueValidator(low), MaxValueValidator(high)]
+            field.widget.attrs.update(min=low, max=high)
         self.fields["edit_minutes"].choices = list(config.EDIT_MINUTES.items())
         self.fields["edit_after_disposition"].choices = list(config.EDIT_AFTER_DISPOSITION.items())
         self.fields["geocoders"].choices = list(config.GEOCODER_ORDERS.items())

@@ -23,7 +23,7 @@
   <section class="panel wide">
     <h2>Upstream APIs (last 60 min)</h2>
     <table class="data">
-      <tr><th>API</th><th>Calls</th><th>OK</th><th>Not modified</th><th>Rate-limited (429)</th><th>Server errors</th><th>Other errors</th><th>Timeouts</th><th>Last rate limit (UTC)</th><th>Cooldown</th></tr>
+      <tr><th>API</th><th>Calls</th><th>OK</th><th>Not modified</th><th>Rate-limited (429)</th><th>Server errors</th><th>Other errors</th><th>Timeouts</th><th>Last rate limit</th><th>Cooldown</th></tr>
       {% for u in upstream %}
       <tr>
         <td>{{ u.label }} <span class="muted mono">{{ u.host }}</span></td>
@@ -34,12 +34,29 @@
         <td class="mono">{% if u.counts.server_error %}<span class="err">{{ u.counts.server_error }}</span>{% else %}0{% endif %}</td>
         <td class="mono">{{ u.counts.client_error }}</td>
         <td class="mono">{{ u.counts.timeout }}</td>
-        <td class="mono">{{ u.last_rate_limited|default:"never"|slice:":19" }}</td>
+        <td class="mono">{% if u.last_rate_limited %}{{ u.last_rate_limited|local:"M d H:i" }}{% else %}never{% endif %}</td>
         <td>{% if u.cooldown %}<span class="err">paused {{ u.cooldown }}s</span>{% else %}<span class="ok">—</span>{% endif %}</td>
       </tr>
       {% empty %}<tr><td colspan="10" class="muted">Monitoring unavailable (Redis).</td></tr>{% endfor %}
     </table>
     <p class="muted">A 429 pauses calls to that API for its Retry-After (60 s if not given) and is logged under Events. Not-modified responses are cheap repeat polls.</p>
+  </section>
+  <section class="panel wide" id="rate-limits">
+    <h2>Rate limits hit</h2>
+    <p class="muted">Every time an outside API answered us with HTTP 429, and every time this site turned a person away for going over one of its own limits (set in <a href="{% url 'console:reports' %}">Config → Reports</a>). Kept about a year.</p>
+    <table class="data">
+      <tr><th>Limit</th><th>Who limited</th><th>Last 24 h</th><th>Last 7 days</th><th>Last 30 days</th><th>Last hit</th><th>Last detail</th></tr>
+      {% for r in limit_hits %}
+      <tr>
+        <td>{{ r.label }}{% if r.side == "upstream" and r.label != r.name %} <span class="muted mono">{{ r.name }}</span>{% endif %}</td>
+        <td>{% if r.side == "upstream" %}Outside API (429){% else %}This site{% endif %}</td>
+        {% for n in r.counts %}<td class="mono">{% if n %}<span class="err"><b>{{ n }}</b></span>{% else %}0{% endif %}</td>{% endfor %}
+        <td class="mono">{% if r.last_at %}{{ r.last_at|local:"M d H:i" }}{% else %}never{% endif %}</td>
+        <td class="muted">{{ r.last_detail }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="muted small">For this site's own limits, the detail is the user name of the last person turned away.</p>
   </section>
   <section class="panel wide">
     <h2>Active NWS alerts ({{ active|length }})</h2>

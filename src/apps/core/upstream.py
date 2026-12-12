@@ -6,8 +6,9 @@ server_error, client_error, timeout). An HTTP 429 also:
   - starts a cooldown for that host (Retry-After, default 60 s, capped at 15 min) during
     which our clients don't call it and the poll dispatcher skips feeds that use it,
   - writes one Status -> Events entry per cooldown.
-Counters are per-minute buckets kept 2 h, so the Status page can show the last hour.
-Redis problems never break a caller: monitoring just goes quiet.
+Counters are per-minute buckets kept 2 h, so the Status page can show the last hour. Each
+429 is also counted lastingly in core_rate_limit_hit (apps.core.limits) for the
+"Rate limits hit" table. Redis problems never break a caller: monitoring just goes quiet.
 """
 
 import logging
@@ -28,6 +29,20 @@ HOSTS = {
 DEFAULT_COOLDOWN = 60
 MAX_COOLDOWN = 900
 BUCKET_TTL = 7200
+SEEN_KEY = "sss:up:seen"  # other hosts called recently (geocoders, placefile servers, ...)
+
+
+def _geocoder_hosts():
+    from urllib.parse import urlsplit
+
+    return {
+        urlsplit(settings.GEOCODER_CENSUS_URL).hostname: "US Census geocoder",
+        urlsplit(settings.GEOCODER_NOMINATIM_URL).hostname: "OpenStreetMap Nominatim",
+    }
+
+
+def label(host):
+    return {**HOSTS, **_geocoder_hosts()}.get(host, host)
 
 
 def _redis():
@@ -60,12 +75,22 @@ def parse_retry_after(value):
 def record(host, outcome, retry_after=None, detail="", now=None):
     """Record one call's outcome. A rate_limited outcome starts a cooldown for the host."""
     now = now or datetime.now(UTC)
+    if outcome == "rate_limited":
+        from apps.core import limits
+
+        limits.hit(
+            "upstream", host, now=now,
+            detail=(f"Retry-After {retry_after}s " if retry_after else "") + detail,
+        )  # fmt: skip
     try:
         client = _redis()
         key = _bucket(host, now)
         pipe = client.pipeline()
         pipe.hincrby(key, outcome, 1)
         pipe.expire(key, BUCKET_TTL)
+        if host not in HOSTS:
+            pipe.zadd(SEEN_KEY, {host: now.timestamp()})
+            pipe.expire(SEEN_KEY, BUCKET_TTL)
         pipe.execute()
         if outcome != "rate_limited":
             return
@@ -80,13 +105,20 @@ def record(host, outcome, retry_after=None, detail="", now=None):
             from apps.core import status
 
             status.add_event(
-                f"{HOSTS.get(host, host)} ({host}) rate-limited us (HTTP 429"
+                f"{label(host)} ({host}) rate-limited us (HTTP 429"
                 + (f", Retry-After {retry_after}s" if retry_after else "")
                 + f"); pausing calls to it for {seconds}s. {detail}".rstrip(),
                 now=now,
             )
     except redis.RedisError:
         logger.info("Upstream monitor unavailable (Redis)")
+
+
+def _when(text):
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
 
 
 def cooldown_remaining(host):
@@ -99,13 +131,22 @@ def cooldown_remaining(host):
 
 
 def snapshot(now=None, minutes=60):
-    """Per known host: counts over the last `minutes`, last 429, cooldown remaining."""
+    """Per host (the known ones, plus any other called in the last `minutes`): counts over
+    the last `minutes`, last 429, cooldown remaining."""
     now = now or datetime.now(UTC)
     try:
         client = _redis()
         last429 = client.hgetall("sss:up:last429")
+        hosts = dict(HOSTS)
+        geo = _geocoder_hosts()
+        seen = client.zrangebyscore(
+            SEEN_KEY, (now - timedelta(minutes=minutes)).timestamp(), "+inf"
+        )
+        for host in [*geo, *sorted(seen)]:
+            if host and host not in hosts:
+                hosts[host] = geo.get(host, host)
         rows = []
-        for host, label in HOSTS.items():
+        for host, name in hosts.items():
             pipe = client.pipeline()
             for i in range(minutes):
                 pipe.hgetall(_bucket(host, now - timedelta(minutes=i)))
@@ -113,13 +154,15 @@ def snapshot(now=None, minutes=60):
             for bucket in pipe.execute():
                 for outcome, value in bucket.items():
                     counts[outcome] = counts.get(outcome, 0) + int(value)
+            if host not in HOSTS and not geo.get(host) and not any(counts.values()):
+                continue
             rows.append(
                 {
                     "host": host,
-                    "label": label,
+                    "label": name,
                     "counts": counts,
                     "total": sum(counts.values()),
-                    "last_rate_limited": last429.get(host),
+                    "last_rate_limited": _when(last429.get(host)),
                     "cooldown": max(client.ttl(f"sss:up:cool:{host}"), 0),
                 }
             )

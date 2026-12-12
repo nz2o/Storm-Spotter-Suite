@@ -89,10 +89,11 @@ def status_page(request):
         )
         reason = relay.explain_spc(spc_stream, product) if spc_stream else "No SPC stream"
         spc_rows.append((product, last, reason))
-    from apps.core import upstream
+    from apps.core import limits, upstream
 
     context = {
         "upstream": upstream.snapshot(),
+        "limit_hits": limits.summary(),
         "spc_rows": spc_rows,
         "feeds": feeds,
         "events": events,
@@ -1343,7 +1344,12 @@ def reports_page(request):
                 request.user,
                 **{  # left out of the POST: keep what's set
                     k: form.cleaned_data[k]
-                    for k in ("edit_minutes", "edit_after_disposition")
+                    for k in (
+                        "edit_minutes",
+                        "edit_after_disposition",
+                        "lookups_per_minute",
+                        "reports_per_hour",
+                    )  # fmt: skip
                     if form.cleaned_data[k] not in (None, "")
                 },
             )

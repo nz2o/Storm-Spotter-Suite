@@ -4,9 +4,10 @@ ARG PYTHON_VERSION=3.13
 FROM ghcr.io/astral-sh/uv:0.9 AS uv
 
 FROM python:${PYTHON_VERSION}-slim AS base
-# GeoDjango needs GDAL/GEOS/PROJ at runtime; gdal-bin pulls in all three.
+# GeoDjango needs GDAL/GEOS/PROJ at runtime; gdal-bin pulls in all three. The colour emoji
+# font draws report-type icons into Slack maps and the GR placefile icon sheet.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends gdal-bin \
+ && apt-get install -y --no-install-recommends gdal-bin fonts-noto-color-emoji \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 \

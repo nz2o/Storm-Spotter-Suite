@@ -72,7 +72,7 @@ def test_each_topic_is_its_own_placefile(client, data):
 
 
 def test_icon_sheets(client):
-    reports = len(feeds.icon_colors("reports"))
+    reports = feeds.icon_count("reports")
     for topic, cells in (("reports", reports), ("stations", 3), ("notes", 2), ("repeaters", 1)):
         response = client.get(f"/gr/icons/{topic}.png")
         assert response.status_code == 200 and response["Content-Type"] == "image/png"

@@ -163,3 +163,35 @@ class ZipCentroid(models.Model):
 
     def __str__(self):
         return self.zip_code
+
+
+class RateLimitHit(models.Model):
+    """How often a rate limit was hit, counted per hour: an outside API answering us with
+    HTTP 429 ("upstream"), or this site turning a person away for going over one of its own
+    limits ("site"). A row exists only for hours with a hit; kept about a year. Shown on
+    Config → Status."""
+
+    class Side(models.TextChoices):
+        UPSTREAM = "upstream", "An outside API limited us"
+        SITE = "site", "This site limited a person"
+
+    hour = models.DateTimeField()
+    side = models.CharField(max_length=8, choices=Side.choices)
+    name = models.CharField(max_length=120)  # API host, or this site's limit key
+    hits = models.PositiveIntegerField(default=1)
+    last_at = models.DateTimeField()
+    last_detail = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        db_table = "core_rate_limit_hit"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["hour", "side", "name"], name="core_rate_limit_hit_hour_side_name"
+            ),
+            models.CheckConstraint(
+                condition=Q(side__in=["upstream", "site"]), name="core_rate_limit_hit_side"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.side} {self.name} {self.hour:%Y-%m-%d %H}:00 ×{self.hits}"

@@ -3,7 +3,8 @@ topic, each at its own URL, for GR2Analyst, GRLevel3 and other programs that rea
 GRLevelX placefile format (version 1.2).
 
 - **Storm reports**: spotter reports and NWS LSRs from the last few hours, as the public map
-  shows them (test reports left out), coloured by hazard.
+  shows them (test reports left out): LSRs as dots coloured by hazard, spotter reports with
+  their report-type icon (Config → Report icons) ringed in the hazard colour.
 - **Repeaters**: active repeaters with a location, labelled with their callsign.
 - **Net stations**: stations checked in to open nets, where the net map puts them (the
   person's live position while they share it, else where net control put them).
@@ -73,10 +74,23 @@ def icon_colors(topic):
     return None
 
 
-@lru_cache(maxsize=8)
 def icon_sheet(topic):
-    """One row of icons: circles for reports, squares for stations, a diamond for
+    """One row of icons: circles for reports (NWS LSRs), then each report-type icon
+    (Config → Report icons) for spotter reports; squares for stations, a diamond for
     repeaters, a folded note for notes; black outline, transparent background."""
+    from apps.reports import icons
+
+    return _icon_sheet(topic, icons.signature() if topic == "reports" else ())
+
+
+def _report_icons():
+    from apps.reports import icons
+
+    return icons.every_entry()
+
+
+@lru_cache(maxsize=16)
+def _icon_sheet(topic, signature):
     from PIL import Image, ImageDraw
 
     colors = icon_colors(topic)
@@ -101,9 +115,33 @@ def icon_sheet(topic):
             points = [(x0, y0), (x1 - fold, y0), (x1, y0 + fold), (x1, y1), (x0, y1)]
             draw.polygon(points, fill=color, outline="#000000", width=line)
     sheet = sheet.resize((ICON * len(colors), ICON), Image.LANCZOS)
+    if topic == "reports":
+        sheet = _with_report_icons(sheet)
     out = io.BytesIO()
     sheet.save(out, "PNG", optimize=True)
     return out.getvalue()
+
+
+def _with_report_icons(sheet):
+    from PIL import Image
+
+    from apps.reports import icons
+    from apps.reports.models import hazard_color
+
+    entries = _report_icons()
+    out = Image.new("RGBA", (sheet.width + ICON * len(entries), ICON), (0, 0, 0, 0))
+    out.paste(sheet, (0, 0))
+    for i, entry in enumerate(entries):
+        badge = icons.badge(entry, ICON, ring=hazard_color(icons.hazard_of(entry)))
+        out.alpha_composite(badge, (sheet.width + i * ICON, 0))
+    return out
+
+
+def icon_count(topic):
+    colors = icon_colors(topic)
+    if colors is None:
+        return None
+    return len(colors) + (len(_report_icons()) if topic == "reports" else 0)
 
 
 # --- the files ------------------------------------------------------------------------------
@@ -149,17 +187,22 @@ def reports(icon_url, zone, hours=None):
     settings_ = config.get()
     hours = hours or settings_["feed_hours"]
     colors = _report_colors()
+    icon_keys = [e["key"] for e in _report_icons()]
     lines = _header("reports", icon_url, settings_, f"The last {hours} hours.")
     from django.contrib.gis.geos import Point
 
     for item in items(ReportFilter(hours=hours, tests=False)):
         if item["lat"] is None:
             continue
-        index = (
-            colors.index(item["color"].upper()) + 1
-            if item["color"].upper() in colors
-            else len(colors)
-        )
+        icon = item.get("icon")
+        if icon and icon["key"] in icon_keys:
+            index = len(colors) + icon_keys.index(icon["key"]) + 1
+        else:
+            index = (
+                colors.index(item["color"].upper()) + 1
+                if item["color"].upper() in colors
+                else len(colors)
+            )
         what = item["label"] + (f" {item['magnitude']}" if item.get("magnitude") else "")
         if item["kind"] == "lsr":
             source = f"NWS local storm report ({item.get('office') or 'NWS'})"

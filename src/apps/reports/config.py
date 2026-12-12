@@ -1,6 +1,6 @@
 """Report settings an administrator sets in Config → Reports (stored in core_site_setting):
-which geocoders turn typed locations into map points, the default time zone, and how long
-spotters can edit their own reports (FR-66)."""
+which geocoders turn typed locations into map points, the default time zone, how long
+spotters can edit their own reports (FR-66), and the per-person look-up and report limits."""
 
 from apps.core import timezones
 from apps.core.models import SiteSetting
@@ -29,11 +29,19 @@ EDIT_AFTER_DISPOSITION = {
     "lock": "Lock it: what net control acted on stays the record",
     "allow": "Allow edits; net control's queue marks it “edited after” so they can follow up",
 }
+# Per-person limits that keep one busy (or stuck) device from using up the free geocoders'
+# allowance or flooding Slack: (lowest, highest) an administrator may set.
+LIMIT_RANGES = {
+    "lookups_per_minute": (1, 600),  # report form + My places, each counted separately
+    "reports_per_hour": (1, 500),
+}
 DEFAULTS = {
     "geocoders": "census,nominatim",
     "default_tz": timezones.DEFAULT,
     "edit_minutes": 120,
     "edit_after_disposition": "lock",
+    "lookups_per_minute": 30,
+    "reports_per_hour": 30,
 }
 
 
@@ -50,6 +58,10 @@ def get():
         value["edit_minutes"] = DEFAULTS["edit_minutes"]
     if value["edit_after_disposition"] not in EDIT_AFTER_DISPOSITION:
         value["edit_after_disposition"] = DEFAULTS["edit_after_disposition"]
+    for key, (low, high) in LIMIT_RANGES.items():
+        n = value[key]
+        if isinstance(n, bool) or not isinstance(n, int) or not low <= n <= high:
+            value[key] = DEFAULTS[key]
     return value
 
 

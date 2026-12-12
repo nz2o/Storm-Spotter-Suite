@@ -18,11 +18,12 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.sharing import Viewer
 from apps.alerts.models import Alert, Office
+from apps.core import limits
 
+from . import config as report_config
 from .models import SpotterReport
 from .validation import Invalid, clean_report, test_title
 
-RATE_LIMIT_PER_HOUR = 30
 DEFAULT_CENTER = (33.5, -86.8)  # used only when no CWA is selected
 
 
@@ -84,7 +85,6 @@ def _render_form(request, alert, test_event, edit=None):
             alert_title += f" · {alert.warning_id}"
     from apps.core import timezones
 
-    from . import config as report_config
     from . import observations as O
     from . import photo_config
 
@@ -152,22 +152,38 @@ def _render_form(request, alert, test_event, edit=None):
     return render(request, "reports/report.html", context)
 
 
-LOCATE_PER_MINUTE = 30
-
-
 def _locate_allowed(user):
-    """At most LOCATE_PER_MINUTE look-ups a minute per person (shared across workers)."""
+    """At most Config → Reports' look-ups a minute per person (shared across workers)."""
     import redis
     from django.conf import settings
+
+    from . import config
 
     try:
         client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=2)
         key = f"sss:report-locate:{user.pk}:{int(timezone.now().timestamp() // 60)}"
         count = client.incr(key)
         client.expire(key, 90)
-        return count <= LOCATE_PER_MINUTE
+        return count <= config.get()["lookups_per_minute"]
     except redis.RedisError:
         return True
+
+
+@require_GET
+def report_icon(request, pk):
+    """An uploaded report-type map icon (Config → Report icons). Public, like the map; the
+    URL carries the picture's hash, so it can be cached for a long time."""
+    from django.http import Http404
+
+    from .models import ReportIcon
+
+    data = ReportIcon.objects.filter(pk=pk).values_list("image", flat=True).first()
+    if not data:
+        raise Http404
+    response = HttpResponse(bytes(data), content_type="image/png")
+    response["Cache-Control"] = "public, max-age=31536000, immutable"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @require_GET
@@ -208,6 +224,7 @@ def locate(request):
     if not config.geocoders():
         return JsonResponse({"found": False, "off": True})
     if not _locate_allowed(request.user):
+        limits.site_hit("report_locate", request.user)
         return JsonResponse(
             {"found": False, "error": "Too many look-ups; wait a minute."}, status=429
         )
@@ -250,9 +267,11 @@ def submit(request):
         return JsonResponse(_payload(existing), status=200)
 
     hour_ago = timezone.now() - timedelta(hours=1)
-    if SpotterReport.objects.filter(
-        submitted_by=request.user, created_at__gte=hour_ago
-    ).count() >= (RATE_LIMIT_PER_HOUR):
+    if (
+        SpotterReport.objects.filter(submitted_by=request.user, created_at__gte=hour_ago).count()
+        >= report_config.get()["reports_per_hour"]
+    ):
+        limits.site_hit("report_submit", request.user)
         return JsonResponse(
             {
                 "ok": False,

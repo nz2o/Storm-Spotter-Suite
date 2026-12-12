@@ -146,11 +146,15 @@ def places_lookup(request):
     from django.core.cache import cache
     from django.http import JsonResponse
 
+    from apps.core import limits
+    from apps.reports import config
+
     from . import places
 
     key = f"places-lookup:{request.user.pk}"
     count = cache.get(key, 0)
-    if count >= 20:
+    if count >= config.get()["lookups_per_minute"]:
+        limits.site_hit("places_lookup", request.user)
         return JsonResponse({"ok": False, "error": "Too many lookups; wait a minute."}, status=429)
     cache.set(key, count + 1, 60)
     try:

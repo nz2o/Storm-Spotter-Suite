@@ -768,7 +768,9 @@ def relay_spotter_report(report_id, now=None):
     try:
         png = None
         if report.location is not None:  # a typed place nothing could find has no map
-            png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+            png = maps.render_point_png(
+                report.location, color=hazard_color(report.hazard_id), icon=report_icon(report)
+            )
             if report.is_test:
                 png = maps.stamp_test(png)
         image = _image(transport, method, png, f"{report.hazard.label} report")
@@ -862,6 +864,12 @@ def delete_slack_files(file_ids):
     return len(file_ids)
 
 
+def report_icon(report):
+    from apps.reports import icons
+
+    return icons.for_report(report)
+
+
 def _relayed(report):
     from apps.nets.models import NetReport
 
@@ -930,7 +938,9 @@ def refresh_spotter_post(report_id, now=None):
         else:
             png = None
             if report.location is not None:
-                png = maps.render_point_png(report.location, color=hazard_color(report.hazard_id))
+                png = maps.render_point_png(
+                    report.location, color=hazard_color(report.hazard_id), icon=report_icon(report)
+                )
                 if report.is_test:
                     png = maps.stamp_test(png)
             image = _image(transport, method, png, f"{report.hazard.label} report")

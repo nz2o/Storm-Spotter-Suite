@@ -152,6 +152,8 @@
             <div class="rf-sub" data-detail-for="damage_hail" hidden><textarea rows="2" maxlength="4000" data-field="damage_hail.description" placeholder="What was damaged?"></textarea><span class="field-error" data-for="obs_damage_hail"></span></div>
             <label class="check"><input type="checkbox" data-kind="damage_flood"> <span>Flood damage</span></label>
             <div class="rf-sub" data-detail-for="damage_flood" hidden><textarea rows="2" maxlength="4000" data-field="damage_flood.description" placeholder="What was damaged?"></textarea><span class="field-error" data-for="obs_damage_flood"></span></div>
+            <label class="check"><input type="checkbox" data-kind="structural_damage"> <span>Structural damage</span></label>
+            <div class="rf-sub" data-detail-for="structural_damage" hidden><textarea rows="2" maxlength="4000" data-field="structural_damage.description" placeholder="What building, and how badly? e.g. roof off a house, wall of a barn down"></textarea><span class="field-error" data-for="obs_structural_damage"></span></div>
             <label class="check"><input type="checkbox" data-kind="damage_other"> <span>Other damage</span></label>
             <div class="rf-sub" data-detail-for="damage_other" hidden><textarea rows="2" maxlength="4000" data-field="damage_other.description" placeholder="What was damaged, and by what?"></textarea><span class="field-error" data-for="obs_damage_other"></span></div>
           </fieldset>
@@ -215,6 +217,10 @@
             <label><span>How widespread?</span><select data-field="power_outage.detail"><option value="">Choose…</option>{% for code, label in outage_extent.items %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
             <span class="field-error" data-for="obs_power_outage"></span>
           </div>
+          <label class="check"><input type="checkbox" data-kind="downed_lines"> <span><b>Downed power lines</b></span></label>
+          <div class="rf-sub" data-detail-for="downed_lines" hidden><p class="result err small">Stay well away and assume they're live. Call the power company or 911.</p><textarea rows="2" maxlength="4000" data-field="downed_lines.description" placeholder="Optional: across the road? arcing? on a vehicle?"></textarea></div>
+          <label class="check"><input type="checkbox" data-kind="fire"> <span><b>Fire</b></span></label>
+          <div class="rf-sub" data-detail-for="fire" hidden><p class="result err small"><b>Call 911 first.</b></p><textarea rows="2" maxlength="4000" data-field="fire.description" placeholder="Optional: what's burning? lightning-caused?"></textarea></div>
           <label class="check"><input type="checkbox" data-kind="safety"> <span><b>Safety concern</b></span></label>
           <div class="rf-sub" data-detail-for="safety" hidden><textarea rows="2" maxlength="4000" data-field="safety.description" placeholder="What's the concern?"></textarea><span class="field-error" data-for="obs_safety"></span></div>
           <label class="check"><input type="checkbox" data-kind="wreck"> <span><b>Vehicle wreck</b></span></label>

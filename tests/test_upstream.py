@@ -97,3 +97,32 @@ def test_status_and_polling_pages_show_upstream_health(admin_client):
     assert "Upstream APIs" in page and "api.weather.gov" in page and "paused" in page
     polling_page = admin_client.get("/config/polling/").content.decode()
     assert "rate-limited, paused" in polling_page
+
+
+def test_429s_are_counted_lastingly_and_shown_on_status(client, admin_user, settings):
+    from apps.core import limits
+    from apps.core.models import RateLimitHit
+
+    upstream.record("api.weather.gov", "rate_limited", retry_after=30, detail="GET /x")
+    upstream.record("api.weather.gov", "rate_limited", detail="GET /y")
+    upstream.record("nominatim.openstreetmap.org", "rate_limited", detail="geocode")
+    upstream.record("api.weather.gov", "ok")
+    hit = RateLimitHit.objects.get(name="api.weather.gov")
+    assert hit.side == "upstream" and hit.hits == 2 and hit.last_detail == "GET /y"
+    rows = {r["name"]: r for r in limits.summary()}
+    assert rows["nominatim.openstreetmap.org"]["label"] == "OpenStreetMap Nominatim"
+    assert rows["report_locate"]["counts"] == [0, 0, 0]  # site limits listed even if never hit
+    old = timezone.now() - timedelta(days=10)
+    limits.hit("upstream", "slack.com", now=old)
+    assert {r["name"]: r for r in limits.summary()}["slack.com"]["counts"] == [0, 0, 1]
+    assert any(r["host"] == "nominatim.openstreetmap.org" for r in upstream.snapshot())
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_page_lists_rate_limit_hits(client, admin_user, settings):
+    settings.SERVICE_ROLE = "admin"
+    upstream.record("api.weather.gov", "rate_limited", detail="GET /x")
+    client.force_login(admin_user)
+    page = client.get("/config/status/").content.decode()
+    assert "Rate limits hit" in page and "Outside API (429)" in page
+    assert "Report form: location look-ups" in page

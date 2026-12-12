@@ -286,7 +286,10 @@ def build_spotter_test(now=None):
         reporter_name="Test Spotter",
         notes="Quarter-size hail, moving northeast. This is a test report.",
     )
-    png = maps.render_point_png(point, color="#FF8C00")
+    from apps.reports import icons
+    from apps.reports.models import hazard_color
+
+    png = maps.render_point_png(point, color=hazard_color("hail"), icon=icons.choose(["hail"]))
     text, blocks_ = msg.spotter_report_message(report)
     return TestMessage(text, blocks_, png, "spotter report")
 

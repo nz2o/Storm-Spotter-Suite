@@ -1,0 +1,53 @@
+{% extends "console/page.html" %}
+{% block page_title %}Report icons{% endblock %}
+{% block page %}
+<form method="post" enctype="multipart/form-data" class="console-grid" id="report-icons">{% csrf_token %}
+  <section class="panel wide">
+    <h2>Map icons for spotter reports</h2>
+    <p class="muted">Each kind of observation has an icon on the live map, the net map, the map legend, the GR placefile of storm reports and Slack's report maps. The ring around it stays the hazard colour. Use any emoji, or upload a small PNG (at most {{ max_px }}×{{ max_px }} px and {{ max_kb }} KB; it's stored at up to {{ icon_px }}×{{ icon_px }} and shown at about 16–24 px, so simple and bold works best; a transparent background looks best on the white disc).</p>
+    <p class="muted">A report with several observations uses its <b>most significant</b> kind's icon (tornado before hail before wind, the order its headline uses), unless that exact combination has its own icon below.</p>
+  </section>
+  {% for name, rows in groups %}
+  <section class="panel wide">
+    <h2>{{ name }}</h2>
+    <table class="data icon-table">
+      <tr><th>Kind</th><th>Now</th><th>Emoji</th><th>Or a PNG</th><th>Back to the default</th></tr>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.label }}</td>
+        <td><span class="icon-preview">{% if r.preview %}<img src="{{ r.preview }}" alt="">{% else %}{{ r.entry.emoji }}{% endif %}</span></td>
+        <td><input type="text" name="emoji_{{ r.kind }}" value="{{ r.entry.emoji }}" maxlength="12" size="4" class="emoji-input" aria-label="Emoji for {{ r.label }}"></td>
+        <td><input type="file" name="png_{{ r.kind }}" accept="image/png" aria-label="PNG icon for {{ r.label }}"></td>
+        <td>{% if r.saved %}<label class="check"><input type="checkbox" name="reset_{{ r.kind }}"> <span>Use {{ r.default }}</span></label>{% else %}<span class="muted small">default</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% endfor %}
+  <section class="panel wide" id="combinations">
+    <h2>Combinations</h2>
+    <p class="muted">An icon for a report that says exactly these things, say Tornado + Hail. Only an exact match uses it.</p>
+    <table class="data icon-table">
+      <tr><th>Kinds</th><th>Now</th><th>Emoji</th><th>Or a PNG</th><th>Remove</th></tr>
+      {% for c in combos %}
+      <tr>
+        <td>{{ c.entry.label }}</td>
+        <td><span class="icon-preview">{% if c.preview %}<img src="{{ c.preview }}" alt="">{% else %}{{ c.entry.emoji }}{% endif %}</span></td>
+        <td><input type="text" name="emoji_c{{ c.entry.id }}" value="{{ c.entry.emoji }}" maxlength="12" size="4" class="emoji-input" aria-label="Emoji for {{ c.entry.label }}"></td>
+        <td><input type="file" name="png_c{{ c.entry.id }}" accept="image/png" aria-label="PNG icon for {{ c.entry.label }}"></td>
+        <td><label class="check"><input type="checkbox" name="delete_c{{ c.entry.id }}"> <span>Remove</span></label></td>
+      </tr>
+      {% empty %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}
+    </table>
+    <fieldset class="stack">
+      <legend>Add a combination</legend>
+      <div class="kind-picks">{% for code, label in kinds %}<label class="check"><input type="checkbox" name="new_kinds" value="{{ code }}"> <span>{{ label }}</span></label>{% endfor %}</div>
+      <div class="row">
+        <label><span>Emoji</span> <input type="text" name="new_emoji" maxlength="12" size="4" class="emoji-input"></label>
+        <label><span>or a PNG</span> <input type="file" name="new_png" accept="image/png"></label>
+      </div>
+    </fieldset>
+  </section>
+  <div class="panel wide"><button type="submit" class="btn primary">Save</button></div>
+</form>
+{% endblock %}
