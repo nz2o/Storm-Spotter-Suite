@@ -273,6 +273,8 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 - **Checklist** with progress;
 - **Net log:** every check-in and out, status change, note, traffic (tick *Traffic*), report and checklist step, newest first in UTC. Type a station callsign (optional) and the entry, then Enter.
 
+**Net report.** The net header's **📄 Report** (and *Report* beside each past net on the Nets page) opens the after-action report: the net's facts, a summary, NCS shifts, stations, storm reports and what became of them, traffic, the checklist and the full log, in your time zone. **Print / Save as PDF** prints it cleanly; **Download text** gives a plain-text copy for e-mail and **Download log (CSV)** the log for a spreadsheet. Anyone who can see nets can open it; injuries / fatalities show only to those allowed to see them.
+
 **Secure net** checks everyone out and ends it; the net log stays readable from the Net page, and reports can still be dispositioned by role holders and anyone who was NCS on it. When an account is removed, its name is taken off net rosters; callsigns stay in net logs as the record of what went out on the air.
 
 ## NWS alerts and Slack relay

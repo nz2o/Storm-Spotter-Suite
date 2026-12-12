@@ -90,7 +90,7 @@
     <tr><td>{{ n.name }}{% if n.organization %} <span class="muted small">{{ n.organization }}</span>{% endif %}</td>
       <td class="small">{{ n.net_type|default:"" }} <span class="muted">{{ n.get_service_display }}</span></td>
       <td class="mono">{{ n.activated_at|local:"Y-m-d H:i" }}</td><td class="mono">{{ n.secured_at|local:"Y-m-d H:i" }}{% if n.is_cancelled %} <span class="chip">cancelled</span>{% endif %}</td>
-      <td><a href="{% url 'net' n.pk %}">Net log</a></td></tr>
+      <td><a href="{% url 'net' n.pk %}">Net log</a> · <a href="{% url 'net-report' n.pk %}">Report</a></td></tr>
     {% endfor %}
   </table>
   {% else %}<p class="muted">None yet.</p>{% endif %}
