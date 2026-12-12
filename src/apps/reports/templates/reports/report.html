@@ -59,8 +59,6 @@
         </div>
         <div data-loc-for="pin" class="stack">
           <button type="button" id="use-location" class="btn primary big">📍 Use my location</button>
-          <div id="report-map" class="report-map" role="application" aria-label="Map: tap to place the pin"></div>
-          <small class="muted" id="location-note">Or tap the map to place the pin, and drag it to adjust.</small>
         </div>
         <div data-loc-for="cross_streets" class="stack" hidden>
           <div class="rf-row2">
@@ -78,7 +76,12 @@
           <label class="rf-state"><span>State</span><input type="text" id="loc-state" maxlength="2" style="text-transform:uppercase" placeholder="AL"></label>
         </div>
         <span class="field-error" data-for="location_city"></span><span class="field-error" data-for="location_state"></span>
-        <small class="muted" data-loc-for="cross_streets landmark" hidden>We'll look this up to put it on the map (approximate). If it can't be found, the report still goes out with the place as typed.</small>
+        <small class="muted" data-loc-for="cross_streets landmark" hidden>We'll look it up and put a pin on the map below. Check it: if it's in the wrong place, drag the pin or tap the map. If it can't be found, the report still goes out with the place as typed.</small>
+        <div class="stack">
+          <div id="report-map" class="report-map" role="application" aria-label="Map: tap to place the pin"></div>
+          <small class="muted" id="location-note" aria-live="polite">Or tap the map to place the pin, and drag it to adjust.</small>
+          <div data-loc-for="cross_streets landmark" hidden><button type="button" id="loc-lookup" class="linkish small" hidden>Look it up again</button></div>
+        </div>
         <span class="field-error" data-for="location"></span>
         <label><span>Location comment <span class="muted">(optional)</span></span><input type="text" id="loc-comment" maxlength="500" placeholder="e.g. looking northwest, about 2 miles away"></label>
       </div>

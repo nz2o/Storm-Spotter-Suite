@@ -98,6 +98,7 @@ def _render_form(request, alert, test_event, edit=None):
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
         "submitUrl": reverse("report-submit"),
+        "locateUrl": reverse("report-locate"),
         "homeUrl": reverse("home"),
         "userId": request.user.pk,
         "kinds": {
@@ -149,6 +150,75 @@ def _render_form(request, alert, test_event, edit=None):
         "photo_cfg": photo_config.get(),
     }
     return render(request, "reports/report.html", context)
+
+
+LOCATE_PER_MINUTE = 30
+
+
+def _locate_allowed(user):
+    """At most LOCATE_PER_MINUTE look-ups a minute per person (shared across workers)."""
+    import redis
+    from django.conf import settings
+
+    try:
+        client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=2)
+        key = f"sss:report-locate:{user.pk}:{int(timezone.now().timestamp() // 60)}"
+        count = client.incr(key)
+        client.expire(key, 90)
+        return count <= LOCATE_PER_MINUTE
+    except redis.RedisError:
+        return True
+
+
+@require_GET
+def locate(request):
+    """Look up a typed report location before it's sent (FR-115): the form shows the pin
+    so the reporter can confirm or move it. Same geocoders and place cache as after
+    sending. {"found": true, "lat", "lon"}, or {"found": false} (and "off" when no geocoder
+    is set up)."""
+    from types import SimpleNamespace
+
+    from . import config, geocode
+
+    blocker = _blocker(request.user)
+    if blocker:
+        return JsonResponse({"found": False, "error": blocker[1]}, status=403)
+    g = request.GET
+    mode = g.get("mode")
+    city, state = g.get("city", "").strip()[:80], g.get("state", "").strip().upper()
+    place = SimpleNamespace(
+        location_mode=mode,
+        location_street1=g.get("street1", "").strip()[:100],
+        location_street2=g.get("street2", "").strip()[:100],
+        location_landmark=g.get("landmark", "").strip()[:150],
+        location_city=city,
+        location_state=state,
+    )
+    filled = (
+        place.location_street1 and place.location_street2
+        if mode == "cross_streets"
+        else place.location_landmark
+        if mode == "landmark"
+        else False
+    )
+    if not (filled and city and len(state) == 2 and state.isalpha()):
+        return JsonResponse(
+            {"found": False, "error": "Fill in the place, city and state."}, status=400
+        )
+    if not config.geocoders():
+        return JsonResponse({"found": False, "off": True})
+    if not _locate_allowed(request.user):
+        return JsonResponse(
+            {"found": False, "error": "Too many look-ups; wait a minute."}, status=429
+        )
+    found = geocode.lookup(geocode.queries(place))
+    response = JsonResponse(
+        {"found": True, "lat": round(found[0], 6), "lon": round(found[1], 6)}
+        if found
+        else {"found": False}
+    )
+    response["Cache-Control"] = "private, max-age=300"
+    return response
 
 
 @require_POST
