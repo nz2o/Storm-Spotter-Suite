@@ -15,6 +15,10 @@ urlpatterns = [
         views.placefile_image,
         name="placefile-image",
     ),
+    path("gr/icons/<slug:topic>.png", views.gr_feed_icons, name="gr-feed-icons"),
+    path("gr/<slug:topic>.txt", views.gr_feed, name="gr-feed"),
+    path("gr/<str:key>/<slug:topic>.txt", views.gr_feed, name="gr-feed-key"),
+    path("accounts/placefiles/links/", views.feed_key, name="account_placefile_links"),
     path("accounts/placefiles/", views.mine_upload, name="account_placefiles"),
     path("accounts/placefiles/<int:pk>/", views.mine_change, name="account_placefile"),
 ]

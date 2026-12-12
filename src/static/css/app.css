@@ -90,6 +90,25 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
 }
 .tabs a:hover { color: var(--text); border-color: var(--panel-border); }
 .tabs a.on { color: var(--text); background: #18202e; border-color: var(--panel-border); }
+/* Config groups (Alerts, People, Reports, Map): a tab that opens a small menu. */
+.navgroup { position: relative; }
+.navgroup summary {
+  list-style: none; cursor: pointer; color: var(--muted); padding: 4px 10px; border-radius: 6px;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.navgroup summary::-webkit-details-marker { display: none; }
+.navgroup summary::after { content: " ▾"; font-size: 11px; }
+.navgroup summary:hover, .navgroup[open] summary { color: var(--text); border-color: var(--panel-border); }
+.navgroup.on summary { color: var(--text); background: #18202e; border-color: var(--panel-border); }
+.navgroup .menu {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 1000; min-width: 190px;
+  display: flex; flex-direction: column; padding: 6px; gap: 2px;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.navgroup .menu a { color: var(--text); white-space: nowrap; }
+.navgroup .menu a:hover { background: #18202e; }
+.console-nav { align-items: center; }
 
 main.console { overflow: auto; }
 .console-grid {
@@ -862,3 +881,8 @@ main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
   .aar tr { break-inside: avoid; }
   .aar .chip { border: 1px solid #888; background: none; color: #000; }
 }
+
+/* Profile → Placefiles for GR2Analyst (FR-79). */
+table.gr-feed-links th { white-space: nowrap; }
+table.gr-feed-links td:nth-child(2) { width: 100%; }
+table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }

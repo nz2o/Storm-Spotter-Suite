@@ -14,17 +14,39 @@
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
     {% if service_role == "admin" and request.user.is_staff %}
-    <nav class="tabs">
-      {% url "console:status" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Status</a>
-      {% url "console:streams" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Slack Streams</a>
-      {% url "console:cwas" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>CWAs</a>
-      {% url "console:polling" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Polling</a>
-      {% url "console:accounts" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Accounts{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</a>
-      {% url "console:reports" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Reports</a>
-      {% url "console:photos" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Photos</a>
-      {% url "console:nets" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Nets</a>
-      {% url "console:map" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Map</a>
-      {% url "console:signin" as u %}<a href="{{ u }}" {% if request.path == u %}class="on"{% endif %}>Sign-in</a>
+    {% url "console:status" as status_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}
+    <nav class="tabs console-nav" aria-label="Config">
+      <a href="{{ status_u }}" {% if request.path == status_u %}class="on"{% endif %}>Status</a>
+      <details class="navgroup{% if request.path == streams_u or request.path == cwas_u or request.path == polling_u %} on{% endif %}">
+        <summary>Alerts</summary>
+        <div class="menu">
+          <a href="{{ streams_u }}" {% if request.path == streams_u %}class="on"{% endif %}>Slack Streams</a>
+          <a href="{{ cwas_u }}" {% if request.path == cwas_u %}class="on"{% endif %}>CWAs</a>
+          <a href="{{ polling_u }}" {% if request.path == polling_u %}class="on"{% endif %}>Polling</a>
+        </div>
+      </details>
+      <details class="navgroup{% if request.path == accounts_u or request.path == signin_u %} on{% endif %}">
+        <summary>People{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</summary>
+        <div class="menu">
+          <a href="{{ accounts_u }}" {% if request.path == accounts_u %}class="on"{% endif %}>Accounts{% if pending_accounts %} <span class="count-badge">{{ pending_accounts }}</span>{% endif %}</a>
+          <a href="{{ signin_u }}" {% if request.path == signin_u %}class="on"{% endif %}>Sign-in</a>
+        </div>
+      </details>
+      <details class="navgroup{% if request.path == reports_u or request.path == photos_u %} on{% endif %}">
+        <summary>Reports</summary>
+        <div class="menu">
+          <a href="{{ reports_u }}" {% if request.path == reports_u %}class="on"{% endif %}>Reports</a>
+          <a href="{{ photos_u }}" {% if request.path == photos_u %}class="on"{% endif %}>Photos</a>
+        </div>
+      </details>
+      <a href="{{ nets_u }}" {% if request.path == nets_u %}class="on"{% endif %}>Nets</a>
+      <details class="navgroup{% if request.path == map_u or request.path == gr_u %} on{% endif %}">
+        <summary>Map</summary>
+        <div class="menu">
+          <a href="{{ map_u }}" {% if request.path == map_u %}class="on"{% endif %}>Map</a>
+          <a href="{{ gr_u }}" {% if request.path == gr_u %}class="on"{% endif %}>GR Placefile Streams</a>
+        </div>
+      </details>
       <a href="/">Data admin</a>
     </nav>
     {% endif %}
@@ -100,6 +122,8 @@
   {% if user_prefs %}{{ user_prefs|json_script:"user-prefs" }}{% endif %}
   <script src="{% static 'js/prefs.js' %}"></script>
   <script src="{% static 'js/refresh-countdown.js' %}"></script>
+  <script src="{% static 'js/copy.js' %}" defer></script>
+  <script src="{% static 'js/menus.js' %}" defer></script>
   <script src="{% static 'js/net-status.js' %}" defer></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {% block scripts %}{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "console/page.html" %}
+{% block page_title %}GR Placefile Streams{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel">
+    <h2>This site's data as GR placefiles</h2>
+    <p class="muted">Each topic is its own placefile, for GR2Analyst, GRLevel3 and other programs that read GR placefiles. People make their own private links on Profile → <i>Placefiles for GR2Analyst</i>; a link shows what its owner may see and stops working if the account is suspended, deactivated or removed.</p>
+    <form method="post" class="stack">{% csrf_token %}
+      <fieldset class="stack"><legend>Topics offered</legend>
+        {% for code, label, private in topics %}<label class="check"><input type="checkbox" name="feed_{{ code }}" {% if code in settings.feeds %}checked{% endif %}> {{ label }}{% if private %} <span class="muted small">(approved users' own links only)</span>{% endif %}</label>{% endfor %}
+      </fieldset>
+      <label>Who can use them
+        <select name="feed_access">{% for value, label in access_choices %}<option value="{{ value }}" {% if value == settings.feed_access %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <small class="muted">Net stations and net notes always need a person's own link: they show where people are.</small>
+      <label>Storm reports from the last
+        <select name="feed_hours">{% for n in hours_choices %}<option value="{{ n }}" {% if n == settings.feed_hours %}selected{% endif %}>{{ n }} hour{{ n|pluralize }}</option>{% endfor %}</select>
+      </label>
+      <small class="muted">A link can ask for another window with <span class="mono">?hours=12</span>. Test reports are never included.</small>
+      <label>GR fetches them again every
+        <select name="feed_refresh">{% for n in refresh_choices %}<option value="{{ n }}" {% if n == settings.feed_refresh %}selected{% endif %}>{% if n < 60 %}{{ n }} seconds{% else %}{% widthratio n 60 1 %} minute{% if n > 60 %}s{% endif %}{% endif %}</option>{% endfor %}</select>
+      </label>
+      <div class="row"><button class="btn primary" type="submit">Save</button></div>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>In use</h2>
+    <table class="data">
+      <tr><th>People with links</th><td class="mono">{{ key_count }}</td></tr>
+      <tr><th>Links used at least once</th><td class="mono">{{ used_count }}</td></tr>
+    </table>
+    {% if settings.feed_access == "open" %}
+    <h3>Plain links</h3>
+    <p class="muted small">Anyone with these can use them (storm reports and repeaters only).</p>
+    <table class="data">{% for label, url in plain %}<tr><th>{{ label }}</th><td class="mono small">{{ url }}</td></tr>{% endfor %}</table>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

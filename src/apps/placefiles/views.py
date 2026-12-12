@@ -251,3 +251,127 @@ def mine_change(request, pk):
     placefile.save(update_fields=["name", "is_enabled", "modified_by", "modified_at"])
     messages.success(request, "Saved.")
     return _back()
+
+
+# --- The site's own data as GR placefiles (FR-79) -------------------------------------------
+
+FEED_TOUCH_EVERY = 600  # seconds between last_used_at updates
+
+
+def _feed_user(key):
+    """The approved, active person this private link belongs to, or None."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from .models import FeedKey
+
+    row = FeedKey.objects.select_related("user").filter(key=key).first() if key else None
+    if row is None:
+        return None
+    user = row.user
+    if not (user.is_active and user.is_approved):
+        return None
+    now = timezone.now()
+    if row.last_used_at is None or now - row.last_used_at > timedelta(seconds=FEED_TOUCH_EVERY):
+        FeedKey.objects.filter(pk=row.pk).update(last_used_at=now)
+    return user
+
+
+def _feed_response(request, topic, user):
+    from apps.reports.config import get as report_config
+    from apps.reports.config import user_time_zone
+    from apps.reports.feed import REPORT_HOURS
+
+    from . import feeds
+
+    icon_url = request.build_absolute_uri(
+        reverse("gr-feed-icons", args=[topic])
+        + f"?v={hashlib.sha256(feeds.icon_sheet(topic)).hexdigest()[:10]}"
+    )
+    zone = user_time_zone(user) if user else report_config()["default_tz"]
+    try:
+        hours = int(request.GET.get("hours", 0))
+    except ValueError:
+        hours = 0
+    body = feeds.build(topic, icon_url, zone, hours if hours in REPORT_HOURS else None)
+    response = HttpResponse(body, content_type="text/plain; charset=utf-8")
+    response["Cache-Control"] = "private, no-store" if user else "public, max-age=30"
+    response["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@require_GET
+def gr_feed(request, topic, key=""):
+    """/gr/<key>/<topic>.txt (a person's private link) or /gr/<topic>.txt (the plain link,
+    when Config allows it, for storm reports and repeaters only)."""
+    settings_ = config.get()
+    needs_key = {code: private for code, _, private in config.FEED_TOPICS}
+    if topic not in settings_["feeds"]:
+        raise Http404
+    if key:
+        user = _feed_user(key)
+        if user is None:
+            raise Http404
+    else:
+        if settings_["feed_access"] != "open" or needs_key[topic]:
+            raise Http404
+        user = None
+    return _feed_response(request, topic, user)
+
+
+@require_GET
+def gr_feed_icons(request, topic):
+    from . import feeds
+
+    if feeds.icon_colors(topic) is None:
+        raise Http404
+    response = HttpResponse(feeds.icon_sheet(topic), content_type="image/png")
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+def feed_context(user, request=None):
+    """Profile → Placefiles for GR2Analyst: this person's links (when they have a key)."""
+    from .models import FeedKey
+
+    settings_ = config.get()
+    row = FeedKey.objects.filter(user=user).first()
+    links = []
+    for code, label, private in config.FEED_TOPICS:
+        if code not in settings_["feeds"]:
+            continue
+        path = reverse("gr-feed-key", args=[row.key, code]) if row else ""
+        links.append({
+            "code": code, "label": label, "private": private,
+            "url": request.build_absolute_uri(path) if (row and request) else path,
+        })  # fmt: skip
+    return {"feed_key": row, "feed_links": links, "feed_hours": settings_["feed_hours"]}
+
+
+@login_required
+@require_POST
+def feed_key(request):
+    """Make (or replace) this person's private placefile link."""
+    import secrets
+
+    from .models import FeedKey
+
+    if not request.user.is_approved:
+        raise Http404
+    action = request.POST.get("action", "new")
+    if action == "delete":
+        FeedKey.objects.filter(user=request.user).delete()
+        messages.success(request, "Your placefile links were turned off.")
+    else:
+        replaced = FeedKey.objects.filter(user=request.user).exists()
+        FeedKey.objects.update_or_create(
+            user=request.user, defaults={"key": secrets.token_urlsafe(32), "last_used_at": None}
+        )
+        messages.success(
+            request,
+            "New placefile links made: the old ones no longer work."
+            if replaced
+            else "Your placefile links are ready.",
+        )
+    return redirect(reverse("account_profile") + "#gr-feeds")

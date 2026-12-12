@@ -381,7 +381,9 @@ def test_config_page(client, admin_user, settings, monkeypatch):
     client.post(
         "/config/placefiles/settings/", {"allow_private": "on", "user_max": "3", "max_mb": "20"}
     )
-    assert config.get() == {"allow_private": True, "user_max": 3, "max_mb": 20}
+    saved = config.get()
+    assert (saved["allow_private"], saved["user_max"], saved["max_mb"]) == (True, 3, 20)
+    assert saved["feeds"] == config.DEFAULTS["feeds"]  # GR streams live on their own tab
 
 
 # --- Slack maps -----------------------------------------------------------------------------
