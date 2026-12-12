@@ -521,6 +521,69 @@ def test_status_page_refire_buttons(offices, api, bot, admin_client):
     assert SlackThread.objects.count() == 4  # MLB twice + JAN + PSR
 
 
+def _cancelled_mlb(api):
+    payload = features()
+    serve(api, payload)
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    relay.relay_alert(mlb.id)
+    cancel = follow_up(mlb_feature(payload), 20, message_type="Cancel", action="CAN")
+    serve(api, {"features": [cancel]}, 'W/"3"')
+    poll()
+    relay.relay_alert(mlb.id)
+    mlb.refresh_from_db()
+    assert mlb.status == Alert.Status.CANCELLED
+    return mlb
+
+
+def test_repost_from_history_is_a_one_off_marked_not_in_effect(offices, api, bot, monkeypatch):
+    mlb = _cancelled_mlb(api)
+    drawn = []
+    monkeypatch.setattr(
+        maps, "render_alert_png", lambda geom, name, storm_based=False, color=None, **kw:
+        drawn.append(kw) or b"png",
+    )  # fmt: skip
+    threads = SlackThread.objects.filter(alert=mlb).count()
+    bot.calls.clear()
+    results = relay.repost_history([mlb.id])
+    assert list(results.values()) == [Action.MANUAL]
+    posts = [c for c in bot.calls if c[0] == "post"]
+    assert len(posts) == 1 and posts[0][3] is None  # a new message, not a thread reply
+    assert posts[0][2].startswith("FROM HISTORY (not in effect): ")
+    assert drawn == [{}]  # the area only: no radar, temperatures or placefiles
+    assert SlackThread.objects.filter(alert=mlb).count() == threads  # nothing edits it later
+    log = SlackPost.objects.filter(alert=mlb).order_by("-posted_at").first()
+    assert log.action == "manual" and log.succeeded
+    assert log.alert_version.message_type != "Cancel"  # the alert's text, not the cancellation
+    assert "Re-post from history: 1 of 1 sent" in status.events()[0]["message"]
+
+
+def test_history_repost_of_an_active_alert_is_an_ordinary_repost(offices, api, bot):
+    serve(api, features())
+    poll()
+    mlb = Alert.objects.get(office_id="MLB")
+    assert relay.repost_from_history(mlb.id) == Action.MANUAL
+    assert SlackThread.objects.filter(alert=mlb).count() == 1
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_alert_history_search_and_repost(offices, api, bot, admin_client):
+    mlb = _cancelled_mlb(api)
+    assert 'id="history"' in admin_client.get("/config/status/").content.decode()
+    day = timezone.localdate(mlb.first_sent_at).isoformat()
+    page = admin_client.get("/config/alerts/history/", {"start": day, "end": day}).content.decode()
+    assert mlb.event_key in page and "cancelled" in page
+    assert "JAN" not in page  # still active: not history
+    page = admin_client.get(
+        "/config/alerts/history/", {"start": day, "end": day, "q": "nowhere-at-all"}
+    ).content.decode()
+    assert mlb.event_key not in page
+    response = admin_client.post("/config/alerts/history/repost/", {"alert": [str(mlb.id)]})
+    assert b"Queued: posting 1 alert(s) from the history" in response.content
+    assert any(c[0] == "post" and c[2].startswith("FROM HISTORY") for c in bot.calls)
+    assert b"Tick at least one" in admin_client.post("/config/alerts/history/repost/").content
+
+
 def test_failed_expiry_edit_is_retried_by_the_sweep(offices, api, bot, monkeypatch):
     from datetime import timedelta
 

@@ -77,6 +77,11 @@
     </form>
     <div id="refire-result"></div>
   </section>
+  <section class="panel wide" id="history">
+    <h2>Alert history</h2>
+    <p class="muted">Alerts that have ended, for your selected CWAs. Pick one to post it to Slack again from the stored history.</p>
+    <div hx-get="{% url 'console:alert-history' %}" hx-trigger="load" hx-swap="outerHTML"><p class="muted">Loading…</p></div>
+  </section>
   <section class="panel wide">
     <h2>Current SPC outlooks &amp; discussions ({{ spc_rows|length }})</h2>
     <form id="spc-refire" hx-post="{% url 'console:spc-refire' %}" hx-target="#spc-refire-result">

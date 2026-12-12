@@ -7,7 +7,7 @@ import pytest
 import respx
 from django.contrib.gis.geos import MultiPolygon, Point
 
-from apps.alerts.links import iem_product_url, nws_hazards_url
+from apps.alerts.links import iem_cow_url, iem_product_url, nws_hazards_url
 from apps.alerts.nws import NWSClient
 from apps.slack import blocks
 from apps.slack.decide import Action
@@ -110,3 +110,44 @@ def test_vtec_post_gets_all_three_links():
     )
     text = _links_text(message)
     assert all(label in text for label in ("NWS hazard page", "IEM product text", "IEM event page"))
+
+
+def test_vtec_advisory_gets_no_cow_link():
+    v = version(
+        "WWUS74 KJAN 292051",
+        "NPWJAN",
+        datetime(2026, 11, 29, 20, 51, tzinfo=UTC),
+        vtec=["/O.CON.KJAN.WI.Y.0003.000000T0000Z-261130T0000Z/"],
+    )
+    _, message = blocks.alert_message(_alert(vtec_year=2026), v, Action.NEW)
+    assert "IEM Cow" not in _links_text(message)
+
+
+def test_storm_based_warning_gets_the_cow_link():
+    v = version(
+        "WFUS54 KBMX 292251",
+        "TORBMX",
+        datetime(2026, 11, 29, 22, 51, tzinfo=UTC),
+        vtec=["/O.NEW.KBMX.TO.W.0042.261129T2251Z-261129T2330Z/"],
+    )
+    _, message = blocks.alert_message(_alert(vtec_year=2026), v, Action.NEW)
+    text = _links_text(message)
+    url = (
+        "https://mesonet.agron.iastate.edu/cow/?wfo=BMX&syear=2026&smonth=11&sday=29&shour=22"
+        "&eyear=2026&emonth=11&eday=30&ehour=0"
+    )
+    assert f"<{url}|IEM Cow verification>" in text
+
+
+def test_cow_url_fills_open_times_and_crosses_midnight():
+    from apps.alerts import vtec
+
+    primary = vtec.parse("/O.CON.KBMX.SV.W.0101.000000T0000Z-000000T0000Z/")
+    issued = datetime(2026, 12, 31, 23, 40, tzinfo=UTC)
+    url = iem_cow_url(primary, issued, None)
+    assert "syear=2026&smonth=12&sday=31&shour=23&eyear=2027&emonth=1&eday=1&ehour=0" in url
+    assert (
+        iem_cow_url(vtec.parse("/O.NEW.KBMX.TO.A.0101.000000T0000Z-000000T0000Z/"), issued, None)
+        is None
+    )
+    assert iem_cow_url(None, issued, None) is None

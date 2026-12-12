@@ -161,7 +161,7 @@ def alert_message(
     if conditions:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
-    from apps.alerts.links import iem_product_url
+    from apps.alerts.links import iem_cow_url, iem_product_url
 
     links = []
     if report_url and action not in (Action.CANCELLED, Action.EXPIRED):
@@ -174,6 +174,9 @@ def alert_message(
     primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
     if primary and alert.vtec_year:
         links.append(f"<{primary.iem_url(alert.vtec_year)}|IEM event page>")
+    cow_url = iem_cow_url(primary, version.sent_at, alert.ends_at or alert.expires_at)
+    if cow_url:
+        links.append(f"<{cow_url}|IEM Cow verification>")
     if (not links or links[-1].endswith("Report what you see>")) and not version.cap_id.startswith(
         "nwws:"
     ):
