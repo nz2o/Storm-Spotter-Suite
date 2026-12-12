@@ -12,7 +12,7 @@ from urllib.parse import unquote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -22,7 +22,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.accounts import callsigns
 from apps.alerts.models import Office
 
-from . import access, config, notify, service
+from . import aar, access, config, notify, service
 from .models import (
     STATION_KINDS,
     DispositionReason,
@@ -356,6 +356,27 @@ def net_page(request, pk):
     context = _panels(request, net)
     context["map_config"] = _map_config(net, request.user, request)
     return render(request, "nets/net.html", context)
+
+
+@never_cache
+@login_required
+def after_action(request, pk, fmt=""):
+    """The net's after-action report (FR-18, FR-71): a printable page (print or save as
+    PDF), or the log as CSV, or plain text for e-mail. Whoever may view nets may read it."""
+    blocked = _viewer_or_redirect(request)
+    if blocked:
+        return blocked
+    net = get_object_or_404(Net.objects.select_related("organization", "net_type"), pk=pk)
+    if fmt not in ("", "csv", "txt"):
+        raise Http404
+    data = aar.build(net, request.user)
+    if fmt:
+        body = aar.to_csv(data) if fmt == "csv" else aar.to_text(data)
+        kind = "text/csv" if fmt == "csv" else "text/plain"
+        response = HttpResponse(body, content_type=f"{kind}; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{aar.filename(net, fmt)}"'
+        return response
+    return render(request, "nets/report.html", data)
 
 
 REPORT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"

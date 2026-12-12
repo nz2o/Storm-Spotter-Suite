@@ -840,3 +840,25 @@ details.report-moderation form { margin: 6px 0; }
 .net-count { display: inline-block; min-width: 1.3em; padding: 0 4px; border-radius: 8px; background: var(--warn);
   color: #0b0f17; font-size: 0.75em; font-weight: 700; line-height: 1.3em; text-align: center; }
 .chip.net-online { background: #1e3a5f; color: #bfdbfe; }
+
+/* Net after-action report (FR-18, FR-71): a readable page that prints cleanly. */
+main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
+.aar-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.aar h1 { margin: 0 0 4px; }
+.aar h2 { margin: 24px 0 8px; font-size: 17px; border-bottom: 1px solid var(--panel-border); padding-bottom: 4px; }
+.aar table.aar-facts { width: auto; }
+.aar table.aar-facts th { padding-right: 24px; white-space: nowrap; }
+.aar-summary, .aar-tasks { margin: 0; padding-left: 20px; }
+.aar-tasks { list-style: none; padding-left: 0; }
+.aar-footer { margin-top: 24px; }
+@media print {
+  .topbar, .footer, .flash, .no-print { display: none !important; }
+  body { background: #fff; color: #000; }
+  main.net-aar { max-width: none; padding: 0; }
+  .aar .muted { color: #444; }
+  .aar table.data { font-size: 11px; }
+  .aar table.data th, .aar table.data td { border-color: #bbb; color: #000; }
+  .aar h2 { break-after: avoid; border-color: #888; }
+  .aar tr { break-inside: avoid; }
+  .aar .chip { border: 1px solid #888; background: none; color: #000; }
+}

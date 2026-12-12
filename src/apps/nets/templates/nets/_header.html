@@ -59,6 +59,7 @@
     {% if cancel_ok %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'cancel' %}" hx-swap="none" hx-prompt="Cancel this net? No one has checked in; it closes without running. Reason (optional):" title="Close the net without running it: no one has checked in">Cancel net</button>{% endif %}
     {% if operate and not net.is_waiting %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}
     {% if net.is_open %}{% if operate %}<button type="button" class="btn small" data-copy="{{ checkin_url }}" title="Copy the net's check-in link: anyone signed in can check themselves in, no radio needed">🔗 Check-in link</button>{% elif mine %}<span class="chip" title="You're on the roster">You're checked in</span>{% else %}<a class="btn small primary" href="{% url 'net-check-in' net.pk %}">Check me in</a>{% endif %}{% endif %}
+    <a class="btn small" href="{% url 'net-report' net.pk %}" title="After-action report: print, save as PDF, or download as text or CSV">📄 Report</a>
     <a class="btn small" href="{% url 'nets' %}">All nets</a>
   </div>
 </header>

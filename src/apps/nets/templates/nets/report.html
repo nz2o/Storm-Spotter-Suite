@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load sss_time %}
+{% block title %}Net report · {{ net.name }} · Storm Spotter Suite{% endblock %}
+{% block main_class %}net-aar{% endblock %}
+{% block content %}
+<div class="aar-tools no-print">
+  <a class="btn small" href="{% url 'net' net.pk %}">← Back to the net</a>
+  <button type="button" class="btn small primary" onclick="window.print()" title="Print it, or choose “Save as PDF” as the printer">Print / Save as PDF</button>
+  <a class="btn small" href="{% url 'net-report-file' net.pk 'txt' %}" title="Plain text, to paste into an e-mail">Download text</a>
+  <a class="btn small" href="{% url 'net-report-file' net.pk 'csv' %}" title="The full log, for a spreadsheet">Download log (CSV)</a>
+</div>
+
+<article class="aar">
+  <header>
+    <h1>{{ net.name }}</h1>
+    <p class="muted">Net report{% if net.is_open %} · <strong>still open</strong>: this is the report so far{% endif %}</p>
+  </header>
+
+  <table class="data aar-facts">
+    <tr><th>Status</th><td>{{ net.get_status_display }}</td></tr>
+    {% if net.organization %}<tr><th>Organization</th><td>{{ net.organization }}</td></tr>{% endif %}
+    {% if net.net_type %}<tr><th>Type</th><td>{{ net.net_type }}</td></tr>{% endif %}
+    <tr><th>Service</th><td>{{ net.get_service_display }}{% if net.frequency_label %} · <span class="mono">{{ net.frequency_label }}</span>{% endif %}</td></tr>
+    {% if repeaters %}<tr><th>Repeaters</th><td>{% for r in repeaters %}{{ r.summary }}{% if not forloop.last %}; {% endif %}{% endfor %}</td></tr>{% endif %}
+    {% if offices %}<tr><th>NWS offices</th><td>{{ offices|join:", " }}</td></tr>{% endif %}
+    <tr><th>Opened</th><td><span class="mono">{{ net.activated_at|local:"Y-m-d H:i" }}</span>{% if net.activated_by %} <span class="muted">by {{ net.activated_by|person }}</span>{% endif %}</td></tr>
+    <tr><th>{% if net.is_cancelled %}Cancelled{% else %}Closed{% endif %}</th><td>{% if ended_at %}<span class="mono">{{ ended_at|local:"Y-m-d H:i" }}</span>{% if net.secured_by %} <span class="muted">by {{ net.secured_by|person }}</span>{% endif %}{% else %}still open{% endif %}</td></tr>
+    {% if duration %}<tr><th>Length</th><td>{{ duration }}</td></tr>{% endif %}
+    {% if net.notes %}<tr><th>Notes</th><td>{{ net.notes|linebreaksbr }}</td></tr>{% endif %}
+  </table>
+
+  <h2>Summary</h2>
+  <ul class="aar-summary">
+    <li><strong>{{ station_count }}</strong> station{{ station_count|pluralize }}{% if kinds %} ({% for label, n in kinds %}{{ n }} {{ label|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}{% if online_count %}, {{ online_count }} checked in online{% endif %}</li>
+    <li><strong>{{ report_counts.total }}</strong> storm report{{ report_counts.total|pluralize }}: {{ report_counts.relayed }} relayed to NWS, {{ report_counts.not_relayed }} not relayed, {{ report_counts.rejected }} rejected{% if report_counts.new %}, <strong>{{ report_counts.new }} not dispositioned</strong>{% endif %}</li>
+    <li><strong>{{ traffic|length }}</strong> traffic, <strong>{{ notes|length }}</strong> note{{ notes|length|pluralize }}</li>
+    {% if tasks %}<li>Checklist: {{ tasks_done }} of {{ tasks|length }} done</li>{% endif %}
+  </ul>
+
+  {% if shifts %}
+  <h2>Net control</h2>
+  <table class="data">
+    <thead><tr><th>From</th><th>To</th><th>NCS</th><th>Operator</th><th>How</th><th>Length</th></tr></thead>
+    <tbody>{% for s in shifts %}
+      <tr><td class="mono">{{ s.started_at|local:t }}</td><td class="mono">{% if s.ended_at %}{{ s.ended_at|local:t }}{% else %}—{% endif %}</td><td class="mono">{{ s.callsign }}</td><td>{{ s.user|person }}</td><td>{{ s.get_how_display }}</td><td>{{ s.duration }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+
+  <h2>Stations</h2>
+  {% if stations %}
+  <table class="data">
+    <thead><tr><th>In</th><th>Out</th><th>Station</th><th>Type</th><th>Place</th><th>Time in net</th></tr></thead>
+    <tbody>{% for st in stations %}
+      <tr><td class="mono">{{ st.checked_in_at|local:t }}</td><td class="mono">{% if st.checked_out_at %}{{ st.checked_out_at|local:t }}{% else %}—{% endif %}</td><td><span class="mono">{{ st.label }}</span>{% if st.callsign and st.name %} <span class="muted">{{ st.name }}</span>{% endif %}{% if st.online %} <span class="chip">online</span>{% endif %}</td><td>{{ st.kind_label }}</td><td>{{ st.location_text }}</td><td>{{ st.duration }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No stations checked in.</p>{% endif %}
+
+  <h2>Storm reports</h2>
+  {% if reports %}
+  <table class="data">
+    <thead><tr><th>Time</th><th>#</th><th>Report</th><th>Place</th><th>Spotter</th><th>Outcome</th>{% if casualties_ok %}<th>Injuries / fatalities</th>{% endif %}</tr></thead>
+    <tbody>{% for r in reports %}{% with item=r.item row=r.row %}
+      <tr>
+        <td class="mono">{{ item.when|local:t }}</td>
+        <td class="mono">{{ row.report_id }}</td>
+        <td>{{ item.label }}{% if item.magnitude %} {{ item.magnitude }}{% endif %}{% if item.test %} <span class="chip">TEST</span>{% endif %}</td>
+        <td>{{ item.place|default:"" }}{% if item.approximate %} <span class="muted">(approximate)</span>{% endif %}</td>
+        <td class="mono">{{ item.callsign|default:"—" }}</td>
+        <td>{% if row.disposition %}{{ row.get_disposition_display }}{% if row.reason %} <span class="muted">· {{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}</span>{% endif %}{% if row.disposition_at %} <span class="muted mono">{{ row.disposition_at|local:t }}{% if row.disposition_by %} {{ row.disposition_by|person }}{% endif %}</span>{% endif %}{% else %}<strong>Not dispositioned</strong>{% endif %}</td>
+        {% if casualties_ok %}<td>{% if r.casualties %}{{ r.casualties.injuries }} / {{ r.casualties.fatalities }}{% endif %}</td>{% endif %}
+      </tr>
+    {% endwith %}{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No storm reports.</p>{% endif %}
+
+  {% if traffic %}
+  <h2>Traffic</h2>
+  <table class="data">
+    <thead><tr><th>Time</th><th>From</th><th>To</th><th>Message</th></tr></thead>
+    <tbody>{% for e in traffic %}
+      <tr><td class="mono">{{ e.at|local:t }}</td><td class="mono">{{ e.station_callsign }}</td><td class="mono">{{ e.to_station }}</td><td>{{ e.text }}{% if e.location_text %} <span class="muted">· {{ e.location_text }}</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+
+  {% if tasks %}
+  <h2>Checklist</h2>
+  <ul class="aar-tasks">{% for t in tasks %}
+    <li>{% if t.done_at %}☑{% else %}☐{% endif %} {{ t.label }}{% if t.done_at %} <span class="muted mono">{{ t.done_at|local:t }} {{ t.done_by|person:"" }}</span>{% endif %}</li>
+  {% endfor %}</ul>
+  {% endif %}
+
+  <h2>Log</h2>
+  {% if log %}
+  <table class="data aar-log">
+    <thead><tr><th>Time</th><th>Entry</th><th>Station</th><th>Text</th></tr></thead>
+    <tbody>{% for e in log %}
+      <tr><td class="mono">{{ e.at|local:ts }}</td><td>{{ e.get_kind_display }}</td><td class="mono">{{ e.station_callsign }}{% if e.to_station %} → {{ e.to_station }}{% endif %}</td><td>{{ e.text }}{% if e.location_text %} <span class="muted">· {{ e.location_text }}</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">The log is empty.</p>{% endif %}
+
+  <p class="muted small aar-footer">Generated {{ generated_at|local:"Y-m-d H:i" }} · Storm Spotter Suite. Spotter reports are unofficial; relayed reports were passed to the NWS.</p>
+</article>
+{% endblock %}
