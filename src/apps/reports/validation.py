@@ -126,6 +126,7 @@ def _location(data, errors, out):
         out[f"location_{key}"] = ""
     out["location_comment"] = _text(loc.get("comment"))
     out["location"], out["location_source"], out["location_accuracy_m"] = None, "", None
+    out["location_approximate"] = False
     if mode in ("device", "map_tap"):
         try:
             lat, lon = float(loc.get("lat")), float(loc.get("lon"))
@@ -165,6 +166,24 @@ def _location(data, errors, out):
         place = landmark
     out["location_text"] = f"{place}, {city} {state}"[:200]
     out["geocode_status"] = "pending"
+    # FR-115: the form looks the place up before sending and shows the pin. "found": the
+    # reporter kept the geocoder's pin (approximate); "pinned": they moved it or tapped the
+    # map (their point). Without one (offline, or nothing found), it's looked up after.
+    point = loc.get("point") or {}
+    if isinstance(point, dict) and point.get("how") in ("found", "pinned"):
+        try:
+            lat, lon = float(point.get("lat")), float(point.get("lon"))
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except (TypeError, ValueError):
+            return
+        out["location"] = Point(lon, lat, srid=4326)
+        if point["how"] == "found":
+            out["location_source"], out["location_approximate"] = "geocoded", True
+            out["geocode_status"] = "found"
+        else:
+            out["location_source"] = "map_tap"
+            out["geocode_status"] = "not_needed"
 
 
 def _time(data, errors, out, user, now):

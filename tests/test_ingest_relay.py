@@ -95,7 +95,7 @@ def bot(monkeypatch):
         "render_alert_png",
         lambda geom, name, storm_based=False, color=None, **kwargs: b"png" if geom else None,
     )
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF", icon=None: b"png")
     config = SlackConfig.objects.get(id=1)
     config.delivery_method = "bot"
     config.bot_token_encrypted = encrypt("xoxb-test")

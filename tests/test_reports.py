@@ -208,13 +208,23 @@ def test_observations_from_another_group_are_ignored(client, spotter):
     assert report.magnitude is None and report.hazard_id == "flooding"
 
 
-def test_rate_limit(client, spotter, monkeypatch):
-    monkeypatch.setattr(report_views, "RATE_LIMIT_PER_HOUR", 2)
+def test_rate_limit(client, spotter):
+    from apps.core.models import RateLimitHit
+    from apps.reports import config
+
+    config.save(reports_per_hour=2)  # Config → Reports
     client.force_login(spotter)
     assert post(client, payload()).status_code == 201
     assert post(client, payload()).status_code == 201
     response = post(client, payload())
     assert response.status_code == 429
+    hit = RateLimitHit.objects.get()
+    assert (hit.side, hit.name, hit.hits, hit.last_detail) == (
+        "site",
+        "report_submit",
+        1,
+        spotter.username,
+    )
 
 
 def test_csrf_enforced():
@@ -250,7 +260,7 @@ def test_service_worker_served_in_report_scope(client):
 def bot(monkeypatch):
     fake = FakeBot()
     monkeypatch.setattr(relay, "make_bot", lambda token: fake)
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": b"png")
+    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF", icon=None: b"png")
     config = SlackConfig.objects.get(id=1)
     config.delivery_method = "bot"
     config.bot_token_encrypted = encrypt("xoxb-test")
@@ -405,7 +415,9 @@ def test_test_report_posted_as_test(client, spotter, bot, monkeypatch):
 
     from .test_test_messages import tiny_png
 
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": tiny_png())
+    monkeypatch.setattr(
+        maps, "render_point_png", lambda point, color="#FF00FF", icon=None: tiny_png()
+    )
     stamped = []
     real_stamp = maps.stamp_test
     monkeypatch.setattr(maps, "stamp_test", lambda png: stamped.append(1) or real_stamp(png))

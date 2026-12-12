@@ -396,6 +396,18 @@
     },
   });
 
+  // A spotter report's icon (Config → Report icons): its emoji or picture on a white disc,
+  // ringed in the hazard colour.
+  function iconInner(ic) {
+    return ic.img ? '<img src="' + esc(ic.img) + '" alt="">' : "<span>" + esc(ic.emoji || "") + "</span>";
+  }
+  function reportIcon(p, extra) {
+    return L.divIcon({
+      className: "report-icon" + (extra || ""), iconSize: [26, 26],
+      html: '<b style="border-color:' + esc(p.color) + '">' + iconInner(p.icon) + "</b>",
+    });
+  }
+
   var reportLayers = {};
   var reports = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
@@ -408,6 +420,9 @@
             html: '<span style="background:' + esc(f.properties.color) + '"></span>',
           }),
         });
+      }
+      if (f.properties.icon) {
+        return L.marker(latlng, { pane: "reportPane", icon: reportIcon(f.properties, f.properties.test ? " report-test" : "") });
       }
       return L.circleMarker(latlng, {
         pane: "reportPane", radius: 7, color: f.properties.test ? "#c792ea" : "#0b0f17", weight: 2,
@@ -486,6 +501,10 @@
   var netReports = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
       var p = f.properties, done = p.state === "relayed" || p.state === "not_relayed";
+      if (p.icon) {
+        return L.marker(latlng, { pane: "netReportPane",
+          icon: reportIcon(p, " report-state-" + esc(p.state || "") + (done ? " report-done" : "")) });
+      }
       return L.circleMarker(latlng, {
         pane: "netReportPane", radius: 8, weight: p.state === "new" ? 3 : 2,
         color: p.state === "new" ? "#f0a830" : p.state === "relayed" ? "#4ade80" : "#0b0f17",
@@ -1020,8 +1039,10 @@
       var p = f.properties, lsr = p.kind === "lsr", key = keyOf(f);
       if (seen[key]) return;
       seen[key] = 1;
-      (lsr ? lsrs : hazards).push(row(key,
-        '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>', lsr ? p.label : p.group || p.label));
+      (lsr ? lsrs : hazards).push(row(key, lsr || !p.icon
+        ? '<span class="sw ' + (lsr ? "sw-diamond" : "sw-dot") + '" style="background:' + esc(p.color) + '"></span>'
+        : '<span class="sw sw-icon" style="border-color:' + esc(p.color) + '">' + iconInner(p.icon) + "</span>",
+        lsr ? p.label : p.icon ? p.icon.label : p.group || p.label));
     });
     var html = rows.map(function (r) { return r.html; }).join("");
     if (hazards.length) html += '<div class="legend-sub">Spotter reports</div>' + hazards.join("");
@@ -1079,7 +1100,8 @@
   function keyOf(f) {
     var p = f.properties;
     if (p.event !== undefined) return "a:" + p.event;  // alerts carry the event name; reports don't
-    return p.kind === "lsr" ? "l:" + p.label : "r:" + p.hazard;
+    if (p.kind === "lsr") return "l:" + p.label;
+    return p.icon ? "i:" + p.icon.key : "r:" + p.hazard;  // the legend has a row per icon
   }
   function shown(f) { return !prefs.hidden[keyOf(f)]; }
 

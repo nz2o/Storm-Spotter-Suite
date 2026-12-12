@@ -585,6 +585,9 @@ def safe_get(url, max_bytes, hops=3):
                     if resp.is_redirect:
                         url = urljoin(str(resp.url), resp.headers.get("location", ""))
                         continue
+                    from apps.core.safe_fetch import record
+
+                    record(resp, detail="photo link")
                     if resp.status_code != 200:
                         raise PhotoError(f"The site answered HTTP {resp.status_code}.")
                     ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()

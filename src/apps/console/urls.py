@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.placefiles import console as placefile_console
+from apps.reports import icon_console
 
 from . import views
 
@@ -27,6 +28,7 @@ urlpatterns = [
     path("test-messages/", views.test_messages_page, name="test-messages"),
     path("test-messages/send/", views.test_messages_send, name="test-messages-send"),
     path("polling/", views.polling_page, name="polling"),
+    path("report-icons/", icon_console.page, name="report-icons"),
     path("nwws/", views.nwws_page, name="nwws"),
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("accounts/", views.accounts_page, name="accounts"),

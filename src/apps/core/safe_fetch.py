@@ -55,6 +55,18 @@ def _size(n):
     return f"{n / (1024 * 1024):.1f} MB" if n >= 1024 * 1024 else f"{n // 1024} KB"
 
 
+def record(resp, detail="placefile fetch"):
+    """Into the upstream monitor (Config → Status), so a 429 here is counted too."""
+    from apps.core import upstream
+
+    upstream.record(
+        resp.url.host,
+        upstream.outcome_for_status(resp.status_code),
+        retry_after=upstream.parse_retry_after(resp.headers.get("retry-after")),
+        detail=detail,
+    )
+
+
 def get(url, max_bytes, user_agent, allow_private=False, hops=3, accept="*/*"):
     """(bytes, final url, content type). Raises FetchError."""
     headers = {"User-Agent": user_agent, "Accept": accept}
@@ -70,6 +82,7 @@ def get(url, max_bytes, user_agent, allow_private=False, hops=3, accept="*/*"):
                     if resp.is_redirect:
                         url = urljoin(str(resp.url), resp.headers.get("location", ""))
                         continue
+                    record(resp)
                     if resp.status_code != 200:
                         raise FetchError(f"The server answered HTTP {resp.status_code}.")
                     length = resp.headers.get("content-length", "")

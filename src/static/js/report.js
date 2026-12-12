@@ -297,35 +297,51 @@
     qa("[data-loc-for]").forEach(function (el) {
       el.hidden = el.getAttribute("data-loc-for").split(" ").indexOf(mode) < 0;
     });
-    if (mode === "pin") setTimeout(function () { map.invalidateSize(); }, 50);
+    setTimeout(function () { map.invalidateSize(); }, 50);
+    if (mode !== "pin" && !textPoint) setNote(TEXT_HINT);
     locationChanged();
   }
   qa('input[name="loc-mode"]').forEach(function (r) {
     r.addEventListener("change", function () {
       // One method only: switching clears what the other methods had.
-      if (locMode() !== "pin") clearPin();
+      clearPin();
       if (locMode() !== "cross_streets") { $("loc-street1").value = ""; $("loc-street2").value = ""; }
       if (locMode() !== "landmark") $("loc-landmark").value = "";
       syncLocMode();
     });
   });
 
-  function clearPin() {
-    state.lat = state.lon = state.source = state.accuracy = null;
+  var PIN_HINT = "Or tap the map to place the pin, and drag it to adjust.";
+  var TEXT_HINT = "Fill in the place, city and state and we'll show where we think it is.";
+  function setNote(text) { $("location-note").textContent = text; }
+  function removeMarker() {
     if (marker) { map.removeLayer(marker); marker = null; }
     if (ring) { map.removeLayer(ring); ring = null; }
-    $("location-note").textContent = "Or tap the map to place the pin, and drag it to adjust.";
   }
-  function setPin(lat, lon, source, accuracy) {
-    state.lat = lat; state.lon = lon; state.source = source; state.accuracy = accuracy;
+  function clearPin() {
+    state.lat = state.lon = state.source = state.accuracy = null;
+    textPoint = null; lookedUp = ""; $("loc-lookup").hidden = true;
+    removeMarker();
+    setNote(locMode() === "pin" ? PIN_HINT : TEXT_HINT);
+  }
+  function placeMarker(lat, lon) {
     if (!marker) {
       marker = L.marker([lat, lon], { draggable: true, autoPan: true }).addTo(map);
       marker.on("dragend", function () {
-        var p = marker.getLatLng(); setPin(p.lat, p.lng, "map_tap", null);
+        var p = marker.getLatLng(); tapped(p.lat, p.lng);
       });
     } else {
       marker.setLatLng([lat, lon]);
     }
+  }
+  // The map tapped or the pin dragged: the reporter's own point, whichever method.
+  function tapped(lat, lon) {
+    if (locMode() === "pin") setPin(lat, lon, "map_tap", null);
+    else setTextPin(lat, lon, "pinned");
+  }
+  function setPin(lat, lon, source, accuracy) {
+    state.lat = lat; state.lon = lon; state.source = source; state.accuracy = accuracy;
+    placeMarker(lat, lon);
     if (ring) { map.removeLayer(ring); ring = null; }
     if (accuracy) ring = L.circle([lat, lon], { radius: accuracy, weight: 1, fillOpacity: 0.08 }).addTo(map);
     $("location-note").textContent = lat.toFixed(4) + ", " + lon.toFixed(4) +
@@ -334,7 +350,70 @@
     fieldError("location", "");
     locationChanged();
   }
-  map.on("click", function (e) { setPin(e.latlng.lat, e.latlng.lng, "map_tap", null); });
+  map.on("click", function (e) { tapped(e.latlng.lat, e.latlng.lng); });
+
+  // --- Typed places (FR-115): look them up before sending and show the pin -------------------
+  // textPoint: {lat, lon, how: "found" (the geocoder's, approximate) | "pinned" (theirs)}.
+  var textPoint = null, lookedUp = "", lookupTimer = null, lookupSeq = 0;
+  function placeKey() {
+    var loc = locationPayload();
+    if (loc.mode === "device" || loc.mode === "map_tap" || !locationComplete(loc)) return "";
+    return [loc.mode, loc.street1 || "", loc.street2 || "", loc.landmark || "", loc.city, loc.state].join("|").toLowerCase();
+  }
+  function setTextPin(lat, lon, how, quiet) {
+    textPoint = { lat: lat, lon: lon, how: how };
+    if (ring) { map.removeLayer(ring); ring = null; }
+    placeMarker(lat, lon);
+    $("loc-lookup").hidden = how !== "pinned" || !placeKey();
+    if (!quiet) {
+      setNote(how === "found"
+        ? "📍 Found it (approximately here). If that's not right, drag the pin or tap the map."
+        : "📍 Your pin: " + lat.toFixed(4) + ", " + lon.toFixed(4) + ". It's sent with the place you typed.");
+    }
+    fieldError("location", "");
+    locationChanged();
+  }
+  function lookup(force) {
+    var key = placeKey();
+    if (!key || !cfg.locateUrl) return;
+    if (!force && (key === lookedUp || (textPoint && textPoint.how === "pinned"))) return;
+    lookedUp = key;
+    var loc = locationPayload(), seq = ++lookupSeq;
+    var params = new URLSearchParams({ mode: loc.mode, city: loc.city, state: loc.state,
+      street1: loc.street1 || "", street2: loc.street2 || "", landmark: loc.landmark || "" });
+    setNote("Looking it up…");
+    fetch(cfg.locateUrl + "?" + params.toString(), { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (seq !== lookupSeq || placeKey() !== key) return;  // they kept typing
+        if (data.found) {
+          setTextPin(data.lat, data.lon, "found");
+          map.setView([data.lat, data.lon], Math.max(map.getZoom(), 15));
+        } else {
+          if (textPoint && textPoint.how === "found") { textPoint = null; removeMarker(); }
+          setNote(data.off
+            ? "Tap the map to place the pin if you like; otherwise it goes out as typed."
+            : data.error ? data.error
+            : "Couldn't find that place. Tap the map to place the pin, or send it as typed (it won't be on the map).");
+          locationChanged();
+        }
+      })
+      .catch(function () {
+        if (seq !== lookupSeq) return;
+        lookedUp = "";
+        setNote("Can't look it up right now (no signal?). Tap the map to place the pin, or it'll be looked up after you send it.");
+      });
+  }
+  function typedPlaceChanged() {
+    // A new place: the old geocoded pin no longer applies (their own pin stays).
+    if (textPoint && textPoint.how === "found" && placeKey() !== lookedUp) { textPoint = null; removeMarker(); }
+    $("loc-lookup").hidden = !(textPoint && textPoint.how === "pinned" && placeKey());
+    clearTimeout(lookupTimer);
+    lookupTimer = setTimeout(function () { lookup(false); }, 900);
+  }
+  $("loc-lookup").addEventListener("click", function () {
+    textPoint = null; removeMarker(); lookup(true);
+  });
 
   $("use-location").addEventListener("click", function () {
     if (!navigator.geolocation) { $("location-note").textContent = "This browser can't share location; tap the map instead."; return; }
@@ -360,6 +439,7 @@
       out.city = val("loc-city"); out.state = val("loc-state").toUpperCase();
       if (mode === "cross_streets") { out.street1 = val("loc-street1"); out.street2 = val("loc-street2"); }
       else out.landmark = val("loc-landmark");
+      if (typeof textPoint !== "undefined" && textPoint) out.point = { lat: textPoint.lat, lon: textPoint.lon, how: textPoint.how };
     }
     return out;
   }
@@ -373,7 +453,7 @@
       return loc.lat == null ? "" : (loc.mode === "device" ? "My location · " : "Pinned · ") + loc.lat.toFixed(3) + ", " + loc.lon.toFixed(3);
     }
     var place = loc.mode === "cross_streets" ? loc.street1 + " & " + loc.street2 : loc.landmark;
-    return place + ", " + loc.city + " " + loc.state;
+    return place + ", " + loc.city + " " + loc.state + (loc.point ? " · 📍" : "");
   }
   var autoOpened = false;
   function locationChanged() {
@@ -383,7 +463,8 @@
     if (done && !autoOpened) { autoOpened = true; openSection("sec-time"); openSection("sec-what"); }
   }
   ["loc-street1", "loc-street2", "loc-landmark", "loc-city", "loc-state"].forEach(function (id) {
-    $(id).addEventListener("input", locationChanged);
+    $(id).addEventListener("input", function () { locationChanged(); typedPlaceChanged(); });
+    $(id).addEventListener("change", function () { clearTimeout(lookupTimer); lookup(false); });
   });
 
   // --- 2. time (the reporter's local time zone) ----------------------------------------------
@@ -594,6 +675,11 @@
     $("loc-street1").value = loc.street1 || ""; $("loc-street2").value = loc.street2 || "";
     $("loc-landmark").value = loc.landmark || ""; $("loc-city").value = loc.city || "";
     $("loc-state").value = loc.state || ""; $("loc-comment").value = loc.comment || "";
+    if (mode !== "pin" && loc.point && loc.point.lat != null) {
+      setTextPin(loc.point.lat, loc.point.lon, loc.point.how === "pinned" ? "pinned" : "found");
+      lookedUp = placeKey();
+      map.setView([loc.point.lat, loc.point.lon], 15);
+    }
     $("observed-at").value = item.observed_local || nowLocal();
     qa('input[name="category"]').forEach(function (r) { r.checked = r.value === item.category; });
     (item.observations || []).forEach(function (o) {

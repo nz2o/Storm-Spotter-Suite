@@ -107,6 +107,12 @@ def alert_feature(alert):
     }
 
 
+def _icon(entry):
+    """What the map needs to draw a report-type icon (apps.reports.icons)."""
+    return {"key": entry["key"], "label": entry["label"], "emoji": entry["emoji"],
+            "img": entry["img"]}  # fmt: skip
+
+
 def item_feature(item):
     """A report from the feed (spotter or NWS LSR) as a map point. Public fields only:
     no notes, names or contacts."""
@@ -123,6 +129,7 @@ def item_feature(item):
             "label": item["label"],
             "group": item.get("hazard_label") or item["label"],
             "color": item["color"],
+            **({"icon": _icon(item["icon"])} if item.get("icon") else {}),
             "magnitude": item["magnitude"],
             "place": item["place"],
             "callsign": item["callsign"],

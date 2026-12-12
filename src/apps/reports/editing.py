@@ -30,7 +30,7 @@ EDITABLE = (
     "source", "source_name", "source_callsign", "source_phone", "source_url", "source_comment",
     "location_mode", "location_street1", "location_street2", "location_landmark",
     "location_city", "location_state", "location_comment", "location_text",
-    "location", "location_source", "location_accuracy_m",
+    "location", "location_source", "location_accuracy_m", "location_approximate",
     "observed_at", "observed_tz", "category", "notes",
 )  # fmt: skip
 TYPED_PLACE = (
@@ -99,6 +99,12 @@ def item_for(report):
             "state": report.location_state,
             "comment": report.location_comment,
         }
+        if report.location is not None:  # where it's drawn: the geocoder's, or their pin
+            location["point"] = {
+                "lat": report.location.y,
+                "lon": report.location.x,
+                "how": "pinned" if report.location_source == "map_tap" else "found",
+            }
     observations = []
     for o in report.observations.all():
         item = {"kind": o.kind}
@@ -295,14 +301,24 @@ def _save_edit(report, user, cleaned, prepared, now):
             raise PermissionError(status.why)
         before = snapshot(report)
         same_place = all(getattr(report, f) == fields[f] for f in TYPED_PLACE)
-        keep_point = same_place and report.location_mode in ("cross_streets", "landmark")
+        # The same typed place and no pin sent with it: keep what the geocoder found.
+        keep_point = (
+            same_place
+            and report.location_mode in ("cross_streets", "landmark")
+            and fields["location"] is None
+        )
+        point_fields = (
+            "location",
+            "location_source",
+            "location_accuracy_m",
+            "location_approximate",
+        )
         for name in EDITABLE:
-            if keep_point and name in ("location", "location_source", "location_accuracy_m"):
-                continue  # the same typed place: keep what the geocoder found
+            if keep_point and name in point_fields:
+                continue
             setattr(report, name, fields[name])
         if not keep_point:
             report.geocode_status = fields["geocode_status"]
-            report.location_approximate = False
         report.photo_status, added, removed = _apply_photos(report, user, cleaned, prepared, now)
         observations = [Observation(**o) for o in cleaned["observations"]]
         code, magnitude, _title = headline(fields["category"], observations)

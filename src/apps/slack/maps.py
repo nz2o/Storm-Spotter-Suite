@@ -303,12 +303,23 @@ def _draw_temperature_labels(static_map, image, temps):
                 break
 
 
-def render_point_png(point, color="#FF00FF"):
+def render_point_png(point, color="#FF00FF", icon=None):
+    """A report's map: a dot in the hazard colour, or (with icon, from
+    apps.reports.icons.choose) its report-type icon ringed in that colour."""
     try:
         static_map = _map()
-        static_map.add_marker(CircleMarker((point.x, point.y), "#FFFFFF", 18))
-        static_map.add_marker(CircleMarker((point.x, point.y), color, 12))
-        return _png(static_map)
+        if icon is None:
+            static_map.add_marker(CircleMarker((point.x, point.y), "#FFFFFF", 18))
+            static_map.add_marker(CircleMarker((point.x, point.y), color, 12))
+            return _png(static_map)
+        static_map.add_marker(CircleMarker((point.x, point.y), "#00000000", 1))  # frames it
+        image = static_map.render().convert("RGBA")
+        from apps.reports import icons
+
+        badge = icons.badge(icon, 40, ring=color)
+        x, y = _px(static_map, point.x, point.y)
+        image.alpha_composite(badge, (int(x - badge.width / 2), int(y - badge.height / 2)))
+        return _png_image(image.convert("RGB"))
     except Exception:
         logger.exception("Point map render failed")
         return None

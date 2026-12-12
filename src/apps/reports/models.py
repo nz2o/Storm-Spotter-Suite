@@ -4,6 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.contrib.gis.db import models as gis
+from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GistIndex
 from django.db import models
 from django.db.models import Q
@@ -47,6 +48,34 @@ class HazardType(models.Model):
 
     def __str__(self):
         return self.label
+
+
+class ReportIcon(AuditModel):
+    """The map icon for a kind of observation, or for an exact combination of kinds
+    (Config → Report icons). A kind with no row uses its built-in emoji
+    (apps.reports.icons.DEFAULT_EMOJI). An emoji, or a small PNG (stored re-encoded, at
+    most ICON_PX square), which wins when both are set."""
+
+    kinds = ArrayField(models.CharField(max_length=30), help_text="Sorted observation kinds")
+    emoji = models.CharField(max_length=32, blank=True, default="")
+    image = models.BinaryField(null=True, blank=True)
+    image_hash = models.CharField(max_length=16, blank=True, default="")
+
+    class Meta:
+        db_table = "reports_report_icon"
+        constraints = [
+            models.UniqueConstraint(fields=["kinds"], name="reports_report_icon_kinds"),
+            models.CheckConstraint(
+                condition=~Q(emoji="") | Q(image__isnull=False),
+                name="reports_report_icon_has_icon",
+            ),
+            models.CheckConstraint(
+                condition=Q(kinds__len__gte=1), name="reports_report_icon_has_kind"
+            ),
+        ]
+
+    def __str__(self):
+        return " + ".join(self.kinds)
 
 
 class SpotterReport(AuditModel):

@@ -10,6 +10,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from . import icons
 from .models import HazardType, SpotterReport, hazard_color
 
 REPORT_HOURS = (1, 3, 6, 12, 24, 48)
@@ -93,6 +94,7 @@ def spotter_item(report):
         "hazard_label": hazard.label,  # the map legend groups spotter reports by this
         "label": short_label(obs) if obs else hazard.label,
         "color": hazard_color(hazard.code),
+        "icon": icons.choose([o.kind for o in obs], hazard.code),
         "magnitude": None if obs else _magnitude(report.magnitude, hazard.magnitude_unit),
         "place": report.location_text,
         "lat": location.y if location is not None else None,

@@ -59,7 +59,9 @@ def setup(monkeypatch):
         return tiny_png()
 
     monkeypatch.setattr(maps, "render_alert_png", render_alert)
-    monkeypatch.setattr(maps, "render_point_png", lambda point, color="#FF00FF": tiny_png())
+    monkeypatch.setattr(
+        maps, "render_point_png", lambda point, color="#FF00FF", icon=None: tiny_png()
+    )
     monkeypatch.setattr(maps, "render_outlook_png", lambda product, boundaries: tiny_png())
     SlackConfig.objects.filter(id=1).update(
         delivery_method="bot", bot_token_encrypted=encrypt("xoxb-t")
