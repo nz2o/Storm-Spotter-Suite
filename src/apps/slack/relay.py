@@ -577,6 +577,87 @@ def refire_spc(product_ids=None, now=None):
     return results
 
 
+def history_version(alert):
+    """The version of an ended alert to re-post: its last full message, not the cancellation."""
+    from apps.alerts.models import AlertVersion
+
+    return (
+        alert.versions.exclude(message_type=AlertVersion.MessageType.CANCEL)
+        .order_by("-sent_at")
+        .first()
+        or alert.latest_version
+    )
+
+
+def repost_from_history(alert_id, now=None):
+    """Post an ended alert from the stored history (FR-110) as a new, one-off Slack message.
+
+    It says plainly that it's from the history and when the alert ended. The map has the
+    alert's area only (no radar, temperatures or placefiles: those would be today's, not the
+    alert's), and no live NWS link or report link. No thread is kept: the alert is over, so
+    nothing later edits or replies to it. A still-active alert is re-posted as usual.
+    """
+    now = now or timezone.now()
+    alert = Alert.objects.select_related("event_type", "latest_version", "office").get(id=alert_id)
+    if alert.status == Alert.Status.ACTIVE:
+        return relay_alert(alert_id, refire=True, now=now)
+    stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
+    version = history_version(alert)
+    if version is None or not stream.is_enabled:
+        return Action.SKIP
+    config = _config()
+    subject = {"alert": alert, "alert_version": version, "source_issued_at": version.sent_at}
+    try:
+        method, transport = _transport(stream, config, alert.office_id)
+    except NotConfigured as exc:
+        _log(stream, config.delivery_method, Action.MANUAL, False, now, error=str(exc), **subject)
+        return f"not sent: {exc}"
+    try:
+        storm_based = bool((version.raw or {}).get("geometry"))
+        png = maps.render_alert_png(
+            alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex
+        )
+        image = _image(transport, method, png, alert.event_type.name)
+        text, blocks_ = msg.alert_message(alert, version, Action.MANUAL, image)
+        how = "was cancelled" if alert.status == Alert.Status.CANCELLED else "ended"
+        ended = alert.ends_at or alert.expires_at or alert.last_sent_at
+        banner = (
+            f"📜 *From the alert history.* This alert {how} {msg._z(ended)}; it is not "
+            "in effect. Re-posted by an administrator."
+        )
+        blocks_.insert(0, {"type": "section", "text": {"type": "mrkdwn", "text": banner}})
+        text = "FROM HISTORY (not in effect): " + text
+        posted = _send(stream, method, transport, text, blocks_)
+        _log(stream, method, Action.MANUAL, True, now, posted=posted, **subject)
+    except DeliveryError as exc:
+        _log(stream, method, Action.MANUAL, False, now, error=str(exc), **subject)
+        if exc.retry_after is not None:
+            raise
+        return f"not sent: {exc}"
+    return Action.MANUAL
+
+
+def repost_history(alert_ids, now=None):
+    """Re-post the given alerts from the history; a summary goes to Status -> Events."""
+    from apps.core import status
+
+    results = {}
+    for alert in Alert.objects.filter(id__in=alert_ids).select_related("event_type"):
+        label = f"{alert.event_type.name} ({alert.event_key})"
+        try:
+            results[label] = repost_from_history(alert.id, now=now)
+        except Exception as exc:
+            logger.exception("History re-post failed for alert %s", alert.id)
+            results[label] = f"error: {exc}"
+    posted = sum(1 for v in results.values() if v == Action.MANUAL)
+    detail = "; ".join(f"{k}: {v}" for k, v in results.items()) or "no alerts found"
+    try:
+        status.add_event(f"Re-post from history: {posted} of {len(results)} sent. {detail}")
+    except Exception:
+        logger.exception("Could not record history re-post summary")
+    return results
+
+
 def refire_everything(now=None):
     """'Re-post everything as new': every active NWS alert and every current SPC product."""
     return {"alerts": refire_alerts(now=now), "spc": refire_spc(now=now)}

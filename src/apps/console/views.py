@@ -29,6 +29,7 @@ from apps.slack.tasks import post_all_active as post_all_active_task
 from apps.slack.tasks import refire_alerts as refire_alerts_task
 from apps.slack.tasks import refire_everything as refire_everything_task
 from apps.slack.tasks import refire_spc as refire_spc_task
+from apps.slack.tasks import repost_history as repost_history_task
 
 from .forms import (
     AccountNotifyForm,
@@ -458,8 +459,55 @@ def map_page(request):
             "top_layer": names[order[0]] if order else "",
             "open": request.GET.get("open", ""),
             "location": _location_context(),
+            "basemap_rows": _basemap_rows(),
         },
     )
+
+
+def _basemap_rows():
+    from apps.core import basemaps
+
+    saved = basemaps.get()
+    return [
+        {"kind": k, "name": n, "value": saved[k], "choices": basemaps.choices(k)}
+        for k, n in basemaps.NAMES.items()
+    ]
+
+
+@staff_member_required
+@require_POST
+def basemap_settings(request):
+    """Config → Map → Base maps (FR-93): each base map's preferred source and fallback."""
+    from apps.core import basemaps
+
+    values, problems = {}, []
+    for kind, name in basemaps.NAMES.items():
+        allowed = [v for v, _ in basemaps.choices(kind)]
+        primary = request.POST.get(f"{kind}_primary", "")
+        fallback = request.POST.get(f"{kind}_fallback", "")
+        typed = request.POST.get(f"{kind}_url", "").strip()
+        url = basemaps.clean_url(typed)
+        if primary not in allowed + ["off"] or fallback not in allowed + [""]:
+            problems.append(f"{name}: pick the sources from the lists.")
+        if typed and not url:
+            problems.append(
+                f"{name}: the custom URL must be https and contain {{z}}, {{x}} and {{y}}."
+            )
+        if basemaps.CUSTOM in (primary, fallback) and not url:
+            problems.append(f"{name}: a custom source needs its tile URL.")
+        values[kind] = {
+            "primary": primary,
+            "fallback": "" if fallback == primary else fallback,
+            "url": url,
+            "attribution": request.POST.get(f"{kind}_attribution", "").strip()[:300],
+        }
+    if problems:
+        for p in problems:
+            messages.error(request, p)
+    else:
+        basemaps.save(values, by=request.user)
+        messages.success(request, "Base maps saved. Maps pick them up when next opened.")
+    return _map_section("base-maps")
 
 
 def _location_context():
@@ -533,6 +581,72 @@ def alerts_refire(request):
     detail = (
         f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
         "and reply on the newest. Results appear under Events."
+    )
+    return render(request, "console/_result.html", {"ok": True, "detail": detail})
+
+
+HISTORY_LIMIT = 50
+
+
+def _history_day(text, default):
+    from datetime import date
+
+    try:
+        return date.fromisoformat(text)
+    except (TypeError, ValueError):
+        return default
+
+
+@staff_member_required
+def alert_history(request):
+    """Status → Alert history (FR-110): ended alerts for the selected CWAs, to re-post one
+    from the stored history. Dates are in the viewer's local time."""
+    from datetime import datetime, time
+
+    zone = timezone.get_current_timezone()
+    today = timezone.localdate()
+    start = _history_day(request.GET.get("start"), today - timedelta(days=7))
+    end = _history_day(request.GET.get("end"), today)
+    if end < start:
+        start, end = end, start
+    event = request.GET.get("event", "")
+    q = request.GET.get("q", "").strip()[:100]
+    alerts = Alert.objects.exclude(status=Alert.Status.ACTIVE).filter(
+        Q(office__isnull=True) | Q(office__is_selected=True),
+        first_sent_at__gte=datetime.combine(start, time.min, zone),
+        first_sent_at__lt=datetime.combine(end + timedelta(days=1), time.min, zone),
+    )
+    if event.isdigit():
+        alerts = alerts.filter(event_type_id=int(event))
+    if q:
+        alerts = alerts.filter(Q(area_desc__icontains=q) | Q(event_key__icontains=q))
+    total = alerts.count()
+    rows = list(alerts.select_related("event_type").order_by("-first_sent_at")[:HISTORY_LIMIT])
+    context = {
+        "rows": rows,
+        "total": total,
+        "limit": HISTORY_LIMIT,
+        "start": start,
+        "end": end,
+        "event": event,
+        "q": q,
+        "event_types": EventType.objects.filter(alerts__isnull=False).distinct().order_by("name"),
+    }
+    return render(request, "console/_alert_history.html", context)
+
+
+@staff_member_required
+@require_POST
+def alert_history_repost(request):
+    ids = [int(i) for i in request.POST.getlist("alert") if i.isdigit()]
+    if not ids:
+        return render(
+            request, "console/_result.html", {"ok": False, "detail": "Tick at least one alert."}
+        )
+    repost_history_task.delay(ids)
+    detail = (
+        f"Queued: posting {len(ids)} alert(s) from the history to Slack, each marked as not in "
+        "effect. Results appear under Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 

@@ -17,7 +17,7 @@
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
     netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
-    refresh: 60, theme: "dark", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
+    refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
   };
   var prefs = Object.assign({}, defaults);
   var savedPrefs = window.sssPrefs.get(PREFS_KEY);
@@ -27,6 +27,13 @@
   // other layer choices.
   if (!prefs.hidden || typeof prefs.hidden !== "object") prefs.hidden = {};
   if (prefs.theme !== "light") prefs.theme = "dark";
+  // Base maps (FR-93): Roads, and Satellite / Topographic where the site offers them.
+  var basemaps = cfg.basemaps || [];
+  function basemapInfo(key) {
+    for (var i = 0; i < basemaps.length; i++) if (basemaps[i].key === key) return basemaps[i];
+    return null;
+  }
+  if (!basemapInfo(prefs.basemap)) prefs.basemap = "roads";
   function productInfo(id) {
     for (var i = 0; i < cfg.radarProducts.length; i++) if (cfg.radarProducts[i].id === id) return cfg.radarProducts[i];
     return null;
@@ -89,18 +96,40 @@
     ? window.sssPlacefiles.create(map, cfg.placefiles, prefs, savePrefs, { manageUrl: cfg.placefilesManageUrl })
     : null;
 
-  // --- Base map: dark or light ------------------------------------------------------
-  // Dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light tiles.
-  var base = null;
+  // --- Base map: roads (dark or light), satellite or topographic -----------------------
+  // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
+  // tiles. Satellite and topographic are shown as they are; when the preferred source
+  // won't load (its first tiles all fail), the map switches to the site's fallback.
+  var base = null, baseFailed = {};
   function setBase() {
-    var dark = prefs.theme === "dark", own = dark && cfg.tileUrlDark;
+    var dark = prefs.theme === "dark", info = basemapInfo(prefs.basemap);
+    var src, className = "";
+    if (!info || info.key === "roads") {
+      var own = dark && cfg.tileUrlDark;
+      src = own ? { url: cfg.tileUrlDark, attribution: cfg.tileAttributionDark, native: 18 }
+                : { url: cfg.tileUrl, attribution: cfg.tileAttribution, native: 18 };
+      className = dark && !own ? "basemap-darkened" : "";
+      info = null;
+    } else {
+      src = baseFailed[info.key] && info.fallback ? info.fallback : info;
+    }
     if (base) map.removeLayer(base);
-    base = L.tileLayer(own ? cfg.tileUrlDark : cfg.tileUrl, {
+    var layer = base = L.tileLayer(src.url, {
       maxZoom: 18,
-      attribution: own ? cfg.tileAttributionDark : cfg.tileAttribution,
+      maxNativeZoom: Math.min(src.native || 18, 18),
+      attribution: src.attribution,
       referrerPolicy: "strict-origin-when-cross-origin",
-      className: dark && !own ? "basemap-darkened" : "",
+      className: className,
     }).addTo(map);
+    if (info && info.fallback && !baseFailed[info.key]) {
+      var errors = 0, loaded = false;
+      layer.on("tileload", function () { loaded = true; });
+      layer.on("tileerror", function () {
+        if (loaded || base !== layer || ++errors < 4) return;
+        baseFailed[info.key] = true;
+        setBase();
+      });
+    }
     base.bringToBack();
     el.classList.toggle("map-dark", dark);
     el.classList.toggle("map-light", !dark);
@@ -723,6 +752,7 @@
         '<details class="layers"><summary class="layers-toggle" title="Map layers, radar and display">' +
           '<span class="layers-icon" aria-hidden="true">☰</span> Layers</summary><div class="layers-body">' +
         '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
+        (basemaps.length > 1 ? '<label>Base ' + choose("basemap", basemaps.map(function (b) { return [b.key, b.label]; })) + "</label>" : "") +
         check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
@@ -770,7 +800,7 @@
           applyLayers();
         } else if (ev.target.hasAttribute("data-text")) {
           prefs[key] = ev.target.value;
-          if (key === "theme") setBase();
+          if (key === "theme" || key === "basemap") setBase();
           if (key === "radarProduct" || key === "radarSource") {
             prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
           }

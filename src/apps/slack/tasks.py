@@ -87,6 +87,11 @@ def refire_alerts(alert_ids=None):
 
 
 @shared_task
+def repost_history(alert_ids):
+    return {k: str(v) for k, v in relay.repost_history(alert_ids).items()}
+
+
+@shared_task
 def refire_spc(product_ids=None):
     return {k: str(v) for k, v in relay.refire_spc(product_ids).items()}
 

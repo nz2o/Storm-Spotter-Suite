@@ -1,0 +1,25 @@
+{% load sss_time %}<div id="alert-history">
+<form class="row" hx-get="{% url 'console:alert-history' %}" hx-target="#alert-history" hx-swap="outerHTML">
+  <label>From <input type="date" name="start" value="{{ start|date:'Y-m-d' }}"></label>
+  <label>To <input type="date" name="end" value="{{ end|date:'Y-m-d' }}"></label>
+  <label>Type <select name="event"><option value="">Any</option>{% for t in event_types %}<option value="{{ t.id }}"{% if event == t.id|stringformat:"s" %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <label>Area or ID <input type="search" name="q" value="{{ q }}" placeholder="county, BMX.TO.W…"></label>
+  <button type="submit" class="btn">Search</button>
+</form>
+<form hx-post="{% url 'console:alert-history-repost' %}" hx-target="#history-result">
+<table class="data">
+  <tr><th><input type="checkbox" title="Select all" onclick="for (const c of this.closest('form').querySelectorAll('input[name=alert]')) c.checked = this.checked"></th><th>Alert</th><th>Area</th><th>Issued</th><th>Ended</th></tr>
+  {% for alert in rows %}
+  <tr><td><input type="checkbox" name="alert" value="{{ alert.id }}"></td><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.first_sent_at|local:"M d H:i" }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|local:"M d H:i" }} <span class="muted">{{ alert.get_status_display|lower }}</span></td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">No ended alerts for the selected CWAs match.</td></tr>{% endfor %}
+</table>
+{% if total > limit %}<p class="muted small">Showing the newest {{ limit }} of {{ total }}; narrow the search to see the rest.</p>{% endif %}
+{% if rows %}
+<div class="row">
+  <button type="submit" class="btn" hx-confirm="Post the ticked alerts to Slack from the history? Each is marked as not in effect.">Re-post selected from history</button>
+  <span class="muted">Each goes out once, marked “From the alert history … not in effect”, with a map of its area (no radar, which would be today's).</span>
+</div>
+{% endif %}
+</form>
+<div id="history-result"></div>
+</div>

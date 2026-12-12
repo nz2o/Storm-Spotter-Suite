@@ -206,6 +206,14 @@ Only your selected CWAs' alerts are posted to Slack, listed on Status or kept in
 
 **Drawing order** (FR-150): which layer draws on top of which. **Config → Map → Map layers** sets the site default (top of the list = on top): radar, SPC outlook and mesoscale discussions, CWAs, alerts, storm reports, repeaters, My places, the net map's reports and stations, and placefiles. Each site-wide placefile can be placed on its own; *Placefiles (any not placed on their own…)* holds the rest, including users' own. Each person can reorder their own map in the Layers tool under **Drawing order** (▲▼), kept with their display settings, and **Reset to site order** to go back. A layer someone hasn't placed themselves (a new placefile, say) goes where the site order puts it.
 
+**Base map:** *Roads*, *Satellite* or *Topographic* in the map's Layers box (each viewer's choice is kept). Roads is `MAP_TILE_URL`. In **Config → Map → Base maps**, pick a preferred source and a fallback for Satellite and for Topographic, or turn either off:
+- **USGS The National Map** imagery and topo (the defaults): public domain, United States only, detail to zoom 16 (enlarged past that).
+- **Esri World Imagery** (the default satellite fallback): worldwide; free use is under Esri's terms, with their credit shown.
+- **OpenTopoMap** (the default topo fallback): worldwide, CC-BY-SA, a volunteer server meant for light use.
+- **Custom:** any https tile URL with `{z}`, `{x}` and `{y}`, and its credit line. Check the provider's terms.
+
+The map switches to the fallback when the preferred source's first tiles all fail to load.
+
 **Map style:** *Dark* or *Light* in the map's Layers box. Dark mode uses `MAP_TILE_URL_DARK` if you set one (with `MAP_TILE_ATTRIBUTION_DARK`), and otherwise darkens the normal `MAP_TILE_URL` tiles in the browser, so it works with no extra tile service.
 
 **Radar:** tick *Radar* and choose a product, a **Source** and the **Opacity** (10–100 %):
@@ -228,7 +236,7 @@ The map's status line shows when it was last updated and counts down to the next
 
 Clicking an alert or report in a side panel zooms to it. Each alert in **Active alerts** is tagged with the feed that brought it (*NWS API* or *NWWS-OI*; hover for how long after issue) and has **Full text…** (also in the alert's map pop-up): headline, description, instructions, the original NWWS-OI product text when there is one, and every message for the alert with its feed and arrival time. NWS Local Storm Reports link to their point in Google Maps (new window) from the map pop-up (clicking one in Recent reports opens it), the LSR detail and the LSR posts in Slack. Each viewer's filter, layer choices, map style, radar product, site, source and opacity, and refresh interval (30 s to 5 min) are remembered in their browser.
 
-The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set), Level III radar tiles from IEM (`RADAR_TILE_BASE`) and the NWS GeoServer (`RADAR_NOAA_WMS_BASE`); Level II tiles and CC/ZDR images come from this site. If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM, the NWS GeoServer and NOAA's AWS buckets (`LEVEL2_CHUNKS_BASE`, `LEVEL2_ARCHIVE_BASE`, `LEVEL3_ARCHIVE_BASE`).
+The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set), Level III radar tiles from IEM (`RADAR_TILE_BASE`) and the NWS GeoServer (`RADAR_NOAA_WMS_BASE`); Level II tiles and CC/ZDR images come from this site. Satellite and topographic tiles come from the hosts chosen in Config → Map → Base maps (by default `basemap.nationalmap.gov`, `server.arcgisonline.com` and `tile.opentopomap.org`). If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM, the NWS GeoServer and NOAA's AWS buckets (`LEVEL2_CHUNKS_BASE`, `LEVEL2_ARCHIVE_BASE`, `LEVEL3_ARCHIVE_BASE`).
 
 ## Net control
 
@@ -294,6 +302,7 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - For each stream, set the channel ID (bot mode) or webhook URL (webhook mode), and optionally which alert types to include.
    - **Split by CWA** (FR-151): tick it on a stream to give each selected CWA its own channel (or webhook) for that stream, e.g. `#bmx-warnings` and `#hun-warnings`. A CWA left blank uses the stream's channel, so you can split just one office out. Alerts and text products go by their issuing office, LSRs by the reporting office, and spotter reports by the alert they were filed from, else the CWA their location is in. Updates and cancellations always edit the post where it was first made.
    - **Send test** checks the connection: on a split stream it posts to the stream's channel and to each CWA's own.
+   - **Links on each alert post:** the NWS hazard page (while the alert is live), IEM's copy of the product text, IEM's VTEC event page, and for tornado, severe thunderstorm, flash flood, marine and dust storm warnings **IEM Cow** (how the office's warnings verified against storm reports over the warning's hours).
 4. **Slack Streams → National Streams: SPC outlooks & discussions** (FR-57). It posts any SPC Day 1–3, Day 4–8 or fire weather outlook, and any Mesoscale Discussion, that **overlaps a selected CWA**.
    - Each outlook day is one post with a map of the risk areas over your CWA. Later issuances edit that post, with a thread reply only when the risk over your CWA changes.
    - Tick which products to include, and optionally raise the minimum Day 1–3 risk; the default "General thunderstorms" posts any overlap.
@@ -304,6 +313,7 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - Each becomes a fresh Slack message, handy when the original has scrolled away.
    - In bot mode, later updates, reissues, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest.
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
+   - **From the history:** Status → **Alert history** lists alerts that have ended, for your selected CWAs (search by date, type, area or event ID). Tick some and press **Re-post selected from history**. Each goes out once, headed "📜 From the alert history … not in effect" with when it ended. It carries the alert's last full text and a map of its area without radar (which would be today's). Nothing later edits it.
 6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
 
 **NWWS-OI (faster warnings):** api.weather.gov usually shows a warning a minute or more after the office issues it (one to three minutes measured on QA, 2026-12-06). NWWS-OI, the NWS's real-time wire, pushes it within seconds. In **Config → Polling**, open the **NWWS-OI** section, tick *Use NWWS-OI*, enter your NWWS-OI username and password (stored encrypted, like the Slack token) and save. The `nwws` service picks the change up within a minute; the same page shows whether it's connected and, for recent warnings, how much sooner they came than the API's copy.

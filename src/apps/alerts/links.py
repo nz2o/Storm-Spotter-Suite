@@ -8,6 +8,8 @@
   and AWIPS id, which every CAP alert carries (VTEC or not, e.g. Special Weather
   Statements).
 - IEM event page: VTEC events only (see vtec.Vtec.iem_url).
+- IEM Cow: IEM's storm-based warning verification (warnings against storm reports) for the
+  office and the warning's hours. Only the warning types Cow verifies (COW_PHENOMENA).
 """
 
 import json
@@ -46,6 +48,33 @@ def iem_product_url(version):
     return (
         f"https://mesonet.agron.iastate.edu/p.php?pid={issued:%Y%m%d%H%M}-{cccc}-{ttaaii}-{awips}"
     )
+
+
+COW_PHENOMENA = {"TO", "SV", "FF", "MA", "DS"}  # the storm-based warnings IEM Cow verifies
+
+
+def iem_cow_url(primary, issued, ends):
+    """IEM Cow for this warning's office and hours (UTC, whole hours around it), or None.
+
+    primary: the alert's main Vtec; issued / ends: when it starts and ends, used where the
+    VTEC itself leaves them out.
+    """
+    if not primary or primary.significance != "W" or primary.phenomenon not in COW_PHENOMENA:
+        return None
+    begin = primary.begins or issued
+    end = primary.ends or ends
+    if begin is None:
+        return None
+    begin = begin.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    end = (end or begin).astimezone(UTC)
+    end = end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    if end <= begin:
+        end = begin + timedelta(hours=1)
+    params = {"wfo": primary.wfo}
+    for prefix, when in (("s", begin), ("e", end)):
+        params |= {f"{prefix}year": when.year, f"{prefix}month": when.month,
+                   f"{prefix}day": when.day, f"{prefix}hour": when.hour}  # fmt: skip
+    return "https://mesonet.agron.iastate.edu/cow/?" + urlencode(params)
 
 
 def nws_hazards_url(geom, client):
