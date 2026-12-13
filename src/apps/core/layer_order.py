@@ -25,6 +25,7 @@ BUILTIN = [
     ("alerts", "Alerts"),
     ("mds", "SPC mesoscale discussions"),
     ("spc", "SPC outlook"),
+    ("nwr", "NOAA Weather Radio coverage (counties)"),
     ("radar", "Radar"),
     ("cwas", "NWS office areas (CWA)"),
 ]

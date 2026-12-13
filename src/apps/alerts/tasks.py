@@ -11,7 +11,7 @@ from apps.core import status
 
 from . import ingest, lsr, spc
 from .models import TextProduct
-from .nws import NWSClient, NWSNotConfigured, SpcClient, WeatherGovClient
+from .nws import NWSClient, NWSNotConfigured, SpcClient, WeatherGovClient, WeatherGovFileClient
 
 logger = logging.getLogger(__name__)
 
@@ -183,3 +183,19 @@ def ingest_river_gauges():
         if not go or not _client("river_gauges"):
             return 0
         return conditions.ingest_gauges()
+
+
+@shared_task
+def ingest_nwr():
+    """NOAA Weather Radio transmitters and county coverage for the map (FR-54)."""
+    from . import nwr
+
+    with _single_run("ingest_nwr") as go:
+        if not go:
+            return 0
+        try:
+            client = WeatherGovFileClient()
+        except NWSNotConfigured:
+            status.set_feed(nwr.FEED, False, "NWS_USER_AGENT not set — ingest paused")
+            return 0
+        return nwr.ingest(client)

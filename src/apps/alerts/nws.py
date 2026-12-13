@@ -192,6 +192,12 @@ class WeatherGovClient(_NoaaClient):
         super().__init__(base_url or settings.NWS_WEB_BASE, user_agent, transport, sleep)
 
 
+class WeatherGovFileClient(WeatherGovClient):
+    """www.weather.gov's other data files (NOAA Weather Radio coverage is a .js file)."""
+
+    accept = "*/*"
+
+
 class IemClient(_NoaaClient):
     """The Iowa Environmental Mesonet's JSON API (current surface observations)."""
 

@@ -10,6 +10,7 @@ urlpatterns = [
     path("map/outlooks/", views.map_outlooks, name="map-outlooks"),
     path("map/obs/", views.map_obs, name="map-obs"),
     path("map/gauges/", views.map_gauges, name="map-gauges"),
+    path("map/nwr/", views.map_nwr, name="map-nwr"),
     path("gauges/<str:lid>/", views.gauge_detail, name="gauge-detail"),
     path("outlooks/", views.outlooks_panel, name="outlooks-panel"),
     path("outlooks/<int:pk>/", views.outlook_detail, name="outlook-detail"),

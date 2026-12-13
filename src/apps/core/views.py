@@ -51,6 +51,7 @@ def home(request):
         "outlooksUrl": reverse("map-outlooks"),
         "obsUrl": reverse("map-obs"),
         "gaugesUrl": reverse("map-gauges"),
+        "nwrUrl": reverse("map-nwr"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
@@ -535,6 +536,120 @@ def map_gauges(request):
     pending = conditions.wanted("river_gauges")
     response = JsonResponse({"gauges": out, "pending": pending})
     response["Cache-Control"] = "no-store" if pending else "max-age=60"
+    return response
+
+
+def _nwr_map():
+    """The selected CWAs' counties as GeoJSON, each with the NOAA Weather Radio transmitters
+    that broadcast for it, and those transmitters' sites."""
+    from apps.alerts import nwr
+    from apps.alerts.models import NwrCoverage, NwrTransmitter, Zone
+
+    levels = [{"key": k, "label": v[0], "color": v[1]} for k, v in nwr.LEVELS.items()]
+    if not NwrTransmitter.objects.exists():  # not fetched yet: don't paint every county grey
+        return {"counties": {"type": "FeatureCollection", "features": []}, "transmitters": [],
+                "levels": levels}  # fmt: skip
+    codes = list(Office.objects.filter(is_selected=True).values_list("code", flat=True))
+    counties = Zone.objects.filter(
+        zone_type=Zone.ZoneType.COUNTY, cwa__in=codes, geom__isnull=False
+    ).order_by("ugc")
+    ugcs = [z.ugc for z in counties]
+    listings = {}
+    for c in (
+        NwrCoverage.objects.filter(county__in=ugcs)
+        .select_related("transmitter")
+        .order_by("-transmitter__power_watts", "transmitter_id")
+    ):
+        listings.setdefault(c.county, []).append(c)
+    rank = {"normal": 0, "degraded": 1, "out_of_service": 2}
+    features, sites = [], {}
+    for zone in counties:
+        rows = sorted(
+            listings.get(zone.ugc, []),
+            key=lambda c: (rank.get(c.transmitter.status, 3), bool(c.part)),
+        )
+        level = nwr.level([(c.transmitter.status, c.part) for c in rows])
+        label, color = nwr.LEVELS[level]
+        name = (rows[0].county_name if rows else "") or zone.name or zone.ugc
+        for c in rows:
+            t = c.transmitter
+            site = sites.setdefault(t.callsign, {"t": t, "counties": []})
+            site["counties"].append(f"{name}, {zone.state}" + (f" ({c.part})" if c.part else ""))
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": mapdata._geometry(zone.geom, mapdata.OUTLINE_SIMPLIFY_DEGREES),
+                "properties": {
+                    "ugc": zone.ugc,
+                    "name": name,
+                    "state": zone.state,
+                    "level": level,
+                    "label": label,
+                    "color": color,
+                    # The county's SAME code, for programming a weather radio: the whole
+                    # county's (P = 0), whatever part a transmitter covers.
+                    "same": f"0{rows[0].same_code[1:]}" if rows else "",
+                    "transmitters": [
+                        {
+                            "callsign": c.transmitter.callsign,
+                            "freq": f"{c.transmitter.frequency_mhz:.3f}",
+                            "site": c.transmitter.site_name,
+                            "where": c.transmitter.site_location,
+                            "watts": c.transmitter.power_watts,
+                            "status": c.transmitter.status,
+                            "statusLabel": c.transmitter.get_status_display(),
+                            "part": c.part,
+                        }
+                        for c in rows
+                    ],
+                },
+            }
+        )
+    transmitters = [
+        {
+            "callsign": t.callsign,
+            "freq": f"{t.frequency_mhz:.3f}",
+            "site": t.site_name,
+            "where": t.site_location,
+            "state": t.state,
+            "watts": t.power_watts,
+            "status": t.status,
+            "statusLabel": t.get_status_display(),
+            "color": nwr.STATUS_COLORS.get(t.status, "#9ca3af"),
+            "office": t.office,
+            "lat": round(t.location.y, 4),
+            "lon": round(t.location.x, 4),
+            "counties": site["counties"],
+        }
+        for site in sites.values()
+        if (t := site["t"]).location is not None
+    ]
+    return {
+        "counties": {"type": "FeatureCollection", "features": features},
+        "transmitters": sorted(transmitters, key=lambda t: t["callsign"]),
+        "levels": levels,
+    }
+
+
+@require_GET
+def map_nwr(request):
+    """The map's NOAA Weather Radio layer (FR-54): the selected CWAs' counties coloured by
+    their NWR coverage, and the transmitter sites. Loading it is what keeps the listing
+    fetched (conditions.wanted)."""
+    from apps.alerts import conditions, nwr
+    from apps.alerts.models import NwrTransmitter
+
+    from .cache import cached_json
+
+    pending = conditions.wanted(nwr.FEED)
+    latest = NwrTransmitter.objects.order_by("-fetched_at").values_list("fetched_at", flat=True)
+    stamp = latest.first()
+    offices = ",".join(Office.objects.filter(is_selected=True).order_by("code").values_list(
+        "code", flat=True))  # fmt: skip
+    key = f"map:nwr:{stamp.timestamp() if stamp else 0}:{offices}"
+    data = cached_json(key, 3600, _nwr_map)
+    response = JsonResponse({**data, "pending": pending})
+    response["Cache-Control"] = "no-store" if pending else "max-age=300"
     return response
 
 

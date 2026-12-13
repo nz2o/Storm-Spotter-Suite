@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false,
     netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
@@ -140,7 +140,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -441,7 +441,7 @@
   // They're fetched only while someone has the layer on: turning it on may start a fetch,
   // and the server says "pending"; ask again shortly (a few times) instead of waiting for
   // the next refresh.
-  var retries = { obs: 0, gauges: 0 };
+  var retries = { obs: 0, gauges: 0, nwr: 0 };
   function retryIfPending(kind, data, load) {
     if (data.pending && retries[kind] < 3) {
       retries[kind]++;
@@ -518,6 +518,62 @@
           m.bindPopup(gaugePopup(g), { maxWidth: 300 });
           gaugeLayer.addLayer(m);
         });
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
+  // --- NOAA Weather Radio coverage by county (FR-54) ----------------------------------
+  // Each county in the selected CWAs, coloured by the best NWR coverage listed for it, with
+  // the transmitters that broadcast for it (frequency, site, status, which part) and its
+  // SAME code for programming a radio; and the transmitter sites. Off by default.
+  var nwrLayer = L.layerGroup(), nwrSeq = 0, nwrLevels = null;
+  function nwrCountyPopup(p) {
+    var rows = (p.transmitters || []).map(function (t) {
+      return '<li><b class="mono">' + esc(t.freq) + "</b> " + esc(t.callsign) + " · " + esc(t.site) +
+        (t.watts ? ' <span class="small muted">' + esc(t.watts) + " W</span>" : "") +
+        (t.status !== "normal" ? ' <span class="chip nwr-chip nwr-' + esc(t.status) + '">' + esc(t.statusLabel) + "</span>" : "") +
+        (t.part ? '<div class="small muted">' + esc(t.part) + " only</div>" : "") + "</li>";
+    }).join("");
+    return '<div class="map-popup"><b>' + esc(p.name) + " County, " + esc(p.state) + "</b>" +
+      '<div><span class="chip nwr-chip" style="border-color:' + esc(p.color) + ";color:" + esc(p.color) + '">' + esc(p.label) + "</span></div>" +
+      (p.same ? '<div class="small">SAME code for your weather radio: <b class="mono">' + esc(p.same) + "</b></div>" : "") +
+      (rows ? '<div class="small">NOAA Weather Radio here:</div><ul class="nwr-list">' + rows + "</ul>" : "") + "</div>";
+  }
+  function nwrSitePopup(t) {
+    return '<div class="map-popup"><b class="mono">' + esc(t.freq) + " MHz</b> " + esc(t.callsign) +
+      "<div>" + esc(t.site) + (t.where && t.where !== t.site ? " (" + esc(t.where) + ")" : "") + (t.state ? ", " + esc(t.state) : "") + "</div>" +
+      '<div class="small">' + (t.watts ? esc(t.watts) + " W · " : "") + esc(t.statusLabel) + (t.office ? " · NWS " + esc(t.office) : "") + "</div>" +
+      (t.counties.length ? '<div class="small muted">Broadcasts for: ' + t.counties.map(esc).join("; ") + "</div>" : "") + "</div>";
+  }
+  function loadNwr() {
+    if (!cfg.nwrUrl || !prefs.nwr) return;
+    var seq = ++nwrSeq;
+    fetch(cfg.nwrUrl, { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== nwrSeq) return;
+        retryIfPending("nwr", data, loadNwr);
+        nwrLayer.clearLayers();
+        nwrLevels = data.levels || null;
+        nwrLayer.addLayer(L.geoJSON(data.counties, {
+          pane: "nwrPane",
+          style: function (f) {
+            return { color: f.properties.color, weight: 1, opacity: 0.7, fillColor: f.properties.color, fillOpacity: 0.18 };
+          },
+          onEachFeature: function (f, layer) {
+            var p = f.properties;
+            layer.bindTooltip(esc(p.name) + ", " + esc(p.state) + " · " + esc(p.label), { sticky: true });
+            layer.bindPopup(nwrCountyPopup(p), { maxWidth: 320 });
+          },
+        }));
+        (data.transmitters || []).forEach(function (t) {
+          var m = L.circleMarker([t.lat, t.lon], {
+            pane: "nwrPane", radius: 5, color: "#111", weight: 1.5, fillColor: t.color, fillOpacity: 0.95,
+          });
+          m.bindTooltip("📻 " + esc(t.freq) + " " + esc(t.callsign) + " · " + esc(t.site) + (t.status !== "normal" ? " · " + esc(t.statusLabel) : ""), { direction: "top" });
+          m.bindPopup(nwrSitePopup(t), { maxWidth: 300 });
+          nwrLayer.addLayer(m);
+        });
+        if (lastData) legend.update(lastData);
       })
       .catch(function () { /* next refresh tries again */ });
   }
@@ -754,6 +810,7 @@
     if (cfg.outlooksUrl) pairs.push([outlooks, prefs.outlooks]);
     if (cfg.gaugesUrl) pairs.push([gaugeLayer, prefs.gauges]);
     if (cfg.obsUrl) pairs.push([obsLayer, prefs.obs]);
+    if (cfg.nwrUrl) pairs.push([nwrLayer, prefs.nwr]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
@@ -765,6 +822,7 @@
         if (pair[0] === outlooks) loadOutlooks();
         if (pair[0] === gaugeLayer) loadGauges();
         if (pair[0] === obsLayer) loadObs();
+        if (pair[0] === nwrLayer) loadNwr();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
@@ -780,16 +838,17 @@
   var ORDER_LABELS = {
     myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
-    mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
+    mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
   };
   var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
-    "alerts", "mds", "spc", "radar", "cwas"];
+    "alerts", "mds", "spc", "nwr", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
     if (k === "myPlaces") return hasPlaces;
     if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
+    if (k === "nwr") return !!cfg.nwrUrl;
     return !!LAYER_PANES[k];
   }
   function siteOrder() {
@@ -905,6 +964,7 @@
         (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
         (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
         (cfg.obsUrl ? check("obs", "Surface observations") : "") +
+        (cfg.nwrUrl ? check("nwr", "NOAA Weather Radio coverage") : "") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
           cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
         (cfg.spcUrl ?
@@ -1246,6 +1306,17 @@
       mds.eachLayer(function (l) { if (map.getBounds().intersects(l.getBounds())) anyMd = true; });
       if (anyMd) html += '<div class="legend-static"><span class="sw sw-area" style="border-color:#60a5fa;background:#60a5fa22" data-dashed></span><span class="legend-label">SPC mesoscale discussion</span></div>';
     }
+    if (map.hasLayer(nwrLayer) && nwrLevels) {
+      var nwrSeen = {};
+      nwrLayer.eachLayer(function (g) {
+        if (!g.eachLayer) return;
+        g.eachLayer(function (l) { if (map.getBounds().intersects(l.getBounds())) nwrSeen[l.feature.properties.level] = 1; });
+      });
+      var nwrRows = nwrLevels.filter(function (lv) { return nwrSeen[lv.key]; }).map(function (lv) {
+        return '<div class="legend-static"><span class="sw sw-area" style="border-color:' + esc(lv.color) + ";background:" + esc(lv.color) + '33"></span><span class="legend-label">' + esc(lv.label) + "</span></div>";
+      });
+      if (nwrRows.length) html += '<div class="legend-sub">NOAA Weather Radio</div>' + nwrRows.join("");
+    }
     var hidden = Object.keys(prefs.hidden).filter(function (k) { return seen[k]; }).length;
     if (hidden) html += '<button type="button" class="linkish small legend-all" data-legend-all>Show all (' + hidden + " hidden)</button>";
     var d = this._div.querySelector("details");
@@ -1371,6 +1442,7 @@
     if (map.hasLayer(outlooks)) loadOutlooks();
     if (map.hasLayer(gaugeLayer)) loadGauges();
     if (map.hasLayer(obsLayer)) loadObs();
+    if (map.hasLayer(nwrLayer)) loadNwr();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
     var v = map.getBounds().pad(0.5);
