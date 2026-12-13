@@ -22,10 +22,20 @@ DETAIL = load_fixture("conditions/nwps_gauge_detail.json")
 IEM_NOW = parse_datetime("2026-12-13T01:40:00Z")  # just after the sample's readings
 
 
+@pytest.fixture(autouse=True)
+def started(monkeypatch):
+    """Fetches the map starts on demand, recorded instead of queued."""
+    calls = []
+    monkeypatch.setattr(conditions, "start_fetch", calls.append)
+    return calls
+
+
 @pytest.fixture
 def bmx():
     # Around Birmingham: BHM and EET (Alabaster) are in; SEM, TCL and HSV are outside.
     box = MultiPolygon(Polygon.from_bbox((-87.3, 32.8, -86.3, 33.8)), srid=4326)
+    conditions.mark_wanted("surface_obs")  # someone has the layers on
+    conditions.mark_wanted("river_gauges")
     return Office.objects.create(
         code="BMX", name="NWS Birmingham", states=["AL"], is_selected=True, is_primary=True,
         boundary=box,
@@ -136,3 +146,28 @@ def test_config_map_observation_sources(admin_client, settings):
     assert conditions.config() == {"primary": "nws", "fallback": "iem"}
     polling = admin_client.get("/config/polling/").content.decode()
     assert "Surface observations" in polling and "River gauges" in polling
+
+
+def test_not_fetched_until_someone_has_the_layer_on(client, started):
+    box = MultiPolygon(Polygon.from_bbox((-87.3, 32.8, -86.3, 33.8)), srid=4326)
+    Office.objects.create(code="BMX", name="NWS Birmingham", states=["AL"], is_selected=True,
+                          is_primary=True, boundary=box)  # fmt: skip
+    with respx.mock() as nothing:  # no request may be made
+        assert conditions.ingest_observations() == 0
+        assert conditions.ingest_gauges() == 0
+        assert not nothing.calls
+    feeds = status.feeds()
+    assert feeds["surface_obs"]["detail"] == feeds["river_gauges"]["detail"]
+    assert feeds["surface_obs"]["detail"] == "Idle: no one has the layer on"
+    # Turning the layer on starts a fetch at once, and the map is told to ask again.
+    response = client.get("/map/obs/")
+    assert response.json() == {"stations": [], "pending": True}
+    assert response["Cache-Control"] == "no-store" and started == ["surface_obs"]
+    assert client.get("/map/obs/").json()["pending"] is True  # still running: no second start
+    assert started == ["surface_obs"]
+    assert conditions.is_wanted("surface_obs") and not conditions.is_wanted("river_gauges")
+    conditions._fetched("surface_obs", timezone.now())  # the fetch ran
+    response = client.get("/map/obs/")
+    assert response.json()["pending"] is False and response["Cache-Control"] == "max-age=60"
+    client.get("/map/gauges/")
+    assert started == ["surface_obs", "river_gauges"]

@@ -471,7 +471,8 @@ def outlook_detail(request, pk):
 
 @require_GET
 def map_obs(request):
-    """The map's Observations layer: the latest from each ASOS/AWOS station in the CWAs."""
+    """The map's Observations layer: the latest from each ASOS/AWOS station in the CWAs.
+    Loading it is what keeps the observations fetched (conditions.wanted)."""
     from apps.alerts import conditions
 
     out = [
@@ -493,14 +494,16 @@ def map_obs(request):
         }
         for o in conditions.current_observations()
     ]
-    response = JsonResponse({"stations": out})
-    response["Cache-Control"] = "max-age=60"
+    pending = conditions.wanted("surface_obs")
+    response = JsonResponse({"stations": out, "pending": pending})
+    response["Cache-Control"] = "no-store" if pending else "max-age=60"
     return response
 
 
 @require_GET
 def map_gauges(request):
-    """The map's River gauges layer: each gauge's latest stage and flood category."""
+    """The map's River gauges layer: each gauge's latest stage and flood category. Loading it
+    is what keeps the gauges fetched (conditions.wanted)."""
     from apps.alerts import conditions
     from apps.alerts.models import RiverGauge
 
@@ -529,8 +532,9 @@ def map_gauges(request):
                 "url": reverse("gauge-detail", args=[g.lid]),
             }
         )
-    response = JsonResponse({"gauges": out})
-    response["Cache-Control"] = "max-age=60"
+    pending = conditions.wanted("river_gauges")
+    response = JsonResponse({"gauges": out, "pending": pending})
+    response["Cache-Control"] = "no-store" if pending else "max-age=60"
     return response
 
 

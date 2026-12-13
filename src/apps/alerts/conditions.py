@@ -9,6 +9,12 @@ a fallback, admin-selectable):
   station (/stations/<id>/observations/latest).
 The fallback is used when the preferred source fails or finds no current observations.
 
+Only when wanted (owner request 2026-12-12): neither is fetched unless someone has had its map
+layer on in the last WANTED_FOR (the map marks it each time it loads the layer). The regular
+poll then skips it; when someone turns a layer on and what's stored is older than the poll
+interval, a fetch starts at once (wanted()/needs_fetch() below) and the map asks again a few
+seconds later.
+
 Gauges: every river gauge inside the selected CWAs from the National Water Prediction Service
 (one request for the area: /gauges?bbox...), with observed and forecast stage and flood
 category. Flood stages come from the gauge's own record (/gauges/<lid>), fetched when someone
@@ -18,6 +24,7 @@ opens it and kept for a day.
 import logging
 from datetime import timedelta
 
+import redis
 from django.conf import settings
 from django.contrib.gis.geos import Point
 from django.db.models import Q
@@ -39,6 +46,69 @@ DEFAULTS = {"primary": "iem", "fallback": "nws"}
 OBS_MAX_AGE = timedelta(hours=2)  # older than this isn't current: not stored, not shown
 OBS_DROP_AFTER = timedelta(hours=6)
 GAUGE_DETAILS_FOR = timedelta(hours=24)
+
+WANTED_FOR = 20 * 60  # seconds a layer counts as in use after the map last loaded it
+KICK_EVERY = 60  # at most one on-demand fetch start per feed in this many seconds
+FEED_TASKS = {
+    "surface_obs": "apps.alerts.tasks.ingest_surface_obs",
+    "river_gauges": "apps.alerts.tasks.ingest_river_gauges",
+}
+
+
+def _redis():
+    return redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3, decode_responses=True)
+
+
+def mark_wanted(feed):
+    """The map loaded this layer: keep fetching it for WANTED_FOR."""
+    try:
+        _redis().set(f"sss:wanted:{feed}", "1", ex=WANTED_FOR)
+    except redis.RedisError:
+        logger.warning("Could not mark %s as wanted", feed)
+
+
+def is_wanted(feed):
+    try:
+        return bool(_redis().exists(f"sss:wanted:{feed}"))
+    except redis.RedisError:
+        return True  # can't tell: keep fetching as before
+
+
+def _fetched(feed, now):
+    try:
+        _redis().set(f"sss:fetched:{feed}", now.timestamp(), ex=86400)
+    except redis.RedisError:
+        pass
+
+
+def wanted(feed, now=None):
+    """Called by the map's endpoint: mark the layer in use and, when what's stored is older
+    than the feed's poll interval (or nothing's been fetched), start a fetch now. True when a
+    fetch was started (the map asks again shortly)."""
+    from apps.core import polling
+
+    mark_wanted(feed)
+    now = now or timezone.now()
+    try:
+        client = _redis()
+        last = client.get(f"sss:fetched:{feed}")
+        interval = polling.intervals().get(feed, 600)
+        if last is not None and now.timestamp() - float(last) < interval:
+            return False
+        if not client.set(f"sss:kick:{feed}", "1", nx=True, ex=KICK_EVERY):
+            return True  # one was started moments ago
+    except redis.RedisError:
+        return False
+    start_fetch(feed)
+    return True
+
+
+def start_fetch(feed):
+    """Queue the feed's fetch on the worker now."""
+    from celery import current_app
+
+    current_app.send_task(FEED_TASKS[feed])
+
 
 # Flood categories (NWPS) -> (label, colour, drawn size). Colours as the NWS uses them.
 CATEGORIES = {
@@ -241,6 +311,10 @@ def _fetch_obs(source, shape, now):
 def ingest_observations(now=None):
     """Refresh the stored observations; returns how many stations were updated."""
     now = now or timezone.now()
+    if not is_wanted("surface_obs"):
+        status.set_feed("surface_obs", True, "Idle: no one has the layer on", now=now)
+        return 0
+    _fetched("surface_obs", now)
     shape = area()
     if shape is None:
         status.set_feed("surface_obs", True, "No selected CWA has a boundary yet", now=now)
@@ -316,6 +390,10 @@ def ingest_gauges(now=None):
     from .nws import NwpsClient
 
     now = now or timezone.now()
+    if not is_wanted("river_gauges"):
+        status.set_feed("river_gauges", True, "Idle: no one has the layer on", now=now)
+        return 0
+    _fetched("river_gauges", now)
     shape = area()
     if shape is None:
         status.set_feed("river_gauges", True, "No selected CWA has a boundary yet", now=now)
