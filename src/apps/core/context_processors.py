@@ -30,10 +30,12 @@ def active_net(request):
     from apps.accounts.callsigns import keeps_any
     from apps.nets.models import Net
     from apps.reports.access import can_see_log
+    from apps.stats import views as stats_views
 
     base = {
         "show_net_link": True,
         "show_report_log": can_see_log(user),
+        "show_stats": stats_views.can_see_any(user),
         # Callsign trustees and backup trustees (owner request 2026-12-08).
         "show_authorizations": keeps_any(user),
     }

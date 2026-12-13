@@ -1,0 +1,11 @@
+<nav class="tabs stats-tabs">
+  {% if tab == "activity" or show_activity %}<a href="{% url 'stats-activity' %}?{{ period.querystring }}"{% if tab == "activity" %} class="on"{% endif %}>User activity</a>{% endif %}
+  {% if tab == "nets" or show_nets %}<a href="{% url 'stats-nets' %}?{{ period.querystring }}"{% if tab == "nets" %} class="on"{% endif %}>Nets</a>{% endif %}
+</nav>
+<form method="get" class="report-log-filter row">
+  <label><span>From</span><input type="date" name="from" value="{{ period.start_date|date:'Y-m-d' }}"></label>
+  <label><span>To</span><input type="date" name="to" value="{{ period.end_date|date:'Y-m-d' }}"></label>
+  <button class="btn primary small" type="submit">Show</button>
+  <a class="btn small" href="{% if tab == 'activity' %}{% url 'stats-activity-csv' %}{% else %}{% url 'stats-nets-csv' %}{% endif %}?{{ period.querystring }}" download>Export CSV</a>
+  <span class="muted small">Times are {{ period.zone }}.</span>
+</form>

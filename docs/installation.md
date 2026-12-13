@@ -294,6 +294,8 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 **Net report.** The net header's **📄 Report** (and *Report* beside each past net on the Nets page) opens the after-action report: the net's facts, a summary, NCS shifts, stations, storm reports and what became of them, traffic, the checklist and the full log, in your time zone. **Print / Save as PDF** prints it cleanly; **Download text** gives a plain-text copy for e-mail and **Download log (CSV)** the log for a spreadsheet. Anyone who can see nets can open it; injuries / fatalities show only to those allowed to see them.
 
+**Statistics** (top bar, for administrators and Net Managers): **Nets** lists the nets in a date range with hours, NCS, check-ins, unique stations, repeaters and storm reports, totals, and each repeater's use; **User activity** (administrators only) lists, per person, reports sent and what became of them, nets checked into, NCS hours, sign-ins, days active, and last sign-in / last seen. Both export CSV, with times in your time zone. Signed-in time counts only sessions people signed out of, since a session that simply expires leaves no sign-out.
+
 **Secure net** checks everyone out and ends it; the net log stays readable from the Net page, and reports can still be dispositioned by role holders and anyone who was NCS on it. When an account is removed, its name is taken off net rosters; callsigns stay in net logs as the record of what went out on the air.
 
 ## NWS alerts and Slack relay

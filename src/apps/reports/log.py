@@ -275,6 +275,8 @@ def _is_number(text):
     return True
 
 
+safe_cell = _cell  # for other CSV exports (stats)
+
 CASUALTY_FIELDS = ("injuries", "fatalities", "casualty_notes")
 
 

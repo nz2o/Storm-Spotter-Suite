@@ -1,0 +1,38 @@
+{% extends "allauth/layouts/base.html" %}
+{% load sss_time %}
+{% block head_title %}User activity{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Statistics</h1>
+  {% include "stats/_head.html" %}
+  <p class="muted small">Everyone with activity from {{ period.start_date }} to {{ period.end_date }}: storm reports they sent (TEST reports left out) and what became of them, nets they checked into, time as NCS, and sign-ins. <b>Relay rate</b>: relayed out of those net control decided on. <b>Rejected</b>: hidden as a false, low-quality or unsafe report. <b>Signed-in time</b> counts only sessions they signed out of (an expired session leaves no sign-out); <b>days active</b> counts days with a sign-in, report, check-in or NCS shift. Administrators only: treat as confidential.</p>
+  <p class="stats-totals">
+    <span><b>{{ totals.people }}</b> people</span>
+    <span><b>{{ totals.sent }}</b> reports</span>
+    <span><b>{{ totals.relayed }}</b> relayed{% if totals.relay_rate is not None %} ({{ totals.relay_rate }}%){% endif %}</span>
+    <span><b>{{ totals.rejected }}</b> rejected{% if totals.rejected_rate is not None %} ({{ totals.rejected_rate }}%){% endif %}</span>
+    <span><b>{{ totals.nets_checkins }}</b> net check-ins</span>
+    <span><b>{{ totals.ncs_hours }}</b> NCS hours</span>
+    <span><b>{{ totals.logins }}</b> sign-ins</span>
+  </p>
+  {% if rows %}
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Person</th><th>Reports</th><th>Relayed</th><th>Not relayed</th><th>Rejected</th><th>Relay rate</th><th>Nets</th><th>NCS h</th><th>Sign-ins</th><th>Signed-in h</th><th>Days active</th><th>Last sign-in</th><th>Last seen</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td><a href="{% url 'person' r.user.pk %}">{{ r.name }}</a>{% if r.callsign %} <span class="mono">{{ r.callsign }}</span>{% endif %}</td>
+      <td class="num">{{ r.sent }}</td><td class="num">{{ r.relayed }}</td><td class="num">{{ r.not_relayed }}</td>
+      <td class="num">{{ r.rejected }}{% if r.rejected_rate %} <span class="muted small">({{ r.rejected_rate }}%)</span>{% endif %}</td>
+      <td class="num">{% if r.relay_rate is not None %}{{ r.relay_rate }}%{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="num">{{ r.nets }}</td><td class="num">{{ r.ncs_hours }}</td><td class="num">{{ r.logins }}</td><td class="num">{{ r.signed_in_hours }}</td><td class="num">{{ r.days_active }}</td>
+      <td class="mono small">{{ r.last_login|local:"Y-m-d H:i"|default:"—" }}</td>
+      <td class="mono small">{{ r.last_seen|local:"Y-m-d H:i"|default:"—" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}<p class="muted">No activity in this range.</p>{% endif %}
+</section>
+{% endblock %}
