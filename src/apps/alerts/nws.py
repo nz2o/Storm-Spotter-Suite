@@ -190,3 +190,21 @@ class WeatherGovClient(_NoaaClient):
 
     def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
         super().__init__(base_url or settings.NWS_WEB_BASE, user_agent, transport, sleep)
+
+
+class IemClient(_NoaaClient):
+    """The Iowa Environmental Mesonet's JSON API (current surface observations)."""
+
+    accept = "application/json"
+
+    def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
+        super().__init__(base_url or settings.IEM_API_BASE, user_agent, transport, sleep)
+
+
+class NwpsClient(_NoaaClient):
+    """NOAA's National Water Prediction Service API (river gauges)."""
+
+    accept = "application/json"
+
+    def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
+        super().__init__(base_url or settings.NWPS_API_BASE, user_agent, transport, sleep)

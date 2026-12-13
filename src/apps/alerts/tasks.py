@@ -161,3 +161,25 @@ def ingest_spc_mds():
         for product_id in new_ids:
             relay_spc_product.delay(product_id)
         return len(new_ids)
+
+
+@shared_task
+def ingest_surface_obs():
+    """Surface observations in the selected CWAs for the map (FR-58)."""
+    from . import conditions
+
+    with _single_run("ingest_surface_obs") as go:
+        if not go or not _client("surface_obs"):
+            return 0
+        return conditions.ingest_observations()
+
+
+@shared_task
+def ingest_river_gauges():
+    """River gauges in the selected CWAs for the map (FR-59)."""
+    from . import conditions
+
+    with _single_run("ingest_river_gauges") as go:
+        if not go or not _client("river_gauges"):
+            return 0
+        return conditions.ingest_gauges()

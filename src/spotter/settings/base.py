@@ -272,6 +272,12 @@ RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
 SPC_BASE_URL = env("SPC_BASE_URL", "https://www.spc.noaa.gov").rstrip("/")
 # weather.gov itself: the Graphical Hazardous Weather Outlook data (/source/<office>/ghwo/).
 NWS_WEB_BASE = env("NWS_WEB_BASE", "https://www.weather.gov").rstrip("/")
+# Surface observations (FR-58): IEM's current conditions (one request per state), the
+# preferred source; api.weather.gov's stations are the fallback (Config -> Map).
+IEM_API_BASE = env("IEM_API_BASE", "https://mesonet.agron.iastate.edu").rstrip("/")
+# River gauges (FR-59): NOAA's National Water Prediction Service API and website.
+NWPS_API_BASE = env("NWPS_API_BASE", "https://api.water.noaa.gov/nwps/v1").rstrip("/")
+NWPS_WEB_BASE = env("NWPS_WEB_BASE", "https://water.noaa.gov").rstrip("/")
 SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "120"))
 SPC_MD_POLL_SECONDS = int(env("SPC_MD_POLL_SECONDS", "120"))
 # Radar under alert polygons on Slack maps (IEM NEXRAD tiles; NWS RIDGE2 has no storm-

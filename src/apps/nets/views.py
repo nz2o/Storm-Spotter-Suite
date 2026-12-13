@@ -403,6 +403,8 @@ def _map_config(net, user=None, request=None):
         "radarInfoUrl": reverse("map-radar"),
         "spcUrl": reverse("map-spc"),
         "outlooksUrl": reverse("map-outlooks"),
+        "obsUrl": reverse("map-obs"),
+        "gaugesUrl": reverse("map-gauges"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

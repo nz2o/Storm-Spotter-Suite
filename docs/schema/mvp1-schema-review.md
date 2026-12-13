@@ -493,6 +493,13 @@ Config → Nets' **notice stream** (a relay stream code) is stored in `core_site
 | `nets_station` gains `off_freq_to` varchar(200) (default ''), `off_freq_mhz` numeric(8,4) (null), `off_freq_since` timestamptz (null); CHECK `nets_station_off_freq`: all empty, or `off_freq_to` and `off_freq_since` set. `nets_log_entry_kind` gains `off_frequency` and `on_frequency` (`nets/0015`) | FR-162: a checked-in station moved off the net frequency (where to, and when) until it's back; both moves are logged |
 | `alerts_text_product.office_id` becomes nullable; new `attn_offices` varchar(3)[] (default empty); CHECK `alerts_text_product_office_ck`: `office_id IS NOT NULL OR product_type = 'AHD'` (`alerts/0012`) | FR-122: Area Hydrologic Discussions come from the National Water Center (`AHDNWC`), which isn't a forecast office row. Each names the offices it concerns on its `ATTN...WFO...` line, kept in `attn_offices` and matched with `&&` (overlap) against the selected offices. Office products (LSR, HWO, FTM, PNS) still need an office. HWOs (FR-121) use the existing rows and lookup index |
 
+## 40. Round 35: surface observations and river gauges (2026-12-12, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`alerts_surface_obs`**: `station` varchar(10) primary key, `name`, `location` point (4326), `observed_at`, `temp_f`, `dewpoint_f` (float, null), `wind_dir`, `wind_kt`, `gust_kt` (smallint, null), `visibility_mi` (float, null), `sky` varchar(60), `weather` varchar(60), `raw` varchar(400), `source` varchar(4) (CHECK `iem` / `nws`), `fetched_at` (`alerts/0014`) | FR-58: the latest observation from each ASOS/AWOS station in the selected CWAs, for the map. One row per station, replaced each poll; rows not updated for 6 hours are deleted. Small (a few dozen rows), so no spatial index |
+| New **`alerts_river_gauge`**: `lid` varchar(8) primary key, `name`, `wfo`, `location` point (4326), `stage_unit`, `flow_unit`, `observed_stage`, `observed_flow`, `observed_at`, `observed_category`, `forecast_stage`, `forecast_at`, `forecast_category`, `flood_stages` jsonb, `details_at`, `fetched_at` (`alerts/0014`) | FR-59: each NWPS river gauge in the selected CWAs with its latest observed and forecast stage and flood category, replaced each poll; gauges no longer in the area are deleted. `flood_stages` (action / minor / moderate / major) is filled from the gauge's own record when someone opens it, and refreshed after a day (`details_at`) |
+
 ## Regenerating the DDL
 
 ```

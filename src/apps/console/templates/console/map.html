@@ -35,6 +35,21 @@
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
 </details>
+<details class="panel fold" id="observations"{% if open == "observations" %} open{% endif %}>
+  <summary><h2>Surface observations and river gauges</h2>
+    <span class="muted">observations from {{ obs.primary|upper }}{% if obs.fallback %}, falling back to {{ obs.fallback|upper }}{% endif %}</span>
+  </summary>
+  <p class="muted">The map's <b>Surface observations</b> layer shows the latest from each ASOS/AWOS station inside your selected CWAs; <b>River gauges</b> shows each gauge's stage and flood category from NOAA's National Water Prediction Service. How often each is fetched is on Config → Polling.</p>
+  <form method="post" action="{% url 'console:obs-settings' %}" class="stack">{% csrf_token %}
+    <label>Observations from
+      <select name="primary">{% for v, label in obs.sources %}<option value="{{ v }}"{% if v == obs.primary %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>If that fails or has nothing current
+      <select name="fallback"><option value=""{% if not obs.fallback %} selected{% endif %}>No fallback</option>{% for v, label in obs.sources %}<option value="{{ v }}"{% if v == obs.fallback %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
 <details class="panel fold" id="location-tracking"{% if open == "location-tracking" %} open{% endif %}>
   <summary><h2>Location tracking</h2>
     <span class="muted">{{ location.mode_label }} · history up to {{ location.history_days }} days</span>

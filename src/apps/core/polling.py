@@ -86,6 +86,24 @@ FEEDS = [
         NWS,
     ),  # fmt: skip
     Feed(
+        "surface_obs",
+        "Surface observations (ASOS/AWOS, for the map)",
+        "apps.alerts.tasks.ingest_surface_obs",
+        None,
+        600,
+        300,
+        "mesonet.agron.iastate.edu",
+    ),  # fmt: skip
+    Feed(
+        "river_gauges",
+        "River gauges (National Water Prediction Service, for the map)",
+        "apps.alerts.tasks.ingest_river_gauges",
+        None,
+        900,
+        300,
+        "api.water.noaa.gov",
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",

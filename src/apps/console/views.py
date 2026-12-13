@@ -460,8 +460,31 @@ def map_page(request):
             "open": request.GET.get("open", ""),
             "location": _location_context(),
             "basemap_rows": _basemap_rows(),
+            "obs": _obs_context(),
         },
     )
+
+
+def _obs_context():
+    from apps.alerts import conditions
+
+    return {**conditions.config(), "sources": list(conditions.SOURCES.items())}
+
+
+@staff_member_required
+@require_POST
+def obs_settings(request):
+    """Config → Map → Observations (FR-58): the preferred source and the fallback."""
+    from apps.alerts import conditions
+
+    primary = request.POST.get("primary", "")
+    fallback = request.POST.get("fallback", "")
+    if primary not in conditions.SOURCES or fallback not in set(conditions.SOURCES) | {""}:
+        messages.error(request, "Pick the sources from the lists.")
+    else:
+        conditions.save_config(primary, "" if fallback == primary else fallback, by=request.user)
+        messages.success(request, "Observation sources saved; the next poll uses them.")
+    return _map_section("observations")
 
 
 def _basemap_rows():

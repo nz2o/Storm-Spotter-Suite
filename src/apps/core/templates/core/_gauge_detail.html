@@ -1,0 +1,28 @@
+{% load sss_time %}{# A river gauge for the pop-up (FR-59). #}
+<article class="report-detail gauge-detail" aria-labelledby="gauge-title">
+  <header>
+    <h2 id="gauge-title">{{ gauge.name }}</h2>
+    <p class="muted small"><span class="chip nws-chip">NWS river gauge</span> <span class="mono">{{ gauge.lid }}</span>{% if gauge.wfo %} · NWS {{ gauge.wfo }}{% endif %}</p>
+  </header>
+  <section>
+    <h3>Now</h3>
+    <p>{% if gauge.observed_stage is not None %}<b class="mono">{{ gauge.observed_stage }} {{ gauge.stage_unit }}</b>{% if gauge.observed_flow is not None %} · {{ gauge.observed_flow }} {{ gauge.flow_unit }}{% endif %}{% else %}No current reading{% endif %}
+      <span class="chip gauge-chip" style="border-color:{{ observed.1 }};color:{{ observed.1 }}">{{ observed.0 }}</span>
+      {% if gauge.observed_at %}<span class="muted small mono">{{ gauge.observed_at|local:"M d H:i" }}</span>{% endif %}</p>
+    {% if gauge.forecast_stage is not None %}
+    <p>Forecast <b class="mono">{{ gauge.forecast_stage }} {{ gauge.stage_unit }}</b>{% if gauge.forecast_at %} by <span class="mono">{{ gauge.forecast_at|local:"M d H:i" }}</span>{% endif %}
+      <span class="chip gauge-chip" style="border-color:{{ forecast.1 }};color:{{ forecast.1 }}">{{ forecast.0 }}</span></p>
+    {% endif %}
+  </section>
+  {% if stages %}
+  <section>
+    <h3>Flood stages</h3>
+    <table class="data gauge-stages">{% for key, label, color, value in stages %}
+      <tr><td><span class="sw" style="background:{{ color }}"></span> {{ label }}</td><td class="mono">{{ value }} {{ gauge.stage_unit }}</td></tr>{% endfor %}
+    </table>
+  </section>
+  {% endif %}
+  <figure class="ghwo-map"><img src="{{ hydrograph }}" alt="Hydrograph for {{ gauge.name }}" loading="lazy">
+    <figcaption class="muted small">Observed and forecast stage (NOAA National Water Prediction Service)</figcaption></figure>
+  <p class="small"><a href="{{ page }}" target="_blank" rel="noopener">The gauge at water.noaa.gov</a></p>
+</article>

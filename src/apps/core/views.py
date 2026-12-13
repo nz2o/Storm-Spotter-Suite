@@ -49,6 +49,8 @@ def home(request):
         "radarInfoUrl": reverse("map-radar"),
         "spcUrl": reverse("map-spc"),
         "outlooksUrl": reverse("map-outlooks"),
+        "obsUrl": reverse("map-obs"),
+        "gaugesUrl": reverse("map-gauges"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
@@ -460,5 +462,101 @@ def outlook_detail(request, pk):
             "summary": (outlooks.hwo_summary if is_hwo else outlooks.ahd_summary)(
                 product.product_text
             ),
+        },
+    )
+
+
+# --- Surface observations and river gauges (FR-58, FR-59) ------------------------------------
+
+
+@require_GET
+def map_obs(request):
+    """The map's Observations layer: the latest from each ASOS/AWOS station in the CWAs."""
+    from apps.alerts import conditions
+
+    out = [
+        {
+            "id": o.station,
+            "name": o.name,
+            "lat": round(o.location.y, 4),
+            "lon": round(o.location.x, 4),
+            "at": mapdata._iso(o.observed_at),
+            "t": o.temp_f,
+            "td": o.dewpoint_f,
+            "dir": o.wind_dir,
+            "kt": o.wind_kt,
+            "gust": o.gust_kt,
+            "vis": o.visibility_mi,
+            "sky": o.sky,
+            "wx": o.weather,
+            "raw": o.raw,
+        }
+        for o in conditions.current_observations()
+    ]
+    response = JsonResponse({"stations": out})
+    response["Cache-Control"] = "max-age=60"
+    return response
+
+
+@require_GET
+def map_gauges(request):
+    """The map's River gauges layer: each gauge's latest stage and flood category."""
+    from apps.alerts import conditions
+    from apps.alerts.models import RiverGauge
+
+    out = []
+    for g in RiverGauge.objects.order_by("lid"):
+        label, color, size = conditions.category(g.observed_category)
+        f_label, f_color, f_size = conditions.category(g.forecast_category)
+        out.append(
+            {
+                "id": g.lid,
+                "name": g.name,
+                "lat": round(g.location.y, 4),
+                "lon": round(g.location.x, 4),
+                "stage": g.observed_stage,
+                "unit": g.stage_unit,
+                "at": mapdata._iso(g.observed_at),
+                "cat": g.observed_category,
+                "label": label,
+                "color": color,
+                "size": max(size, f_size if g.forecast_category in conditions.FLOODING else 0),
+                "fStage": g.forecast_stage,
+                "fAt": mapdata._iso(g.forecast_at),
+                "fCat": g.forecast_category,
+                "fLabel": f_label,
+                "fColor": f_color,
+                "url": reverse("gauge-detail", args=[g.lid]),
+            }
+        )
+    response = JsonResponse({"gauges": out})
+    response["Cache-Control"] = "max-age=60"
+    return response
+
+
+@require_GET
+def gauge_detail(request, lid):
+    """A river gauge for the pop-up: stage against its flood stages, and NWS's hydrograph."""
+    from django.shortcuts import get_object_or_404
+
+    from apps.alerts import conditions
+    from apps.alerts.models import RiverGauge
+
+    gauge = conditions.gauge_details(get_object_or_404(RiverGauge, lid=lid.upper()))
+    stages = [
+        (key, conditions.category(key)[0], conditions.category(key)[1], gauge.flood_stages[key])
+        for key in reversed(conditions.FLOODING)
+        if key in gauge.flood_stages
+    ]
+    return render(
+        request,
+        "core/_gauge_detail.html",
+        {
+            "gauge": gauge,
+            "observed": conditions.category(gauge.observed_category),
+            "forecast": conditions.category(gauge.forecast_category),
+            "stages": stages,
+            "hydrograph": conditions.hydrograph_url(gauge),
+            "page": conditions.gauge_page_url(gauge),
         },
     )
