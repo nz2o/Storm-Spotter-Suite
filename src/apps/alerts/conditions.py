@@ -364,6 +364,14 @@ def _stage(part):
     return None if value is None or value <= -999 else value
 
 
+def _when(text):
+    """A reading's time, or None. A gauge with no reading has "0001-01-01T00:00:00Z" (year
+    1): stored as is, it crashed the gauge pop-up (to local time it falls before year 1) and
+    showed as a nonsense date on the map."""
+    when = parse_datetime(text or "")
+    return when if when is not None and when.year >= 1971 else None
+
+
 def _gauge_fields(g, now):
     obs = (g.get("status") or {}).get("observed") or {}
     fcst = (g.get("status") or {}).get("forecast") or {}
@@ -376,10 +384,10 @@ def _gauge_fields(g, now):
         "flow_unit": str(obs.get("secondaryUnit") or "")[:8],
         "observed_stage": _stage(obs),
         "observed_flow": None if flow is None or flow <= -999 else flow,
-        "observed_at": parse_datetime(obs.get("validTime") or ""),
+        "observed_at": _when(obs.get("validTime")),
         "observed_category": str(obs.get("floodCategory") or "")[:20],
         "forecast_stage": _stage(fcst),
-        "forecast_at": parse_datetime(fcst.get("validTime") or ""),
+        "forecast_at": _when(fcst.get("validTime")),
         "forecast_category": str(fcst.get("floodCategory") or "")[:20],
         "fetched_at": now,
     }
