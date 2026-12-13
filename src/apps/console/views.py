@@ -67,6 +67,11 @@ def status_page(request):
         feeds, events = status.feeds(), status.events()
     except Exception as exc:  # Redis down: show the page anyway
         feeds, events = {}, [{"at": "", "message": f"Status store unavailable: {exc}"}]
+    # Shown in the viewer's time zone, not as stored (UTC ISO text).
+    from django.utils.dateparse import parse_datetime
+
+    for item in [*feeds.values(), *events]:
+        item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
     active = Alert.objects.filter(status=Alert.Status.ACTIVE).select_related("event_type")
     posted = {
         p.alert_id: p

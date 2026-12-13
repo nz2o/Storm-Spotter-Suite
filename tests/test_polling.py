@@ -1,6 +1,6 @@
 """Admin-editable poll intervals and the dispatcher."""
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from django.utils import timezone
@@ -84,3 +84,20 @@ def test_fetch_now_button(admin_client, monkeypatch):
     response = admin_client.post("/config/polling/river_gauges/run/")
     assert b"Started: River gauges" in response.content and sent == ["river_gauges"]
     assert admin_client.post("/config/polling/nope/run/").status_code == 404
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_shows_feed_and_event_times_in_the_viewers_zone(admin_client, settings):
+    from datetime import datetime
+
+    from apps.core import status
+    from apps.reports import config as report_config
+
+    settings.SERVICE_ROLE = "admin"
+    report_config.save(default_tz="America/Chicago")
+    when = datetime(2026, 12, 13, 3, 39, 53, tzinfo=UTC)
+    status.set_feed("river_gauges", True, "315 gauges", now=when)
+    status.add_event("Something happened", now=when)
+    page = admin_client.get("/config/status/").content.decode()
+    assert "2026-12-12 21:39:53 CST" in page  # not 2026-12-13T03:39:53 (UTC)
+    assert "2026-12-13T03:39:53" not in page and "Last poll (UTC)" not in page
