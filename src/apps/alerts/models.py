@@ -344,6 +344,64 @@ class GraphicalOutlook(models.Model):
         db_table = "alerts_graphical_outlook"
 
 
+class SurfaceObservation(models.Model):
+    """The latest observation from an ASOS/AWOS station in the selected CWAs (FR-58), for the
+    map. One row per station, replaced each poll; stations not heard from in a few hours are
+    dropped. Units as spotters use them: °F, knots, statute miles."""
+
+    station = models.CharField(max_length=10, primary_key=True, help_text='e.g. "BHM"')
+    name = models.CharField(max_length=100, blank=True, default="")
+    location = gis.PointField(srid=4326, spatial_index=False)
+    observed_at = models.DateTimeField()
+    temp_f = models.FloatField(null=True, blank=True)
+    dewpoint_f = models.FloatField(null=True, blank=True)
+    wind_dir = models.SmallIntegerField(null=True, blank=True, help_text="Degrees, from")
+    wind_kt = models.SmallIntegerField(null=True, blank=True)
+    gust_kt = models.SmallIntegerField(null=True, blank=True)
+    visibility_mi = models.FloatField(null=True, blank=True)
+    sky = models.CharField(max_length=60, blank=True, default="", help_text='"BKN070 OVC080"')
+    weather = models.CharField(max_length=60, blank=True, default="", help_text='"-RA BR"')
+    raw = models.CharField(max_length=400, blank=True, default="", help_text="The METAR")
+    source = models.CharField(max_length=4, help_text='"iem" or "nws"')
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "alerts_surface_obs"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(source__in=["iem", "nws"]), name="alerts_surface_obs_source"
+            ),
+        ]
+
+
+class RiverGauge(models.Model):
+    """A river or stream gauge in the selected CWAs, with its latest observed and forecast
+    stage and flood category, from the National Water Prediction Service (FR-59). Flood
+    stages come from the gauge's own record, fetched when someone opens it (kept a day)."""
+
+    lid = models.CharField(max_length=8, primary_key=True, help_text='NWS id, e.g. "ABDM6"')
+    name = models.CharField(max_length=200)
+    wfo = models.CharField(max_length=4, blank=True, default="")
+    location = gis.PointField(srid=4326, spatial_index=False)
+    stage_unit = models.CharField(max_length=8, blank=True, default="")
+    flow_unit = models.CharField(max_length=8, blank=True, default="")
+    observed_stage = models.FloatField(null=True, blank=True)
+    observed_flow = models.FloatField(null=True, blank=True)
+    observed_at = models.DateTimeField(null=True, blank=True)
+    observed_category = models.CharField(max_length=20, blank=True, default="")
+    forecast_stage = models.FloatField(null=True, blank=True)
+    forecast_at = models.DateTimeField(null=True, blank=True)
+    forecast_category = models.CharField(max_length=20, blank=True, default="")
+    flood_stages = models.JSONField(
+        default=dict, blank=True, help_text='{"action": 12, "minor": 13, ...} in stage_unit'
+    )
+    details_at = models.DateTimeField(null=True, blank=True)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "alerts_river_gauge"
+
+
 class LocalStormReport(models.Model):
     """One report parsed out of an LSR text product (FR-37).
 

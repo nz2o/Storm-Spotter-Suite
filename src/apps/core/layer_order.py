@@ -19,6 +19,8 @@ BUILTIN = [
     ("reports", "Storm reports"),
     ("repeaters", "Repeaters"),
     ("outlooks", "Outlooks: HWO and flood discussions (AHD)"),
+    ("gauges", "River gauges"),
+    ("obs", "Surface observations"),
     ("pf:*", "Placefiles (any not placed on their own, and users' own)"),
     ("alerts", "Alerts"),
     ("mds", "SPC mesoscale discussions"),

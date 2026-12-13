@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false,
     netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
@@ -139,7 +139,7 @@
   // One pane per layer; their z-index comes from the drawing order (applyOrder below).
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
-    reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", alerts: "alertPane", mds: "mdPane",
+    reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
     spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
@@ -436,6 +436,77 @@
       })
       .catch(function () { /* next refresh tries again */ });
   }
+  // --- Surface observations (FR-58) and river gauges (FR-59) -------------------------
+  var obsLayer = L.layerGroup(), gaugeLayer = L.layerGroup(), obsSeq = 0, gaugeSeq = 0;
+  var COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  function num(v) { return v === null || v === undefined ? "" : String(Math.round(v)); }
+  function windText(o) {
+    if (o.kt === null || o.kt === undefined) return "";
+    if (o.kt === 0) return "Calm";
+    var from = o.dir === null || o.dir === undefined ? "Variable" : COMPASS[Math.round(o.dir / 22.5) % 16];
+    return from + " " + o.kt + " kt" + (o.gust ? ", gusts " + o.gust + " kt" : "");
+  }
+  function obsPopup(o) {
+    return '<div class="map-popup"><b>' + esc(o.name || o.id) + '</b> <span class="mono small">' + esc(o.id) + "</span>" +
+      '<div class="small mono">' + esc(dayHhmmz(o.at)) + "</div>" +
+      (o.t !== null ? '<div>Temperature <b>' + num(o.t) + '°F</b>' + (o.td !== null ? ", dew point <b>" + num(o.td) + "°F</b>" : "") + "</div>" : "") +
+      (windText(o) ? "<div>Wind " + esc(windText(o)) + "</div>" : "") +
+      (o.vis !== null ? "<div>Visibility " + esc(o.vis) + " mi</div>" : "") +
+      (o.wx ? "<div>Weather " + esc(o.wx) + "</div>" : "") +
+      (o.sky ? '<div class="small">Sky ' + esc(o.sky) + "</div>" : "") +
+      (o.raw ? '<div class="small mono obs-raw">' + esc(o.raw) + "</div>" : "") + "</div>";
+  }
+  function loadObs() {
+    if (!cfg.obsUrl || !prefs.obs) return;
+    var seq = ++obsSeq;
+    fetch(cfg.obsUrl, { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== obsSeq) return;
+        obsLayer.clearLayers();
+        (data.stations || []).forEach(function (o) {
+          var arrow = o.kt && o.dir !== null ? '<span class="obs-wind" style="transform:rotate(' + ((o.dir + 180) % 360) + 'deg)">↑</span>' : "";
+          var html = '<div class="obs-plot"><span class="obs-t">' + num(o.t) + '</span><span class="obs-td">' + num(o.td) + "</span>" +
+            '<span class="obs-w">' + arrow + (o.kt ? o.kt + (o.gust ? "G" + o.gust : "") : (o.kt === 0 ? "0" : "")) + "</span></div>";
+          var m = L.marker([o.lat, o.lon], { pane: "obsPane", icon: L.divIcon({ className: "obs-icon", html: html, iconSize: null }),
+            title: (o.name || o.id) + " observation" });
+          m.bindPopup(obsPopup(o), { maxWidth: 300 });
+          obsLayer.addLayer(m);
+        });
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
+  function gaugePopup(g) {
+    return '<div class="map-popup"><b>' + esc(g.name) + '</b> <span class="mono small">' + esc(g.id) + "</span>" +
+      "<div>" + (g.stage !== null ? "<b>" + esc(g.stage) + " " + esc(g.unit) + "</b> " : "") +
+      '<span class="chip gauge-chip" style="border-color:' + esc(g.color) + ";color:" + esc(g.color) + '">' + esc(g.label) + "</span></div>" +
+      (g.at ? '<div class="small mono">' + esc(dayHhmmz(g.at)) + "</div>" : "") +
+      (g.fStage !== null ? '<div class="small">Forecast ' + esc(g.fStage) + " " + esc(g.unit) + (g.fAt ? " by " + esc(dayHhmmz(g.fAt)) : "") +
+        ' <span class="chip gauge-chip" style="border-color:' + esc(g.fColor) + ";color:" + esc(g.fColor) + '">' + esc(g.fLabel) + "</span></div>" : "") +
+      '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(g.url) + '">Hydrograph and flood stages…</button></div></div>';
+  }
+  function loadGauges() {
+    if (!cfg.gaugesUrl || !prefs.gauges) return;
+    var seq = ++gaugeSeq;
+    fetch(cfg.gaugesUrl, { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== gaugeSeq) return;
+        gaugeLayer.clearLayers();
+        (data.gauges || []).forEach(function (g) {
+          var flooding = g.size >= 2;
+          var m = L.circleMarker([g.lat, g.lon], {
+            // Normal gauges stay small and quiet; at or above action stage they stand out.
+            pane: "gaugePane", radius: [3, 3.5, 7, 9][g.size] || 3, color: flooding ? "#111" : "#1f2937", weight: flooding ? 2 : 1,
+            fillColor: g.color, fillOpacity: flooding ? 0.95 : 0.55,
+          });
+          m.bindTooltip(esc(g.name) + (g.stage !== null ? " · " + esc(g.stage) + " " + esc(g.unit) : "") + " · " + esc(g.label), { direction: "top" });
+          m.bindPopup(gaugePopup(g), { maxWidth: 300 });
+          gaugeLayer.addLayer(m);
+        });
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
   function loadMds() {
     if (!cfg.spcUrl || !prefs.mds) return;
     var seq = ++mdSeq;
@@ -667,6 +738,8 @@
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
     if (cfg.outlooksUrl) pairs.push([outlooks, prefs.outlooks]);
+    if (cfg.gaugesUrl) pairs.push([gaugeLayer, prefs.gauges]);
+    if (cfg.obsUrl) pairs.push([obsLayer, prefs.obs]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
@@ -676,6 +749,8 @@
         if (pair[0] === spc) loadSpc();
         if (pair[0] === mds) loadMds();
         if (pair[0] === outlooks) loadOutlooks();
+        if (pair[0] === gaugeLayer) loadGauges();
+        if (pair[0] === obsLayer) loadObs();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
@@ -690,10 +765,10 @@
   // placed on its own.
   var ORDER_LABELS = {
     myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
-    reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", alerts: "Alerts",
+    reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "outlooks", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
     "alerts", "mds", "spc", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
@@ -814,6 +889,8 @@
         check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
         (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
+        (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
+        (cfg.obsUrl ? check("obs", "Surface observations") : "") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
           cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
         (cfg.spcUrl ?
@@ -1278,6 +1355,8 @@
     if (map.hasLayer(spc)) loadSpc();
     if (map.hasLayer(mds)) loadMds();
     if (map.hasLayer(outlooks)) loadOutlooks();
+    if (map.hasLayer(gaugeLayer)) loadGauges();
+    if (map.hasLayer(obsLayer)) loadObs();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
     var v = map.getBounds().pad(0.5);
