@@ -18,9 +18,19 @@ for n in range(15, 23):  # repeater channels: same output, input +5 MHz
 ORDER = [str(n) for n in range(1, 23)] + [f"{n}R" for n in range(15, 23)]
 
 
-def clean(text):
-    """ "18", "ch 18", "Channel 18r", "18R · WRQB638" → "18R"-style key, or None."""
+def named(text):
+    """Does the text say it's a channel ("ch 7", "ch7", "channel 18R", "GMRS 7")? Then on
+    any net (not only a GMRS one) it's read as a GMRS channel (owner request 2026-12-12)."""
     value = (text or "").strip().upper()
+    return value.startswith(("CH", "GMRS")) and clean(text) is not None
+
+
+def clean(text):
+    """ "18", "ch 18", "ch7", "Channel 18r", "GMRS 7", "18R · WRQB638" → "18R"-style key, or
+    None."""
+    value = (text or "").strip().upper()
+    if value.startswith("GMRS"):
+        value = value[4:].strip()
     for prefix in ("CHANNEL", "CH"):
         if value.startswith(prefix):
             value = value[len(prefix) :].strip()

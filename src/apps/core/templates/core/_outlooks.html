@@ -1,0 +1,26 @@
+{% load sss_time %}{% for row in rows %}
+<div class="outlook-item">
+  <div class="outlook-office"><b>{{ row.office.code }}</b> <span class="muted small">{{ row.office.name }}</span></div>
+  {% if row.ghwo or row.hwo %}
+  <div class="outlook-row">
+    <span class="chip outlook-chip"{% if row.ghwo_summary.top %} style="color:{{ row.ghwo_summary.color }};border-color:{{ row.ghwo_summary.color }}"{% endif %}>HWO</span>
+    <span class="small">{% if row.ghwo %}{% for label, hazard, level, d in row.ghwo_summary.notable|slice:":4" %}{{ label }}: {{ hazard }} {{ level }}{% if not forloop.last %} · {% endif %}{% empty %}No hazards expected in the next 3 days.{% endfor %}{% if row.hwo_summary.spotter %} · {{ row.hwo_summary.spotter }}{% endif %}
+      {% else %}{% if row.hwo_summary.spotter %}{{ row.hwo_summary.spotter }}{% elif row.hwo_summary.headline %}{{ row.hwo_summary.headline }}{% else %}Outlook{% endif %}{% endif %}
+      <span class="muted mono">{% if row.ghwo %}{{ row.ghwo.generated_at|local:"H:i" }}{% else %}{{ row.hwo.issued_at|local:"H:i" }}{% endif %}</span></span>
+    <button type="button" class="btn small" data-report-detail="{% url 'outlook-office' row.office.code %}">Read…</button>
+  </div>
+  {% else %}
+  <div class="outlook-row muted small">No Hazardous Weather Outlook in the last day or two.</div>
+  {% endif %}
+  {% for ahd, s in row.ahds %}
+  <div class="outlook-row">
+    <span class="chip outlook-chip ahd-chip">AHD{% if s.number %} #{{ s.number }}{% endif %}</span>
+    <span class="small">{{ s.impacts|default:"Flood discussion" }}{% if s.when %} · {{ s.when }}{% endif %}
+      <span class="muted mono">{{ ahd.issued_at|local:"H:i" }}</span></span>
+    <button type="button" class="btn small" data-report-detail="{% url 'outlook-detail' ahd.pk %}">Read…</button>
+  </div>
+  {% endfor %}
+</div>
+{% empty %}
+<p class="muted small">No offices selected.</p>
+{% endfor %}

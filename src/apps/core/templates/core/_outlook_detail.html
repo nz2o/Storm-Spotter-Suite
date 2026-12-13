@@ -1,0 +1,24 @@
+{% load sss_time %}{# An HWO or AHD and its whole text, for the pop-up (home Outlooks panel, map). #}
+<article class="report-detail outlook-detail" aria-labelledby="outlook-title">
+  <header>
+    {% if is_hwo %}
+    <h2 id="outlook-title">Hazardous Weather Outlook · {{ product.office.name|default:product.office_id }}</h2>
+    <p class="muted small"><span class="chip nws-chip">NWS</span> Issued {{ product.issued_at|local:"Y-m-d H:i" }}</p>
+    {% else %}
+    <h2 id="outlook-title">Area Hydrologic Discussion{% if summary.number %} #{{ summary.number }}{% endif %}</h2>
+    <p class="muted small"><span class="chip nws-chip">NWS National Water Center</span> Issued {{ product.issued_at|local:"Y-m-d H:i" }}{% if product.attn_offices %} · for {{ product.attn_offices|join:", " }}{% endif %}</p>
+    {% endif %}
+  </header>
+  {% if is_hwo %}
+    {% if summary.spotter %}<section><h3>Spotters</h3><p><b>{{ summary.spotter }}</b></p></section>{% endif %}
+    {% if summary.day_one %}<section><h3>Today and tonight</h3><p>{{ summary.day_one }}</p></section>{% endif %}
+  {% else %}
+    {% if summary.impacts %}<section><h3>Potential impacts</h3><p><b>{{ summary.impacts }}</b></p></section>{% endif %}
+    {% if summary.where or summary.when %}<section><h3>Where and when</h3><p>{{ summary.where }}{% if summary.when %} · {{ summary.when }}{% endif %}</p></section>{% endif %}
+    <p class="small"><a href="https://water.noaa.gov/operations/ahd" target="_blank" rel="noopener">Map at water.noaa.gov</a></p>
+  {% endif %}
+  <section>
+    <h3>Full text</h3>
+    <pre class="lsr-text">{{ product.product_text }}</pre>
+  </section>
+</article>

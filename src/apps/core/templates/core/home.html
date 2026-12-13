@@ -8,6 +8,10 @@
     <div id="alerts-list" hx-get="{% url 'alerts-active' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
       <p class="muted">Loading…</p>
     </div>
+    <h2 class="outlooks-head">Outlooks</h2>
+    <div id="outlooks-list" hx-get="{% url 'outlooks-panel' %}" hx-trigger="load, every 300s" hx-swap="innerHTML">
+      <p class="muted">Loading…</p>
+    </div>
   </section>
   <section class="panel panel-map" data-pane="map" data-pane-title="Map">
     <div class="map-head">

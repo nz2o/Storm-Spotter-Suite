@@ -270,6 +270,8 @@ TEXT_PRODUCT_POLL_SECONDS = int(env("TEXT_PRODUCT_POLL_SECONDS", env("HWO_POLL_S
 # before processing (changes from the outage are not auto-posted; see the status page).
 RELAY_DOWNTIME_MINUTES = int(env("RELAY_DOWNTIME_MINUTES", "15"))
 SPC_BASE_URL = env("SPC_BASE_URL", "https://www.spc.noaa.gov").rstrip("/")
+# weather.gov itself: the Graphical Hazardous Weather Outlook data (/source/<office>/ghwo/).
+NWS_WEB_BASE = env("NWS_WEB_BASE", "https://www.weather.gov").rstrip("/")
 SPC_OUTLOOK_POLL_SECONDS = int(env("SPC_OUTLOOK_POLL_SECONDS", "120"))
 SPC_MD_POLL_SECONDS = int(env("SPC_MD_POLL_SECONDS", "120"))
 # Radar under alert polygons on Slack maps (IEM NEXRAD tiles; NWS RIDGE2 has no storm-

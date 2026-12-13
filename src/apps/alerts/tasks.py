@@ -10,7 +10,8 @@ from django.conf import settings
 from apps.core import status
 
 from . import ingest, lsr, spc
-from .nws import NWSClient, NWSNotConfigured, SpcClient
+from .models import TextProduct
+from .nws import NWSClient, NWSNotConfigured, SpcClient, WeatherGovClient
 
 logger = logging.getLogger(__name__)
 
@@ -88,22 +89,31 @@ def ingest_lsr():
 
 @shared_task
 def ingest_text_products():
-    """HWO / FTM / PNS for the selected offices: only the types ticked on the alerts stream."""
+    """HWO / FTM / PNS for the selected offices, their Graphical HWOs from weather.gov, and
+    the National Water Center's AHDs.
+
+    HWOs, graphical HWOs and AHDs are always fetched: the map and home page show them
+    (FR-121, FR-122).
+    FTM / PNS only when ticked on the alerts stream; only ticked types are relayed to Slack.
+    """
     from apps.slack.models import RelayStream
     from apps.slack.tasks import relay_text_product
 
+    from . import outlooks
+
     stream = RelayStream.objects.filter(code=RelayStream.Code.ALERTS).first()
-    wanted = set(stream.product_types if stream else []) & set(lsr.TEXT_PRODUCT_TYPES)
-    if not wanted:
-        return 0
+    to_slack = set(stream.product_types if stream else []) & set(lsr.TEXT_PRODUCT_TYPES)
     with _single_run("ingest_text_products") as go:
         client = go and _client("text-products")
         if not client:
             return 0
-        new_ids = lsr.ingest_text_products(client, wanted)
-        for product_id in new_ids:
+        new_ids = lsr.ingest_text_products(client, to_slack | {"HWO"})
+        relay = TextProduct.objects.filter(id__in=new_ids, product_type__in=to_slack)
+        for product_id in relay.values_list("id", flat=True):
             relay_text_product.delay(product_id)
-        return len(new_ids)
+        ahd_ids = outlooks.ingest_ahd(client)
+        outlooks.ingest_ghwo(WeatherGovClient())
+        return len(new_ids) + len(ahd_ids)
 
 
 # Old beat entry name kept so a stale scheduler doesn't error during a rolling deploy.

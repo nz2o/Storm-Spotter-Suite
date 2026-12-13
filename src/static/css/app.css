@@ -838,6 +838,10 @@ details.panel.fold .fold-part h3 { margin: 4px 0 8px; }
 .me-net .err { color: #fca5a5; }
 .en-route { margin-top: 2px; color: #93c5fd; }
 .en-route.overdue { color: #fca5a5; }
+.off-freq { margin-top: 2px; color: #fcd34d; }
+.chip.off-freq-chip { color: #fcd34d; border-color: #f59e0b; }
+.net-offfreq-form { display: inline-flex; gap: 4px; align-items: center; }
+.net-offfreq-form input { min-width: 15rem; }
 .net-log-table tr.kind-departing .net-kind, .net-log-table tr.kind-arrived .net-kind { color: #93c5fd; }
 /* Trails toggled on the map: the link takes the trail's colour while it's shown. */
 [data-trail-toggle].trail-on { color: var(--trail-colour, #f472b6); font-weight: 600; }
@@ -902,3 +906,24 @@ table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
 .icon-preview img { width: 18px; height: 18px; object-fit: contain; }
 #report-icons .emoji-input { width: 4.5em; font-size: 20px; text-align: center; padding: 2px; }
 .kind-picks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* Outlooks (FR-121, FR-122): home panel rows and the map's office badges. */
+.outlooks-head { margin-top: 1rem; }
+.outlook-item { padding: 0.35rem 0; border-bottom: 1px solid var(--panel-border); }
+.outlook-row { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.25rem; }
+.outlook-row > .small { flex: 1; min-width: 0; }
+.outlook-row > .btn { flex: 0 0 auto; width: auto; }
+.chip.outlook-chip { color: #fbbf24; border-color: #f59e0b; font-weight: 700; }
+.chip.outlook-chip.ahd-chip { color: #2dd4bf; border-color: #14b8a6; }
+.outlook-popup .outlook-part { margin-top: 0.4rem; }
+.leaflet-marker-icon.outlook-badge { background: none; border: none; display: flex; gap: 2px; white-space: nowrap; }
+.outlook-badge span { font: 700 10px/1 system-ui, sans-serif; padding: 3px 4px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); cursor: pointer; }
+.outlook-badge .ob-hwo { background: #f59e0b; color: #1c1300; }
+.outlook-badge .ob-ahd { background: #14b8a6; color: #031c19; }
+.ghwo-wrap { overflow-x: auto; }
+.ghwo-table { border-collapse: separate; border-spacing: 3px; font-size: 0.85rem; }
+.ghwo-table th { font-weight: 600; text-align: left; padding-right: 0.4rem; white-space: nowrap; }
+.ghwo-table td { padding: 0; }
+.ghwo-cell { display: block; width: 2.1rem; height: 1.5rem; line-height: 1.5rem; text-align: center; border-radius: 4px; color: #111; font-weight: 700; text-decoration: none; }
+.ghwo-notable { margin: 0.4rem 0; padding-left: 1.1rem; }
+.ghwo-map img { max-width: 100%; height: auto; border-radius: 6px; }

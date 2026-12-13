@@ -282,23 +282,66 @@ class AlertVersion(models.Model):
 
 
 class TextProduct(models.Model):
-    """An NWS text product fetched from /products (LSR, HWO; FR-37, FR-121)."""
+    """An NWS text product fetched from /products (LSR, HWO, AHD; FR-37, FR-121, FR-122).
+
+    Office products (LSR, HWO, FTM, PNS) belong to one office. An Area Hydrologic Discussion
+    comes from the National Water Center (no office row): attn_offices lists the forecast
+    offices it names ("ATTN...WFO...BMX...HUN").
+    """
 
     product_id = models.CharField(max_length=100, unique=True, help_text="api.weather.gov id")
-    product_type = models.CharField(max_length=3, help_text='"LSR", "HWO", ...')
-    office = models.ForeignKey(Office, on_delete=models.PROTECT, related_name="text_products")
+    product_type = models.CharField(max_length=3, help_text='"LSR", "HWO", "AHD", ...')
+    office = models.ForeignKey(
+        Office, on_delete=models.PROTECT, related_name="text_products", null=True, blank=True
+    )
+    attn_offices = ArrayField(
+        models.CharField(max_length=3),
+        default=list,
+        blank=True,
+        help_text="Forecast offices a national product names (AHD)",
+    )
     issued_at = models.DateTimeField()
     product_text = models.TextField()
     received_at = models.DateTimeField()
 
     class Meta:
         db_table = "alerts_text_product"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(office__isnull=False) | models.Q(product_type="AHD"),
+                name="alerts_text_product_office_ck",
+                violation_error_message="Only a national product (AHD) has no office.",
+            ),
+        ]
         indexes = [
             models.Index(
                 fields=["office", "product_type", "-issued_at"],
                 name="alerts_text_product_lookup_idx",
             ),
         ]
+
+
+class GraphicalOutlook(models.Model):
+    """An office's Graphical Hazardous Weather Outlook (FR-121): for each hazard (severe
+    storms, tornado, lightning, excessive rain, wind, fog, fire weather, cold, winter storm)
+    and each of the next 7 days, the highest risk level (0-4) in the office's area, with
+    weather.gov's risk map for it. Most offices publish one; several (BMX since autumn
+    2025) no longer issue the text HWO. One row per office, replaced when it changes.
+
+    hazards: [{"name", "days": [{"label", "date", "level", "color", "definition",
+    "image"}]}]; legend: weather.gov's legend.json, kept for when only the outlook changes.
+    """
+
+    office = models.OneToOneField(
+        Office, on_delete=models.CASCADE, primary_key=True, related_name="graphical_outlook"
+    )
+    generated_at = models.DateTimeField(help_text="When weather.gov generated it")
+    hazards = models.JSONField(default=list)
+    legend = models.JSONField(default=dict, blank=True)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "alerts_graphical_outlook"
 
 
 class LocalStormReport(models.Model):

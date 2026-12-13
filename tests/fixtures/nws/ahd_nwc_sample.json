@@ -1,0 +1,14 @@
+{
+    "@context": {
+        "@version": "1.1",
+        "@vocab": "https://api.weather.gov/ontology#"
+    },
+    "@id": "https://api.weather.gov/products/9a1daad9-ee68-4d4e-89fe-ca48b8c32d2a",
+    "id": "9a1daad9-ee68-4d4e-89fe-ca48b8c32d2a",
+    "wmoCollectiveId": "AGUS74",
+    "issuingOffice": "KWCO",
+    "issuanceTime": "2026-12-06T21:13:00+00:00",
+    "productCode": "AHD",
+    "productName": "Area Hydrologic Discussion",
+    "productText": "\n000\nAGUS74 KWCO 062113\nAHDNWC\n\nArea Hydrological Discussion #286 - EXPERIMENTAL\nNWS National Water Center - Tuscaloosa, AL\n305 PM CST Sun Dec 06 2026\n\nPOTENTIAL IMPACTS: Isolated flash, urban, and small stream flooding\npossible\nWHERE: Northern Alabama into Southern Appalachians\nWHEN: Through this afternoon\n\nFORECAST RAINFALL AND ANTECEDENT CONDITIONS...\nQPF: 2 - 3\"; locally higher (HRRR/REFS)\nRates: 1 - 2\"/hr (HRRR)\nSoil Moisture: 50 - 90% (NASA SPoRT RSM 0 -10 cm)\nStreamflows: Near to above normal (USGS)\n\nDISCUSSION...\nHeavy training rainfall continues to expand across the areas of\nconcern where an additional 2 - 3\" is possible through the afternoon.\nAcross portions of northern AL and eastern TN, 2 - 3\" with locally\nhigher amounts have already fallen. That recent rainfall will\ncontinue to route downstream leading to flooding impacts over the\nnext several hours. As rainfall pushes northern GA and southern\nAppalachia, new flash and urban flooding impacts will be possible\nespecially in the areas of steeper terrain.\n\nThe National Water Model (NWM) Short Range Forecast (SRF) is showing\nhigh probabilities for rapid-onset flooding across the entire area\nwith the highest probabilities across eastern TN from Chattanooga to\nKnoxville and western NC just east of Ashville (shown right). Timing\nfrom the NWM shows ongoing higher flows on smaller streams across\nwestern portions of the area of concern with new higher water\nresponses expected on larger streams. Moving eastward, the NWM\nsuggests new high water flows expected throughout the afternoon. The\nmagnitude of the responses is particularly notable with the\nexperimental SRF Unit Discharge service showing widespread responses\nwith unit discharges up to 400 cfs/sqmi with locally higher values\npresent. Given these factors, isolated flash, urban, and small stream\nflooding impacts will likely continue through the afternoon.\n\nGRAPHICAL REPRESENTATION: water.noaa.gov/operations/ahd\n\nAdditional National Water Center products are available at:\nweather.gov/owp/operations\n\n//Smith\n\nATTN...WFO...BMX...HUN...OHX...GSP...RNK...MRX...FFC\nATTN...RFC...ORN...ALR...WPC\n"
+}

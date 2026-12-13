@@ -40,7 +40,7 @@
   </form>
   {% elif operate and not net.is_chat %}
   <form class="net-freq-form" hx-post="{% url 'net-act' net.pk 'frequency' %}" hx-swap="none" data-reset autocomplete="off">
-    <input type="text" name="frequency" list="net-freqs" placeholder="{% if net.frequency_mhz %}New frequency (MHz){% else %}Frequency the net is on (MHz){% endif %}" aria-label="Frequency in MHz" required>
+    <input type="text" name="frequency" list="net-freqs" placeholder="{% if net.frequency_mhz %}New frequency (MHz, or GMRS ch 7){% else %}Frequency the net is on (MHz, or GMRS ch 7){% endif %}" aria-label="Frequency in MHz, or a GMRS channel like ch 7" required>
     <datalist id="net-freqs">{% for r in freq_choices %}<option value="{{ r.frequency_mhz }} MHz · {{ r.callsign }}">{{ r.summary }}{% if r.city %} · {{ r.city }}{% endif %}</option>{% endfor %}</datalist>
     {% if net.frequency_mhz %}
     <button class="btn small primary" type="submit" name="qsy" value="1" title="Move the net to this frequency and log the QSY">QSY</button>
@@ -59,6 +59,10 @@
     {% if cancel_ok %}<button class="btn small" hx-post="{% url 'net-act' net.pk 'cancel' %}" hx-swap="none" hx-prompt="Cancel this net? No one has checked in; it closes without running. Reason (optional):" title="Close the net without running it: no one has checked in">Cancel net</button>{% endif %}
     {% if operate and not net.is_waiting %}<button class="btn small danger" hx-post="{% url 'net-act' net.pk 'secure' %}" hx-swap="none" hx-confirm="Secure (close) the net? Stations still checked in are checked out.">Secure net</button>{% endif %}
     {% if net.is_open %}{% if operate %}<button type="button" class="btn small" data-copy="{{ checkin_url }}" title="Copy the net's check-in link: anyone signed in can check themselves in, no radio needed">🔗 Check-in link</button>{% elif mine %}<span class="chip" title="You're on the roster">You're checked in</span>{% else %}<a class="btn small primary" href="{% url 'net-check-in' net.pk %}">Check me in</a>{% endif %}{% endif %}
+    {% if mine and net.is_active and not net.is_chat %}{% if mine.off_freq_to %}<span class="chip off-freq-chip" title="Since {{ mine.off_freq_since|local:'H:i' }}">📻 You're off net frequency: {{ mine.off_freq_to }}</span> <button class="btn small primary" hx-post="{% url 'net-act' net.pk 'on_frequency' %}" hx-swap="none" title="Tell net control you're back on the net frequency (logged)">Back on net frequency</button>{% else %}<form class="net-offfreq-form" hx-post="{% url 'net-act' net.pk 'off_frequency' %}" hx-swap="none" data-reset autocomplete="off">
+      <input type="text" name="to" maxlength="200" placeholder="Moving off net frequency to… (146.52, ch 7)" aria-label="Where you're moving to: a frequency or GMRS channel" required>
+      <button class="btn small" type="submit" title="Tell net control you're moving off the net frequency (logged)">📻 Moving off frequency</button>
+    </form>{% endif %}{% endif %}
     <a class="btn small" href="{% url 'net-report' net.pk %}" title="After-action report: print, save as PDF, or download as text or CSV">📄 Report</a>
     <a class="btn small" href="{% url 'nets' %}">All nets</a>
   </div>
