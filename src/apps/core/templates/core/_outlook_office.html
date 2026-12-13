@@ -1,0 +1,48 @@
+{% load sss_time %}{# One office's Hazardous Weather Outlook for the pop-up (FR-121, FR-122). #}
+<article class="report-detail outlook-detail" aria-labelledby="outlook-title">
+  <header>
+    <h2 id="outlook-title">Hazardous Weather Outlook · {{ office.name }}</h2>
+    <p class="muted small"><span class="chip nws-chip">NWS {{ office.code }}</span>
+      {% if ghwo %}Graphical outlook updated {{ ghwo.generated_at|local:"Y-m-d H:i" }}{% endif %}
+      {% if hwo %}{% if ghwo %} · {% endif %}Text outlook issued {{ hwo.issued_at|local:"Y-m-d H:i" }}{% endif %}</p>
+  </header>
+  {% if ghwo %}
+  <section>
+    <h3>Next 7 days</h3>
+    <div class="ghwo-wrap"><table class="ghwo-table">
+      <tr><th></th>{% for day in ghwo.hazards.0.days %}<th>{{ day.label }}</th>{% endfor %}</tr>
+      {% for hazard in ghwo.hazards %}
+      <tr><th scope="row">{{ hazard.name|cut:" Risk" }}</th>{% for day in hazard.days %}<td>{% if day.image %}<a class="ghwo-cell" href="{{ day.image }}" target="_blank" rel="noopener" style="background:{{ day.color }}" title="{{ hazard.name }}, {{ day.date }}: {{ day.definition|default:'risk map' }}">{% if day.level %}{{ day.level }}{% endif %}</a>{% else %}<span class="ghwo-cell" style="background:{{ day.color }}">{% if day.level %}{{ day.level }}{% endif %}</span>{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+    </table></div>
+    <p class="muted small">Levels 0–4 in the worst part of the office's area. Click a square for that day's risk map.</p>
+    {% if ghwo_summary.notable %}
+    <ul class="ghwo-notable">{% for label, hazard, level, definition in ghwo_summary.notable %}
+      <li><b>{{ label }} · {{ hazard }} {{ level }}</b>{% if definition %}: {{ definition }}{% endif %}</li>{% endfor %}
+    </ul>
+    {% else %}<p>No hazardous weather expected in the next three days.</p>{% endif %}
+    {% if pick %}
+    <figure class="ghwo-map"><img src="{{ pick.image }}" alt="{{ pick.hazard }} map, {{ pick.date }}" loading="lazy">
+      <figcaption class="muted small">{{ pick.hazard }} · {{ pick.label }} ({{ pick.date }})</figcaption></figure>
+    {% endif %}
+    <p class="small"><a href="https://www.weather.gov/ghwo?wfo={{ office.code|lower }}" target="_blank" rel="noopener">The outlook at weather.gov</a></p>
+  </section>
+  {% endif %}
+  {% if hwo %}
+  <section>
+    <h3>Text outlook</h3>
+    {% if hwo_summary.headline %}<p><b>{{ hwo_summary.headline }}</b></p>{% endif %}
+    {% if hwo_summary.spotter %}<p><b>Spotters:</b> {{ hwo_summary.spotter }}</p>{% endif %}
+    {% if hwo_summary.day_one %}<p>{{ hwo_summary.day_one }}</p>{% endif %}
+    <details><summary>Full text</summary><pre class="lsr-text">{{ hwo.product_text }}</pre></details>
+  </section>
+  {% endif %}
+  {% if not ghwo and not hwo %}<p class="muted">No outlook from this office in the last day or two.</p>{% endif %}
+  {% for ahd, s in ahds %}
+  <section>
+    <h3>Flood discussion{% if s.number %} #{{ s.number }}{% endif %} <span class="muted small">{{ ahd.issued_at|local:"H:i" }}</span></h3>
+    <p>{{ s.impacts }}{% if s.where %} · {{ s.where }}{% endif %}{% if s.when %} · {{ s.when }}{% endif %}</p>
+    <button type="button" class="btn small" data-report-detail="{% url 'outlook-detail' ahd.pk %}">Full discussion…</button>
+  </section>
+  {% endfor %}
+</article>

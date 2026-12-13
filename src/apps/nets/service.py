@@ -690,6 +690,74 @@ def arrive(net, by, station_id=None):
         return entry, destination
 
 
+_FREQ_ONLY_RE = re.compile(
+    r"^\s*(\d{1,4}\.\d{1,4})\s*(?:mhz)?\s*(?:[·•\-–—,]\s*)?([a-z0-9/]{3,10})?\s*$", re.I
+)
+
+
+def describe_frequency(net, text):
+    """(label, MHz or None) for where a station moved to: a GMRS channel ("ch 7", "channel
+    18R", "GMRS 7"; on a GMRS net a bare "7" too) -> "462.7125 MHz · GMRS channel 7"; a
+    frequency ("146.52", "147.12 w4xyz") -> "146.5200 MHz" (with the repeater when it's
+    one of the site's); anything else (a talkgroup, "phone") as typed."""
+    text = " ".join((text or "").split())[:200]
+    if not text:
+        raise NetError("Say where: a frequency (146.52) or a GMRS channel (ch 7).")
+    if gmrs.named(text) or (net.service == Net.Service.GMRS and gmrs.clean(text)):
+        channel = gmrs.clean(text)
+        mhz = gmrs.CHANNELS[channel]
+        if net.service == Net.Service.GMRS:
+            return gmrs.label(channel), mhz
+        return f"{mhz:.4f} MHz · GMRS channel {channel}", mhz
+    m = _FREQ_ONLY_RE.match(text)
+    if m:
+        mhz = Decimal(m.group(1)).quantize(Decimal("0.0001"))
+        if Decimal(1) <= mhz < Decimal(3000):
+            found = Repeater.objects.filter(frequency_mhz=mhz, is_active=True)
+            call = (m.group(2) or "").upper()
+            repeater = found.filter(callsign=call).first() if call else None
+            if repeater is None and not call and found.count() == 1:
+                repeater = found.first()
+            label = f"{mhz:.4f} MHz" + (f" · {repeater.callsign}" if repeater else "")
+            return label, mhz
+    return text, None
+
+
+def off_frequency(net, by, text, station_id=None):
+    """A station moves off the net frequency (owner request 2026-12-12): its own button, or
+    net control's (heard on the air). Logged, and shown on the roster until it's back."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        if net.is_chat:
+            raise NetError("A chat net has no frequency.")
+        station = _open_station(net, station_id) if station_id else own_station(net, by)
+        if station is None:
+            raise NetError("You aren't checked in to this net.")
+        label, mhz = describe_frequency(net, text)
+        now = timezone.now()
+        station.off_freq_to, station.off_freq_mhz, station.off_freq_since = label, mhz, now
+        station.save(update_fields=["off_freq_to", "off_freq_mhz", "off_freq_since"])
+        return _log(net, K.OFF_FREQUENCY, f"to {label}", station.label, by=by, at=now)
+
+
+def on_frequency(net, by, station_id=None):
+    """The station is back on the net frequency."""
+    with transaction.atomic():
+        net = _locked(net)
+        _require_active(net)
+        station = _open_station(net, station_id) if station_id else own_station(net, by)
+        if station is None:
+            raise NetError("You aren't checked in to this net.")
+        if not station.off_freq_to:
+            raise NetError(f"{station.label} is already on the net frequency.")
+        was, since = station.off_freq_to, station.off_freq_since
+        station.off_freq_to, station.off_freq_mhz, station.off_freq_since = "", None, None
+        station.save(update_fields=["off_freq_to", "off_freq_mhz", "off_freq_since"])
+        minutes = max(1, round((timezone.now() - since).total_seconds() / 60))
+        return _log(net, K.ON_FREQUENCY, f"from {was} after {minutes} min", station.label, by=by)
+
+
 def _station_ref(net, text):
     """A station named in the log: a callsign (checked), or a name on a chat net; or ""."""
     if net.service == Net.Service.CHAT:
@@ -824,8 +892,12 @@ def set_frequency(net, by, text, qsy=False):
         _require_active(net)
         if net.is_chat:
             raise NetError("A chat net has no frequency.")
+        # GMRS nets pick a channel; on any other net, "ch 7" / "channel 7" / "GMRS 7" is
+        # read as that GMRS channel's frequency too (owner request 2026-12-12).
         if net.service == Net.Service.GMRS:
             channel, mhz, repeater = parse_channel(net, text)
+        elif gmrs.named(text):  # kept as its frequency: only a GMRS net has a channel
+            channel, mhz, repeater = "", gmrs.CHANNELS[gmrs.clean(text)], None
         else:
             channel, (mhz, repeater) = "", parse_frequency(net, text)
         before = net.frequency_label

@@ -248,7 +248,8 @@ class Net(AuditModel):
     @property
     def frequency_label(self):
         """ "146.8800 MHz · W4SHL · −600 kHz · PL 88.5", or "" when none is marked. GMRS:
-        "Channel 18R · 462.6250 MHz · WRQB638 · PL 141.3"."""
+        "Channel 18R · 462.6250 MHz · WRQB638 · PL 141.3". On another net, a GMRS channel's
+        frequency (net control typed "ch 7") says so: "462.7125 MHz · GMRS channel 7"."""
         if self.channel:
             from .gmrs import label
 
@@ -262,7 +263,10 @@ class Net(AuditModel):
         r = self.frequency_repeater
         if r is not None and r.frequency_mhz == self.frequency_mhz:
             return r.summary.replace(" MHz", f" MHz · {r.callsign}", 1)
-        return f"{self.frequency_mhz:.4f} MHz"
+        from .gmrs import for_frequency
+
+        channel = for_frequency(self.frequency_mhz)
+        return f"{self.frequency_mhz:.4f} MHz" + (f" · GMRS channel {channel}" if channel else "")
 
     @property
     def is_chat(self):
@@ -443,6 +447,12 @@ class Station(models.Model):
     en_route_to = models.CharField(max_length=200, blank=True, default="")
     en_route_since = models.DateTimeField(null=True, blank=True)
     en_route_eta = models.DateTimeField(null=True, blank=True)
+    # Off net frequency (owner request 2026-12-12): the station said it's moving to another
+    # frequency or channel (to work something, or just listening elsewhere), until it says
+    # it's back. off_freq_mhz: the frequency, when what they gave was one.
+    off_freq_to = models.CharField(max_length=200, blank=True, default="")
+    off_freq_mhz = models.DecimalField(max_digits=8, decimal_places=4, null=True, blank=True)
+    off_freq_since = models.DateTimeField(null=True, blank=True)
     checked_in_at = models.DateTimeField()
     checked_out_at = models.DateTimeField(null=True, blank=True)
     # They checked themselves in with the net's check-in link (owner request 2026-12-10):
@@ -491,6 +501,15 @@ class Station(models.Model):
                 | (~Q(en_route_to="") & Q(en_route_since__isnull=False)),
                 name="nets_station_en_route",
             ),  # fmt: skip
+            models.CheckConstraint(
+                condition=(
+                    Q(off_freq_to="")
+                    & Q(off_freq_since__isnull=True)
+                    & Q(off_freq_mhz__isnull=True)
+                )
+                | (~Q(off_freq_to="") & Q(off_freq_since__isnull=False)),
+                name="nets_station_off_freq",
+            ),  # fmt: skip
         ]
         indexes = [models.Index(fields=["net", "checked_in_at"], name="nets_station_net_idx")]
 
@@ -529,6 +548,8 @@ LOG_KINDS = [
     "standby",
     "resumed",
     "cancelled",
+    "off_frequency",
+    "on_frequency",
 ]
 
 
@@ -575,6 +596,8 @@ class LogEntry(models.Model):
         STANDBY = "standby", "Net on standby"
         RESUMED = "resumed", "Net active"
         CANCELLED = "cancelled", "Net cancelled"
+        OFF_FREQUENCY = "off_frequency", "Off net frequency"
+        ON_FREQUENCY = "on_frequency", "Back on net frequency"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()

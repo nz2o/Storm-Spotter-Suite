@@ -485,6 +485,14 @@ Config → Nets' **notice stream** (a relay stream code) is stored in `core_site
 | New **`reports_report_icon`** (audited): `id`, `kinds` varchar(30)[] (sorted observation kinds; UNIQUE; CHECK at least one), `emoji` varchar(32), `image` bytea (null), `image_hash` varchar(16); CHECK an emoji or an image (`reports/0010`) | FR-159: map icons per observation kind, or per exact combination of kinds. A kind with no row uses its built-in emoji. Pictures are small PNGs re-encoded by the server (at most 48×48), so they're kept in the database like placefile assets; `image_hash` versions their public URL (`/report-icons/<id>.png?v=`) |
 | `reports_observation` CHECKs `reports_observation_kind` and `reports_observation_description_required` gain `structural_damage` (description required), `downed_lines` and `fire` (`reports/0010`) | FR-160: new report kinds |
 
+## 39. Round 34: HWO and AHD on the map; off net frequency (2026-12-12, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`alerts_graphical_outlook`**: `office_id` varchar(4) primary key (FK to `alerts_office`, CASCADE), `generated_at` timestamptz, `hazards` jsonb, `legend` jsonb, `fetched_at` timestamptz (`alerts/0013`) | FR-121: each office's Graphical Hazardous Weather Outlook from weather.gov (many offices, BMX among them, no longer issue the text HWO). One row per office, replaced when weather.gov regenerates it; `hazards` holds, per hazard and day, the risk level 0–4, its colour and meaning, and the risk map's URL. `legend` is kept so a changed outlook can be read when only it (not the legend) was fetched |
+| `nets_station` gains `off_freq_to` varchar(200) (default ''), `off_freq_mhz` numeric(8,4) (null), `off_freq_since` timestamptz (null); CHECK `nets_station_off_freq`: all empty, or `off_freq_to` and `off_freq_since` set. `nets_log_entry_kind` gains `off_frequency` and `on_frequency` (`nets/0015`) | FR-162: a checked-in station moved off the net frequency (where to, and when) until it's back; both moves are logged |
+| `alerts_text_product.office_id` becomes nullable; new `attn_offices` varchar(3)[] (default empty); CHECK `alerts_text_product_office_ck`: `office_id IS NOT NULL OR product_type = 'AHD'` (`alerts/0012`) | FR-122: Area Hydrologic Discussions come from the National Water Center (`AHDNWC`), which isn't a forecast office row. Each names the offices it concerns on its `ATTN...WFO...` line, kept in `attn_offices` and matched with `&&` (overlap) against the selected offices. Office products (LSR, HWO, FTM, PNS) still need an office. HWOs (FR-121) use the existing rows and lookup index |
+
 ## Regenerating the DDL
 
 ```

@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true,
     netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
@@ -139,7 +139,7 @@
   // One pane per layer; their z-index comes from the drawing order (applyOrder below).
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
-    reports: "reportPane", repeaters: "repeaterPane", alerts: "alertPane", mds: "mdPane",
+    reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", alerts: "alertPane", mds: "mdPane",
     spc: "spcPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
@@ -380,6 +380,62 @@
         '</div>', { maxWidth: 300 });
     },
   });
+  // --- Outlooks (FR-121, FR-122): each office's HWO and the flood discussions naming it ----
+  var outlooks = L.layerGroup(), outlookSeq = 0;
+  function outlookPopup(o) {
+    var html = '<div class="map-popup outlook-popup"><b>' + esc(o.name || o.office) + "</b>";
+    if (o.ghwo || o.hwo) {
+      var g = o.ghwo, h = o.hwo;
+      html += '<div class="outlook-part"><span class="chip outlook-chip">HWO</span> <span class="small mono">' +
+        esc(dayHhmmz(g ? g.generated : h.issued)) + "</span>";
+      if (g) {
+        html += g.notable.length
+          ? "<ul class=\"small ghwo-notable\">" + g.notable.map(function (n) {
+              return "<li><b>" + esc(n.label) + " · " + esc(n.hazard) + " " + esc(n.level) + "</b>" + (n.definition ? ": " + esc(n.definition) : "") + "</li>";
+            }).join("") + "</ul>"
+          : '<div class="small">No hazards expected in the next 3 days.</div>';
+      }
+      if (h) {
+        html += (h.headline ? '<div class="small"><b>' + esc(h.headline) + "</b></div>" : "") +
+          (h.spotter ? '<div class="small">' + esc(h.spotter) + "</div>" : "");
+      }
+      html += '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(o.url) + '">Full outlook…</button></div></div>';
+    }
+    (o.ahds || []).forEach(function (a) {
+      html += '<div class="outlook-part"><span class="chip outlook-chip ahd-chip">AHD' + (a.number ? " #" + esc(a.number) : "") + '</span> <span class="small mono">' + esc(dayHhmmz(a.issued)) + "</span>" +
+        (a.impacts ? '<div class="small"><b>' + esc(a.impacts) + "</b></div>" : "") +
+        (a.where ? '<div class="small">' + esc(a.where) + (a.when ? " · " + esc(a.when) : "") + "</div>" : "") +
+        '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' + esc(a.url) + '">Full discussion…</button></div></div>';
+    });
+    return html + "</div>";
+  }
+  function loadOutlooks() {
+    if (!cfg.outlooksUrl || !prefs.outlooks) return;
+    var seq = ++outlookSeq;
+    fetch(cfg.outlooksUrl, { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== outlookSeq) return;
+        outlooks.clearLayers();
+        (data.offices || []).forEach(function (o) {
+          // Coloured by the highest risk in the next 3 days; grey when there's none.
+          var top = o.ghwo ? (o.ghwo.top ? o.ghwo.color : "#cbd5e1") : "";
+          var badge = (o.ghwo || o.hwo ? '<span class="ob-hwo"' + (top ? ' style="background:' + esc(top) + '"' : "") +
+            ">HWO" + (o.ghwo && o.ghwo.top ? " " + esc(o.ghwo.top) : "") + "</span>" : "") +
+            (o.ahds && o.ahds.length ? '<span class="ob-ahd">AHD</span>' : "");
+          var marker = L.marker([o.lat, o.lon], {
+            pane: "outlookPane",
+            icon: L.divIcon({ className: "outlook-badge", html: badge, iconSize: null }),
+            keyboard: true,
+            title: (o.ghwo || o.hwo ? "Hazardous Weather Outlook" : "") + ((o.ghwo || o.hwo) && o.ahds.length ? " and " : "") +
+              (o.ahds.length ? "flood discussion" : "") + " · " + o.office,
+          });
+          marker.bindPopup(outlookPopup(o), { maxWidth: 320 });
+          outlooks.addLayer(marker);
+        });
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
   function loadMds() {
     if (!cfg.spcUrl || !prefs.mds) return;
     var seq = ++mdSeq;
@@ -610,6 +666,7 @@
   function applyLayers() {
     var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
+    if (cfg.outlooksUrl) pairs.push([outlooks, prefs.outlooks]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
@@ -618,6 +675,7 @@
         if (pair[0] === radar) loadRadar();
         if (pair[0] === spc) loadSpc();
         if (pair[0] === mds) loadMds();
+        if (pair[0] === outlooks) loadOutlooks();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
@@ -632,10 +690,10 @@
   // placed on its own.
   var ORDER_LABELS = {
     myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
-    reports: "Storm reports", repeaters: "Repeaters", alerts: "Alerts",
+    reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "outlooks", "pf:*",
     "alerts", "mds", "spc", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
@@ -755,6 +813,7 @@
         (basemaps.length > 1 ? '<label>Base ' + choose("basemap", basemaps.map(function (b) { return [b.key, b.label]; })) + "</label>" : "") +
         check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
         check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
+        (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
           cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
         (cfg.spcUrl ?
@@ -1218,6 +1277,7 @@
     if (map.hasLayer(radar)) loadRadar();
     if (map.hasLayer(spc)) loadSpc();
     if (map.hasLayer(mds)) loadMds();
+    if (map.hasLayer(outlooks)) loadOutlooks();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
     var v = map.getBounds().pad(0.5);

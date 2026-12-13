@@ -181,3 +181,12 @@ class NWSClient(_NoaaClient):
 class SpcClient(_NoaaClient):
     def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
         super().__init__(base_url or settings.SPC_BASE_URL, user_agent, transport, sleep)
+
+
+class WeatherGovClient(_NoaaClient):
+    """www.weather.gov's own files (the Graphical Hazardous Weather Outlook's JSON)."""
+
+    accept = "application/json"
+
+    def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
+        super().__init__(base_url or settings.NWS_WEB_BASE, user_agent, transport, sleep)

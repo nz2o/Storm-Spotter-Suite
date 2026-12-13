@@ -48,6 +48,7 @@ def home(request):
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "radarInfoUrl": reverse("map-radar"),
         "spcUrl": reverse("map-spc"),
+        "outlooksUrl": reverse("map-outlooks"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
@@ -352,3 +353,112 @@ def relay_map(request, name):
     response = FileResponse(path.open("rb"), content_type="image/png")
     response["Cache-Control"] = "public, max-age=86400"
     return response
+
+
+# --- Hazardous Weather Outlooks and Area Hydrologic Discussions (FR-121, FR-122) -------------
+
+
+def _outlook_rows():
+    from apps.alerts import outlooks
+
+    return outlooks.current()
+
+
+def outlooks_panel(request):
+    """Home page "Outlooks" (htmx partial): each selected office's HWO and the flood
+    discussions (AHD) that name it."""
+    return render(request, "core/_outlooks.html", {"rows": _outlook_rows()})
+
+
+@require_GET
+def map_outlooks(request):
+    """The map's Outlooks layer: one marker per selected office, at a point inside its area,
+    with its outlook (graphical and/or text HWO) and AHDs."""
+    out = []
+    for row in _outlook_rows():
+        office = row["office"]
+        if office.boundary is None or not (row["ghwo"] or row["hwo"] or row["ahds"]):
+            continue
+        point = office.boundary.point_on_surface
+        hwo, ghwo = row["hwo"], row["ghwo"]
+        g = row["ghwo_summary"]
+        out.append(
+            {
+                "office": office.code,
+                "name": office.name,
+                "lat": round(point.y, 4),
+                "lon": round(point.x, 4),
+                "url": reverse("outlook-office", args=[office.code]),
+                "ghwo": (
+                    {
+                        "generated": mapdata._iso(ghwo.generated_at),
+                        "top": g["top"],
+                        "color": g["color"],
+                        "notable": [
+                            {"label": n[0], "hazard": n[1], "level": n[2], "definition": n[3]}
+                            for n in g["notable"][:5]
+                        ],
+                    }
+                    if ghwo
+                    else None
+                ),
+                "hwo": (
+                    {"issued": mapdata._iso(hwo.issued_at), **row["hwo_summary"]} if hwo else None
+                ),
+                "ahds": [
+                    {
+                        "url": reverse("outlook-detail", args=[a.pk]),
+                        "issued": mapdata._iso(a.issued_at),
+                        **summary,
+                    }
+                    for a, summary in row["ahds"]
+                ],
+            }
+        )
+    response = JsonResponse({"offices": out})
+    response["Cache-Control"] = "max-age=60"
+    return response
+
+
+@require_GET
+def outlook_office(request, code):
+    """One office's outlook for the pop-up: the graphical HWO's 7-day table and risk map,
+    its text HWO where it issues one, and AHDs naming it."""
+    row = next((r for r in _outlook_rows() if r["office"].code == code.upper()), None)
+    if row is None:
+        raise Http404("Not a selected office")
+    ghwo = row["ghwo"]
+    pick = None
+    if ghwo:
+        # The map shown first: the highest risk in the next 3 periods, else today's severe.
+        best = -1
+        for hazard in ghwo.hazards:
+            for day in hazard["days"][:3]:
+                if (day.get("level") or 0) > best and day.get("image"):
+                    best, pick = day.get("level") or 0, {"hazard": hazard["name"], **day}
+    return render(request, "core/_outlook_office.html", {**row, "pick": pick})
+
+
+@require_GET
+def outlook_detail(request, pk):
+    """An HWO's or AHD's whole text, as a fragment for the pop-up. Public NWS products."""
+    from django.shortcuts import get_object_or_404
+
+    from apps.alerts import outlooks
+    from apps.alerts.models import TextProduct
+
+    product = get_object_or_404(
+        TextProduct.objects.select_related("office"), pk=pk, product_type__in=["HWO", "AHD"]
+    )
+    is_hwo = product.product_type == "HWO"
+    return render(
+        request,
+        "core/_outlook_detail.html",
+        {
+            "product": product,
+            "is_hwo": is_hwo,
+            "summary": (outlooks.hwo_summary if is_hwo else outlooks.ahd_summary)(
+                product.product_text
+            ),
+        },
+    )

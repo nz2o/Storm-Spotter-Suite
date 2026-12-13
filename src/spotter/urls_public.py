@@ -7,6 +7,10 @@ urlpatterns = [
     path("map/data/", views.map_data, name="map-data"),
     path("map/radar/", views.map_radar, name="map-radar"),
     path("map/spc/", views.map_spc, name="map-spc"),
+    path("map/outlooks/", views.map_outlooks, name="map-outlooks"),
+    path("outlooks/", views.outlooks_panel, name="outlooks-panel"),
+    path("outlooks/<int:pk>/", views.outlook_detail, name="outlook-detail"),
+    path("outlooks/office/<str:code>/", views.outlook_office, name="outlook-office"),
     path("map/radar/sites/", views.map_radar_sites, name="map-radar-sites"),
     path("map/radar/image/<str:key>.png", views.map_radar_image, name="map-radar-image"),
     path(

@@ -402,6 +402,7 @@ def _map_config(net, user=None, request=None):
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "radarInfoUrl": reverse("map-radar"),
         "spcUrl": reverse("map-spc"),
+        "outlooksUrl": reverse("map-outlooks"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [
@@ -484,7 +485,9 @@ def act(request, pk, name):
     net = get_object_or_404(Net, pk=pk)
     fn, is_disposition = ACTIONS[name]
     user = request.user
-    allowed = (
+    # A checked-in person may log their own moves off and back on the net frequency.
+    own = name in SELF_ACTIONS and user.is_authenticated and service.own_station(net, user)
+    allowed = bool(own) or (
         access.can_disposition(user, net)
         if is_disposition
         else (
@@ -793,6 +796,33 @@ def en_route(request, pk):
         return JsonResponse({"error": str(exc)}, status=400)
     station = service.own_station(net, request.user)
     return JsonResponse({**result, "enRoute": service.en_route_info(station)})
+
+
+SELF_ACTIONS = {"off_frequency", "on_frequency"}
+
+
+def _station_for(request, net):
+    """The station a self-service action is for: net control may name any; anyone else
+    only acts for their own check-in."""
+    if not request.POST.get("station"):
+        return None
+    station_id = _int(request, "station")
+    if not access.can_operate(request.user, net):
+        own = service.own_station(net, request.user)
+        if own is None or own.pk != station_id:
+            raise service.NetError("You can only log your own moves; net control logs others.")
+    return station_id
+
+
+@action("off_frequency")
+def _off_frequency(request, net):
+    where = request.POST.get("to") or request.headers.get("HX-Prompt", "")
+    service.off_frequency(net, request.user, where, _station_for(request, net))
+
+
+@action("on_frequency")
+def _on_frequency(request, net):
+    service.on_frequency(net, request.user, _station_for(request, net))
 
 
 @action("arrived")
