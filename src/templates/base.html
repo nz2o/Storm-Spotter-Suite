@@ -58,6 +58,7 @@
       {% if show_net_link %}{% url "people" as u %}<a href="{{ u }}"{% if request.resolver_match.url_name == 'people' or request.resolver_match.url_name == 'person' %} class="on"{% endif %} title="Directory of spotters and operators">Directory</a>{% endif %}
       {% if show_moderation %}{% url "moderation" as u %}<a href="{{ u }}"{% if request.path == u %} class="on"{% endif %} title="Code of Conduct flags">Moderation{% if open_flags %} <span class="count-badge">{{ open_flags }}</span>{% endif %}</a>{% endif %}
       {% if show_report_log %}{% url "report-log" as u %}<a href="{{ u }}"{% if request.path == u %} class="on"{% endif %} title="All storm reports, dispositions and exports">Report log</a>{% endif %}
+      {% if show_stats %}{% url "stats" as u %}{% if u %}<a href="{{ u }}"{% if '/stats/' in request.path %} class="on"{% endif %} title="User activity and net statistics, with CSV exports">Statistics</a>{% endif %}{% endif %}
     </nav>{% endif %}
     <span class="spacer"></span>
     <span class="clock mono" data-clock>--:--:--Z</span>

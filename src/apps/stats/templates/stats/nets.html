@@ -1,0 +1,43 @@
+{% extends "allauth/layouts/base.html" %}
+{% load sss_time %}
+{% block head_title %}Net statistics{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Statistics</h1>
+  {% include "stats/_head.html" %}
+  <p class="stats-totals">
+    <span><b>{{ summary.nets }}</b> net{{ summary.nets|pluralize }}</span>
+    <span><b>{{ summary.hours }}</b> hours</span>
+    <span><b>{{ summary.checkins }}</b> check-ins</span>
+    <span><b>{{ summary.stations }}</b> unique stations</span>
+    <span><b>{{ summary.reports }}</b> storm reports, <b>{{ summary.relayed }}</b> relayed</span>
+    {% if summary.cancelled %}<span class="muted">{{ summary.cancelled }} cancelled (not listed)</span>{% endif %}
+  </p>
+  {% if rows %}
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Net</th><th>Started</th><th>Hours</th><th>NCS</th><th>Check-ins</th><th>Stations</th><th>Repeaters</th><th>Reports</th><th>Relayed</th><th>Not relayed</th><th>Rejected</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td><a href="{% url 'net' r.net.pk %}">{{ r.name }}</a><div class="muted small">{{ r.service }}{% if r.type %} · {{ r.type }}{% endif %}{% if r.organization %} · {{ r.organization }}{% endif %}</div></td>
+      <td class="mono small">{{ r.started|local:"Y-m-d H:i" }}</td>
+      <td class="num">{{ r.hours }}{% if r.open %} <span class="chip net-active small">open</span>{% endif %}</td>
+      <td class="mono small">{{ r.ncs|join:", " }}</td>
+      <td class="num">{{ r.checkins }}</td><td class="num">{{ r.stations }}</td>
+      <td class="small">{% for rpt in r.repeaters %}<span class="mono">{{ rpt.callsign }}</span>{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</td>
+      <td class="num">{{ r.reports }}</td><td class="num">{{ r.relayed }}</td><td class="num">{{ r.not_relayed }}</td><td class="num">{{ r.rejected }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% if summary.repeaters %}
+  <h2>Repeaters used</h2>
+  <table class="data stats-table">
+    <tr><th>Repeater</th><th>Nets</th><th>Hours</th></tr>
+    {% for u in summary.repeaters %}<tr><td><span class="mono">{{ u.repeater.callsign }}</span> <span class="muted small">{{ u.repeater.summary }}</span></td><td class="num">{{ u.nets }}</td><td class="num">{{ u.hours }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% else %}<p class="muted">No nets in this range.</p>{% endif %}
+</section>
+{% endblock %}

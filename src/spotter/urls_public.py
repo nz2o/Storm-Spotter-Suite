@@ -29,4 +29,5 @@ urlpatterns = [
     path("", include("apps.accounts.urls")),
     path("", include("apps.reports.urls")),
     path("", include("apps.nets.urls")),
+    path("", include("apps.stats.urls")),
 ]

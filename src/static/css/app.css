@@ -939,3 +939,8 @@ table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
 .obs-raw { word-break: break-word; margin-top: 3px; }
 .chip.gauge-chip { font-weight: 600; }
 .gauge-stages td { padding: 2px 8px 2px 0; }
+
+/* Statistics (FR-69, FR-70). */
+.stats-tabs { margin: 0.4rem 0 0.6rem; }
+.stats-totals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.stats-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
