@@ -402,6 +402,63 @@ class RiverGauge(models.Model):
         db_table = "alerts_river_gauge"
 
 
+class NwrTransmitter(models.Model):
+    """A NOAA Weather Radio transmitter (FR-54), from NWS's county coverage listing. The
+    whole national list is kept (about a thousand), replaced on each fetch."""
+
+    class Status(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        DEGRADED = "degraded", "Degraded"
+        OUT_OF_SERVICE = "out_of_service", "Out of service"
+
+    callsign = models.CharField(max_length=8, primary_key=True, help_text='e.g. "KIH54"')
+    site_name = models.CharField(max_length=100, help_text='e.g. "Birmingham"')
+    site_location = models.CharField(max_length=100, blank=True, default="")
+    state = models.CharField(max_length=2, blank=True, default="")
+    frequency_mhz = models.DecimalField(max_digits=6, decimal_places=3)
+    location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    power_watts = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NORMAL)
+    office = models.CharField(
+        max_length=60, blank=True, default="", help_text='Programming office, "Birmingham, AL"'
+    )
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "alerts_nwr_transmitter"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=["normal", "degraded", "out_of_service"]),
+                name="alerts_nwr_transmitter_status",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.callsign} {self.frequency_mhz}"
+
+
+class NwrCoverage(models.Model):
+    """One county a NOAA Weather Radio transmitter broadcasts for (FR-54). part is blank when
+    it covers the whole county, else which part ("Northwest", "W 1/2")."""
+
+    transmitter = models.ForeignKey(
+        NwrTransmitter, on_delete=models.CASCADE, related_name="coverage"
+    )
+    county = models.CharField(max_length=6, help_text='County UGC, e.g. "ALC073"')
+    same_code = models.CharField(max_length=6, help_text='SAME code for radios, e.g. "001073"')
+    county_name = models.CharField(max_length=60)
+    part = models.CharField(max_length=100, blank=True, default="")
+
+    class Meta:
+        db_table = "alerts_nwr_coverage"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transmitter", "same_code"], name="alerts_nwr_coverage_uniq"
+            ),
+        ]
+        indexes = [models.Index(fields=["county"], name="alerts_nwr_coverage_county_idx")]
+
+
 class LocalStormReport(models.Model):
     """One report parsed out of an LSR text product (FR-37).
 

@@ -405,6 +405,7 @@ def _map_config(net, user=None, request=None):
         "outlooksUrl": reverse("map-outlooks"),
         "obsUrl": reverse("map-obs"),
         "gaugesUrl": reverse("map-gauges"),
+        "nwrUrl": reverse("map-nwr"),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

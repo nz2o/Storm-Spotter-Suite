@@ -104,6 +104,15 @@ FEEDS = [
         "api.water.noaa.gov",
     ),  # fmt: skip
     Feed(
+        "nwr",
+        "NOAA Weather Radio transmitters and county coverage (for the map)",
+        "apps.alerts.tasks.ingest_nwr",
+        None,
+        3600,
+        900,
+        "www.weather.gov",
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",

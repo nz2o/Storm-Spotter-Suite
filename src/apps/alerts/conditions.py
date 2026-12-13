@@ -52,6 +52,7 @@ KICK_EVERY = 60  # at most one on-demand fetch start per feed in this many secon
 FEED_TASKS = {
     "surface_obs": "apps.alerts.tasks.ingest_surface_obs",
     "river_gauges": "apps.alerts.tasks.ingest_river_gauges",
+    "nwr": "apps.alerts.tasks.ingest_nwr",  # NOAA Weather Radio coverage (nwr.py)
 }
 
 

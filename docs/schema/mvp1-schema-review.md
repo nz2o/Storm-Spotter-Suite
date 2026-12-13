@@ -500,6 +500,13 @@ Config → Nets' **notice stream** (a relay stream code) is stored in `core_site
 | New **`alerts_surface_obs`**: `station` varchar(10) primary key, `name`, `location` point (4326), `observed_at`, `temp_f`, `dewpoint_f` (float, null), `wind_dir`, `wind_kt`, `gust_kt` (smallint, null), `visibility_mi` (float, null), `sky` varchar(60), `weather` varchar(60), `raw` varchar(400), `source` varchar(4) (CHECK `iem` / `nws`), `fetched_at` (`alerts/0014`) | FR-58: the latest observation from each ASOS/AWOS station in the selected CWAs, for the map. One row per station, replaced each poll; rows not updated for 6 hours are deleted. Small (a few dozen rows), so no spatial index |
 | New **`alerts_river_gauge`**: `lid` varchar(8) primary key, `name`, `wfo`, `location` point (4326), `stage_unit`, `flow_unit`, `observed_stage`, `observed_flow`, `observed_at`, `observed_category`, `forecast_stage`, `forecast_at`, `forecast_category`, `flood_stages` jsonb, `details_at`, `fetched_at` (`alerts/0014`) | FR-59: each NWPS river gauge in the selected CWAs with its latest observed and forecast stage and flood category, replaced each poll; gauges no longer in the area are deleted. `flood_stages` (action / minor / moderate / major) is filled from the gauge's own record when someone opens it, and refreshed after a day (`details_at`) |
 
+## 41. Round 36: NOAA Weather Radio coverage (2026-12-13, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`alerts_nwr_transmitter`**: `callsign` varchar(8) primary key, `site_name`, `site_location`, `state` varchar(2), `frequency_mhz` numeric(6,3), `location` point (4326, null), `power_watts` integer (null), `status` varchar(16) (CHECK `alerts_nwr_transmitter_status`: `normal` / `degraded` / `out_of_service`), `office` varchar(60), `fetched_at` (`alerts/0015`) | FR-54: every NOAA Weather Radio transmitter in NWS's county coverage listing (about 1,000), replaced whole on each fetch. Looked up by primary key only, so no spatial index |
+| New **`alerts_nwr_coverage`**: `id` bigint identity, `transmitter_id` → `alerts_nwr_transmitter` (cascade), `county` varchar(6) (county UGC, e.g. `ALC073`), `same_code` varchar(6), `county_name` varchar(60), `part` varchar(100); unique (`transmitter_id`, `same_code`) `alerts_nwr_coverage_uniq`; index `alerts_nwr_coverage_county_idx` on `county` (`alerts/0015`) | FR-54: one row per county a transmitter broadcasts for (about 6,800). `part` is blank for the whole county, else which part (from the SAME code's first digit and the listing's remarks). The map joins `county` to `alerts_zone.ugc` for the selected CWAs' county shapes; not a foreign key, since the listing covers the whole country and zones are kept only for the selected offices |
+
 ## Regenerating the DDL
 
 ```
