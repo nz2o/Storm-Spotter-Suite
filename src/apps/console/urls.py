@@ -33,6 +33,7 @@ urlpatterns = [
     path("report-icons/", icon_console.page, name="report-icons"),
     path("nwws/", views.nwws_page, name="nwws"),
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
+    path("polling/<str:key>/run/", views.polling_run, name="polling-run"),
     path("accounts/", views.accounts_page, name="accounts"),
     path("reports/", views.reports_page, name="reports"),
     path("reports/zip-centres/", views.zip_load, name="zip-load"),

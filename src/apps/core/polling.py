@@ -178,3 +178,21 @@ def dispatch(now=None, send=None):
         send(FEEDS_BY_KEY[key].task)
         started.append(key)
     return started
+
+
+def run_now(feed_key, now=None, send=None):
+    """Config → Polling's "Fetch now": start a feed's task straight away (owner request
+    2026-12-12), whatever its interval or a rate-limit pause says, and count it as this
+    feed's last start so the regular poll doesn't start it again moments later. A feed
+    fetched only while its map layer is in use (surface observations, river gauges) is
+    marked in use first, so the run isn't skipped as idle."""
+    from apps.alerts import conditions
+    from spotter.celery import app
+
+    feed = FEEDS_BY_KEY[feed_key]
+    now = now or timezone.now()
+    if feed_key in conditions.FEED_TASKS:
+        conditions.mark_wanted(feed_key)
+    _redis().hset("sss:poll:last", feed_key, now.timestamp())
+    (send or (lambda task: app.send_task(task)))(feed.task)
+    return feed

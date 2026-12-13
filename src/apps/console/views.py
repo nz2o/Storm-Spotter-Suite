@@ -898,6 +898,19 @@ def polling_save(request, key):
     return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})
 
 
+@staff_member_required
+@require_POST
+def polling_run(request, key):
+    """Config → Polling → Fetch now: start one feed at once."""
+    from apps.core import polling
+
+    if key not in polling.FEEDS_BY_KEY:
+        return HttpResponse(status=404)
+    feed = polling.run_now(key)
+    note = f"Started: {feed.label}. Its result shows on Status in a few seconds."
+    return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})
+
+
 # --- Sign-in ---------------------------------------------------------------------------------
 
 
