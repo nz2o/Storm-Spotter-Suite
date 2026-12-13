@@ -442,7 +442,7 @@
   // and the server says "pending"; ask again shortly (a few times) instead of waiting for
   // the next refresh.
   var retries = { obs: 0, gauges: 0 };
-  function again(kind, data, load) {
+  function retryIfPending(kind, data, load) {
     if (data.pending && retries[kind] < 3) {
       retries[kind]++;
       setTimeout(load, 7000);
@@ -475,7 +475,7 @@
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== obsSeq) return;
-        again("obs", data, loadObs);
+        retryIfPending("obs", data, loadObs);
         obsLayer.clearLayers();
         (data.stations || []).forEach(function (o) {
           var arrow = o.kt && o.dir !== null ? '<span class="obs-wind" style="transform:rotate(' + ((o.dir + 180) % 360) + 'deg)">↑</span>' : "";
@@ -505,7 +505,7 @@
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== gaugeSeq) return;
-        again("gauges", data, loadGauges);
+        retryIfPending("gauges", data, loadGauges);
         gaugeLayer.clearLayers();
         (data.gauges || []).forEach(function (g) {
           var flooding = g.size >= 2;

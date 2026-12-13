@@ -1,6 +1,6 @@
 """Admin-editable poll intervals and the dispatcher."""
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from django.utils import timezone
@@ -53,3 +53,51 @@ def test_polling_page(admin_client):
     assert b"adjusted to the allowed range" in response.content
     admin_client.post("/config/polling/spc_outlooks/", {"reset": "1"})
     assert polling.intervals()["spc_outlooks"] == 120
+
+
+def test_run_now_starts_a_feed_at_once_and_counts_as_its_last_start():
+    from apps.alerts import conditions
+
+    sent = []
+    t0 = timezone.now()
+    polling.dispatch(now=t0, send=sent.append)
+    sent.clear()
+    assert not conditions.is_wanted("river_gauges")
+    feed = polling.run_now("river_gauges", now=t0 + timedelta(seconds=10), send=sent.append)
+    assert feed.key == "river_gauges" and sent == ["apps.alerts.tasks.ingest_river_gauges"]
+    assert conditions.is_wanted("river_gauges")  # a forced run isn't skipped as idle
+    # Not started again by the regular poll until its interval has passed since then.
+    later = polling.dispatch(now=t0 + timedelta(seconds=905), send=sent.append)
+    assert "river_gauges" not in later
+    polling.run_now("lsr", send=sent.append)
+    assert not conditions.is_wanted("lsr") and sent[-1] == "apps.alerts.tasks.ingest_lsr"
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_fetch_now_button(admin_client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        polling, "run_now", lambda key: sent.append(key) or polling.FEEDS_BY_KEY[key]
+    )
+    page = admin_client.get("/config/polling/").content.decode()
+    assert "Fetch now" in page and "/config/polling/river_gauges/run/" in page
+    response = admin_client.post("/config/polling/river_gauges/run/")
+    assert b"Started: River gauges" in response.content and sent == ["river_gauges"]
+    assert admin_client.post("/config/polling/nope/run/").status_code == 404
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_status_shows_feed_and_event_times_in_the_viewers_zone(admin_client, settings):
+    from datetime import datetime
+
+    from apps.core import status
+    from apps.reports import config as report_config
+
+    settings.SERVICE_ROLE = "admin"
+    report_config.save(default_tz="America/Chicago")
+    when = datetime(2026, 12, 13, 3, 39, 53, tzinfo=UTC)
+    status.set_feed("river_gauges", True, "315 gauges", now=when)
+    status.add_event("Something happened", now=when)
+    page = admin_client.get("/config/status/").content.decode()
+    assert "2026-12-12 21:39:53 CST" in page  # not 2026-12-13T03:39:53 (UTC)
+    assert "2026-12-13T03:39:53" not in page and "Last poll (UTC)" not in page

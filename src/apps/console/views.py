@@ -67,6 +67,11 @@ def status_page(request):
         feeds, events = status.feeds(), status.events()
     except Exception as exc:  # Redis down: show the page anyway
         feeds, events = {}, [{"at": "", "message": f"Status store unavailable: {exc}"}]
+    # Shown in the viewer's time zone, not as stored (UTC ISO text).
+    from django.utils.dateparse import parse_datetime
+
+    for item in [*feeds.values(), *events]:
+        item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
     active = Alert.objects.filter(status=Alert.Status.ACTIVE).select_related("event_type")
     posted = {
         p.alert_id: p
@@ -895,6 +900,19 @@ def polling_save(request, key):
         note = f"Saved: every {applied} s" + (
             " (adjusted to the allowed range)." if applied != seconds else "."
         )
+    return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})
+
+
+@staff_member_required
+@require_POST
+def polling_run(request, key):
+    """Config → Polling → Fetch now: start one feed at once."""
+    from apps.core import polling
+
+    if key not in polling.FEEDS_BY_KEY:
+        return HttpResponse(status=404)
+    feed = polling.run_now(key)
+    note = f"Started: {feed.label}. Its result shows on Status in a few seconds."
     return render(request, "console/_polling_rows.html", {"rows": _polling_rows(), "note": note})
 
 

@@ -171,3 +171,31 @@ def test_not_fetched_until_someone_has_the_layer_on(client, started):
     assert response.json()["pending"] is False and response["Cache-Control"] == "max-age=60"
     client.get("/map/gauges/")
     assert started == ["surface_obs", "river_gauges"]
+
+
+def test_a_gauge_with_no_reading(client, bmx):
+    """Out of service: stage -999 and time "0001-01-01" mean no reading (that time crashed
+    the pop-up, 2026-12-12)."""
+    out = {
+        "lid": "BYCF1", "name": "Brushy Creek near Bratt", "latitude": 33.3, "longitude": -86.8,
+        "wfo": {"abbreviation": "BMX"},
+        "status": {
+            part: {"primary": -999, "primaryUnit": "", "secondary": -999, "secondaryUnit": "",
+                   "floodCategory": "out_of_service", "validTime": "0001-01-01T00:00:00Z"}
+            for part in ("observed", "forecast")
+        },
+    }  # fmt: skip
+    with respx.mock(base_url="https://api.water.noaa.gov/nwps/v1") as nwps:
+        nwps.get("/gauges").respond(200, json={"gauges": [out]})
+        nwps.get("/gauges/BYCF1").respond(200, json={"flood": {"categories": {
+            "minor": {"stage": -9999}, "major": {"stage": -9999}}}})  # fmt: skip
+        assert conditions.ingest_gauges() == 1
+        gauge = RiverGauge.objects.get(lid="BYCF1")
+        assert gauge.observed_at is None and gauge.forecast_at is None
+        assert gauge.observed_stage is None and gauge.observed_flow is None
+        (row,) = client.get("/map/gauges/").json()["gauges"]
+        assert row["at"] is None and row["fAt"] is None and row["label"] == "Out of service"
+        page = client.get("/gauges/BYCF1/")
+    assert page.status_code == 200
+    text = page.content.decode()
+    assert "No current reading" in text and "Out of service" in text and "Flood stages" not in text
