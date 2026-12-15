@@ -271,3 +271,21 @@ def test_history_heard_last_hour_is_kept(site):
     proc.feed(car(), now - timedelta(hours=1, minutes=1))
     flush(proc, now)
     assert Position.objects.filter(callsign="KD4SAM-9").count() == 1
+
+
+def test_idle_check_interval_is_tuneable(client, site, monkeypatch):
+    """Config → APRS sets how often an idle monitor looks for settings; the shortest any
+    site asks for wins, within 5-300 s; APRS_IDLE_SECONDS when none has asked."""
+    Site.objects.all().update(config={})
+    monkeypatch.delenv("APRS_IDLE_SECONDS", raising=False)
+    assert listen.idle_seconds() == 10
+    monkeypatch.setenv("APRS_IDLE_SECONDS", "45")
+    assert listen.idle_seconds() == 45
+    body = {"version": "v", "idle_seconds": 2, "measure_only": True}
+    response = client.put("/v1/config", json.dumps(body), "application/json", **auth())
+    assert response.status_code == 200
+    site.refresh_from_db()
+    assert site.config["idle_seconds"] == 5  # clamped
+    Site.objects.create(name="two", key_hash=hash_key("aprs_two"), key_prefix="aprs_two",
+                        config={"idle_seconds": 30})  # fmt: skip
+    assert listen.idle_seconds() == 5

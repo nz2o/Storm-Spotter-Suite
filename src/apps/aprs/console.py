@@ -88,7 +88,14 @@ def _when(text):
 def page(request):
     cfg = config.get()
     state = sync.state()
+    # The monitor's status now, not as it was at the last sync (the listener picks up new
+    # settings within seconds, after the save's sync already read the status).
     mon = dict(state.get("status") or {})
+    if client.configured():
+        try:
+            mon = dict(client.get("/v1/status") or mon)
+        except client.MonitorUnavailable:
+            pass
     for key in ("last_packet_at", "started_at", "capped_at", "updated_at"):
         mon[key] = _when(mon.get(key))
     wanted = sync.body(cfg)["version"] if client.configured() else ""
@@ -131,6 +138,7 @@ def save(request):
         "margin_km": _int(post.get("margin_km"), config.DEFAULTS["margin_km"]),
         "history": post.get("history", ""),
         "retention_hours": _int(post.get("retention_hours"), config.DEFAULTS["retention_hours"]),
+        "idle_seconds": _int(post.get("idle_seconds"), config.DEFAULTS["idle_seconds"]),
         "store": {k: post.get(f"store_{k}", "") for k in STATION_KINDS},
         "who_shows": post.get("who_shows", ""),
         "layer_default_on": post.get("layer_default_on") == "on",

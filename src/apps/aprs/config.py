@@ -28,12 +28,15 @@ EMERGENCY = {
 }
 MARGIN_KM = (0, 500)
 RETENTION_HOURS = (1, 72)
+IDLE_SECONDS = (5, 300)
 DEFAULTS = {
     "enabled": False,
     "measure_only": True,  # the first run only counts, so the cost is known first
     "margin_km": 150,
     "history": "full",
     "retention_hours": 72,
+    # How often the monitor, while it has no area from any site, looks for new settings.
+    "idle_seconds": 10,
     "store": dict(DEFAULT_STORE),
     "who_shows": "no_infra",
     "layer_default_on": False,
@@ -61,6 +64,7 @@ def get():
     out["measure_only"] = bool(out["measure_only"])
     out["layer_default_on"] = bool(out["layer_default_on"])
     out["margin_km"] = _clamp(out["margin_km"], MARGIN_KM, DEFAULTS["margin_km"])
+    out["idle_seconds"] = _clamp(out["idle_seconds"], IDLE_SECONDS, DEFAULTS["idle_seconds"])
     out["retention_hours"] = _clamp(
         out["retention_hours"], RETENTION_HOURS, DEFAULTS["retention_hours"]
     )

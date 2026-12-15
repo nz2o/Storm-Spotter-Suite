@@ -179,13 +179,16 @@ def test_config_page(admin_client, monitor, bmx):
         assert "What&#x27;s in the feed" in page or "What's in the feed" in page
         assert "360" in page  # moving: 720 packets over 2 hours
         assert "Counted only for now" in page
+        assert "Connected to" in page  # read live, though no sync has stored a status yet
         response = admin_client.post("/config/aprs/save/", {
             "enabled": "on", "margin_km": "100", "history": "latest", "retention_hours": "24",
             "store_moving": "full", "who_shows": "registered", "emergency": "highlight",
+            "idle_seconds": "1000",
         })  # fmt: skip
         assert response.status_code == 302
         recent = admin_client.get("/config/aprs/recent/").content.decode()
     cfg = config.get()
     assert cfg["enabled"] and not cfg["measure_only"] and cfg["history"] == "latest"
     assert cfg["margin_km"] == 100 and cfg["who_shows"] == "registered"
+    assert cfg["idle_seconds"] == 300 and sync.body()["idle_seconds"] == 300
     assert "&lt;b&gt;" in recent  # raw packets are escaped

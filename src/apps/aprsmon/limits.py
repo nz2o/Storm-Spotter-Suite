@@ -39,6 +39,16 @@ def login_callsign():
     return (os.environ.get("APRS_IS_CALLSIGN", "") or "N0CALL").strip().upper()[:9]
 
 
+IDLE_SECONDS = (5, 300)
+
+
+def idle_seconds(asked=None):
+    """How often the idle listener (no site area yet) looks for a site's settings: the
+    shortest any site asked for, else APRS_IDLE_SECONDS (default 10), within 5-300 s."""
+    value = min(asked) if asked else _int("APRS_IDLE_SECONDS", 10)
+    return max(IDLE_SECONDS[0], min(int(value), IDLE_SECONDS[1]))
+
+
 def summary():
     return {
         "max_retention_hours": max_retention_hours(),

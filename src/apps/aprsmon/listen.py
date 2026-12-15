@@ -107,6 +107,16 @@ def load_sites():
     return [SiteRule.from_site(s) for s in Site.objects.exclude(area__isnull=True)]
 
 
+def idle_seconds():
+    """The idle check interval (Config → APRS, shortest any site asked for; limits.py)."""
+    asked = [
+        s.config.get("idle_seconds")
+        for s in Site.objects.all()
+        if isinstance(s.config, dict) and isinstance(s.config.get("idle_seconds"), int)
+    ]
+    return limits.idle_seconds(asked)
+
+
 def build_filter(rules):
     """APRS-IS area filter: one a/N/W/S/E box per polygon of the union of the sites' areas."""
     shape = None
@@ -525,7 +535,7 @@ async def _run():
                     _set_monitor, connected=False, filter="",
                     detail="Waiting: no site has sent its area yet",
                 )  # fmt: skip
-                await asyncio.sleep(SITES_SECONDS)
+                await asyncio.sleep(await _db(idle_seconds))
                 continue
             await _session(proc, wanted)
             backoff = 5

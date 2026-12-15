@@ -42,6 +42,7 @@
       <select name="history">{% for v, label in history_choices %}<option value="{{ v }}"{% if v == cfg.history %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
     <label class="aprs-inline">Keep for <input type="number" name="retention_hours" min="1" max="72" value="{{ cfg.retention_hours }}"> hours <span class="muted small">(72 at most; the monitor may allow less)</span></label>
+    <label class="aprs-inline">Check for new settings while idle every <input type="number" name="idle_seconds" min="5" max="300" value="{{ cfg.idle_seconds }}"> seconds <span class="muted small">(how soon the monitor notices it's been turned on, while no site has sent it an area; 5 to 300)</span></label>
     <fieldset><legend>What to keep, by kind of station</legend>
       <p class="muted small">Full history keeps a trail: a row when a station moves more than 50 m, or every 10 minutes. Last position only keeps one row per station, overwritten.</p>
       {% for key, label, current in kinds %}

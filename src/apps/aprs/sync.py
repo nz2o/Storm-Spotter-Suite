@@ -58,6 +58,7 @@ def body(cfg=None):
         "history": cfg["history"],
         "store": cfg["store"],
         "retention_hours": cfg["retention_hours"],
+        "idle_seconds": cfg["idle_seconds"],
         "measure_only": cfg["measure_only"],
     }
     digest = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]

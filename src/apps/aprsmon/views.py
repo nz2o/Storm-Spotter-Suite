@@ -89,6 +89,7 @@ def config(request):
     try:
         retention = int(body.get("retention_hours", limits.max_retention_hours()))
         margin = float(body.get("margin_km", 0))
+        idle = limits.idle_seconds([int(body.get("idle_seconds", limits.idle_seconds()))])
     except (TypeError, ValueError):
         return _bad("retention_hours and margin_km must be numbers")
     retention = max(1, min(retention, limits.max_retention_hours()))
@@ -114,6 +115,7 @@ def config(request):
         "retention_hours": retention,
         "measure_only": bool(body.get("measure_only", True)),
         "margin_km": margin,
+        "idle_seconds": idle,
     }
     site.config_version = version
     site.area = area
