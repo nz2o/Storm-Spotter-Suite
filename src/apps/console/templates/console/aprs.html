@@ -1,0 +1,111 @@
+{% extends "console/page.html" %}
+{% block page_title %}APRS{% endblock %}
+{% block page %}
+<p class="muted">APRS station positions come from APRS-IS through this site's <b>APRS monitor</b>, a separate service that runs in this stack or on its own server. The monitor is <b>receive-only</b>: it never transmits, acknowledges or replies to anything. APRS is public and unauthenticated (anyone can send as any callsign over the internet), so the map labels everything "via APRS" and marks positions nothing heard on the air.</p>
+
+<details class="panel fold" id="monitor" open>
+  <summary><h2>Monitor</h2>
+    <span class="muted">{% if not configured %}not configured{% elif state.error %}not reachable{% elif in_sync %}in sync{% else %}not applied yet{% endif %}</span>
+  </summary>
+  {% if not configured %}
+  <p class="result err">Not configured: set <code>APRS_MONITOR_URL</code> and <code>APRS_MONITOR_KEY</code> in this site's env file. In the stack the URL is <code>http://aprs-api:8000</code>; the key comes from <code>manage.py aprs_add_site &lt;name&gt;</code> run in the monitor. See the installation guide.</p>
+  {% else %}
+  <dl class="facts">
+    <dt>Monitor</dt><dd class="mono">{{ monitor_url }}</dd>
+    <dt>Settings</dt><dd>{% if state.error %}<span class="result err">{{ state.error }}</span>{% elif in_sync %}In sync{% else %}Not applied yet (the next sync sends them){% endif %}{% if synced_at %} <span class="muted small">· last sync {{ synced_at|local:"M j H:i" }}</span>{% endif %}</dd>
+    {% if mon %}
+    <dt>APRS-IS</dt><dd>{% if mon.connected %}Connected to <span class="mono">{{ mon.server }}</span>{% else %}<span class="result err">Not connected</span>{% endif %}{% if mon.detail %} <span class="muted small">· {{ mon.detail }}</span>{% endif %}</dd>
+    <dt>Traffic</dt><dd>{{ mon.site_packets_per_second }} packets/s in your area · {{ mon.packets_per_second }} packets/s for the whole monitor{% if mon.last_packet_at %} · last {{ mon.last_packet_at|local:"H:i:s" }}{% endif %}</dd>
+    <dt>Stations kept</dt><dd>{{ mon.stations }} in your area</dd>
+    <dt>Database</dt><dd>{{ mon.db_bytes|filesizeformat }} of the {{ mon.limits.size_cap_bytes|filesizeformat }} cap{% if mon.capped_at %} · <span class="result err">over the cap at {{ mon.capped_at|local:"M j H:i" }}: keeping last positions only for 24 hours</span>{% endif %}</dd>
+    <dt>Filter</dt><dd class="mono small">{{ mon.filter|default:"—" }}</dd>
+    {% endif %}
+    {% if limits %}<dt>Monitor's limits</dt><dd>at most {{ limits.max_retention_hours }} hours kept · areas up to {{ limits.max_area_km2|floatformat:"0g" }} km² · set in the monitor's env file</dd>{% endif %}
+  </dl>
+  {% endif %}
+  <form method="post" action="{% url 'console:aprs-sync' %}" class="row">{% csrf_token %}
+    <button class="btn" type="submit">Sync now</button>
+    <span class="muted small">Sends these settings and reads the monitor's status. It also happens on every save and every 5 minutes (Config → Polling → APRS monitor sync).</span>
+  </form>
+</details>
+
+<form method="post" action="{% url 'console:aprs-save' %}">{% csrf_token %}
+<details class="panel fold" id="collection" open>
+  <summary><h2>Collection</h2>
+    <span class="muted">{% if not cfg.enabled %}off{% elif cfg.measure_only %}Measure only{% else %}keeping {{ cfg.history }}{% endif %}</span>
+  </summary>
+  <div class="stack aprs-form">
+    <label class="check"><input type="checkbox" name="enabled"{% if cfg.enabled %} checked{% endif %}> <span><b>Use APRS</b>: the monitor listens for the selected CWAs plus the margin below.</span></label>
+    <label class="check"><input type="checkbox" name="measure_only"{% if cfg.measure_only %} checked{% endif %}> <span><b>Measure only</b>: count what's in the feed, keep nothing. Start here, check <i>What's in the feed</i>, then turn it off.</span></label>
+    <label class="aprs-inline">Margin around the CWAs <input type="number" name="margin_km" min="0" max="500" value="{{ cfg.margin_km }}"> km</label>
+    <label>History
+      <select name="history">{% for v, label in history_choices %}<option value="{{ v }}"{% if v == cfg.history %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label class="aprs-inline">Keep for <input type="number" name="retention_hours" min="1" max="72" value="{{ cfg.retention_hours }}"> hours <span class="muted small">(72 at most; the monitor may allow less)</span></label>
+    <fieldset><legend>What to keep, by kind of station</legend>
+      <p class="muted small">Full history keeps a trail: a row when a station moves more than 50 m, or every 10 minutes. Last position only keeps one row per station, overwritten.</p>
+      {% for key, label, current in kinds %}
+      <label>{{ label }}
+        <select name="store_{{ key }}">{% for v, l in store_choices %}<option value="{{ v }}"{% if v == current %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      </label>
+      {% endfor %}
+    </fieldset>
+  </div>
+</details>
+
+<details class="panel fold" id="map-display" open>
+  <summary><h2>Map</h2>
+    <span class="muted">layer {% if cfg.layer_default_on %}on{% else %}off{% endif %} by default</span>
+  </summary>
+  <div class="stack">
+    <label>Who shows
+      <select name="who_shows">{% for v, label in who_choices %}<option value="{{ v }}"{% if v == cfg.who_shows %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>APRS stations layer on by default (each person can still turn it off in Layers)</span></label>
+    <label>Mic-E emergency
+      <select name="emergency">{% for v, label in emergency_choices %}<option value="{{ v }}"{% if v == cfg.emergency %} selected{% endif %}>{{ label }}</option>{% endfor %}<option disabled>Highlight and post to Slack (comes with APRS messages)</option></select>
+    </label>
+  </div>
+  <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
+</details>
+</form>
+
+<details class="panel fold" id="feed" open>
+  <summary><h2>What's in the feed</h2>
+    <span class="muted">{% if census %}{{ census.total_per_hour }} packets/hour in your area{% else %}no counts yet{% endif %}</span>
+  </summary>
+  {% if census %}
+  <p class="muted small">Counted by the monitor over the last {{ census.hours }} hour{{ census.hours|pluralize }}{% if census.since %} (since {{ census.since|local:"M j H:i" }}){% endif %}, whether or not anything is kept. <i>Est. MB / 72 h</i> is what full history of that kind would take for 72 hours; last position only is about one row per station.</p>
+  <table class="data aprs-census">
+    <thead><tr><th>Kind of station</th><th class="num">Packets / h</th><th class="num">History rows / h</th><th class="num">Est. MB / 72 h</th><th class="num">Heard on RF</th><th>Keeping</th></tr></thead>
+    <tbody>
+    {% for r in census.by_kind %}<tr>
+      <td>{{ r.label }}</td><td class="num">{{ r.per_hour }}</td><td class="num">{{ r.rows_per_hour }}</td><td class="num">{{ r.mb }}</td>
+      <td class="num">{% if r.rf is not None %}{{ r.rf }}%{% else %}—{% endif %}</td>
+      <td>{% for v, l in store_choices %}{% if v == r.store %}{{ l }}{% endif %}{% endfor %}</td>
+    </tr>{% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="3">Full history of everything</td><td class="num">{{ census.all_mb }}</td><td colspan="2" class="muted small">with your choices: {{ census.chosen_mb }} MB</td></tr></tfoot>
+  </table>
+  <table class="data aprs-census">
+    <thead><tr><th>Packet type</th><th class="num">Packets / h</th><th class="num">With a position</th><th></th></tr></thead>
+    <tbody>
+    {% for r in census.by_type %}<tr><td>{{ r.label }}</td><td class="num">{{ r.per_hour }}</td><td class="num">{{ r.positioned }}%</td><td class="muted small">{{ r.note }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Messages, bulletins and telemetry are counted only for now; keeping them comes with the next APRS phases (FR-175 to FR-178).</p>
+  {% elif configured %}
+  <p class="muted">No counts yet: turn on <b>Use APRS</b> (Measure only is fine) and give the monitor a few minutes.</p>
+  {% else %}
+  <p class="muted">Set up the monitor first.</p>
+  {% endif %}
+</details>
+
+{% if configured %}
+<details class="panel fold" id="recent">
+  <summary><h2>Recent packets</h2><span class="muted">raw, in your area</span></summary>
+  <div hx-get="{% url 'console:aprs-recent' %}" hx-trigger="toggle from:closest details once" hx-swap="innerHTML"><p class="muted">Loading…</p></div>
+  <button class="btn small" type="button" hx-get="{% url 'console:aprs-recent' %}" hx-target="previous div" hx-swap="innerHTML">Refresh</button>
+</details>
+{% endif %}
+{% endblock %}

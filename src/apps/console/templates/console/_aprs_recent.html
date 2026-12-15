@@ -1,0 +1,4 @@
+{% if error %}<p class="result err">{{ error }}</p>
+{% elif lines %}<pre class="aprs-raw mono small">{% for line in lines %}{{ line }}
+{% endfor %}</pre><p class="muted small">{{ lines|length }} line{{ lines|length|pluralize }}, newest first. The monitor keeps the last 500 in memory only; nothing raw is stored.</p>
+{% else %}<p class="muted">Nothing heard in your area yet.</p>{% endif %}

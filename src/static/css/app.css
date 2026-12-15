@@ -943,6 +943,30 @@ table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
 .chip.nwr-out_of_service { border-color: #ef4444; color: #ef4444; }
 .nwr-list { margin: .25rem 0 0; padding-left: 1.1rem; }
 .nwr-list li { margin: .15rem 0; }
+
+/* APRS stations (FR-173): a glyph per station, the callsign beside it when zoomed in, a
+   pulsing red ring for a Mic-E emergency (amber for priority). Internet-only stations are
+   drawn a little fainter: nothing heard them on the air. */
+.aprs-icon { display: flex; align-items: center; gap: .2rem; white-space: nowrap; pointer-events: auto; }
+.aprs-icon .aprs-glyph { font-size: 15px; line-height: 18px; width: 18px; height: 18px; text-align: center;
+  border-radius: 50%; background: rgba(15, 23, 42, .55); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.aprs-icon .aprs-label { display: none; font-size: 11px; padding: 0 .25rem; border-radius: 3px;
+  background: rgba(15, 23, 42, .75); color: #e2e8f0; }
+.aprs-labels .aprs-icon .aprs-label { display: inline; }
+.aprs-icon.aprs-net { opacity: .7; }
+.aprs-icon.aprs-emergency .aprs-glyph { box-shadow: 0 0 0 3px #dc2626; animation: aprs-pulse 1.2s ease-in-out infinite; }
+.aprs-icon.aprs-priority .aprs-glyph { box-shadow: 0 0 0 3px #f59e0b; }
+@keyframes aprs-pulse { 50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, .25); } }
+@media (prefers-reduced-motion: reduce) { .aprs-icon.aprs-emergency .aprs-glyph { animation: none; } }
+.aprs-pop > div { margin: .1rem 0; }
+.aprs-alarm { color: #dc2626; font-weight: 700; }
+.aprs-census td.num, .aprs-census th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.aprs-raw { max-height: 24rem; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .5rem 0; }
+dl.facts dt { font-weight: 600; }
+.aprs-form label.aprs-inline { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; align-self: flex-start; gap: .5rem; flex-wrap: wrap; text-align: left; }
+.aprs-form label.aprs-inline input[type=number] { width: 6rem; }
+dl.facts dd { margin: 0; }
 .gauge-stages td { padding: 2px 8px 2px 0; }
 
 /* Statistics (FR-69, FR-70). */

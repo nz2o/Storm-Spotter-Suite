@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.aprs import console as aprs_console
 from apps.placefiles import console as placefile_console
 from apps.reports import icon_console
 
@@ -49,6 +50,10 @@ urlpatterns = [
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),
     path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
     path("gr-streams/", placefile_console.gr_streams_page, name="gr-streams"),
+    path("aprs/", aprs_console.page, name="aprs"),
+    path("aprs/save/", aprs_console.save, name="aprs-save"),
+    path("aprs/sync/", aprs_console.sync_now, name="aprs-sync"),
+    path("aprs/recent/", aprs_console.recent, name="aprs-recent"),
     path("placefiles/<int:pk>/", placefile_console.placefile_change, name="placefile-change"),
     path("nets/role/", views.nets_role_add, name="nets-role-add"),
     path("nets/managers/", views.nets_manager, name="nets-manager"),

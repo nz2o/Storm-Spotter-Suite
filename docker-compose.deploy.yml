@@ -107,6 +107,41 @@ services:
     command: ["nwws"]
     depends_on: *after-migrate
 
+  # --- APRS monitor (FR-167/168), optional: COMPOSE_PROFILES=aprs in the env file ------------
+  # Same image and Postgres server, its own database ("aprs", unlogged tables, left out of
+  # backups). The app reaches it at http://aprs-api:8000 (APRS_MONITOR_URL); create this
+  # site's key with: docker compose ... exec aprs-api python manage.py aprs_add_site <name>
+  # To run it on a separate server instead, use docker-compose.aprs.yml there.
+  aprs-migrate:
+    <<: *app
+    command: ["aprs-migrate"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    restart: "no"
+    profiles: ["aprs"]
+    depends_on: *app-deps
+
+  aprs-api:
+    <<: *app
+    command: ["aprs-api"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    profiles: ["aprs"]
+    depends_on: &aprs-deps
+      db:
+        condition: service_healthy
+      aprs-migrate:
+        condition: service_completed_successfully
+    healthcheck: *web-healthcheck
+
+  aprs-listen:
+    <<: *app
+    command: ["aprs-listen"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    profiles: ["aprs"]
+    depends_on: *aprs-deps
+
 volumes:
   pgdata:
   redisdata:

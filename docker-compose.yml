@@ -84,6 +84,35 @@ services:
     command: ["nwws"]
     depends_on: *after-migrate
 
+  # APRS monitor (FR-167/168), optional: COMPOSE_PROFILES=aprs docker compose up
+  aprs-migrate:
+    <<: *app
+    command: ["aprs-migrate"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    restart: "no"
+    profiles: ["aprs"]
+
+  aprs-api:
+    <<: *app
+    command: ["aprs-api"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    profiles: ["aprs"]
+    depends_on: &aprs-deps
+      db:
+        condition: service_healthy
+      aprs-migrate:
+        condition: service_completed_successfully
+
+  aprs-listen:
+    <<: *app
+    command: ["aprs-listen"]
+    environment:
+      DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    profiles: ["aprs"]
+    depends_on: *aprs-deps
+
 volumes:
   pgdata:
   media:

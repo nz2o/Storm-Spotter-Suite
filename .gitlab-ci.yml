@@ -141,6 +141,8 @@ test:
     - uv sync --frozen
     # Fail if a model change is missing its migration.
     - (cd src && DJANGO_SECRET_KEY=ci uv run --no-sync python manage.py makemigrations --check --dry-run)
+    # The APRS monitor's own settings (its app isn't installed in the public ones).
+    - (cd src && DJANGO_SETTINGS_MODULE=spotter.settings.aprs uv run --no-sync python manage.py makemigrations --check --dry-run)
     - uv run --no-sync pytest -q
 
 # ---------------------------------------------------------------------------

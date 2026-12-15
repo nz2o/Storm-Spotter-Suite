@@ -19,6 +19,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 17 + PostGIS | none (internal only) |
 | `redis` | Celery broker | none (internal only) |
+| `aprs-api` / `aprs-listen` / `aprs-migrate` | Optional APRS monitor (`COMPOSE_PROFILES=aprs`): receive-only APRS-IS listener, its read-only API and its own database (see *APRS* below). Can run on a separate server instead. | none (internal only) |
 
 `web`, `admin`, `worker`, `beat`, `nwws` and `migrate` all run from **one application image** and share the same database.
 
@@ -243,6 +244,53 @@ The map's status line shows when it was last updated and counts down to the next
 Clicking an alert or report in a side panel zooms to it. Each alert in **Active alerts** is tagged with the feed that brought it (*NWS API* or *NWWS-OI*; hover for how long after issue) and has **Full text…** (also in the alert's map pop-up): headline, description, instructions, the original NWWS-OI product text when there is one, and every message for the alert with its feed and arrival time. NWS Local Storm Reports link to their point in Google Maps (new window) from the map pop-up (clicking one in Recent reports opens it), the LSR detail and the LSR posts in Slack. Each viewer's filter, layer choices, map style, radar product, site, source and opacity, and refresh interval (30 s to 5 min) are remembered in their browser.
 
 The visitor's browser loads the base map from `MAP_TILE_URL` (credit text in `MAP_TILE_ATTRIBUTION`; `MAP_TILE_URL_DARK` if set), Level III radar tiles from IEM (`RADAR_TILE_BASE`) and the NWS GeoServer (`RADAR_NOAA_WMS_BASE`); Level II tiles and CC/ZDR images come from this site. Satellite and topographic tiles come from the hosts chosen in Config → Map → Base maps (by default `basemap.nationalmap.gov`, `server.arcgisonline.com` and `tile.opentopomap.org`). If you put a Content Security Policy in front of the site, allow images from those hosts. The server needs outbound access to IEM, the NWS GeoServer and NOAA's AWS buckets (`LEVEL2_CHUNKS_BASE`, `LEVEL2_ARCHIVE_BASE`, `LEVEL3_ARCHIVE_BASE`).
+
+## APRS
+
+APRS station positions (FR-9, FR-167 to FR-173) come from APRS-IS through an **APRS monitor**: a separate service, from the same image, with **its own database**. The app never stores raw APRS data; it asks the monitor for the stations in view.
+
+**Receive-only.** The monitor logs in to APRS-IS with the read-only passcode (`-1`) and only ever sends its login line and `#filter` updates (server commands). It never transmits, acknowledges or replies to anything. APRS is public and unauthenticated (anyone can send packets as any callsign over the internet), so the map labels stations "via APRS" and marks positions only heard over the internet.
+
+### Running the monitor
+
+Two ways; the app talks to it over HTTP with a site key either way.
+
+**In the stack** (simplest). In the env file:
+
+```
+COMPOSE_PROFILES=aprs
+APRS_MONITOR_URL=http://aprs-api:8000
+```
+
+Deploy as usual. `aprs-migrate` creates a database named `aprs` (`APRS_DB_NAME`) on the stack's Postgres server, with PostGIS, and its tables; `aprs-listen` and `aprs-api` start. Then create this site's key and add it to the env file:
+
+```
+docker compose -p <project> -f docker-compose.deploy.yml exec aprs-api python manage.py aprs_add_site <site name>
+# prints APRS_MONITOR_KEY=aprs_..., once: add it to the env file and redeploy (or restart web, admin, worker, beat)
+```
+
+**On a separate server**, for when APRS data should live on a bigger machine: copy `docker-compose.aprs.yml` there, put an `.env` beside it with `APP_IMAGE` (the app's image) and `APRS_DB_PASSWORD`, then `docker compose -p aprs-monitor -f docker-compose.aprs.yml up -d --wait`. It runs its own PostGIS (tuned for disposable, write-heavy data) and publishes the API on `APRS_BIND:APRS_PORT` (default `127.0.0.1:8090`); put your reverse proxy with HTTPS in front. Create a key there with `aprs_add_site` and set the app's `APRS_MONITOR_URL=https://<your monitor>` and `APRS_MONITOR_KEY`.
+
+**Several sites, one monitor.** Run `aprs_add_site` once per site (e.g. dev and prod); each sends its own area and settings and only ever gets stations inside its own area. `aprs_sites` lists them, `aprs_add_site <name> --rotate` replaces a key, `aprs_remove_site <name>` removes one.
+
+**The monitor owner's limits** (in the monitor's env, no site can go past them): `APRS_MAX_RETENTION_HOURS` (default and most 72), `APRS_SIZE_CAP_GB` (default 5), `APRS_MAX_AREA_KM2` (default 3,000,000), `APRS_IS_SERVER` (default `rotate.aprs2.net:14580`), `APRS_IS_CALLSIGN` (the login name; any callsign works read-only, default `N0CALL`).
+
+### Setting it up
+
+**Config → Map → APRS** (admin site):
+
+1. Tick **Use APRS**, leaving **Measure only** on, and save. The app sends the monitor your area (the selected CWAs plus the margin, default 150 km) and the monitor starts listening. This also happens every 5 minutes (Config → Polling → *APRS monitor sync*), so a restarted monitor catches up; the **Monitor** section says whether it's *In sync*.
+2. After a while (an hour is plenty), **What's in the feed** shows packets per hour by kind of station and packet type, how many history rows full history would write, and an estimate of the space 72 hours would take.
+3. Choose what to keep for each kind (full history, last position only, or nothing), the history mode and how long to keep it, then turn **Measure only** off.
+4. Under **Map**, choose **Who shows** (everyone; everyone except weather stations, digipeaters and gateways, the default; registered users; or net participants) and whether the **APRS stations** layer is on by default. With *registered users* or *net participants* the layer is shown only to people who are signed in, since it would otherwise tell anyone which callsigns belong to this site.
+
+The map then shows stations by kind (🚗 moving, 🏠 fixed, 📡 iGate, 📶 digipeater, 🌡 weather, 🔷 object, and more by symbol), with the callsign beside them when zoomed in. A Mic-E **emergency** pulses red (priority: amber). Each popup gives the symbol, Mic-E status, frequency, tone and offset, comment, when and how it was heard (on RF via which iGate, or internet only), the radio or software, an aprs.fi link and **Trail**.
+
+### Disk and backups
+
+The monitor keeps at most 72 hours. History is kept in hourly partitions dropped whole as they age out; a station gets a history row only when it moves more than 50 m or every 10 minutes. Raw packets are never stored (the last 500 are held in memory for *Recent packets*). Rough sizes for 72 hours of full history: one CWA about 100 MB, a busy severe-weather day about 450 MB, several CWAs about 1.8 GB, the whole US 5 to 9 GB. Over `APRS_SIZE_CAP_GB` the monitor drops the history and keeps last positions only for 24 hours, and Config → APRS says so.
+
+The APRS tables are **unlogged** (no write-ahead log, so they don't add WAL churn to a shared Postgres): after a crash, though not a normal restart, they come back empty and refill within minutes. Everything can be rebuilt by listening again, so **leave the `aprs` database (or the separate server's volume) out of backups**; back up only the app's database.
 
 ## Net control
 

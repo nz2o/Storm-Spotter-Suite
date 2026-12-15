@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "apps.nets",
     "apps.placefiles",
     "apps.stats",
+    "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
@@ -353,6 +354,11 @@ ZIP_CENTROIDS_URL = env(
     "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/"
     "2024_Gaz_zcta_national.zip",
 )
+
+# APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
+# (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.
+APRS_MONITOR_URL = env("APRS_MONITOR_URL", "").rstrip("/")
+APRS_MONITOR_KEY = env("APRS_MONITOR_KEY", "")
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.
 PARTITION_MONTHS_AHEAD = int(env("PARTITION_MONTHS_AHEAD", "3"))

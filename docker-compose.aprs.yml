@@ -1,0 +1,88 @@
+# The APRS monitor on its own server (FR-168): for when APRS data should live on a bigger
+# or faster machine than the app. The app reaches it over HTTPS through your own reverse
+# proxy (as with the app itself, this stack only publishes a port), with the site key:
+#   APRS_MONITOR_URL=https://aprs.example.net   APRS_MONITOR_KEY=<from aprs_add_site>
+#
+# Put an env file named .env next to this file with at least:
+#   APP_IMAGE=<registry>/<project>:<tag>     the same image the app runs
+#   APRS_DB_PASSWORD=<a long random password>
+# and optionally APRS_MAX_RETENTION_HOURS (default and most 72), APRS_SIZE_CAP_GB (5),
+# APRS_MAX_AREA_KM2, APRS_IS_SERVER (rotate.aprs2.net:14580), APRS_IS_CALLSIGN, APRS_BIND
+# and APRS_PORT. Then:
+#   docker compose -p aprs-monitor -f docker-compose.aprs.yml up -d --wait
+#   docker compose -p aprs-monitor -f docker-compose.aprs.yml exec aprs-api \
+#     python manage.py aprs_add_site <site name>      # prints that site's key, once
+#
+# Everything here can be rebuilt by listening again: leave the volume out of backups.
+
+x-aprs: &aprs
+  image: ${APP_IMAGE:?set APP_IMAGE to the app's image}
+  env_file:
+    - .env
+  restart: unless-stopped
+  environment:
+    DJANGO_SETTINGS_MODULE: spotter.settings.aprs
+    APRS_DB_HOST: db
+    APRS_DB_NAME: aprs
+    APRS_DB_USER: aprs
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aprs
+      POSTGRES_USER: aprs
+      POSTGRES_PASSWORD: ${APRS_DB_PASSWORD:?set APRS_DB_PASSWORD in .env}
+    # Disposable, write-heavy data: compress the write-ahead log, cap it, and don't wait
+    # for it on each commit (a crash loses a few seconds of positions, nothing more).
+    command:
+      - postgres
+      - -c
+      - wal_compression=on
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - synchronous_commit=off
+    volumes:
+      - aprsdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aprs -d aprs"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  aprs-migrate:
+    <<: *aprs
+    command: ["aprs-migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  aprs-api:
+    <<: *aprs
+    command: ["aprs-api"]
+    ports:
+      - "${APRS_BIND:-127.0.0.1}:${APRS_PORT:-8090}:8000"
+    depends_on: &after
+      db:
+        condition: service_healthy
+      aprs-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
+
+  aprs-listen:
+    <<: *aprs
+    command: ["aprs-listen"]
+    depends_on: *after
+
+volumes:
+  aprsdata:
