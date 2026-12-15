@@ -3,8 +3,8 @@ is kept). Put the key in that site's env file as APRS_MONITOR_KEY."""
 
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.aprsmon.keys import hash_key, new_key
 from apps.aprsmon.models import Site
-from apps.aprsmon.views import hash_key, new_key
 
 
 class Command(BaseCommand):

@@ -367,8 +367,11 @@ def _insert_history(cur, rows, now):
     try:
         with transaction.atomic():
             cur.executemany(_HISTORY, rows)
-    except Exception:  # no partition for that hour (e.g. just after start): create, retry
-        partitions.ensure(now)
+    except Exception:  # no partition for an hour in the batch (e.g. just after start or
+        # an hour boundary): create them from the oldest row's hour, then retry
+        oldest = min(row[1] for row in rows)
+        hours = int((now - oldest).total_seconds() // 3600) + 3
+        partitions.ensure(oldest, hours_ahead=hours)
         with transaction.atomic():
             cur.executemany(_HISTORY, rows)
 

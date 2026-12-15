@@ -255,21 +255,15 @@ APRS station positions (FR-9, FR-167 to FR-173) come from APRS-IS through an **A
 
 Two ways; the app talks to it over HTTP with a site key either way.
 
-**In the stack** (simplest). In the env file:
+**In the stack** (simplest). Add one line to the env file and deploy:
 
 ```
 COMPOSE_PROFILES=aprs
-APRS_MONITOR_URL=http://aprs-api:8000
 ```
 
-Deploy as usual. `aprs-migrate` creates a database named `aprs` (`APRS_DB_NAME`) on the stack's Postgres server, with PostGIS, and its tables; `aprs-listen` and `aprs-api` start. Then create this site's key and add it to the env file:
+That's all: `aprs-migrate` creates a database named `aprs` (`APRS_DB_NAME`) on the stack's Postgres server, with PostGIS, and its tables; `aprs-listen` and `aprs-api` start. The app finds the monitor at `http://aprs-api:8000`, and both sides work out the same site key from `DJANGO_SECRET_KEY` (a one-way hash of it, registered as site `this-stack` on every deploy, so changing the secret key just works). Nothing to copy between them.
 
-```
-docker compose -p <project> -f docker-compose.deploy.yml exec aprs-api python manage.py aprs_add_site <site name>
-# prints APRS_MONITOR_KEY=aprs_..., once: add it to the env file and redeploy (or restart web, admin, worker, beat)
-```
-
-**On a separate server**, for when APRS data should live on a bigger machine: copy `docker-compose.aprs.yml` there, put an `.env` beside it with `APP_IMAGE` (the app's image) and `APRS_DB_PASSWORD`, then `docker compose -p aprs-monitor -f docker-compose.aprs.yml up -d --wait`. It runs its own PostGIS (tuned for disposable, write-heavy data) and publishes the API on `APRS_BIND:APRS_PORT` (default `127.0.0.1:8090`); put your reverse proxy with HTTPS in front. Create a key there with `aprs_add_site` and set the app's `APRS_MONITOR_URL=https://<your monitor>` and `APRS_MONITOR_KEY`.
+**On a separate server**, for when APRS data should live on a bigger machine: copy `docker-compose.aprs.yml` there, put an `.env` beside it with `APP_IMAGE` (the app's image) and `APRS_DB_PASSWORD`, then `docker compose -p aprs-monitor -f docker-compose.aprs.yml up -d --wait`. It runs its own PostGIS (tuned for disposable, write-heavy data) and publishes the API on `APRS_BIND:APRS_PORT` (default `127.0.0.1:8090`); put your reverse proxy with HTTPS in front. Create a key there with `docker compose -p aprs-monitor -f docker-compose.aprs.yml exec aprs-api python manage.py aprs_add_site <site name>` (it prints `APRS_MONITOR_KEY=aprs_…` once) and set the app's `APRS_MONITOR_URL=https://<your monitor>` and `APRS_MONITOR_KEY`; these always win over the in-stack defaults.
 
 **Several sites, one monitor.** Run `aprs_add_site` once per site (e.g. dev and prod); each sends its own area and settings and only ever gets stations inside its own area. `aprs_sites` lists them, `aprs_add_site <name> --rotate` replaces a key, `aprs_remove_site <name>` removes one.
 

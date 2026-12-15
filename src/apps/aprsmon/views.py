@@ -5,10 +5,8 @@ and the site it belongs to only ever gets stations inside its own area. The one 
 PUT /v1/config, where a site sends its settings (FR-169), checked against the owner's limits.
 """
 
-import hashlib
 import json
 import re
-import secrets
 from datetime import UTC, timedelta
 from functools import wraps
 
@@ -22,20 +20,13 @@ from django.views.decorators.http import require_http_methods
 
 from . import limits
 from .classify import STATION_KINDS
+from .keys import PREFIX as KEY_PREFIX
+from .keys import hash_key
 from .models import HISTORY_MODES, HourCount, Monitor, Position, Recent, Site, Station
 
-KEY_PREFIX = "aprs_"
 MAX_STATIONS = 5000
 MAX_TRACK = 2000
 CALLSIGN = re.compile(r"^[A-Za-z0-9 .#*_/-]{1,9}$")
-
-
-def new_key():
-    return KEY_PREFIX + secrets.token_urlsafe(32)
-
-
-def hash_key(key):
-    return hashlib.sha256(key.encode()).hexdigest()
 
 
 def _site_for(request):

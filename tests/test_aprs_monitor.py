@@ -11,8 +11,8 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from apps.aprsmon import limits, listen, partitions
+from apps.aprsmon.keys import hash_key
 from apps.aprsmon.models import HourCount, Monitor, Position, Recent, Site, Station
-from apps.aprsmon.views import hash_key
 
 pytestmark = [pytest.mark.django_db, pytest.mark.urls("spotter.urls_aprs")]
 
@@ -245,4 +245,29 @@ def test_history_starts_when_measure_only_is_turned_off(site):
     proc.rules = listen.load_sites()
     proc.feed(car(comment="later"), now + timedelta(minutes=1))  # same place, 1 min on
     flush(proc, now + timedelta(minutes=1))
+    assert Position.objects.filter(callsign="KD4SAM-9").count() == 1
+
+
+def test_in_stack_key_needs_no_setup(client):
+    """In the stack the app and aprs-migrate derive the same key from DJANGO_SECRET_KEY."""
+    from apps.aprsmon import keys
+    from apps.aprsmon.management.commands.aprs_prepare import ensure_local_site
+
+    assert keys.in_stack("aprs") and keys.in_stack("x, aprs") and not keys.in_stack("aprsx")
+    assert not ensure_local_site("")  # a monitor on its own server: nothing registered
+    assert ensure_local_site("first-secret")
+    assert client.get("/v1/status", **auth(keys.local_key("first-secret"))).status_code == 200
+    ensure_local_site("rotated-secret")  # the next deploy after the secret key changed
+    assert Site.objects.filter(name=keys.LOCAL_SITE).count() == 1
+    assert client.get("/v1/status", **auth(keys.local_key("first-secret"))).status_code == 401
+    assert client.get("/v1/status", **auth(keys.local_key("rotated-secret"))).status_code == 200
+    assert keys.local_key("x") == keys.local_key("x") and "x" not in keys.local_key("x")[5:]
+
+
+def test_history_heard_last_hour_is_kept(site):
+    """A row heard before the hour, written after it: its partition is created too."""
+    proc = processor(site)
+    now = timezone.now()
+    proc.feed(car(), now - timedelta(hours=1, minutes=1))
+    flush(proc, now)
     assert Position.objects.filter(callsign="KD4SAM-9").count() == 1
