@@ -14,6 +14,8 @@ from django.templatetags.static import static
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_http_methods
 
+from apps.core import basemaps
+
 from . import config, hub, lists
 from .lists import ListProblem
 from .models import PlaceIcon, PlaceItem, PlaceList
@@ -84,6 +86,7 @@ def editor_config(request, lst, admin=False):
         "tileUrlDark": settings.MAP_TILE_URL_DARK,
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "maxPoints": config.get()["area_points_max"],
+        "basemaps": basemaps.for_map(),
         "markerIcon": static("vendor/leaflet/images/marker-icon.png"),
     }
 

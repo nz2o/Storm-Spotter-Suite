@@ -68,6 +68,8 @@ def _places_config(user):
     from django.conf import settings
     from django.templatetags.static import static
 
+    from apps.core import basemaps
+
     from . import places
 
     saved = places.for_user(user)
@@ -78,6 +80,7 @@ def _places_config(user):
         "tileUrlDark": settings.MAP_TILE_URL_DARK,
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "center": list(_profile_center()),
+        "basemaps": basemaps.for_map(),
         "places": {
             k: {"lat": p.location.y, "lon": p.location.x, "address": p.address}
             for k, p in saved.items()

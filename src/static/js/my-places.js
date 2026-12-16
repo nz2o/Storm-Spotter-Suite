@@ -14,13 +14,8 @@
   // requests; OSM's tile policy blocks browser requests without one (403 "Blocked" tiles).
   // Send just our origin (no path), like the other maps. Dark like the rest of the site:
   // the dark tile server if there is one, else the light tiles darkened.
-  var own = !!cfg.tileUrlDark;
-  L.tileLayer(own ? cfg.tileUrlDark : cfg.tileUrl, {
-    maxZoom: 18,
-    attribution: own ? cfg.tileAttributionDark : cfg.tileAttribution,
-    referrerPolicy: "strict-origin-when-cross-origin",
-    className: own ? "" : "basemap-darkened",
-  }).addTo(map);
+  // Roads (dark), Satellite or Topographic, as the site offers them (basemap-picker.js).
+  window.sssBaseMaps.attach(map, cfg);
   var markers = {};
 
   function row(kind) { return form.querySelector('[data-place="' + kind + '"]'); }

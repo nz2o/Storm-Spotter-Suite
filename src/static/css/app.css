@@ -1094,3 +1094,6 @@ img.pl-mini { object-fit: contain; }
 @media (max-width: 800px) { .pl-grid { grid-template-columns: 1fr; } .pl-map { height: 360px; order: -1; } }
 .hub-tabs { margin: 0 0 12px; gap: 6px; }
 .hub-tabs a { text-decoration: none; }
+.basemap-pick { padding: 4px 8px; }
+.basemap-pick label { margin: 0; }
+.pl-find input[data-address] { flex: 1 1 100%; min-width: 0; }

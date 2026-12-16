@@ -229,7 +229,8 @@ def test_pages_and_item_api(client):
     lst = PlaceList.objects.get(owner=pat)
     assert r.url == reverse("place-list", args=[lst.pk]) and lst.color == "#f87171"
     page = client.get(r.url).content.decode()
-    assert "pl-config" in page and "place-lists.js" in page
+    assert "pl-config" in page and "place-lists.js" in page and "basemap-picker.js" in page
+    assert "Satellite" in page and "Add a point at an address" in page
     items_url = reverse("place-list-items", args=[lst.pk])
     r = client.post(items_url, json.dumps({"name": "Mom", "comments": "Spare key\nunder mat",
                                             "emoji": "🏠", "geometry": POINT}),

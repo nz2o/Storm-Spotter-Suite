@@ -48,12 +48,12 @@
         <button type="button" class="btn small primary" data-mode="point">📍 Add a point</button>
         <button type="button" class="btn small" data-mode="area">⬠ Draw an area</button>
       </div>
-      <p class="small muted" data-hint>Choose <b>Add a point</b> and tap the map (or find an address), or <b>Draw an area</b> and tap its corners.</p>
-      <div class="row wrap pl-find" data-find-row hidden>
-        <input type="text" data-address placeholder="Address, or city and state" aria-label="Find an address" maxlength="200">
+      <div class="row wrap pl-find" data-find-row>
+        <input type="text" data-address placeholder="Add a point at an address, or city and state" aria-label="Add a point at an address" maxlength="200">
         <button type="button" class="btn small" data-find>Find</button>
         <button type="button" class="btn small" data-here>Use my location</button>
       </div>
+      <p class="small muted" data-hint>Find an address, or choose <b>Add a point</b> and tap the map, or <b>Draw an area</b> and tap its corners.</p>
       <div class="row wrap" data-area-row hidden>
         <span class="small" data-area-count></span>
         <button type="button" class="btn small" data-undo>Undo corner</button>
@@ -100,4 +100,4 @@
 </section>
 {{ editor|json_script:"pl-config" }}
 {% endblock %}
-{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/place-lists.js' %}"></script>{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/basemap-picker.js' %}"></script><script src="{% static 'js/place-lists.js' %}"></script>{% endblock %}

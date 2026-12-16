@@ -23,13 +23,8 @@
   function $(sel) { return document.querySelector(sel); }
 
   var map = L.map(el).setView(cfg.center, 9);
-  var own = !!cfg.tileUrlDark;
-  L.tileLayer(own ? cfg.tileUrlDark : cfg.tileUrl, {
-    maxZoom: 18,
-    attribution: own ? cfg.tileAttributionDark : cfg.tileAttribution,
-    referrerPolicy: "strict-origin-when-cross-origin",
-    className: own ? "" : "basemap-darkened",
-  }).addTo(map);
+  // Roads (dark), Satellite or Topographic, as the site offers them (basemap-picker.js).
+  window.sssBaseMaps.attach(map, cfg);
   L.control.scale({ position: "bottomright", metric: false }).addTo(map);
 
   var items = cfg.items.slice();
@@ -115,12 +110,11 @@
     document.querySelectorAll("[data-mode]").forEach(function (b) {
       b.classList.toggle("on", b.getAttribute("data-mode") === m);
     });
-    $("[data-find-row]").hidden = m !== "point";
     $("[data-area-row]").hidden = m !== "area";
     el.classList.toggle("pl-picking", !!m);
-    if (m === "point") hint.textContent = "Tap the map where it is, or find an address.";
+    if (m === "point") hint.textContent = "Tap the map where it is.";
     if (m === "area") { corners = []; drawSketch(); hint.textContent = "Tap each corner of the area, then Finish area."; }
-    if (!m) hint.innerHTML = "Choose <b>Add a point</b> and tap the map (or find an address), or <b>Draw an area</b> and tap its corners.";
+    if (!m) hint.innerHTML = "Find an address, or choose <b>Add a point</b> and tap the map, or <b>Draw an area</b> and tap its corners.";
   }
   function drawSketch() {
     pending.clearLayers();
@@ -135,8 +129,15 @@
   function pointAt(lat, lon, zoom) {
     pending.clearLayers();
     pendingGeom = { type: "Point", coordinates: [lon, lat] };
-    pending.addLayer(L.marker([lat, lon], { icon: L.divIcon({ className: "pl-marker pl-marker-dot pl-pending", iconSize: [18, 18],
-      html: '<span style="background:' + esc(color) + '"></span>' }) }));
+    // Not saved yet: drag it to fine-tune before saving.
+    var pin = L.marker([lat, lon], { draggable: true, icon: L.divIcon({ className: "pl-marker pl-marker-dot pl-pending", iconSize: [18, 18],
+      html: '<span style="background:' + esc(color) + '"></span>' }) });
+    pin.on("dragend", function () {
+      var p = pin.getLatLng();
+      pendingGeom = { type: "Point", coordinates: [p.lng, p.lat] };
+      $("[data-geom-note]").textContent = "Point at " + p.lat.toFixed(5) + ", " + p.lng.toFixed(5);
+    });
+    pending.addLayer(pin);
     if (zoom) map.setView([lat, lon], Math.max(map.getZoom(), 14));
     setMode(null);
     openForm(editing, "Point at " + lat.toFixed(5) + ", " + lon.toFixed(5));
@@ -176,7 +177,14 @@
     hint.textContent = "Looking it up…";
     fetch(cfg.lookupUrl + "?q=" + encodeURIComponent(q), { credentials: "same-origin" })
       .then(function (r) { return r.json(); })
-      .then(function (b) { if (b.ok) pointAt(b.lat, b.lon, true); else hint.textContent = b.error || "Not found."; })
+      .then(function (b) {
+        if (!b.ok) { hint.textContent = b.error || "Not found."; return; }
+        // A new place found by address: its name starts as what was typed (change it before saving).
+        var fresh = !editing;
+        pointAt(b.lat, b.lon, true);
+        if (fresh && !form.name.value) form.name.value = q.slice(0, 100);
+        $("[data-geom-note]").textContent = "Found: " + q + " (check the pin; drag it if it's off)";
+      })
       .catch(function () { hint.textContent = "Couldn't reach the server."; });
   });
   $("[data-address]").addEventListener("keydown", function (ev) {
