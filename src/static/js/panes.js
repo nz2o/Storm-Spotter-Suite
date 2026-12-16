@@ -7,6 +7,11 @@
      puts it back. "Reset layout" (on the map) restores the default sizes.
    - Kept per page in this browser. On phones (panels stacked) there's nothing to drag;
      minimize still folds a panel to its title.
+   - Auto-hide (owner request 2026-12-16): the button beside "–" hides the whole left or
+     right sidebar or the bottom bar and gives its room to the map. A slim tab stays at that
+     edge; point at it (or tap it) and the sidebar slides out over the map, and it slides away
+     again when you move off it, click elsewhere or press Esc. 📌 turns auto-hide off. Not on
+     phones (panels stacked).
    Sizes are kept as fr weights, so a layout carries over between window sizes. */
 (function () {
   "use strict";
@@ -21,6 +26,7 @@
         left: { col: 0 }, layers: { col: 2, row: 0, startMin: true }, right: { col: 2, row: 1 },
         bottom: { row: 2 }, map: { maximize: true },
       },
+      docks: { left: { col: 0 }, right: { col: 2 }, bottom: { row: 2 } },
     },
     net: {
       grid: "net-grid", key: "sss.panes.net", stack: 900,
@@ -32,6 +38,7 @@
         stations: { col: 0 }, layers: { col: 2, row: 0, startMin: true }, queue: { col: 2, row: 1 },
         tasks: { col: 2, row: 2 }, log: { row: 3 }, map: { maximize: true },
       },
+      docks: { left: { col: 0 }, right: { col: 2 }, bottom: { row: 3 } },
     },
   };
   var STRIP = 34, BAR = 38, STEP = 24;
@@ -51,19 +58,36 @@
     Object.keys(spec.panes).forEach(function (n) { if (spec.panes[n].startMin && panes[n]) min[n] = true; });
     return min;
   }
-  var state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin() };
+  var state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin(), hide: {} };
   try {
     var saved = window.sssPrefs.get(spec.key);
     if (saved && saved.cols && saved.cols.length === spec.cols.length) state.cols = saved.cols;
     if (saved && saved.rows && saved.rows.length === spec.rows.length) state.rows = saved.rows;
     if (saved && saved.min) Object.keys(saved.min).forEach(function (k) { if (panes[k]) state.min[k] = true; });
     if (saved && saved.open) Object.keys(saved.open).forEach(function (k) { delete state.min[k]; });
+    if (saved && saved.hide) Object.keys(saved.hide).forEach(function (d) { if (spec.docks[d]) state.hide[d] = true; });
   } catch (e) { /* ignore */ }
   var maxed = null;
   function save() {
     var open = {};
     Object.keys(spec.panes).forEach(function (n) { if (spec.panes[n].startMin && !state.min[n]) open[n] = true; });
-    window.sssPrefs.set(spec.key, { cols: state.cols, rows: state.rows, min: state.min, open: open });
+    window.sssPrefs.set(spec.key, { cols: state.cols, rows: state.rows, min: state.min, open: open, hide: state.hide });
+  }
+  // Which dock (left / right sidebar, bottom bar) a panel belongs to.
+  function dockOf(n) {
+    var p = spec.panes[n] || {};
+    return Object.keys(spec.docks).filter(function (d) {
+      var k = spec.docks[d];
+      return k.col !== undefined ? p.col === k.col : p.col === undefined && p.row === k.row;
+    })[0] || null;
+  }
+  function hidden() {
+    var h = {};
+    if (stacked() || maxed) return h;
+    Object.keys(state.hide).forEach(function (d) {
+      if (Object.keys(panes).some(function (n) { return dockOf(n) === d; })) h[d] = true;
+    });
+    return h;
   }
   var stackQuery = window.matchMedia("(max-width: " + spec.stack + "px)");
   function stacked() { return stackQuery.matches; }
@@ -98,7 +122,12 @@
         give[r] = (give[r] || 0) + state.rows[p.row] * (total ? state.rows[r] / total : 1 / others.length);
       });
     });
-    return { cols: cols, rows: rows, give: give };
+    var hid = hidden(), hideCols = {}, hideRows = {};
+    Object.keys(hid).forEach(function (d) {
+      var k = spec.docks[d];
+      if (k.col !== undefined) hideCols[k.col] = true; else hideRows[k.row] = true;
+    });
+    return { cols: cols, rows: rows, give: give, hid: hid, hideCols: hideCols, hideRows: hideRows };
   }
 
   function layout() {
@@ -107,7 +136,17 @@
       var p = spec.panes[n] || {}, el = panes[n];
       var min = !!state.min[n] && !maxed;
       el.classList.toggle("pane-min", min);
-      el.classList.toggle("pane-col", min && !stacked() && p.col !== undefined && c.cols[p.col]);
+      var dock = dockOf(n);
+      el.classList.toggle("pane-col", min && !stacked() && p.col !== undefined && c.cols[p.col] && !c.hid[dock]);
+      ["left", "right", "bottom"].forEach(function (d) { el.classList.toggle("pane-hidden-" + d, dock === d && !!c.hid[d]); });
+      var hb = el.querySelector("[data-pane-hide]");
+      if (hb) {
+        hb.hidden = stacked() || !!maxed;
+        hb.textContent = c.hid[dock] ? "📌" : HIDE_GLYPH[dock];
+        hb.title = c.hid[dock] ? "Keep this " + DOCK_NAME[dock] + " open (turn off auto-hide)"
+          : "Auto-hide this " + DOCK_NAME[dock] + ": the map gets its room; point at the edge to bring it back";
+        hb.setAttribute("aria-pressed", c.hid[dock] ? "true" : "false");
+      }
       var btn = el.querySelector("[data-pane-min]");
       if (btn) {
         btn.textContent = min ? "+" : "–";
@@ -119,17 +158,24 @@
       main.style.gridTemplateColumns = main.style.gridTemplateRows = "";
     } else {
       main.style.gridTemplateColumns = state.cols.map(function (w, i) {
-        return c.cols[i] ? STRIP + "px" : "minmax(0, " + w + "fr)";
+        return c.hideCols[i] ? "0px" : c.cols[i] ? STRIP + "px" : "minmax(0, " + w + "fr)";
       }).join(" ");
       main.style.gridTemplateRows = spec.rowPrefix + state.rows.map(function (w, i) {
-        return c.rows[i] ? BAR + "px" : "minmax(0, " + (w + (c.give[i] || 0)) + "fr)";
+        return c.hideRows[i] ? "0px" : c.rows[i] ? BAR + "px" : "minmax(0, " + (w + (c.give[i] || 0)) + "fr)";
       }).join(" ");
+      dockSizes(c);
     }
+    main.classList.toggle("panes-autohide", Object.keys(c.hid).length > 0);
+    Object.keys(edges).forEach(function (d) {
+      edges[d].hidden = !c.hid[d];
+      if (!c.hid[d]) main.classList.remove("dock-open-" + d);
+    });
     main.classList.toggle("panes-maxed", !!maxed);
     Object.keys(panes).forEach(function (n) { panes[n].classList.toggle("pane-maxed", maxed === n); });
     var custom = JSON.stringify(state.cols) !== JSON.stringify(spec.cols) ||
       JSON.stringify(state.rows) !== JSON.stringify(spec.rows) ||
-      Object.keys(state.min).some(function (n) { return !(spec.panes[n] || {}).startMin; });
+      Object.keys(state.min).some(function (n) { return !(spec.panes[n] || {}).startMin; }) ||
+      Object.keys(state.hide).length > 0;
     main.querySelectorAll("[data-pane-reset]").forEach(function (b) { b.hidden = !custom || !!maxed; });
     placeGutters();
   }
@@ -151,6 +197,7 @@
       html += '<button type="button" class="pane-btn" data-pane-reset hidden title="Reset layout">⟲</button>' +
         '<button type="button" class="pane-btn" data-pane-max title="Fill the page with the map">⤢</button>';
     } else {
+      if (dockOf(n)) html += '<button type="button" class="pane-btn" data-pane-hide aria-pressed="false"></button>';
       html += '<button type="button" class="pane-btn" data-pane-min aria-expanded="true">–</button>';
     }
     tools.innerHTML = html;
@@ -166,13 +213,19 @@
     var pane = ev.target.closest && ev.target.closest("[data-pane]");
     if (!pane) return;
     var name = pane.getAttribute("data-pane");
+    if (ev.target.closest("[data-pane-hide]")) {
+      var dock = dockOf(name);
+      if (state.hide[dock]) delete state.hide[dock]; else state.hide[dock] = true;
+      main.classList.remove("dock-open-" + dock);
+      save(); layout(); return;
+    }
     if (ev.target.closest("[data-pane-min]")) {
       if (state.min[name]) delete state.min[name]; else state.min[name] = true;
       save(); layout(); return;
     }
     if (ev.target.closest("[data-pane-max]")) { setMax(maxed === name ? null : name); return; }
     if (ev.target.closest("[data-pane-reset]")) {
-      state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin() };
+      state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin(), hide: {} };
       save(); layout(); return;
     }
     // A click anywhere on a minimized strip / bar restores it.
@@ -190,6 +243,98 @@
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && maxed && !ev.defaultPrevented) setMax(null);
   });
+
+  // --- auto-hide -----------------------------------------------------------------------------
+  var HIDE_GLYPH = { left: "⇤", right: "⇥", bottom: "⤓" };
+  var DOCK_NAME = { left: "sidebar", right: "sidebar", bottom: "bar" };
+  var edges = {}, closeTimer = {}, openedAt = {};
+  Object.keys(spec.docks).forEach(function (d) {
+    var names = Object.keys(panes).filter(function (n) { return dockOf(n) === d; });
+    if (!names.length) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "pane-edge pane-edge-" + d;
+    b.hidden = true;
+    var label = names.map(function (n) { return title(panes[n]); }).join(" · ");
+    b.innerHTML = '<span class="pane-edge-label">' + escapeHtml(label) + "</span>";
+    b.title = "Show " + label;
+    b.setAttribute("aria-label", "Show " + label);
+    main.appendChild(b);
+    edges[d] = b;
+    b.addEventListener("mouseenter", function () { openDock(d); });
+    // A click toggles it (touch screens), except right after pointing at the tab opened it.
+    b.addEventListener("click", function () {
+      if (main.classList.contains("dock-open-" + d) && Date.now() - (openedAt[d] || 0) > 600) closeDock(d);
+      else openDock(d);
+    });
+    names.forEach(function (n) {
+      var el = panes[n];
+      el.addEventListener("mouseenter", function () { clearTimeout(closeTimer[d]); });
+      el.addEventListener("mouseleave", function () { laterClose(d); });
+      el.addEventListener("focusin", function () { if (el.classList.contains("pane-hidden-" + d)) openDock(d); });
+    });
+  });
+  function dockPanes(d) {
+    return Object.keys(panes).filter(function (n) { return dockOf(n) === d; }).map(function (n) { return panes[n]; });
+  }
+  function openDock(d) {
+    clearTimeout(closeTimer[d]);
+    if (!state.hide[d] || main.classList.contains("dock-open-" + d)) return;
+    openedAt[d] = Date.now();
+    main.classList.add("dock-open-" + d);
+  }
+  function closeDock(d) {
+    clearTimeout(closeTimer[d]);
+    main.classList.remove("dock-open-" + d);
+  }
+  function laterClose(d) {
+    clearTimeout(closeTimer[d]);
+    closeTimer[d] = setTimeout(function () {
+      // Not while something in it has focus (a dropdown that's open, a field being typed in).
+      var a = document.activeElement;
+      if (a && a !== document.body && dockPanes(d).some(function (el) { return el.contains(a); }) &&
+          /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+      closeDock(d);
+    }, 450);
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    Object.keys(edges).forEach(function (d) {
+      if (!main.classList.contains("dock-open-" + d)) return;
+      if (edges[d].contains(ev.target) || dockPanes(d).some(function (el) { return el.contains(ev.target); })) return;
+      closeDock(d);
+    });
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    Object.keys(edges).forEach(function (d) {
+      if (main.classList.contains("dock-open-" + d)) { closeDock(d); ev.preventDefault(); }
+    });
+  });
+  // A hidden sidebar keeps the width (a hidden bar the height) it would have had.
+  function dockSizes(c) {
+    var cs = getComputedStyle(main);
+    var gapX = parseFloat(cs.columnGap) || 0, gapY = parseFloat(cs.rowGap) || 0;
+    var head = spec.rowPrefix ? main.querySelector(".net-header") : null;
+    var w = main.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - gapX * (state.cols.length - 1);
+    var h = main.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) -
+      gapY * (state.rows.length - (head ? 0 : 1)) - (head ? head.offsetHeight : 0);
+    var sumC = state.cols.reduce(function (a, b) { return a + b; }, 0);
+    var sumR = state.rows.reduce(function (a, b) { return a + b; }, 0);
+    Object.keys(c.hid).forEach(function (d) {
+      var k = spec.docks[d];
+      if (k.col !== undefined) {
+        main.style.setProperty("--dock-w-" + d, Math.round(Math.max(spec.colMin[k.col], w * state.cols[k.col] / sumC)) + "px");
+      } else {
+        main.style.setProperty("--dock-h-" + d, Math.round(Math.max(spec.rowMin[k.row], h * state.rows[k.row] / sumR)) + "px");
+      }
+    });
+    var top = head ? head.offsetTop + head.offsetHeight + gapY : (parseFloat(cs.paddingTop) || 0);
+    main.style.setProperty("--dock-top", top + "px");
+    // Side tabs stop above the bottom bar while it's shown.
+    var bar = dockPanes("bottom")[0];
+    var bottom = bar && !c.hid.bottom ? main.clientHeight - bar.offsetTop + gapY : gapY;
+    main.style.setProperty("--dock-bottom", bottom + "px");
+  }
 
   // --- gutters -------------------------------------------------------------------------------
   var gutters = [];
@@ -242,11 +387,12 @@
     var prefixH = t ? t.prefixRows.reduce(function (a, b) { return a + b + t.gapY; }, 0) : 0;
     gutters.forEach(function (gt) {
       var g = gt.g, el = gt.el;
-      var off = hide || (gt.kind === "col" ? (c.cols[g.after] || c.cols[g.after + 1]) : (c.rows[g.after] || c.rows[g.after + 1]));
+      var off = hide || (gt.kind === "col" ? (c.cols[g.after] || c.cols[g.after + 1] || c.hideCols[g.after] || c.hideCols[g.after + 1])
+        : (c.rows[g.after] || c.rows[g.after + 1] || c.hideRows[g.after] || c.hideRows[g.after + 1]));
       if (gt.kind === "row" && !off) {
         // A row border inside a column that's a strip has nothing to resize.
         var allStrip = true;
-        for (var k = g.cols[0]; k <= g.cols[1]; k++) if (!c.cols[k]) allStrip = false;
+        for (var k = g.cols[0]; k <= g.cols[1]; k++) if (!c.cols[k] && !c.hideCols[k]) allStrip = false;
         off = allStrip;
       }
       el.hidden = off;
@@ -305,7 +451,11 @@
   }
 
   if (stackQuery.addEventListener) stackQuery.addEventListener("change", layout);
-  if (window.ResizeObserver) new ResizeObserver(placeGutters).observe(main);
-  else window.addEventListener("resize", placeGutters);
+  function resized() {
+    placeGutters();
+    if (!stacked() && !maxed) dockSizes(collapsed());
+  }
+  if (window.ResizeObserver) new ResizeObserver(resized).observe(main);
+  else window.addEventListener("resize", resized);
   layout();
 })();

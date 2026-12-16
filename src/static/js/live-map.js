@@ -165,6 +165,23 @@
     radarTimer = setTimeout(function () { radarTimer = null; loadRadar(); }, wait);
   }
   var RADAR_OLD_MS = 5 * 60 * 1000;  // scan older than this: the radar line turns red
+  // Map scale, bottom right under the radar caption (owner request 2026-12-16): statute
+  // miles (feet when close in) and nautical miles, the unit distances use elsewhere.
+  var Scale = L.Control.Scale.extend({
+    _addScales: function (options, className, container) {
+      L.Control.Scale.prototype._addScales.call(this, options, className, container);
+      this._nScale = L.DomUtil.create("div", className, container);
+    },
+    _updateScales: function (maxMeters) {
+      L.Control.Scale.prototype._updateScales.call(this, maxMeters);
+      if (!maxMeters) return;
+      var maxNm = maxMeters / 1852, n;
+      if (maxNm >= 1) n = this._getRoundNum(maxNm);
+      else n = [0.5, 0.2, 0.1, 0.05].filter(function (v) { return v <= maxNm; })[0] || 0.05;
+      this._updateScale(this._nScale, n + " nm", n / maxNm);
+    },
+  });
+  new Scale({ position: "bottomright", metric: false, imperial: true, maxWidth: 120 }).addTo(map);
   var caption = L.control({ position: "bottomright" });
   caption.onAdd = function () { this._div = L.DomUtil.create("div", "radar-caption"); this._div.hidden = true; return this._div; };
   caption.addTo(map);
