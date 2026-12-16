@@ -1,0 +1,100 @@
+{% extends "console/page.html" %}
+{% block page_title %}Place lists{% endblock %}
+{% block page %}
+<p class="muted">People make their own lists of places (points and areas with names, comments and an emoji or small icon) in <b>My place lists</b> on the public site, and see them on their own map. They're private until the person asks for a list to be made public. Approved, the site owns it: everyone can turn it on in the map's Layers panel and only administrators change it (the person stays credited). {{ people.people|default:0 }} {{ people.people|pluralize:"person has,people have" }} {{ people.lists|default:0 }} private list{{ people.lists|pluralize }}.</p>
+
+<details class="panel fold" id="waiting" open>
+  <summary><h2>Waiting for review</h2> <span class="muted">{{ waiting|length }}</span></summary>
+  {% for lst in waiting %}
+  <div class="place-list-row review">
+    <div>
+      <span class="pl-swatch" style="background:{{ lst.color }}"></span>
+      <b>{{ lst.name }}</b> <span class="muted small">{{ lst.n }} place{{ lst.n|pluralize }} · from {{ lst.owner.get_full_name|default:lst.owner.username }}{% if lst.requested_at %} · asked {{ lst.requested_at|date:"M j, H:i" }}{% endif %}</span>
+      <a class="small" href="{% url 'console:place-list' lst.pk %}">Look at it</a>
+      {% if lst.request_note %}<div class="small">Their note: “{{ lst.request_note }}”</div>{% endif %}
+    </div>
+    <form method="post" action="{% url 'console:place-list-act' lst.pk %}" class="row wrap small">{% csrf_token %}
+      <label class="check"><input type="checkbox" name="default_on"> On by default</label>
+      <label>Order <input type="number" name="sort" value="0" style="width:5em"></label>
+      <button class="btn small primary" type="submit" name="action" value="approve">Approve: make public</button>
+    </form>
+    <form method="post" action="{% url 'console:place-list-act' lst.pk %}" class="row wrap small">{% csrf_token %}
+      <input type="text" name="note" maxlength="500" placeholder="Why not (they see this)" aria-label="Reason for declining">
+      <button class="btn small danger" type="submit" name="action" value="decline">Decline</button>
+    </form>
+  </div>
+  {% empty %}
+  <p class="muted small">Nothing waiting.</p>
+  {% endfor %}
+</details>
+
+<details class="panel fold" id="public" open>
+  <summary><h2>Public lists</h2> <span class="muted">{{ public|length }}</span></summary>
+  {% for lst in public %}
+  <form method="post" action="{% url 'console:place-list-act' lst.pk %}" class="place-list-row row wrap">{% csrf_token %}
+    <span class="pl-swatch" style="background:{{ lst.color }}"></span>
+    <input type="text" name="name" value="{{ lst.name }}" maxlength="100" aria-label="Name">
+    <select name="color" aria-label="Colour">{% for value, label in colors %}<option value="{{ value }}"{% if value == lst.color %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <label class="check small"><input type="checkbox" name="is_enabled"{% if lst.is_enabled %} checked{% endif %}> Shown</label>
+    <label class="check small"><input type="checkbox" name="default_on"{% if lst.default_on %} checked{% endif %}> On by default</label>
+    <label class="small">Order <input type="number" name="sort" value="{{ lst.sort }}" style="width:5em"></label>
+    <button class="btn small" type="submit" name="action" value="save">Save</button>
+    <a class="btn small" href="{% url 'console:place-list' lst.pk %}">Edit places ({{ lst.n }})</a>
+    {% if lst.submitted_by %}<button class="btn small" type="submit" name="action" value="return" onclick="return confirm('Give this list back to {{ lst.submitted_by.username|escapejs }} as their private list? It leaves everyone else\'s map.')">Return to submitter</button>{% endif %}
+    <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this public list for everyone?')">Remove</button>
+    <span class="muted small">{% if lst.submitted_by %}from {{ lst.submitted_by.get_full_name|default:lst.submitted_by.username }}{% else %}submitter's account removed{% endif %}{% if lst.reviewed_by %} · approved by {{ lst.reviewed_by.username }} {{ lst.reviewed_at|date:"M j" }}{% endif %}</span>
+  </form>
+  {% empty %}
+  <p class="muted small">None yet.</p>
+  {% endfor %}
+</details>
+
+<details class="panel fold" id="icons">
+  <summary><h2>Icons</h2> <span class="muted">{{ icons|length }} public · {{ private_icons|length }} private</span></summary>
+  <p class="muted small">People pick from their own uploads and these public icons. Add icons to the site library here; an icon in a public list becomes public when the list is approved. Icons still used by a place can't be removed.</p>
+  <form method="post" action="{% url 'console:place-icon-add' %}" enctype="multipart/form-data" class="row wrap">{% csrf_token %}
+    <input type="file" name="icon" accept="image/png,image/jpeg,image/gif" required aria-label="Icon image">
+    <input type="text" name="name" maxlength="100" placeholder="Name (optional)" aria-label="Icon name">
+    <button class="btn small" type="submit">Add to the site library</button>
+  </form>
+  <div class="pl-icon-admin">
+    {% for icon in icons %}
+    <form method="post" action="{% url 'console:place-icon-delete' icon.pk %}" class="pl-icon-card">{% csrf_token %}
+      <img src="{% url 'console:place-icon' icon.pk %}" alt="" width="{{ icon.width }}" height="{{ icon.height }}">
+      <span class="small">{{ icon.name|default:"(no name)" }}</span>
+      <span class="muted small">{% if icon.owner %}from {{ icon.owner.username }}{% else %}site{% endif %} · used {{ icon.uses }}×</span>
+      {% if not icon.uses %}<button class="btn small danger" type="submit">Remove</button>{% endif %}
+    </form>
+    {% endfor %}
+  </div>
+  {% if private_icons %}
+  <details class="small"><summary>Private uploads ({{ private_icons|length }}): for removing anything inappropriate</summary>
+    <div class="pl-icon-admin">
+    {% for icon in private_icons %}
+    <form method="post" action="{% url 'console:place-icon-delete' icon.pk %}" class="pl-icon-card">{% csrf_token %}
+      <img src="{% url 'console:place-icon' icon.pk %}" alt="" width="{{ icon.width }}" height="{{ icon.height }}">
+      <span class="small">{{ icon.name|default:"(no name)" }}</span>
+      <span class="muted small">{{ icon.owner.username }} · used {{ icon.uses }}×</span>
+      {% if not icon.uses %}<button class="btn small danger" type="submit">Remove</button>{% endif %}
+    </form>
+    {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</details>
+
+<details class="panel fold" id="settings">
+  <summary><h2>Settings</h2></summary>
+  <form method="post" action="{% url 'console:place-list-settings' %}" class="stack">{% csrf_token %}
+    <div class="row wrap">
+      <label>Lists per person <select name="list_max">{% for n in list_max_choices %}<option value="{{ n }}"{% if n == settings.list_max %} selected{% endif %}>{% if n %}{{ n }}{% else %}0 (off){% endif %}</option>{% endfor %}</select></label>
+      <label>Places per list <select name="list_items_max">{% for n in list_items_choices %}<option value="{{ n }}"{% if n == settings.list_items_max %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Corners per area <select name="area_points_max">{% for n in area_points_choices %}<option value="{{ n }}"{% if n == settings.area_points_max %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Icons each person may upload <select name="icon_max">{% for n in icon_max_choices %}<option value="{{ n }}"{% if n == settings.icon_max %} selected{% endif %}>{% if n %}{{ n }}{% else %}0 (off){% endif %}</option>{% endfor %}</select></label>
+    </div>
+    <label>Slack channel told about new requests <input type="text" name="list_review_channel" value="{{ settings.list_review_channel }}" maxlength="80" placeholder="#channel or ID (empty: none)"></label>
+    <p class="muted small">Posted by the Slack bot: who asked, the list's name and how many places, with a link here. The places themselves aren't posted.</p>
+    <div class="row"><button class="btn primary" type="submit">Save settings</button></div>
+  </form>
+</details>
+{% endblock %}

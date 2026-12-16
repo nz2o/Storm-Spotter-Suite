@@ -7,6 +7,7 @@ seen only by them, and never cause anything to be fetched from outside.
 """
 
 from django.conf import settings
+from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
 
@@ -118,3 +119,176 @@ class FeedKey(models.Model):
 
     def __str__(self):
         return f"Placefile link for {self.user}"
+
+
+# --- Place lists (FR-90, FR-91, FR-181, FR-182; owner request 2026-12-16) -------------------
+# A person's own lists of named places (points or areas) drawn on their map, each item with an
+# emoji or a small icon. A list is private to its owner; they can ask the administrators to
+# make it public, and once approved the administrators own it (shown to everyone who turns it
+# on in Layers; the person is credited as submitter).
+
+
+class PlaceIcon(models.Model):
+    """A small PNG for list items (re-encoded, at most 64 × 64). Owned by whoever uploaded it
+    and seen only by them until a list using it is approved, or an administrator adds it to
+    the site library (owner null): then it's public, offered to everyone."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="place_icons",
+        db_index=False,  # placefiles_icon_owner (partial) covers it
+    )
+    is_public = models.BooleanField(default=False)
+    name = models.CharField(max_length=100, blank=True, default="")
+    data = models.BinaryField()
+    width = models.PositiveSmallIntegerField(default=0)
+    height = models.PositiveSmallIntegerField(default=0)
+    sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "placefiles_place_icon"
+        ordering = ["name", "id"]
+        indexes = [
+            models.Index(
+                fields=["owner"], name="placefiles_icon_owner", condition=Q(owner__isnull=False)
+            ),
+            models.Index(
+                fields=["name"], name="placefiles_icon_public", condition=Q(is_public=True)
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(owner__isnull=False) | Q(is_public=True),
+                name="placefiles_icon_site_public",
+            ),
+            models.CheckConstraint(
+                condition=Q(width__lte=64) & Q(height__lte=64), name="placefiles_icon_size"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name or f"Icon {self.pk}"
+
+
+class PlaceList(AuditModel):
+    class Status(models.TextChoices):
+        PRIVATE = "private", "Private"
+        REQUESTED = "requested", "Waiting for review"
+        PUBLIC = "public", "Public"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="place_lists",
+        db_index=False,  # placefiles_list_owner (partial) covers it
+    )
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    name = models.CharField(max_length=100)
+    color = models.CharField(max_length=7, default="#7cc4fa")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PRIVATE)
+    request_note = models.CharField(max_length=500, blank=True, default="")
+    requested_at = models.DateTimeField(null=True, blank=True)
+    # An administrator's note on a declined request, shown to the owner until they ask again.
+    review_note = models.CharField(max_length=500, blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    is_enabled = models.BooleanField(default=True)
+    default_on = models.BooleanField(default=False)
+    sort = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = "placefiles_place_list"
+        ordering = ["sort", "name", "id"]
+        indexes = [
+            models.Index(
+                fields=["owner"], name="placefiles_list_owner", condition=Q(owner__isnull=False)
+            ),
+            models.Index(
+                fields=["sort", "name"],
+                name="placefiles_list_public",
+                condition=Q(status="public"),
+            ),
+            models.Index(
+                fields=["requested_at"],
+                name="placefiles_list_requested",
+                condition=Q(status="requested"),
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__in=["private", "requested", "public"]),
+                name="placefiles_list_status_valid",
+            ),
+            # Public lists belong to the site (administrators); the others to their owner.
+            models.CheckConstraint(
+                condition=Q(status="public", owner__isnull=True)
+                | (~Q(status="public") & Q(owner__isnull=False)),
+                name="placefiles_list_owner_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(status="public") | Q(default_on=False),
+                name="placefiles_list_default_public",
+            ),
+            models.CheckConstraint(
+                condition=Q(color__regex=r"^#[0-9a-f]{6}$"), name="placefiles_list_color"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_public(self):
+        return self.status == self.Status.PUBLIC
+
+
+class PlaceItem(models.Model):
+    """One named place in a list: a point or an area (polygon), with comments and an emoji
+    or icon (not both; neither draws a dot in the list's colour)."""
+
+    list = models.ForeignKey(
+        PlaceList,
+        on_delete=models.CASCADE,
+        related_name="items",
+        db_index=False,  # placefiles_item_list_sort leads with it
+    )
+    name = models.CharField(max_length=100)
+    comments = models.TextField(max_length=2000, blank=True, default="")
+    geom = gis.GeometryField(srid=4326, spatial_index=False)
+    emoji = models.CharField(max_length=16, blank=True, default="")
+    icon = models.ForeignKey(
+        PlaceIcon, on_delete=models.PROTECT, null=True, blank=True, related_name="items"
+    )
+    sort = models.IntegerField(default=0)
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "placefiles_place_item"
+        ordering = ["sort", "name", "id"]
+        indexes = [models.Index(fields=["list", "sort"], name="placefiles_item_list_sort")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(emoji="") | Q(icon__isnull=True), name="placefiles_item_one_marker"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name

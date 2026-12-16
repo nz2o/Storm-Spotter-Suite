@@ -22,6 +22,14 @@ DEFAULTS = {
     "feed_hours": 3,
     # How often GR fetches them again (seconds; the placefile's RefreshSeconds).
     "feed_refresh": 60,
+    # Place lists (FR-90/91, FR-181/182): how many lists each person may have, places per
+    # list, corners per area, and icons each person may upload.
+    "list_max": 20,
+    "list_items_max": 500,
+    "area_points_max": 1000,
+    "icon_max": 50,
+    # Slack channel told about new requests to make a list public ("" = none).
+    "list_review_channel": "",
 }
 # (code, label, needs a person's link even when feed_access is "open")
 FEED_TOPICS = [
@@ -38,6 +46,16 @@ FEED_ACCESS_CHOICES = [
 FEED_REFRESH_CHOICES = [30, 60, 120, 300]
 USER_MAX_CHOICES = [0, 1, 3, 5, 10, 20, 50]
 MAX_MB_CHOICES = [2, 5, 10, 20, 50]
+LIST_MAX_CHOICES = [0, 5, 10, 20, 50, 100]
+LIST_ITEMS_CHOICES = [50, 100, 250, 500, 1000, 2500]
+AREA_POINTS_CHOICES = [100, 250, 500, 1000, 2500]
+ICON_MAX_CHOICES = [0, 10, 25, 50, 100]
+_CHOICES = {
+    "list_max": LIST_MAX_CHOICES,
+    "list_items_max": LIST_ITEMS_CHOICES,
+    "area_points_max": AREA_POINTS_CHOICES,
+    "icon_max": ICON_MAX_CHOICES,
+}
 
 
 def get():
@@ -60,6 +78,11 @@ def get():
         value["feed_hours"] = DEFAULTS["feed_hours"]
     if value["feed_refresh"] not in FEED_REFRESH_CHOICES:
         value["feed_refresh"] = DEFAULTS["feed_refresh"]
+    for key, choices in _CHOICES.items():
+        if value[key] not in choices:
+            value[key] = DEFAULTS[key]
+    channel = value["list_review_channel"]
+    value["list_review_channel"] = channel.strip()[:80] if isinstance(channel, str) else ""
     return value
 
 

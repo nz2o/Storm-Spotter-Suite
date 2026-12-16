@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.aprs import console as aprs_console
 from apps.placefiles import console as placefile_console
+from apps.placefiles import list_console, list_views
 from apps.reports import icon_console
 
 from . import views
@@ -50,6 +51,16 @@ urlpatterns = [
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),
     path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
     path("gr-streams/", placefile_console.gr_streams_page, name="gr-streams"),
+    path("place-lists/", list_console.page, name="place-lists"),
+    path("place-lists/settings/", list_console.settings_save, name="place-list-settings"),
+    path("place-lists/icons/", list_console.icons, name="place-icons"),
+    path("place-lists/icons/add/", list_console.icon_add, name="place-icon-add"),
+    path("place-lists/icons/<int:pk>/delete/", list_console.icon_delete, name="place-icon-delete"),
+    path("place-lists/icons/<int:pk>.png", list_views.icon_png, name="place-icon"),
+    path("place-lists/<int:pk>/", list_console.view, name="place-list"),
+    path("place-lists/<int:pk>/act/", list_console.act, name="place-list-act"),
+    path("place-lists/<int:pk>/items/", list_console.items, name="place-list-items"),
+    path("place-lists/<int:pk>/items/<int:item_id>/", list_console.item, name="place-list-item"),
     path("aprs/", aprs_console.page, name="aprs"),
     path("aprs/save/", aprs_console.save, name="aprs-save"),
     path("aprs/sync/", aprs_console.sync_now, name="aprs-sync"),

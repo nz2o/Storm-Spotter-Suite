@@ -113,7 +113,7 @@
 
 <section class="panel my-places" id="my-places">
   <h2>My places on the map</h2>
-  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept.</p>
+  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept. For more places (family, shelters, areas you watch), make <a href="{% url 'place-lists' %}">place lists</a>.</p>
   <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
     <div class="places-grid">
       <div class="stack">

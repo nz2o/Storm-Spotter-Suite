@@ -558,6 +558,14 @@ All in the monitor's own database (no change to the app's). UNLOGGED like the re
 | New **`aprsmon_signal`** (`aprsmon/0005`): `id`, `site_id` → `aprsmon_site` (cascade), `kind`, `callsign`, `location` point, `area` polygon, `since`, `detail` jsonb | FR-179: each site's possible signs, deleted and rewritten every 5 minutes (a few hundred rows at most), read whole by `GET /v1/power`, so no spatial index |
 | **`aprsmon_station`** gains `voltage`, `voltage_normal` (float, nullable); `beacon_interval_s` now filled | What the listener learned, for display and the DBA's curiosity; the signs themselves are worked out in memory |
 
+## 47. Round 42: place lists (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`placefiles_place_list`** (`placefiles/0003`): AuditModel columns, `owner_id` → `accounts_user` (cascade, nullable), `submitted_by_id`, `reviewed_by_id` (set null), `name` varchar(100), `color` varchar(7) (CHECK `^#[0-9a-f]{6}$`), `status` varchar(10) (CHECK `private` / `requested` / `public`), `request_note`, `review_note` varchar(500), `requested_at`, `reviewed_at`, `is_enabled`, `default_on`, `sort` | FR-90, FR-181: a person's list. CHECK: a public list has no owner and every other one has (approved, the site owns it), and only a public list can be on by default. **Partial** indexes: `owner_id` (owned lists only; the FK has no plain index), (`sort`, `name`) for public lists (the map and the Config list) and `requested_at` for the review queue |
+| New **`placefiles_place_item`**: `id`, `list_id` → `placefiles_place_list` (cascade), `name` varchar(100), `comments` text (≤ 2,000 in code), `geom` geometry(4326), `emoji` varchar(16), `icon_id` → `placefiles_place_icon` (PROTECT, nullable), `sort`, `modified_at`; index (`list_id`, `sort`) | FR-90, FR-91, FR-182: a point or polygon, checked in code (type, corners limit, valid ring). Always read by list, so no spatial index. CHECK: an emoji or an icon, not both. PROTECT keeps an icon that's in use |
+| New **`placefiles_place_icon`**: `id`, `owner_id` → `accounts_user` (cascade, nullable), `is_public`, `name` varchar(100), `data` bytea (PNG, re-encoded), `width`, `height` smallint (CHECK ≤ 64), `sha256` varchar(64), `created_at` | FR-182: small, so kept in the database like placefile assets (no file storage). CHECK: an icon with no owner (site library) is public. Partial indexes on `owner_id` (owned) and `name` (public), the two ways the picker reads them |
+
 ## Regenerating the DDL
 
 ```

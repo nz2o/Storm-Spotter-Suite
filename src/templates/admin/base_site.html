@@ -39,6 +39,7 @@
   <a href="{% url 'console:map' %}">Map</a>
   <a href="{% url 'console:gr-streams' %}">GR Placefile Streams</a>
   <a href="{% url 'console:aprs' %}">APRS</a>
+  <a href="{% url 'console:place-lists' %}">Place lists{% if place_lists_waiting %} <b class="count-badge">{{ place_lists_waiting }}</b>{% endif %}</a>
 </nav>
 {% endif %}
 {% endblock %}

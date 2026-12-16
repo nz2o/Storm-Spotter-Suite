@@ -26,8 +26,9 @@ def pending_accounts(request):
     if user is None or not user.is_authenticated or not user.is_staff:
         return {}
     from apps.accounts.approval import pending_count
+    from apps.placefiles.lists import waiting_count
 
-    return {"pending_accounts": pending_count()}
+    return {"pending_accounts": pending_count(), "place_lists_waiting": waiting_count()}
 
 
 def active_net(request):
