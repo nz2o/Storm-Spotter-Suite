@@ -12,13 +12,13 @@ from functools import wraps
 
 from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, Polygon
 from django.db import connection
-from django.db.models import Min, Sum
+from django.db.models import Min, Q, Sum
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import limits
+from . import follow, limits
 from .classify import STATION_KINDS
 from .keys import PREFIX as KEY_PREFIX
 from .keys import hash_key
@@ -108,8 +108,15 @@ def config(request):
             return _bad(f"area is larger than this monitor allows ({limits.max_area_km2()} km²)")
         area = geom
 
+    followed = follow.clean(body.get("follow") or [])
+    if followed is None:
+        return _bad("follow is a list of callsigns")
+    if len(followed) > follow.MAX_FOLLOWED:
+        return _bad(f"follow has more than {follow.MAX_FOLLOWED} callsigns")
+
     site = request.site
     site.config = {
+        "follow": followed,
         "history": history,
         "store": store,
         "retention_hours": retention,
@@ -249,6 +256,32 @@ def station(request, callsign):
         for p in track[:MAX_TRACK]
     ]
     return JsonResponse({"station": _station_json(found), "track": points})
+
+
+@site_key_required
+def followed(request):
+    """The latest positions of this site's followed callsigns (FR-174) heard inside its area
+    in the last `since` minutes (default 15)."""
+    site = request.site
+    patterns = (site.config or {}).get("follow") or []
+    if site.area is None or not patterns:
+        return JsonResponse({"stations": []})
+    try:
+        minutes = max(1, min(int(request.GET.get("since", 15)), 24 * 60))
+    except ValueError:
+        return _bad("since is minutes")
+    exact = [p for p in patterns if not p.endswith("-*")]
+    bases = [p[:-2] for p in patterns if p.endswith("-*")]
+    wanted = Q(callsign__in=exact + [f"{p}-0" for p in exact if "-" not in p])
+    if bases:  # entries are [A-Z0-9] only (follow.PATTERN), so they're safe in a regex
+        wanted |= Q(callsign__regex=rf"^({'|'.join(bases)})(-[0-9]{{1,2}})?$")
+    rows = Station.objects.filter(
+        wanted,
+        owner="",  # not an object or item named like a callsign
+        location__intersects=site.area,
+        last_heard__gte=timezone.now() - timedelta(minutes=minutes),
+    ).order_by("callsign")
+    return JsonResponse({"stations": [_station_json(s) for s in rows[:MAX_STATIONS]]})
 
 
 @site_key_required

@@ -27,6 +27,7 @@ from django.db import close_old_connections, connection, transaction
 
 from . import limits, partitions
 from .classify import DEFAULT_STORE, station_kind
+from .follow import Matcher
 from .models import HISTORY_MODES, HourCount, Monitor, Recent, Site, Station
 from .parse import parse
 
@@ -68,6 +69,7 @@ class SiteRule:
     history: str = "full"
     store: dict = field(default_factory=dict)
     retention_hours: int = 72
+    follow: Matcher = field(default_factory=Matcher)
 
     def __post_init__(self):
         self.prepared = self.area.prepared
@@ -100,6 +102,7 @@ class SiteRule:
             history=history if history in HISTORY_MODES else "full",
             store=config.get("store") or {},
             retention_hours=int(config.get("retention_hours") or limits.max_retention_hours()),
+            follow=Matcher(config.get("follow") or []),
         )
 
 
@@ -270,6 +273,8 @@ class Processor:
         mode = max((r.mode(kind) for r in sites), key=RANK.get, default="off")
         if mode == "full" and self.capped:
             mode = "latest"
+        if mode == "off" and not p.object_name and any(r.follow.matches(name) for r in sites):
+            mode = "latest"  # a followed callsign (FR-174): always kept, whatever the settings
         if mode == "off":
             return
         self.stations[name] = {

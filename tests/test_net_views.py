@@ -163,6 +163,7 @@ def test_map_layers(client, ncs, net):
         "locatedAt": None,
         "age": "",
         "tracking": False,
+        "via": "",
         "trailUrl": "",
         "photo": "",
         "self": "",

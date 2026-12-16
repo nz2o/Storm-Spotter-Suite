@@ -7,3 +7,11 @@ def sync_monitor():
     from . import sync
 
     return bool(sync.sync().get("applied_version"))
+
+
+@shared_task
+def follow_positions():
+    """APRS as live location (FR-174): record followed people's newest APRS positions."""
+    from . import live
+
+    return live.poll()

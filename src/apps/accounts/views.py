@@ -134,7 +134,20 @@ def _tracking_context(user):
         "limit": pres.config()["history_days"],
         "count": LocationFix.objects.filter(user=user).count(),
         "record_mode": pres.RECORD_MODES[pres.config()["record_mode"]],
+        "aprs": _aprs_live_context(user, p),
     }
+
+
+def _aprs_live_context(user, presence):
+    """APRS as live location (FR-174): offered while the site's APRS is on."""
+    from apps.aprs import config as aprs_config
+
+    if not (aprs_config.get()["enabled"] or presence.aprs_live):
+        return None
+    from . import presence as pres
+
+    return {"callsign": user.callsign, "calls": pres.aprs_calls(user, presence) if user.callsign
+            else []}  # fmt: skip
 
 
 @login_required
@@ -647,7 +660,8 @@ def person_trail(request, pk):
         points = [p for p in points if any(a <= p[0] <= (b or now) for a, b in spans)]
     data = [
         {"at": at.isoformat().replace("+00:00", "Z"), "lat": round(loc.y, 6),
-         "lon": round(loc.x, 6), "acc": acc, "status": st, "ncs": src == "ncs"}
+         "lon": round(loc.x, 6), "acc": acc, "status": st, "ncs": src == "ncs",
+         "aprs": src == "aprs"}
         for at, loc, acc, st, src in points
     ]  # fmt: skip
     if as_json:
@@ -690,13 +704,24 @@ def tracking_settings(request):
         count = LocationFix.objects.filter(user=request.user).delete()[0]
         messages.success(request, f"Deleted your location history ({count} positions).")
         return redirect(reverse("account_profile") + "#tracking")
+    aprs = request.POST.get("aprs_form") == "1"
     try:
-        presence.save_settings(
+        before = presence.aprs_calls(request.user, presence.get(request.user))
+        saved = presence.save_settings(
             request.user,
             at_sign_in=request.POST.get("at_sign_in") or None,
             age_out=request.POST.get("age_out") or None,
             days=request.POST.get("history_days") or None,
+            aprs_live=(request.POST.get("aprs_live") == "on") if aprs else None,
+            aprs_ssids=request.POST.get("aprs_ssids", "") if aprs else None,
         )
+        if presence.aprs_calls(request.user, saved) != before:
+            # The monitor follows the new list from now, not at the next 5-minute sync.
+            from django.db import transaction
+
+            from apps.aprs.tasks import sync_monitor
+
+            transaction.on_commit(sync_monitor.delay)
         messages.success(request, "Location tracking settings saved.")
     except (ValueError, presence.PresenceError) as exc:
         messages.error(request, str(exc))

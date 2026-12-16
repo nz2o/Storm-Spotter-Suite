@@ -41,6 +41,8 @@ DEFAULTS = {
     "who_shows": "no_infra",
     "layer_default_on": False,
     "emergency": "highlight",
+    # APRS as live location (FR-174): use only positions heard on RF (not internet-only).
+    "live_rf_only": False,
 }
 KIND_LABELS = [(k, LABELS[k]) for k in STATION_KINDS]
 
@@ -63,6 +65,7 @@ def get():
     out["enabled"] = bool(out["enabled"])
     out["measure_only"] = bool(out["measure_only"])
     out["layer_default_on"] = bool(out["layer_default_on"])
+    out["live_rf_only"] = bool(out["live_rf_only"])
     out["margin_km"] = _clamp(out["margin_km"], MARGIN_KM, DEFAULTS["margin_km"])
     out["idle_seconds"] = _clamp(out["idle_seconds"], IDLE_SECONDS, DEFAULTS["idle_seconds"])
     out["retention_hours"] = _clamp(

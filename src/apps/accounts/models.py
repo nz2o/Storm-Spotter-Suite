@@ -553,6 +553,14 @@ class UserPresence(models.Model):
     location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
     accuracy_m = models.PositiveIntegerField(null=True, blank=True)
     located_at = models.DateTimeField(null=True, blank=True)
+    # Where `location` came from: "" their device (or saved place), "aprs" their APRS
+    # station (FR-174).
+    source = models.CharField(max_length=4, blank=True, default="")
+    # APRS as live location (FR-174): their own callsign's positions, heard by the APRS
+    # monitor, go into the live dot and history, even while signed out. aprs_ssids: which
+    # SSIDs, e.g. "7,9" (0 = no SSID); empty = any.
+    aprs_live = models.BooleanField(default=False)
+    aprs_ssids = models.CharField(max_length=40, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -606,7 +614,7 @@ class LocationFix(models.Model):
     accuracy_m = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=10, blank=True, default="")
     # "" their own device (or saved place); "ncs": net control pinned them on a net's map
-    # (owner request 2026-12-10).
+    # (owner request 2026-12-10); "aprs": their APRS station (FR-174).
     source = models.CharField(max_length=4, blank=True, default="")
 
     class Meta:

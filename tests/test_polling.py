@@ -30,8 +30,9 @@ def test_dispatch_starts_due_feeds_only():
     t0 = timezone.now()
     first = polling.dispatch(now=t0, send=sent.append)
     assert set(first) == {f.key for f in polling.FEEDS}  # everything due on first run
-    assert polling.dispatch(now=t0 + timedelta(seconds=20), send=sent.append) == []
-    # Every 30 s: alert polling and the placefile refresh check.
+    assert polling.dispatch(now=t0 + timedelta(seconds=10), send=sent.append) == []
+    # Every 20 s: APRS live locations; every 30 s: alerts and the placefile refresh check.
+    assert polling.dispatch(now=t0 + timedelta(seconds=20), send=sent.append) == ["aprs_live"]
     assert polling.dispatch(now=t0 + timedelta(seconds=31), send=sent.append) == [
         "alerts",
         "placefiles",

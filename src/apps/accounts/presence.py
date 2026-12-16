@@ -142,6 +142,7 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
             presence.location is None or not presence.location.equals_exact(point, 1e-7)
         ):
             presence.location, presence.located_at, presence.accuracy_m = point, now, None
+            presence.source = ""
             presence.save()
             LocationFix.objects.create(user=user, at=now, location=point, status=presence.status)
             return _result(presence, record, user)
@@ -159,6 +160,7 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
                 acc = None
             point = Point(lon, lat, srid=4326)
             presence.location, presence.located_at, presence.accuracy_m = point, now, acc
+            presence.source = ""
             presence.save()
             LocationFix.objects.create(
                 user=user, at=now, location=point, accuracy_m=acc, status=presence.status
@@ -181,8 +183,35 @@ def _result(presence, record, user):
     }
 
 
-def save_settings(user, at_sign_in=None, age_out=None, days=None):
+def clean_ssids(text):
+    """ "9, -7 0" → "0,7,9" (0 = no SSID); "" = any SSID."""
+    out = set()
+    for token in (text or "").replace(",", " ").split():
+        token = token.lstrip("-")
+        if not token.isdigit() or int(token) > 15:
+            raise PresenceError("SSIDs are numbers from 0 to 15, e.g. 7, 9.")
+        out.add(int(token))
+    return ",".join(str(n) for n in sorted(out))
+
+
+def aprs_calls(user, presence):
+    """The APRS stations followed for this person (FR-174): their own callsign with the
+    SSIDs they chose ("NZ2O-9", "NZ2O" for SSID 0), or "NZ2O-*" for any."""
+    call = (user.callsign or "").strip().upper()
+    if not presence.aprs_live or not call or "/" in call:
+        return []
+    if not presence.aprs_ssids:
+        return [f"{call}-*"]
+    return [call if s == "0" else f"{call}-{s}" for s in presence.aprs_ssids.split(",")]
+
+
+def save_settings(user, at_sign_in=None, age_out=None, days=None, aprs_live=None,
+                  aprs_ssids=None):  # fmt: skip
     presence = get(user)
+    if aprs_ssids is not None:
+        presence.aprs_ssids = clean_ssids(aprs_ssids)
+    if aprs_live is not None:
+        presence.aprs_live = bool(aprs_live)
     if at_sign_in is not None:
         if at_sign_in not in UserPresence.AtSignIn.values:
             raise PresenceError("Unknown choice.")
@@ -198,6 +227,42 @@ def save_settings(user, at_sign_in=None, age_out=None, days=None):
         presence.history_days = days
     presence.save()
     return presence
+
+
+APRS_DEVICE_WINS = timedelta(minutes=2)
+
+
+def record_aprs(user, lat, lon, heard_at, accuracy=None, now=None):
+    """A position heard from the person's APRS station (FR-174), from apps.aprs.live. Goes
+    into the live dot and history like a device position, with the same record mode; their
+    Home or Work status keeps them at the saved place, and a device position from the last
+    2 minutes wins. Offline becomes Mobile: the person asked to be followed on APRS.
+    Returns True when it was recorded."""
+    now = now or timezone.now()
+    presence = get(user)
+    if not presence.aprs_live or presence.status in STATIC:
+        return False
+    if heard_at > now + timedelta(minutes=1):
+        return False
+    if config()["record_mode"] != "always" and checked_in(user) is None:
+        return False
+    last = presence.located_at
+    if last is not None:
+        if heard_at <= last or heard_at - last < MIN_INTERVAL:
+            return False
+        if presence.source != "aprs" and heard_at - last < APRS_DEVICE_WINS:
+            return False
+    if presence.status in NOT_TRACKED:
+        presence.status = UserPresence.Status.MOBILE
+    point = Point(lon, lat, srid=4326)
+    presence.location, presence.located_at, presence.accuracy_m = point, heard_at, accuracy
+    presence.source = "aprs"
+    presence.save()
+    LocationFix.objects.create(
+        user=user, at=heard_at, location=point, accuracy_m=accuracy, status=presence.status,
+        source="aprs",
+    )  # fmt: skip
+    return True
 
 
 def static_place(user, status):
@@ -241,7 +306,8 @@ def live(presence, now=None):
     if age > presence.age_out_minutes * 60:
         return None
     return {"location": presence.location, "accuracy": presence.accuracy_m,
-            "at": presence.located_at, "age": age, "colour": age_colour(age)}  # fmt: skip
+            "at": presence.located_at, "age": age, "colour": age_colour(age),
+            "source": presence.source}  # fmt: skip
 
 
 def for_net(user_ids, now=None):
@@ -289,6 +355,7 @@ def map_config(user, sign_in=False):
         "last": {
             "lat": round(dot["location"].y, 6), "lon": round(dot["location"].x, 6),
             "at": dot["at"].isoformat().replace("+00:00", "Z"), "accuracy": dot["accuracy"],
+            "source": dot["source"],
         } if dot else None,
         "statuses": [
             [value, label, value in AVAILABLE] for value, label in UserPresence.Status.choices

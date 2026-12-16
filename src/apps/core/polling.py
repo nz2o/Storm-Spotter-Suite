@@ -121,6 +121,14 @@ FEEDS = [
         60,
     ),  # fmt: skip
     Feed(
+        "aprs_live",
+        "APRS live locations (people using their APRS position as their live location)",
+        "apps.aprs.tasks.follow_positions",
+        None,
+        20,
+        15,
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",
