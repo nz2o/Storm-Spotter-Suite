@@ -1,4 +1,4 @@
-/* Profile → My places: put Home and Work on a small map (owner request 2026-12-04).
+/* Places → Home & Work: put Home and Work on a small map (owner request 2026-12-04).
    Find an address (the site's geocoders, nothing cached), use the device location, or tap
    the map for the place chosen; pins can be dragged. Saved with the form. */
 (function () {

@@ -102,11 +102,11 @@ def test_new_links_replace_old_and_can_be_turned_off(client, data):
     assert client.get(f"/gr/{new}/reports.txt").status_code == 200
     assert FeedKey.objects.get(user=ncs).last_used_at is not None
     client.force_login(ncs)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/gr/").content.decode()
     assert "Placefiles for GR2Analyst" in page and f"/gr/{new}/stations.txt" in page
     client.post("/accounts/placefiles/links/", {"action": "delete"})
     assert not FeedKey.objects.filter(user=ncs).exists()
-    assert "Make my placefile links" in client.get("/accounts/profile/").content.decode()
+    assert "Make my placefile links" in client.get("/places/gr/").content.decode()
 
 
 def test_plain_links_only_when_open_and_never_for_people(client, data):
@@ -125,7 +125,7 @@ def test_topics_can_be_turned_off(client, data):
     assert client.get(f"/gr/{key}/reports.txt").status_code == 200
     assert client.get(f"/gr/{key}/stations.txt").status_code == 404
     client.force_login(ncs)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/gr/").content.decode()
     assert f"/gr/{key}/reports.txt" in page and f"/gr/{key}/stations.txt" not in page
 
 

@@ -6,7 +6,7 @@ for this site since last time and files each one:
 
 - **To a watched callsign** (Config → APRS → Watched callsigns, e.g. the club call): seen by
   that callsign's audience, and posted to its Slack channel if it has one.
-- **To or from a person** who turned on APRS messages (Profile → Location tracking): seen by
+- **To or from a person** who turned on APRS messages (Places → Location tracking): seen by
   them only; messages to them are also sent to them on Slack when they've linked it.
 - **Bulletins** from senders heard in the area (or watched), after the group lists: shown
   when Config → APRS says so, and posted to the bulletins channel if set. NWS bulletins

@@ -1,9 +1,7 @@
-{% extends "base.html" %}
-{% block title %}My place lists · Storm Spotter Suite{% endblock %}
-{% block main_class %}auth manage place-lists{% endblock %}
-{% block content %}
-<h1>My place lists</h1>
-<p class="muted small">Make your own lists of places: points or areas, each with a name, comments and an emoji or small icon. Turn each list on and off in the map's <b>Layers</b> panel. <b>Only you see your lists</b>, unless you ask the administrators to make one public: once they approve it, everyone can turn it on, and the administrators look after it from then on (you're credited as the one who made it). Your lists are deleted if your account is removed. Home and Work are set in <a href="{% url 'account_profile' %}#my-places">your profile</a>.</p>
+{% extends "placefiles/hub.html" %}
+{% block hub_title %}My place lists{% endblock %}
+{% block hub %}
+<p class="muted small">Make your own lists of places: points or areas, each with a name, comments and an emoji or small icon. Turn each list on and off in the map's <b>Layers</b> panel. <b>Only you see your lists</b>, unless you ask the administrators to make one public: once they approve it, everyone can turn it on, and the administrators look after it from then on (you're credited as the one who made it). Your lists are deleted if your account is removed. Home and Work are under <a href="{% url 'places-home' %}">Home &amp; Work</a>.</p>
 
 <section class="panel">
   <h2>New list</h2>

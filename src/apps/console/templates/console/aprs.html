@@ -162,7 +162,7 @@
   <summary><h2>Live location</h2>
     <span class="muted">{{ followed }} {% if followed == 1 %}person uses{% else %}people use{% endif %} it</span>
   </summary>
-  <p class="muted small">People can use their own callsign's APRS position as their live location (Profile → Location tracking), even while signed out. Their stations' last positions are always kept, whatever the settings above (Measure only included), but only inside your area. Positions heard on RF are preferred over internet-only ones.</p>
+  <p class="muted small">People can use their own callsign's APRS position as their live location (Places → Location tracking), even while signed out. Their stations' last positions are always kept, whatever the settings above (Measure only included), but only inside your area. Positions heard on RF are preferred over internet-only ones.</p>
   <label class="check"><input type="checkbox" name="live_rf_only"{% if cfg.live_rf_only %} checked{% endif %}> <span>Use only positions heard on RF (ignore internet-only positions, e.g. from phone apps)</span></label>
   <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
 </details>

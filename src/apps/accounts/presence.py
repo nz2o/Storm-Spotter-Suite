@@ -393,6 +393,7 @@ def map_config(user, sign_in=False):
         "zip": [round(zip_point.y, 5), round(zip_point.x, 5)] if zip_point else None,
         "zipCode": user.zip_code,
         "profileUrl": reverse("account_profile"),
+        "homeWorkUrl": reverse("places-home"),
         "trailUrl": reverse("person-trail", args=[user.pk]),
         "photo": _own_photo(user),
         "recordMode": config()["record_mode"],

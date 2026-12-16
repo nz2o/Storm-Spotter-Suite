@@ -1,0 +1,28 @@
+{# Places → Home & Work (moved from the profile, owner request 2026-12-16). #}
+<section class="panel my-places" id="my-places">
+  <h2>My places on the map</h2>
+  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept. For more places (family, shelters, areas you watch), make <a href="{% url 'place-lists' %}">place lists</a>.</p>
+  <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
+    <div class="places-grid">
+      <div class="stack">
+        {% for kind, label, place in place_kinds %}
+        <fieldset class="place-row" data-place="{{ kind }}">
+          <legend><label class="check"><input type="radio" name="placing" value="{{ kind }}"{% if forloop.first %} checked{% endif %}> {% if kind == "home" %}🏠{% else %}💼{% endif %} <b>{{ label }}</b></label></legend>
+          <div class="row">
+            <input type="text" name="{{ kind }}_address" value="{{ place.address|default:'' }}" placeholder="Address, or city and state" aria-label="{{ label }} address" maxlength="200">
+            <button type="button" class="btn small" data-find>Find</button>
+            <button type="button" class="btn small" data-here>Use my location</button>
+          </div>
+          <input type="hidden" name="{{ kind }}_lat" value="{% if place %}{{ place.location.y }}{% endif %}">
+          <input type="hidden" name="{{ kind }}_lon" value="{% if place %}{{ place.location.x }}{% endif %}">
+          <div class="small muted" data-status>{% if place %}Set{% if place.address %}: {{ place.address }}{% else %} on the map{% endif %}{% else %}Not set{% endif %}</div>
+          {% if place %}<label class="check small"><input type="checkbox" name="{{ kind }}_clear" value="1"> Remove {{ label|lower }}</label>{% endif %}
+        </fieldset>
+        {% endfor %}
+        <p class="muted small">Find an address, use your location, or tap the map for the place chosen above; drag the pin to fine-tune.</p>
+        <div class="row"><button class="btn primary" type="submit">Save places</button></div>
+      </div>
+      <div id="places-map" class="places-map" role="application" aria-label="Map for placing Home and Work"></div>
+    </div>
+  </form>
+</section>

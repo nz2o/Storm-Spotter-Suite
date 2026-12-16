@@ -14,7 +14,7 @@ from django.templatetags.static import static
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_http_methods
 
-from . import config, lists
+from . import config, hub, lists
 from .lists import ListProblem
 from .models import PlaceIcon, PlaceItem, PlaceList
 
@@ -59,6 +59,7 @@ def index(request):
             "public": public,
             "limit": cfg["list_max"],
             "colors": lists.COLOR_CHOICES,
+            **hub.tabs("lists"),
         },
     )
 

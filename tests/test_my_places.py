@@ -22,13 +22,13 @@ def map_config(client, path="/"):
 
 def test_set_move_and_clear(client, spotter):  # noqa: F811
     client.force_login(spotter)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/home-work/").content.decode()
     assert "My places on the map" in page and "Only you see them" in page
     r = client.post(
         "/accounts/places/",
         {"home_lat": "33.4", "home_lon": "-86.8", "home_address": "123 Main St, Pelham AL"},
     )
-    assert r.status_code == 302 and r["Location"].endswith("#my-places")
+    assert r.status_code == 302 and r["Location"].endswith("/places/home-work/")
     home = SavedPlace.objects.get(user=spotter, kind="home")
     assert (home.location.y, home.location.x, home.address) == (
         33.4,

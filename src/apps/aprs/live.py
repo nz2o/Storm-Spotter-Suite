@@ -1,6 +1,6 @@
 """APRS as live location (FR-174; owner decision 2026-12-14).
 
-People who turn on "Use my APRS position as my live location" (Profile → Location tracking)
+People who turn on "Use my APRS position as my live location" (Places → Location tracking)
 are followed by their own callsign, with the SSIDs they chose or any SSID. The list goes to
 the monitor with the site's settings (apps.aprs.sync), and the monitor always keeps those
 stations' last positions inside our area. Every 20 s (Config → Polling, "aprs_live") the

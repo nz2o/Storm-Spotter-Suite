@@ -7,6 +7,8 @@ from . import views
 urlpatterns = [
     path("accounts/profile/", views.profile, name="account_profile"),
     path("accounts/places/", views.places_save, name="account_places"),
+    path("places/home-work/", views.places_home, name="places-home"),
+    path("places/tracking/", views.places_tracking, name="places-tracking"),
     path("accounts/photo/", views.photo_save, name="account_photo"),
     path("accounts/places/lookup/", views.places_lookup, name="account_places_lookup"),
     path("accounts/prefs/", views.prefs_save, name="account_prefs"),

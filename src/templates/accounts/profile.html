@@ -111,78 +111,10 @@
   {% endif %}
 </section>
 
-<section class="panel my-places" id="my-places">
-  <h2>My places on the map</h2>
-  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept. For more places (family, shelters, areas you watch), make <a href="{% url 'place-lists' %}">place lists</a>.</p>
-  <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
-    <div class="places-grid">
-      <div class="stack">
-        {% for kind, label, place in place_kinds %}
-        <fieldset class="place-row" data-place="{{ kind }}">
-          <legend><label class="check"><input type="radio" name="placing" value="{{ kind }}"{% if forloop.first %} checked{% endif %}> {% if kind == "home" %}🏠{% else %}💼{% endif %} <b>{{ label }}</b></label></legend>
-          <div class="row">
-            <input type="text" name="{{ kind }}_address" value="{{ place.address|default:'' }}" placeholder="Address, or city and state" aria-label="{{ label }} address" maxlength="200">
-            <button type="button" class="btn small" data-find>Find</button>
-            <button type="button" class="btn small" data-here>Use my location</button>
-          </div>
-          <input type="hidden" name="{{ kind }}_lat" value="{% if place %}{{ place.location.y }}{% endif %}">
-          <input type="hidden" name="{{ kind }}_lon" value="{% if place %}{{ place.location.x }}{% endif %}">
-          <div class="small muted" data-status>{% if place %}Set{% if place.address %}: {{ place.address }}{% else %} on the map{% endif %}{% else %}Not set{% endif %}</div>
-          {% if place %}<label class="check small"><input type="checkbox" name="{{ kind }}_clear" value="1"> Remove {{ label|lower }}</label>{% endif %}
-        </fieldset>
-        {% endfor %}
-        <p class="muted small">Find an address, use your location, or tap the map for the place chosen above; drag the pin to fine-tune.</p>
-        <div class="row"><button class="btn primary" type="submit">Save places</button></div>
-      </div>
-      <div id="places-map" class="places-map" role="application" aria-label="Map for placing Home and Work"></div>
-    </div>
-  </form>
+<section class="panel" id="places-moved">
+  <h2>Places, tracking and placefiles</h2>
+  <p class="muted small">Home and Work, location tracking (including APRS), your place lists and placefiles, and placefile links for GR2Analyst are in <a href="{% url 'place-lists' %}">Places</a> (top bar).</p>
 </section>
-<section class="panel" id="tracking">
-  <h2>Location tracking</h2>
-  <p class="muted small">Pick your status from the menu at the top right of the map pages, next to your name. <b>Live tracking</b> follows your device and records where you are at most once a minute ({{ tracking.record_mode|lower }}, as this site is set up); start or stop it there any time. Stopping keeps the history. Net control sees your live dot while you're checked in to a net, coloured by age: <span class="age-dot age-green"></span> under 5 min, <span class="age-dot age-yellow"></span> under 15, <span class="age-dot age-red"></span> under 1 hour, <span class="age-dot age-gray"></span> older. Who can see your history: you, administrators, public safety, net control for the time you were checked in to their net{% if share %}, and other spotters if you choose so under Who sees my profile{% endif %}.</p>
-  <form method="post" action="{% url 'account_tracking' %}" class="stack tracking-form">{% csrf_token %}
-    <label>When I sign in
-      <select name="at_sign_in">{% for v, l in tracking.at_sign_in %}<option value="{{ v }}"{% if tracking.p.at_sign_in == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-    </label>
-    <label>Stop showing my last position after
-      <select name="age_out">{% for v, l in tracking.age_outs %}<option value="{{ v }}"{% if tracking.p.age_out_minutes == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-    </label>
-    <label>Keep my location history for
-      <select name="history_days">{% for d in tracking.day_choices %}<option value="{{ d }}"{% if tracking.days == d %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select>
-      <span class="muted small">5 days up to this site's limit of {{ tracking.limit }}; older positions are deleted every night.</span>
-    </label>
-    {% if tracking.aprs %}
-    <fieldset class="stack aprs-live">
-      <legend>APRS</legend>
-      {% if tracking.aprs.callsign %}
-      <input type="hidden" name="aprs_form" value="1">
-      <label class="check"><input type="checkbox" name="aprs_live"{% if tracking.p.aprs_live %} checked{% endif %}> <span>Use my APRS position as my live location</span></label>
-      <label>SSIDs
-        <input type="text" name="aprs_ssids" value="{{ tracking.p.aprs_ssids }}" maxlength="40" placeholder="Any" inputmode="numeric" style="max-width:12rem">
-        <span class="muted small">Which of your stations, e.g. <code>9, 7</code> for {{ tracking.aprs.callsign }}-9 and -7 (0 = no SSID). Empty: any of them.</span>
-      </label>
-      <p class="muted small">Positions from {% if tracking.aprs.calls %}{{ tracking.aprs.calls|join:", " }}{% else %}your {{ tracking.aprs.callsign }} stations{% endif %} heard in this site's area go into your live dot and location history like your device's, even while you're signed out, with the same age colours and who can see them; they're marked <i>via APRS</i>. Your status Home or Work keeps you at your saved place; Offline becomes Mobile when you're heard. Outside the area, tracking by APRS stops.</p>
-      <label>APRS messages
-        <select name="aprs_messages">{% for v, l in tracking.aprs.messages %}<option value="{{ v }}"{% if tracking.p.aprs_messages == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-        <span class="muted small">Keeps a copy of APRS messages to or from your stations above, sent from anywhere, in {% url 'aprs-messages' as aprs_msgs_url %}{% if aprs_msgs_url %}<a href="{{ aprs_msgs_url }}">APRS messages</a>{% else %}APRS messages{% endif %}{% if request.user.slack_user_id %} and as a Slack direct message{% endif %}, even while you're signed out. Only you see them; they're kept {{ tracking.aprs.message_days }} days. Messages heard only over the internet are marked, since anyone can send as any callsign there. This site never answers or acknowledges them, so the sender's radio shows them as not delivered.</span>
-      </label>
-      {% else %}
-      <p class="muted small">Add your amateur radio callsign above to use your APRS position as your live location.</p>
-      {% endif %}
-    </fieldset>
-    {% endif %}
-    <div class="row"><button class="btn primary" type="submit">Save tracking settings</button></div>
-  </form>
-  <p class="small">{{ tracking.count }} position{{ tracking.count|pluralize }} kept. {% if request.user.is_approved %}<a href="{% url 'person-trail' request.user.pk %}">See my location history</a>{% endif %}</p>
-  {% if tracking.count %}
-  <form method="post" action="{% url 'account_tracking' %}" onsubmit="return confirm('Delete all of your location history now?')">{% csrf_token %}
-    <input type="hidden" name="delete_history" value="1"><button class="btn small danger" type="submit">Delete my location history</button>
-  </form>
-  {% endif %}
-</section>
-{% include "placefiles/_mine.html" %}
-{% include "placefiles/_feeds.html" %}
 
 <section class="panel" id="display-settings">
   <h2>Display settings</h2>
@@ -205,7 +137,5 @@
     </form>
   </div>
 </section>
-{{ places_config|json_script:"places-config" }}
 {% endblock %}
-{% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
-{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/my-places.js' %}"></script>{% endblock %}
+

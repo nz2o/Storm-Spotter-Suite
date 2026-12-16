@@ -34,7 +34,7 @@ def my_places_config(user, request=None):
     sign_in = bool(request is not None and request.session.pop("sss_signed_in", False))
     return {
         "myPlaces": places.geojson(user),
-        "myPlacesUrl": reverse("account_profile") + "#my-places",
+        "myPlacesUrl": reverse("places-home"),
         "me": presence.map_config(user, sign_in=sign_in),
     }
 
@@ -70,7 +70,7 @@ def home(request):
         if getattr(request.user, "is_authenticated", False)
         else "",
         "placefilesManageUrl": (
-            reverse("account_profile") + "#my-placefiles" if request.user.is_authenticated else ""
+            reverse("places-placefiles") if request.user.is_authenticated else ""
         ),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),

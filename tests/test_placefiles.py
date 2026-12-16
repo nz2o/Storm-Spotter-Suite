@@ -324,7 +324,7 @@ def test_who_sees_what_and_the_map_data(client, user, other):
     assert icon.size == (20, 20) and icon.getpixel((10, 10))[:3] == (255, 80, 0)
     assert client.get(f"/map/placefiles/{site.pk}/icon/1/9.png").status_code == 404
     home = client.get("/").content.decode()
-    assert "placefiles.js" in home and "#my-placefiles" in home
+    assert "placefiles.js" in home and "/places/placefiles/" in home
 
 
 def test_profile_upload_and_remove(client, user):
@@ -338,10 +338,10 @@ def test_profile_upload_and_remove(client, user):
             "assets": [SimpleUploadedFile("icons.png", sheet_png(), "image/png")],
         },
     )
-    assert response.status_code == 302 and response["Location"].endswith("#my-placefiles")
+    assert response.status_code == 302 and response["Location"].endswith("/places/placefiles/")
     placefile = Placefile.objects.get(owner=user)
     assert placefile.item_count == 9 and placefile.assets.count() == 1
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/placefiles/").content.decode()
     assert "My placefiles" in page and "Test Landmarks" in page and "radar.png" in page
     client.post(f"/accounts/placefiles/{placefile.pk}/", {"action": "delete"})
     assert not Placefile.objects.filter(owner=user).exists()

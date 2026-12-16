@@ -327,3 +327,24 @@ def test_config_review_and_public_editing(client):
     cfg = config.get()
     assert (cfg["list_max"], cfg["list_items_max"], cfg["icon_max"]) == (5, 100, 10)
     assert cfg["list_review_channel"] == "#admins"
+
+
+def test_places_tab_pages(client):
+    pat = person("pat", "KD4PAT")
+    assert client.get("/places/home-work/").status_code == 302  # sign in first
+    client.force_login(pat)
+    for url, marker in (
+        ("/places/", "Your lists"),
+        ("/places/home-work/", 'id="places-config"'),
+        ("/places/tracking/", "Keep my location history for"),
+        ("/places/placefiles/", "My placefiles"),
+        ("/places/gr/", "Placefiles for GR2Analyst"),
+    ):
+        page = client.get(url).content.decode()
+        assert marker in page, url
+        assert 'aria-current="page"' in page and "Home &amp; Work" in page
+        assert ">Places</a>" in page  # the top bar's tab, marked on
+    config.save(feeds=[])
+    assert "Placefiles for GR2Analyst" not in client.get("/places/").content.decode()
+    profile = client.get("/accounts/profile/").content.decode()
+    assert "Keep my location history" not in profile and 'href="/places/"' in profile

@@ -4,7 +4,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
 {% block main_class %}auth manage place-list-edit{% endblock %}
 {% block content %}
-<p class="small">{% if admin %}<a href="{% url 'console:place-lists' %}">← Place lists</a>{% else %}<a href="{% url 'place-lists' %}">← My place lists</a>{% endif %}</p>
+<p class="small">{% if admin %}<a href="{% url 'console:place-lists' %}">← Place lists</a>{% else %}<a href="{% url 'place-lists' %}">← Places: my place lists</a>{% endif %}</p>
 <h1><span class="pl-swatch" style="background:{{ lst.color }}"></span> {{ lst.name }} <span class="chip{% if lst.status == 'requested' %} warn{% elif lst.status == 'public' %} ok{% endif %}">{{ status_label }}</span></h1>
 
 {% if admin %}

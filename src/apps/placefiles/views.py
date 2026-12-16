@@ -1,5 +1,5 @@
 """Placefiles on the public site: the map's list and data, icons and images, and a user's
-own uploads (Profile → My placefiles)."""
+own uploads (Places → My placefiles)."""
 
 import hashlib
 import io
@@ -162,7 +162,7 @@ def placefile_image(request, pk, index):
     return _png(bytes(asset.data))
 
 
-# --- Profile → My placefiles ----------------------------------------------------------------
+# --- Places → My placefiles ----------------------------------------------------------------
 
 
 def read_upload(request):
@@ -197,7 +197,35 @@ def mine_context(user):
 
 
 def _back():
-    return redirect(reverse("account_profile") + "#my-placefiles")
+    return redirect("places-placefiles")
+
+
+@login_required
+def places_placefiles(request):
+    """Places → My placefiles: the person's own uploaded GR placefiles (was on the profile)."""
+    from django.shortcuts import render
+
+    from . import hub
+
+    return render(
+        request,
+        "placefiles/places_placefiles.html",
+        {**mine_context(request.user), **hub.tabs("placefiles")},
+    )
+
+
+@login_required
+def places_gr(request):
+    """Places → Placefiles for GR2Analyst: this person's links (was on the profile)."""
+    from django.shortcuts import render
+
+    from . import hub
+
+    return render(
+        request,
+        "placefiles/places_gr.html",
+        {**feed_context(request.user, request), **hub.tabs("gr")},
+    )
 
 
 @login_required
@@ -332,7 +360,7 @@ def gr_feed_icons(request, topic):
 
 
 def feed_context(user, request=None):
-    """Profile → Placefiles for GR2Analyst: this person's links (when they have a key)."""
+    """Places → Placefiles for GR2Analyst: this person's links (when they have a key)."""
     from .models import FeedKey
 
     settings_ = config.get()
@@ -374,4 +402,4 @@ def feed_key(request):
             if replaced
             else "Your placefile links are ready.",
         )
-    return redirect(reverse("account_profile") + "#gr-feeds")
+    return redirect("places-gr")

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 KEEP_DAYS = 400
 SITE_LIMITS = {
     "report_locate": "Report form: location look-ups per person per minute",
-    "places_lookup": "Profile → My places: address look-ups per person per minute",
+    "places_lookup": "Places → Home & Work: address look-ups per person per minute",
     "report_submit": "Reports sent per person per hour",
 }
 WINDOWS = (("day", timedelta(days=1)), ("week", timedelta(days=7)), ("month", timedelta(days=30)))

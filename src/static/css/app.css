@@ -141,7 +141,7 @@ fieldset input[type=checkbox], fieldset input[type=radio], label.check input {
   margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent);
 }
 legend { color: var(--muted); padding: 0 4px; }
-/* Profile → Location tracking → APRS: the SSIDs box stacks like other text fields. */
+/* Places → Location tracking → APRS: the SSIDs box stacks like other text fields. */
 fieldset.aprs-live label:not(.check) { flex-direction: column; align-items: stretch; cursor: auto; }
 input[type=text], input[type=password], input[type=search], select, textarea {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
@@ -939,7 +939,7 @@ main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
   .aar .chip { border: 1px solid #888; background: none; color: #000; }
 }
 
-/* Profile → Placefiles for GR2Analyst (FR-79). */
+/* Places → Placefiles for GR2Analyst (FR-79). */
 table.gr-feed-links th { white-space: nowrap; }
 table.gr-feed-links td:nth-child(2) { width: 100%; }
 table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
@@ -1092,3 +1092,5 @@ img.pl-mini { object-fit: contain; }
 .pl-icon-card img { max-width: 48px; max-height: 48px; }
 .map-control .pf-group .pl-swatch { width: 10px; height: 10px; }
 @media (max-width: 800px) { .pl-grid { grid-template-columns: 1fr; } .pl-map { height: 360px; order: -1; } }
+.hub-tabs { margin: 0 0 12px; gap: 6px; }
+.hub-tabs a { text-decoration: none; }

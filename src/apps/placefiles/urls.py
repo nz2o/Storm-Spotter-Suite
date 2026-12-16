@@ -24,6 +24,8 @@ urlpatterns = [
     # Place lists (FR-90/91, FR-181/182)
     path("places/", list_views.index, name="place-lists"),
     path("places/icons/", list_views.icons, name="place-icons"),
+    path("places/placefiles/", views.places_placefiles, name="places-placefiles"),
+    path("places/gr/", views.places_gr, name="places-gr"),
     path("places/<int:pk>/", list_views.edit, name="place-list"),
     path("places/<int:pk>/items/", list_views.items, name="place-list-items"),
     path("places/<int:pk>/items/<int:item_id>/", list_views.item, name="place-list-item"),

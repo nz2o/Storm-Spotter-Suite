@@ -422,9 +422,7 @@ def _map_config(net, user=None, request=None):
         "placeLists": place_list_catalog(user),
         "placeListsUrl": reverse("place-lists") if getattr(user, "is_authenticated", False) else "",
         "placefilesManageUrl": (
-            reverse("account_profile") + "#my-placefiles"
-            if getattr(user, "is_authenticated", False)
-            else ""
+            reverse("places-placefiles") if getattr(user, "is_authenticated", False) else ""
         ),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": [round(center[0], 4), round(center[1], 4)],
