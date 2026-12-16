@@ -15,6 +15,7 @@ BUILTIN = [
     ("myPlaces", "My places (Home / Work)"),
     ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
+    ("aprs", "APRS stations"),
     ("netReports", "The net's reports (net map)"),
     ("reports", "Storm reports"),
     ("repeaters", "Repeaters"),

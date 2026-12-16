@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn,
     netReports: true, stations: true, netNotes: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
@@ -140,7 +140,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", nwr: "nwrPane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", aprs: "aprsPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -577,6 +577,118 @@
       })
       .catch(function () { /* next refresh tries again */ });
   }
+  // --- APRS stations (FR-173) -----------------------------------------------------------
+  // From the site's APRS monitor, for the area in view, filtered by Config → APRS → Who
+  // shows. APRS is public and unauthenticated: everything says "via APRS", and positions
+  // that only came over the internet say so.
+  var aprsLayer = L.layerGroup(), aprsTrail = L.layerGroup().addTo(aprsLayer), aprsSeq = 0, aprsMarkers = {};
+  var APRS_KINDS = {
+    moving: "Moving station", fixed: "Fixed station", weather: "Weather station",
+    digipeater: "Digipeater", igate: "iGate / gateway", object: "Object / item", other: "Other station",
+  };
+  var APRS_GLYPHS = { moving: "🚗", fixed: "🏠", weather: "🌡", digipeater: "📶", igate: "📡", object: "🔷", other: "•" };
+  function aprsFreq(s) {
+    if (!s.freq) return "";
+    var tone = s.tone === "off" ? "no tone" : s.tone;
+    var off = s.offset === null || s.offset === undefined ? "" : (s.offset > 0 ? "+" : "−") + Math.abs(s.offset) + " kHz";
+    return "📻 " + esc(s.freq) + " MHz" + (tone ? " " + esc(tone) : "") + (off ? " " + off : "");
+  }
+  function aprsPopup(s) {
+    var head = '<b class="mono">' + esc(s.call) + "</b>" + (s.symbol ? " · " + esc(s.symbol) : "");
+    var lines = [];
+    if (s.owner) lines.push("Object sent by " + esc(s.owner));
+    if (s.emergency) lines.push('<span class="aprs-alarm">⚠ Mic-E ' + (s.emergency === "emergency" ? "EMERGENCY" : "Priority") + "</span>");
+    else if (s.mice) lines.push("Mic-E status: " + esc(s.mice));
+    var f = aprsFreq(s);
+    if (f) lines.push(f);
+    if (s.speed) lines.push(Math.round(s.speed) + " kt" + (s.course ? " heading " + s.course + "°" : ""));
+    if (s.alt !== null && s.alt !== undefined) lines.push("Altitude " + s.alt.toLocaleString() + " ft");
+    if (s.comment) lines.push(esc(s.comment));
+    if (s.status) lines.push('<span class="muted">Status:</span> ' + esc(s.status));
+    if (s.ambiguity) lines.push('<span class="muted">Position approximate (blurred by the sender)</span>');
+    var heard = "Heard " + esc(dayHhmmz(s.heard)) + " · " +
+      (s.rf ? "on RF" + (s.igate ? " via " + esc(s.igate) : "") : "internet only");
+    var links = '<a href="https://aprs.fi/#!call=a%2F' + encodeURIComponent(s.call) + '" target="_blank" rel="noopener">aprs.fi</a>' +
+      (s.kind !== "object" && cfg.aprsStationUrl ? ' · <a href="#" data-aprs-trail="' + esc(s.call) + '">Trail</a>' : "");
+    return '<div class="aprs-pop"><div>' + head + "</div>" +
+      lines.map(function (l) { return "<div>" + l + "</div>"; }).join("") +
+      '<div class="small">' + heard + (s.device ? " · " + esc(s.device) : "") + "</div>" +
+      '<div class="small muted">via APRS · ' + links + "</div></div>";
+  }
+  function aprsIcon(s) {
+    var cls = "aprs-icon aprs-" + esc(s.kind) + (s.emergency ? " aprs-" + s.emergency : "") + (s.rf ? "" : " aprs-net");
+    return L.divIcon({
+      className: cls, iconSize: null, iconAnchor: [9, 9],
+      html: '<span class="aprs-glyph">' + esc(s.icon || "•") + '</span><span class="aprs-label mono">' + esc(s.call) + "</span>",
+    });
+  }
+  function aprsLabels() {
+    var el = map.getContainer();
+    el.classList.toggle("aprs-labels", map.getZoom() >= 10);
+  }
+  map.on("zoomend", aprsLabels);
+  aprsLabels();
+  function loadAprs() {
+    if (!cfg.aprsUrl || !prefs.aprs) return;
+    var seq = ++aprsSeq;
+    var v = map.getBounds().pad(0.3);
+    var box = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].map(function (n, i) {
+      var lim = i % 2 ? 90 : 180;
+      return Math.max(-lim, Math.min(lim, n)).toFixed(2);
+    }).join(",");
+    fetch(cfg.aprsUrl + "?bbox=" + box, { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== aprsSeq) return;
+        // Update markers in place (not clear and redraw), so an open popup stays open.
+        var seen = {};
+        (data.stations || []).forEach(function (s) {
+          seen[s.call] = true;
+          var sig = [s.lat, s.lon, s.icon, s.kind, s.emergency, s.rf].join("|");
+          var m = aprsMarkers[s.call];
+          if (!m) {
+            m = aprsMarkers[s.call] = L.marker([s.lat, s.lon], { pane: "aprsPane", icon: aprsIcon(s), keyboard: false });
+            m.bindPopup("", { maxWidth: 300 });
+            m.bindTooltip("", { direction: "top", offset: [0, -8] });
+            aprsLayer.addLayer(m);
+          } else if (m.aprsSig !== sig) {
+            m.setLatLng([s.lat, s.lon]);
+            m.setIcon(aprsIcon(s));
+          }
+          m.aprsSig = sig;
+          m.setZIndexOffset(s.emergency ? 1000 : 0);
+          if (!m.isPopupOpen()) m.setPopupContent(aprsPopup(s));
+          m.setTooltipContent(esc(s.call) + (s.symbol ? " · " + esc(s.symbol) : ""));
+          m.aprsKind = s.kind;
+          m.aprsAlarm = !!s.emergency;
+        });
+        Object.keys(aprsMarkers).forEach(function (call) {
+          if (!seen[call] && !aprsMarkers[call].isPopupOpen()) {
+            aprsLayer.removeLayer(aprsMarkers[call]);
+            delete aprsMarkers[call];
+          }
+        });
+        if (lastData) legend.update(lastData);
+      })
+      .catch(function () { /* next refresh tries again */ });
+  }
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-aprs-trail]");
+    if (!a || !cfg.aprsStationUrl) return;
+    ev.preventDefault();
+    var call = a.getAttribute("data-aprs-trail");
+    fetch(cfg.aprsStationUrl + encodeURIComponent(call) + "/", { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        aprsTrail.clearLayers();
+        var pts = (data.track || []).map(function (p) { return [p[0], p[1]]; });
+        if (pts.length < 2) { a.textContent = "No trail yet"; return; }
+        aprsTrail.addLayer(L.polyline(pts, { pane: "aprsPane", color: "#38bdf8", weight: 3, opacity: 0.85, dashArray: "6 4" })
+          .bindTooltip(esc(call) + " trail: " + pts.length + " points since " + esc(dayHhmmz(data.track[0][2]))));
+        a.textContent = "Trail shown";
+      })
+      .catch(function () { a.textContent = "Trail unavailable"; });
+  });
   function loadMds() {
     if (!cfg.spcUrl || !prefs.mds) return;
     var seq = ++mdSeq;
@@ -811,6 +923,7 @@
     if (cfg.gaugesUrl) pairs.push([gaugeLayer, prefs.gauges]);
     if (cfg.obsUrl) pairs.push([obsLayer, prefs.obs]);
     if (cfg.nwrUrl) pairs.push([nwrLayer, prefs.nwr]);
+    if (cfg.aprsUrl) pairs.push([aprsLayer, prefs.aprs]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
@@ -823,6 +936,7 @@
         if (pair[0] === gaugeLayer) loadGauges();
         if (pair[0] === obsLayer) loadObs();
         if (pair[0] === nwrLayer) loadNwr();
+        if (pair[0] === aprsLayer) loadAprs();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
@@ -836,11 +950,11 @@
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.
   var ORDER_LABELS = {
-    myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", netReports: "The net's reports",
+    myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "aprs", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
     "alerts", "mds", "spc", "nwr", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
@@ -849,6 +963,7 @@
     if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     if (k === "nwr") return !!cfg.nwrUrl;
+    if (k === "aprs") return !!cfg.aprsUrl;
     return !!LAYER_PANES[k];
   }
   function siteOrder() {
@@ -965,6 +1080,7 @@
         (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
         (cfg.obsUrl ? check("obs", "Surface observations") : "") +
         (cfg.nwrUrl ? check("nwr", "NOAA Weather Radio coverage") : "") +
+        (cfg.aprsUrl ? check("aprs", "APRS stations") : "") +
         (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
           cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
         (cfg.spcUrl ?
@@ -1317,6 +1433,20 @@
       });
       if (nwrRows.length) html += '<div class="legend-sub">NOAA Weather Radio</div>' + nwrRows.join("");
     }
+    if (map.hasLayer(aprsLayer)) {
+      var aprsSeenKinds = {}, aprsAlarm = false;
+      aprsLayer.eachLayer(function (l) {
+        if (l.aprsKind && map.getBounds().contains(l.getLatLng())) {
+          aprsSeenKinds[l.aprsKind] = APRS_GLYPHS[l.aprsKind] || "•";
+          if (l.aprsAlarm) aprsAlarm = true;
+        }
+      });
+      var aprsRows = Object.keys(APRS_KINDS).filter(function (k) { return aprsSeenKinds[k]; }).map(function (k) {
+        return '<div class="legend-static"><span class="sw">' + aprsSeenKinds[k] + '</span><span class="legend-label">' + esc(APRS_KINDS[k]) + "</span></div>";
+      });
+      if (aprsAlarm) aprsRows.unshift('<div class="legend-static"><span class="sw aprs-alarm">⚠</span><span class="legend-label">Mic-E emergency / priority</span></div>');
+      if (aprsRows.length) html += '<div class="legend-sub">APRS (via APRS-IS)</div>' + aprsRows.join("");
+    }
     var hidden = Object.keys(prefs.hidden).filter(function (k) { return seen[k]; }).length;
     if (hidden) html += '<button type="button" class="linkish small legend-all" data-legend-all>Show all (' + hidden + " hidden)</button>";
     var d = this._div.querySelector("details");
@@ -1443,6 +1573,7 @@
     if (map.hasLayer(gaugeLayer)) loadGauges();
     if (map.hasLayer(obsLayer)) loadObs();
     if (map.hasLayer(nwrLayer)) loadNwr();
+    if (map.hasLayer(aprsLayer)) loadAprs();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
     var v = map.getBounds().pad(0.5);
@@ -1489,6 +1620,7 @@
   map.on("moveend", function () {
     if (moved) clearTimeout(moved);
     moved = setTimeout(function () {
+      if (map.hasLayer(aprsLayer)) loadAprs();
       if (!lastData) return;
       legend.update(lastData);
       if (lastData.alertReach && lastData.alertReach !== "cwas") refresh(true);

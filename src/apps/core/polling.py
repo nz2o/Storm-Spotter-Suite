@@ -113,6 +113,14 @@ FEEDS = [
         "www.weather.gov",
     ),  # fmt: skip
     Feed(
+        "aprs",
+        "APRS monitor sync (sends Config → APRS to the monitor, reads its status)",
+        "apps.aprs.tasks.sync_monitor",
+        None,
+        300,
+        60,
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",

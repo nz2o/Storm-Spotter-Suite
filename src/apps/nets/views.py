@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts import callsigns
 from apps.alerts.models import Office
+from apps.aprs.views import map_config as aprs_map_config
 
 from . import aar, access, config, notify, service
 from .models import (
@@ -406,6 +407,7 @@ def _map_config(net, user=None, request=None):
         "obsUrl": reverse("map-obs"),
         "gaugesUrl": reverse("map-gauges"),
         "nwrUrl": reverse("map-nwr"),
+        **aprs_map_config(user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

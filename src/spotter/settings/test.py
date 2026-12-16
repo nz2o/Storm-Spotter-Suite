@@ -18,3 +18,7 @@ MIDDLEWARE = [m for m in MIDDLEWARE if m != "whitenoise.middleware.WhiteNoiseMid
 FIELD_ENCRYPTION_KEY = "yMk9tq6a4QpQ0m3hDqk0r8cE1o2Jx2c3q0x6aYp2r1Q="  # noqa: S105
 NWS_USER_AGENT = "storm-spotter-suite-tests"
 DEV_SEED_CWA = ""
+
+# The APRS monitor (spotter.settings.aprs) has its own database in deployment; tests install
+# its app here so both sides run against the one test database.
+INSTALLED_APPS = [*INSTALLED_APPS, "apps.aprsmon"]  # noqa: F405

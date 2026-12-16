@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "apps.nets",
     "apps.placefiles",
     "apps.stats",
+    "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
@@ -352,6 +353,21 @@ ZIP_CENTROIDS_URL = env(
     "ZIP_CENTROIDS_URL",
     "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/"
     "2024_Gaz_zcta_national.zip",
+)
+
+# APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
+# (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.
+# In the stack (COMPOSE_PROFILES includes "aprs") both default: the in-stack URL, and a key
+# both sides derive from DJANGO_SECRET_KEY (apps.aprsmon.keys). Set them for a monitor on
+# another server.
+from apps.aprsmon import keys as _aprs_keys  # noqa: E402  (no Django imports)
+
+_APRS_IN_STACK = _aprs_keys.in_stack(env("COMPOSE_PROFILES", ""))
+APRS_MONITOR_URL = (
+    env("APRS_MONITOR_URL", "") or (_aprs_keys.IN_STACK_URL if _APRS_IN_STACK else "")
+).rstrip("/")
+APRS_MONITOR_KEY = env("APRS_MONITOR_KEY", "") or (
+    _aprs_keys.local_key(SECRET_KEY) if _APRS_IN_STACK else ""
 )
 
 # Monthly partitions kept created ahead of now, for the partitioned log tables.

@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET
 
 from apps.alerts.models import Office
 from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
+from apps.aprs.views import map_config as aprs_map_config
 from apps.placefiles.views import catalog as placefile_catalog
 
 from . import basemaps, layer_order, mapdata
@@ -52,6 +53,7 @@ def home(request):
         "obsUrl": reverse("map-obs"),
         "gaugesUrl": reverse("map-gauges"),
         "nwrUrl": reverse("map-nwr"),
+        **aprs_map_config(request.user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

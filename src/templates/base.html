@@ -14,7 +14,7 @@
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
     {% if service_role == "admin" and request.user.is_staff %}
-    {% url "console:status" as status_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}
+    {% url "console:status" as status_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}{% url "console:aprs" as aprs_u %}
     <nav class="tabs console-nav" aria-label="Config">
       <a href="{{ status_u }}" {% if request.path == status_u %}class="on"{% endif %}>Status</a>
       <details class="navgroup{% if request.path == streams_u or request.path == cwas_u or request.path == polling_u %} on{% endif %}">
@@ -41,11 +41,12 @@
         </div>
       </details>
       <a href="{{ nets_u }}" {% if request.path == nets_u %}class="on"{% endif %}>Nets</a>
-      <details class="navgroup{% if request.path == map_u or request.path == gr_u %} on{% endif %}">
+      <details class="navgroup{% if request.path == map_u or request.path == gr_u or request.path == aprs_u %} on{% endif %}">
         <summary>Map</summary>
         <div class="menu">
           <a href="{{ map_u }}" {% if request.path == map_u %}class="on"{% endif %}>Map</a>
           <a href="{{ gr_u }}" {% if request.path == gr_u %}class="on"{% endif %}>GR Placefile Streams</a>
+          <a href="{{ aprs_u }}" {% if request.path == aprs_u %}class="on"{% endif %}>APRS</a>
         </div>
       </details>
       <a href="/">Data admin</a>

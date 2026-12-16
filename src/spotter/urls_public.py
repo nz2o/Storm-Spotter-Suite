@@ -1,5 +1,6 @@
 from django.urls import include, path
 
+from apps.aprs import views as aprs_views
 from apps.core import views
 
 urlpatterns = [
@@ -11,6 +12,8 @@ urlpatterns = [
     path("map/obs/", views.map_obs, name="map-obs"),
     path("map/gauges/", views.map_gauges, name="map-gauges"),
     path("map/nwr/", views.map_nwr, name="map-nwr"),
+    path("map/aprs/", aprs_views.map_aprs, name="map-aprs"),
+    path("map/aprs/<str:callsign>/", aprs_views.map_aprs_station, name="map-aprs-station"),
     path("gauges/<str:lid>/", views.gauge_detail, name="gauge-detail"),
     path("outlooks/", views.outlooks_panel, name="outlooks-panel"),
     path("outlooks/<int:pk>/", views.outlook_detail, name="outlook-detail"),

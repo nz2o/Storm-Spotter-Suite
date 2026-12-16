@@ -28,6 +28,25 @@ case "$role" in
     # NWWS-OI listener: idles until switched on in Config → NWWS-OI.
     exec python manage.py nwws_listen
     ;;
+  aprs-migrate)
+    # APRS monitor (FR-167/168): its own database (APRS_DB_NAME, default "aprs"), created
+    # here if missing, with PostGIS; then its migrations and hourly partitions.
+    export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    exec python manage.py aprs_prepare
+    ;;
+  aprs-api)
+    export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    exec gunicorn spotter.wsgi:application \
+      --bind 0.0.0.0:8000 \
+      --workers "${APRS_API_WORKERS:-2}" \
+      --access-logfile - \
+      --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}"
+    ;;
+  aprs-listen)
+    # Receive-only APRS-IS listener: waits until a site sends its area.
+    export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    exec python manage.py aprs_listen
+    ;;
   migrate)
     python manage.py migrate --noinput
     python manage.py ensure_partitions
