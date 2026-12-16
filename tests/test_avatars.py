@@ -13,7 +13,7 @@ from PIL import Image
 from apps.accounts import avatars, removal
 from apps.accounts.models import Avatar, User
 
-from .test_nets import person
+from .test_nets import office, person  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db
 
@@ -282,3 +282,62 @@ def test_console_saves_photo_settings(admin_client):
     admin_client.post(reverse("console:account-photos"), {"order": "google", "max_mb": "99"})
     cfg = avatars.get_config()
     assert cfg == {"uploads": False, "order": "google", "max_mb": 20}
+
+
+# --- photos as location icons --------------------------------------------------------------
+
+
+def test_map_photos_follow_sharing():
+    sam, vic, ann = person("sam", "KD4SAM"), person("vic", "KD4VIC"), person("ann", "KD4ANN")
+    _have(sam, "upload")
+    _have(ann, "upload")
+    ann.profile_sharing = {"photo": "officials"}
+    ann.save()
+    photos = avatars.map_photos(vic, [sam, ann, vic])
+    assert set(photos) == {sam.pk} and photos[sam.pk].startswith(f"/people/{sam.pk}/photo/?v=")
+    assert avatars.map_photos(ann, [ann]) == {ann.pk: avatars.url_for(ann, avatars.pick(ann))}
+
+
+def test_own_marker_gets_my_photo():
+    from apps.accounts import presence
+
+    sam = person("sam", "KD4SAM")
+    assert presence.map_config(sam)["photo"] == ""
+    _have(sam, "upload")
+    sam = User.objects.get(pk=sam.pk)  # a new request loads the person afresh
+    assert presence.map_config(sam)["photo"].startswith(f"/people/{sam.pk}/photo/")
+
+
+def test_net_station_icon_is_the_photo(client, office):  # noqa: F811
+    from django.contrib.gis.geos import Point
+
+    from apps.nets import service
+
+    ncs, sam = person("ncs", "K4NCS", role=True), person("sam", "KD4SAM")
+    _have(sam, "upload")
+    net = service.activate(ncs, "Tuesday net", [office])
+    service.check_in(net, sam, "KD4SAM", "mobile")
+    net.stations.update(location=Point(-86.7, 33.4, srid=4326))
+    client.force_login(ncs)
+    (station,) = client.get(f"/net/{net.pk}/map/").json()["stations"]["features"]
+    assert station["properties"]["photo"].startswith(f"/people/{sam.pk}/photo/")
+
+
+def test_aprs_station_of_a_registered_person_gets_their_photo():
+    from apps.aprs.views import add_photos
+
+    sam, vic = person("sam", "KD4SAM"), person("vic", "KD4VIC")
+    _have(sam, "upload")
+    stations = [
+        {"call": "KD4SAM-9", "kind": "moving"},
+        {"call": "KD4SAM-13", "kind": "weather"},
+        {"call": "N0BODY", "kind": "moving"},
+    ]
+    add_photos(vic, stations)
+    assert stations[0]["photo"].startswith(f"/people/{sam.pk}/photo/")
+    assert "photo" not in stations[1] and "photo" not in stations[2]
+    from django.contrib.auth.models import AnonymousUser
+
+    anon = [{"call": "KD4SAM-9", "kind": "moving"}]
+    add_photos(AnonymousUser(), anon)
+    assert "photo" not in anon[0]

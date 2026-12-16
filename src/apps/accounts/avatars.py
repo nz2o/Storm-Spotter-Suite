@@ -320,3 +320,33 @@ def initials(user):
 def hue(user):
     """A stable colour for the initials circle."""
     return (user.pk * 47) % 360 if user and user.pk else 210
+
+
+# --- photos on maps (owner request 2026-12-15) ---------------------------------------------
+def url_for(user, avatar):
+    from django.urls import reverse
+
+    return f"{reverse('person-photo', args=[user.pk])}?v={avatar.version}"
+
+
+def map_photos(viewer, users):
+    """{user id: photo URL} for the people in `users` whose photo `viewer` may see (the
+    Profile photo line of Who sees my profile; always their own). Used for location icons."""
+    from . import sharing
+
+    users = [u for u in users if u is not None and u.pk]
+    if not users or viewer is None or not viewer.is_authenticated:
+        return {}
+    from django.db.models import prefetch_related_objects
+
+    prefetch_related_objects(users, "avatars")
+    cfg = get_config()
+    ctx = sharing.Viewer(viewer)
+    out = {}
+    for user in users:
+        if user.pk != viewer.pk and (not user.is_approved or "photo" not in ctx.visible(user)):
+            continue
+        avatar = pick(user, cfg)
+        if avatar is not None:
+            out[user.pk] = url_for(user, avatar)
+    return out

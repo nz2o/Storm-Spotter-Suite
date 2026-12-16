@@ -167,6 +167,7 @@ def map_aprs(request):
     data = cached_json(f"map:aprs:{cfg['who_shows']}:{box}", CACHE_SECONDS, produce)
     if data is None:
         return JsonResponse({"stations": [], "error": "APRS isn't available right now"})
+    add_photos(request.user, data["stations"])
     response = JsonResponse(data)
     response["Cache-Control"] = "no-store"
     return response
@@ -183,9 +184,38 @@ def map_aprs_station(request, callsign):
         return JsonResponse({"error": "APRS isn't available right now"}, status=503)
     if not data or not _filter([data["station"]], config.get()["who_shows"]):
         return JsonResponse({"error": "not found"}, status=404)
-    response = JsonResponse({"station": _shape(data["station"]), "track": data.get("track", [])})
+    shaped = _shape(data["station"])
+    add_photos(request.user, [shaped])
+    response = JsonResponse({"station": shaped, "track": data.get("track", [])})
     response["Cache-Control"] = "no-store"
     return response
+
+
+PERSON_KINDS = {"moving", "fixed", "other"}  # not weather stations, digipeaters, objects
+
+
+def add_photos(viewer, stations):
+    """A registered person's APRS station gets their profile photo as its icon, for a signed-in
+    viewer allowed to see it (their Who sees my profile). The cached answer is shared, so this
+    is added per request; anonymous viewers never get photos."""
+    if viewer is None or not viewer.is_authenticated:
+        return
+    calls = {base(s["call"]) for s in stations if s.get("kind") in PERSON_KINDS}
+    if not calls:
+        return
+    from apps.accounts.avatars import map_photos
+    from apps.accounts.models import User
+
+    people = list(
+        User.objects.filter(
+            approval_status=User.Approval.APPROVED, is_active=True, callsign__in=calls
+        )
+    )
+    photos = map_photos(viewer, people)
+    by_call = {u.callsign.upper(): photos[u.pk] for u in people if u.pk in photos}
+    for s in stations:
+        if s.get("kind") in PERSON_KINDS and base(s["call"]) in by_call:
+            s["photo"] = by_call[base(s["call"])]
 
 
 def map_config(user=None):

@@ -703,8 +703,11 @@ def net_map(request, pk):
     add_reporters(reports)
     from apps.accounts.presence import for_net
 
-    open_stations = list(net.stations.filter(checked_out_at__isnull=True))
+    open_stations = list(net.stations.filter(checked_out_at__isnull=True).select_related("user"))
     live = for_net([s.user_id for s in open_stations])
+    from apps.accounts.avatars import map_photos
+
+    photos = map_photos(request.user, [s.user for s in open_stations if s.user_id])
     stations = []
     for s in open_stations:
         me = live.get(s.user_id) or {}
@@ -731,6 +734,7 @@ def net_map(request, pk):
                 "age": dot["colour"] if dot else "",
                 "tracking": bool(me.get("tracking")),
                 "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",
+                "photo": photos.get(s.user_id, ""),
                 "self": me.get("label", ""),
                 "enRoute": s.en_route_to,
                 "eta": s.en_route_eta.isoformat().replace("+00:00", "Z")
