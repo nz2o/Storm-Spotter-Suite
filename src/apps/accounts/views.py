@@ -142,10 +142,13 @@ def _tracking_context(user):
 def photo_save(request):
     """Profile → Profile photo: upload, remove, choose which photo shows, or fetch the
     sign-in photos again (FR-94, FR-180)."""
+    return _photo_action(request, request.user, reverse("account_profile") + "#photo", "your")
+
+
+def _photo_action(request, user, back, whose):
+    """One Profile photo action for `user` (themselves, or an administrator for them)."""
     from . import avatars
 
-    user = request.user
-    back = reverse("account_profile") + "#photo"
     action = request.POST.get("action", "")
     if action == "upload":
         upload = request.FILES.get("photo")
@@ -162,8 +165,9 @@ def photo_save(request):
             user.save(update_fields=["avatar_choice", "modified_at"])
         messages.success(request, "Photo saved.")
     elif action == "remove":
-        avatars.remove(user, "upload")
-        messages.success(request, "Uploaded photo removed.")
+        avatars.remove(user, request.POST.get("source", "upload")
+                       if whose != "your" else "upload")  # fmt: skip
+        messages.success(request, "Photo removed.")
     elif action == "refresh":
         found = [
             p
@@ -172,11 +176,12 @@ def photo_save(request):
         ]
         if found:
             labels = " and ".join(avatars.SOURCE_LABELS[p] for p in found)
-            messages.success(request, f"Fetched your {labels} photo.")
+            messages.success(request, f"Fetched {whose} {labels} photo.")
         else:
             messages.info(
                 request, "No sign-in photo found. Sign in with Slack or Google to add one."
-            )
+                if whose == "your" else "No sign-in photo found for them."
+            )  # fmt: skip
     else:
         choice = request.POST.get("choice", "")
         if choice in dict(avatars.CHOICES):
@@ -443,7 +448,8 @@ def person(request, pk):
     context = {"p": data, "is_me": subject.pk == request.user.pk, "admin": ctx.admin,
                "official": ctx.official(subject), "labels": sharing.LABELS,
                "trail_ok": trail.scope(request.user, subject) is not None,
-               "photo_shown": "photo" in data["shown"]}  # fmt: skip
+               "photo_shown": "photo" in data["shown"],
+               "can_edit": acting == "admin" and subject.pk != request.user.pk}  # fmt: skip
     if acting:
         open_ = susp.current(subject)
         context["standing"] = {
@@ -458,6 +464,71 @@ def person(request, pk):
             )[:10],
         }
     return render(request, "accounts/person.html", context)
+
+
+def _admin_subject(request, pk):
+    """The person an administrator is editing (any account but their own), else 404."""
+    from django.shortcuts import get_object_or_404
+
+    from . import suspension as susp
+    from .models import User
+
+    if not susp.is_admin(request.user):
+        raise Http404("No such page.")
+    return get_object_or_404(User, pk=pk)
+
+
+@login_required
+def person_edit(request, pk):
+    """An administrator edits someone's profile: the same About, phones, CWAs, Who sees
+    and photo as the person's own Profile page (owner request 2026-12-16). Their sign-in
+    (email, password, linked accounts, two-factor) stays theirs; roles, approval and
+    suspension are in Config → Accounts and on the profile page."""
+    import logging
+
+    from . import avatars
+
+    subject = _admin_subject(request, pk)
+    if subject.pk == request.user.pk:
+        return redirect("account_profile")
+    if request.method == "POST":
+        form = ProfileForm(request.POST, instance=subject, prefix="p")
+        phones = PhoneFormSet(request.POST, instance=subject, prefix="phones")
+        offices = OfficesForm(request.POST, user=subject, prefix="o")
+        share = SharingForm(request.POST, user=subject, prefix="s")
+        if all(f.is_valid() for f in (form, phones, offices, share)):
+            with transaction.atomic():
+                form.instance.modified_by = request.user
+                form.save()
+                phones.save()
+                offices.save()
+                share.save()
+            logging.getLogger(__name__).info(
+                "Profile of user %s edited by administrator %s", subject.pk, request.user.pk
+            )
+            messages.success(request, f"Saved {subject.get_full_name() or subject.username}'s "
+                             "profile.")  # fmt: skip
+            return redirect("person-edit", pk=subject.pk)
+    else:
+        form = ProfileForm(instance=subject, prefix="p")
+        phones = PhoneFormSet(instance=subject, prefix="phones")
+        offices = OfficesForm(user=subject, prefix="o")
+        share = SharingForm(user=subject, prefix="s")
+    return render(request, "accounts/person_edit.html", {
+        "subject": subject, "form": form, "phones": phones, "offices": offices,
+        "share": share, "photo": _photo_context(subject),
+        "have_photos": [(a.source, avatars.SOURCE_LABELS.get(a.source, a.source))
+                        for a in subject.avatars.all()],
+    })  # fmt: skip
+
+
+@login_required
+@require_POST
+def person_photo_edit(request, pk):
+    """An administrator changes someone's profile photo (e.g. removes an unsuitable one)."""
+    subject = _admin_subject(request, pk)
+    back = reverse("person-edit", args=[subject.pk]) + "#photo"
+    return _photo_action(request, subject, back, "their")
 
 
 def _until(request, choice):
