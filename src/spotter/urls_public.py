@@ -14,6 +14,13 @@ urlpatterns = [
     path("map/nwr/", views.map_nwr, name="map-nwr"),
     path("map/aprs/", aprs_views.map_aprs, name="map-aprs"),
     path("map/aprs/<str:callsign>/", aprs_views.map_aprs_station, name="map-aprs-station"),
+    path("map/aprs-weather/", aprs_views.map_aprs_weather, name="map-aprs-weather"),
+    path("map/aprs-power/", aprs_views.map_aprs_power, name="map-aprs-power"),
+    path(
+        "map/aprs-weather/<str:callsign>/",
+        aprs_views.map_aprs_weather_history,
+        name="map-aprs-weather-history",
+    ),
     path("aprs/messages/", aprs_views.messages_page, name="aprs-messages"),
     path("aprs/messages/recent/", aprs_views.messages_recent, name="aprs-messages-recent"),
     path("gauges/<str:lid>/", views.gauge_detail, name="gauge-detail"),

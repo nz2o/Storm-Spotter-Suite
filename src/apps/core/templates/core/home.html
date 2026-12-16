@@ -20,6 +20,10 @@
     </div>
     <div id="live-map" class="live-map" role="region" aria-label="Map of active alerts and spotter reports"></div>
   </section>
+  <section class="panel panel-layers" data-pane="layers" data-pane-title="Layers" aria-labelledby="h-layers">
+    <h2 id="h-layers">Layers</h2>
+    <div data-layers-slot></div>
+  </section>
   <section class="panel panel-right" data-pane="right" data-pane-title="Recent reports">
     <h2>Recent reports <span class="refresh-in" data-countdown-for="recent-list"></span> <a class="btn small primary" style="float:right" href="{% url 'report' %}">Send a report</a></h2>
     <details class="report-filter" id="report-filter-box">

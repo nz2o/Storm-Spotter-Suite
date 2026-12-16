@@ -46,6 +46,10 @@
     <div id="live-map" class="live-map" role="region" aria-label="Map of warnings, the net's storm reports and stations"></div>
   </section>
 
+  <section class="panel net-layers" data-pane="layers" data-pane-title="Layers" aria-labelledby="h-layers">
+    <h2 id="h-layers">Layers</h2>
+    <div data-layers-slot></div>
+  </section>
   <section class="panel net-queue" aria-labelledby="h-queue" data-pane="queue" data-pane-title="Storm reports">
     <h2 id="h-queue">Storm reports</h2>
     {% if operate %}

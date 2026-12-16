@@ -50,12 +50,13 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
 .ops-grid {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(220px, 1fr) 2.4fr minmax(240px, 1fr);
-  grid-template-rows: 1fr minmax(110px, 18vh);
-  grid-template-areas: "left map right" "bottom bottom bottom";
+  grid-template-rows: minmax(0, 0.45fr) minmax(0, 1fr) minmax(110px, 18vh);
+  grid-template-areas: "left map layers" "left map right" "bottom bottom bottom";
 }
 .panel-left { grid-area: left; }
 .panel-map { grid-area: map; display: flex; flex-direction: column; }
 .panel-right { grid-area: right; }
+.panel-layers { grid-area: layers; }
 .panel-bottom { grid-area: bottom; }
 /* Flash messages on the home page float over the grid instead of taking a cell, and fade. */
 .ops-grid > .flash { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(520px, calc(100% - 24px)); box-shadow: 0 6px 24px #000a; animation: flash-out 0.6s ease 8s forwards; }
@@ -72,7 +73,7 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
   .ops-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
-    grid-template-areas: "map" "left" "right" "bottom";
+    grid-template-areas: "map" "layers" "left" "right" "bottom";
     overflow-y: auto; align-content: start;
   }
   .ops-grid > .panel { overflow: visible; min-height: auto; }
@@ -356,6 +357,9 @@ main.report-main { align-items: flex-start; }
 .leaflet-container .leaflet-tooltip { background: var(--panel); color: var(--text); border-color: var(--panel-border); }
 .leaflet-control-attribution { background: rgba(17, 23, 35, 0.8) !important; color: var(--muted); }
 .leaflet-control-attribution a { color: var(--accent); }
+.leaflet-container .leaflet-control-scale-line { background: rgba(17, 23, 35, 0.8); color: var(--text); border-color: var(--muted); font-size: 11px; line-height: 1.3; }
+.leaflet-container.map-light .leaflet-control-scale-line { background: rgba(255, 255, 255, 0.85); color: #111827; border-color: #374151; }
+.leaflet-container .leaflet-control-scale { margin-bottom: 4px; }
 .leaflet-container .leaflet-bar a { background: var(--panel); color: var(--text); border-color: var(--panel-border); }
 .leaflet-container .leaflet-bar a:hover { background: #18202e; }
 .map-popup { display: grid; gap: 4px; }
@@ -381,6 +385,11 @@ main.report-main { align-items: flex-start; }
 .map-control .layers-icon { font-size: 15px; line-height: 1; }
 .map-control { border-color: var(--accent); }
 .map-control .layers-body { padding: 4px 10px 8px; overflow-y: auto; overscroll-behavior: contain; }
+/* The Layers tool in its own side panel (home page, net control): no floating box. */
+.map-control.layers-side { background: none; border: 0; border-radius: 0; padding: 0; font-size: 13px; }
+.map-control.layers-side .layers-body { padding: 0; overflow: visible; }
+.map-control.layers-side label { white-space: normal; }
+.panel-layers h2, .net-layers h2 { margin-bottom: 4px; }
 /* A brief glow on page load so the Layers tool is noticed. */
 @keyframes layers-glow {
   0%, 100% { box-shadow: 0 0 0 0 rgba(124, 196, 250, 0); }
@@ -495,8 +504,8 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-grid {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(240px, 1fr) 2.2fr minmax(260px, 1.1fr);
-  grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(140px, 26vh);
-  grid-template-areas: "header header header" "stations map queue" "stations map tasks" "log log log";
+  grid-template-rows: auto minmax(0, 0.7fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(140px, 26vh);
+  grid-template-areas: "header header header" "stations map layers" "stations map queue" "stations map tasks" "log log log";
 }
 .net-grid > .flash { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(520px, calc(100% - 24px)); box-shadow: 0 6px 24px #000a; animation: flash-out 0.6s ease 8s forwards; }
 .net-grid > .flash p { margin: 0; background: #0f2a1a; padding: 12px 14px; font-weight: 600; }
@@ -535,6 +544,7 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-map-panel { grid-area: map; }
 .net-queue { grid-area: queue; }
 .net-tasks { grid-area: tasks; }
+.net-layers { grid-area: layers; }
 .net-log { grid-area: log; display: flex; flex-direction: column; }
 .net-sub { font-size: 12px; color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
 .net-checkin input[name=callsign] { width: 100%; font-family: var(--mono); font-size: 16px; text-transform: uppercase; }
@@ -599,7 +609,7 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 @media (max-width: 900px) {
   .net-grid {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto;
-    grid-template-areas: "header" "stations" "queue" "map" "log" "tasks";
+    grid-template-areas: "header" "stations" "queue" "map" "layers" "log" "tasks";
     overflow-y: auto; align-content: start;
   }
   .net-grid > .panel { overflow: visible; min-height: auto; min-width: 0; }
@@ -717,6 +727,8 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .panel.pane-min > :not(.pane-tools) { display: none !important; }
 .panel.pane-min > .pane-tools { float: none; position: static; margin: 0; justify-content: space-between; width: 100%; }
 .panel.pane-min .pane-strip-title { display: inline; }
+.panel.pane-min > .pane-tools .pane-strip-title { margin-right: auto; }
+.net-log > .pane-tools { position: absolute; top: 6px; right: 8px; margin: 0; float: none; }
 .panel.pane-min:hover { border-color: var(--accent); }
 /* A minimized side panel: a thin strip with its name written down it. */
 .panel.pane-col { padding: 6px 0; }
@@ -740,6 +752,32 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .ops-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
 .net-grid.panes-maxed { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "header" "map"; }
 .panel-map .map-head { padding-right: 60px; }
+/* Auto-hide (panes.js): a hidden sidebar / bar takes no room; it slides out over the map from
+   a slim tab at its edge. */
+.panes-autohide { overflow: hidden; }
+/* Keep the map's own layers (Leaflet's z-indexes) inside the map, under a sidebar sliding out. */
+.panes-autohide > .panel { isolation: isolate; }
+.panel.pane-hidden-left, .panel.pane-hidden-right, .panel.pane-hidden-bottom {
+  z-index: 40; box-shadow: 0 8px 30px #000c; transition: transform .18s ease, visibility .18s; visibility: hidden;
+}
+.panel.pane-hidden-left { justify-self: start; width: var(--dock-w-left, 300px); transform: translateX(calc(-100% - 2 * var(--gap))); }
+.panel.pane-hidden-right { justify-self: end; width: var(--dock-w-right, 320px); transform: translateX(calc(100% + 2 * var(--gap))); }
+.panel.pane-hidden-bottom { align-self: end; height: var(--dock-h-bottom, 160px); transform: translateY(calc(100% + 2 * var(--gap))); }
+.dock-open-left .panel.pane-hidden-left, .dock-open-right .panel.pane-hidden-right,
+.dock-open-bottom .panel.pane-hidden-bottom { transform: none; visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .panel.pane-hidden-left, .panel.pane-hidden-right, .panel.pane-hidden-bottom { transition: none; } }
+.pane-edge {
+  position: absolute; z-index: 35; padding: 0; border: 1px solid var(--panel-border); background: var(--panel);
+  color: var(--muted); font: 600 11px/1 inherit; cursor: pointer; overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.pane-edge:hover, .pane-edge:focus-visible { color: var(--text); border-color: var(--accent); }
+.pane-edge[hidden] { display: none; }
+.pane-edge-left, .pane-edge-right { top: var(--dock-top, var(--gap)); bottom: var(--dock-bottom, var(--gap)); width: 14px; }
+.pane-edge-left { left: 2px; border-radius: 0 6px 6px 0; }
+.pane-edge-right { right: 2px; border-radius: 6px 0 0 6px; }
+.pane-edge-left .pane-edge-label, .pane-edge-right .pane-edge-label { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.pane-edge-bottom { left: var(--gap); right: var(--gap); bottom: 2px; height: 14px; border-radius: 6px 6px 0 0; }
+.pane-edge-bottom .pane-edge-label { white-space: nowrap; }
 
 /* Collapsible console section (Config → Polling → NWWS-OI) */
 details.panel.fold { margin-top: 12px; }
@@ -1002,3 +1040,19 @@ td.person-cell { display: flex; align-items: center; gap: 8px; }
 .msg-tabs { margin: 8px 0; flex-wrap: wrap; }
 .net-aprs { margin-top: 10px; border-top: 1px solid var(--panel-border); padding-top: 6px; }
 .net-aprs .aprs-msgs { font-size: 0.85em; }
+/* APRS weather (FR-178): temperature label and a wind arrow (pointing where the wind blows) */
+.aprs-wx-icon { display: flex; align-items: center; gap: 1px; white-space: nowrap; pointer-events: auto; }
+.aprs-wx-icon .wx-temp { font: 600 11px/14px var(--mono, monospace); color: #fde68a; background: rgba(15, 23, 42, .85);
+  border: 1px solid #a16207; border-radius: 3px; padding: 0 3px; }
+.aprs-wx-icon .wx-arrow { display: inline-block; color: #38bdf8; font-weight: 700; font-size: 13px; line-height: 13px; }
+.aprs-wx-icon.aprs-net { opacity: .75; }
+.map-light .aprs-wx-icon .wx-temp { color: #713f12; background: rgba(255, 255, 255, .9); }
+.wx-spark { display: block; margin-top: 4px; }
+.aprs-telemetry { margin-top: 4px; }
+/* APRS power and coverage (FR-179): possible signs only */
+.aprs-power-icon { display: flex; align-items: center; gap: 2px; white-space: nowrap; pointer-events: auto; }
+.aprs-power-icon .pw-glyph { font-size: 15px; line-height: 20px; width: 20px; height: 20px; text-align: center;
+  border-radius: 50%; background: rgba(15, 23, 42, .85); border: 1px solid #f59e0b; }
+.aprs-power-icon .pw-label { font-size: 10px; color: #fcd34d; background: rgba(15, 23, 42, .8); padding: 0 3px; border-radius: 3px; }
+.aprs-power-silent .pw-glyph, .aprs-power-igate_silent .pw-glyph { border-color: #94a3b8; }
+.map-light .aprs-power-icon .pw-glyph, .map-light .aprs-power-icon .pw-label { background: rgba(255, 255, 255, .9); color: #78350f; }

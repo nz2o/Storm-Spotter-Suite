@@ -74,6 +74,14 @@ class Packet:
     text: str = ""
     msgno: str = ""
     weather: bool = False
+    # Weather readings (FR-178): wind_dir, wind_mph, gust_mph, temp_f, rain_1h, rain_24h,
+    # rain_midnight (inches), humidity (%), pressure_mb; only what was sent.
+    wx: dict = field(default_factory=dict)
+    # Telemetry (FR-178): {"seq", "values": [5 numbers or None], "bits": "01101001"} from T#
+    # or base91 comment telemetry; telemetry_def: {"target", "parm"|"unit"|"eqns"|"bits": …}
+    # from PARM. / UNIT. / EQNS. / BITS. messages.
+    telemetry: dict = field(default_factory=dict)
+    telemetry_def: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)
 
     @property
@@ -212,8 +220,131 @@ def _position(p, body):
         rest = _uncompressed(p, body)
     if p.symbol_code == "_" and re.match(r"(\d{3}|\.{3}| {3})/(\d{3}|\.{3}| {3})", rest):
         p.weather = True  # wind direction/speed then g t r p P h b ...
-        return ""
+        _wx_set(p.wx, "c", _wx_int(rest[:3]), set())
+        _wx_set(p.wx, "s", _wx_int(rest[4:7]), set())
+        return _wx_fields(rest[7:], p.wx, {"c", "s"})
+    if p.symbol_code == "_" and WX_START.match(rest):
+        # Compressed weather: its course/speed bytes are the wind (speed in knots).
+        p.weather = True
+        if p.course is not None:
+            p.wx["wind_dir"] = p.course % 360
+        if p.speed_kt is not None:
+            p.wx["wind_mph"] = round(p.speed_kt * 1.15078, 1)
+        p.course = p.speed_kt = None
+        return _wx_fields(rest, p.wx, {"c", "s"})
     return rest
+
+
+# ---------------------------------------------------------------------------- weather
+
+# APRS 1.0.1 weather fields: letter -> width. c wind direction, s wind speed (mph; a second
+# "s" is snowfall), g gust (mph), t temperature (°F), r / p / P rain in the last hour / 24
+# hours / since midnight (hundredths of an inch), h humidity (00 = 100%), b pressure (tenths
+# of a millibar); L / l luminosity and # the raw rain counter are read past and dropped.
+WX_WIDTH = {"c": 3, "s": 3, "g": 3, "t": 3, "r": 3, "p": 3, "P": 3, "h": 2, "b": 5,
+            "L": 3, "l": 3, "#": 3}  # fmt: skip
+WX_START = re.compile(r"[cgtrpPhb](-?\d+|\.+| +)")
+
+
+def _wx_int(raw):
+    raw = raw.strip()
+    return int(raw) if re.fullmatch(r"-?\d+", raw) else None
+
+
+def _wx_set(wx, key, value, seen):
+    if value is None:
+        return
+    if key == "c" and 0 <= value <= 360:
+        wx["wind_dir"] = value % 360
+    elif key == "s" and "s" not in seen and 0 <= value < 300:
+        wx["wind_mph"] = value
+    elif key == "g" and 0 <= value < 300:
+        wx["gust_mph"] = value
+    elif key == "t" and -100 <= value <= 150:
+        wx["temp_f"] = value
+    elif key in ("r", "p", "P") and 0 <= value < 2000:
+        wx[{"r": "rain_1h", "p": "rain_24h", "P": "rain_midnight"}[key]] = value / 100
+    elif key == "h" and 0 <= value <= 100:
+        wx["humidity"] = value or 100
+    elif key == "b" and 8000 <= value <= 11000:
+        wx["pressure_mb"] = value / 10
+
+
+def _wx_fields(text, wx, seen):
+    """Read weather fields from the start of `text` into `wx`; returns what's after them."""
+    i = 0
+    seen = set(seen)
+    while i < len(text):
+        key = text[i]
+        width = WX_WIDTH.get(key)
+        raw = text[i + 1 : i + 1 + width] if width else ""
+        if not width or len(raw) < width or not re.fullmatch(r"-?\d+|[. ]+", raw):
+            break
+        _wx_set(wx, key, _wx_int(raw), seen)
+        seen.add(key)
+        i += 1 + width
+    return text[i:].strip()
+
+
+# --------------------------------------------------------------------------- telemetry
+
+TELEMETRY_DEF = ("PARM.", "UNIT.", "EQNS.", "BITS.")
+
+
+def _number(text):
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _telemetry(body):
+    """'#005,199,000,255,073,123,01101001' -> {"seq", "values", "bits"}."""
+    if not body.startswith("#"):
+        return {}
+    parts = body[1:].split(",")
+    if len(parts) < 2:
+        return {}
+    values = [_number(v.strip()) for v in parts[1:6]]
+    values += [None] * (5 - len(values))
+    bits = parts[6].strip()[:8] if len(parts) > 6 else ""
+    return {"seq": parts[0].strip()[:5], "values": values,
+            "bits": bits if re.fullmatch(r"[01]{1,8}", bits) else ""}  # fmt: skip
+
+
+def _comment_telemetry(text):
+    """Base91 comment telemetry |ssAABBCCDDEEFF| -> {"seq", "values", "bits"}."""
+    m = TELEMETRY_IN_COMMENT.search(text)
+    if not m:
+        return {}
+    inner = m.group(0)[1:-1]
+    if len(inner) % 2 or not 4 <= len(inner) <= 16:
+        return {}
+    pairs = [_b91(inner[i : i + 2]) for i in range(0, len(inner), 2)]
+    values = pairs[1:6]
+    bits = format(pairs[6], "08b")[::-1] if len(pairs) > 6 and pairs[6] < 256 else ""
+    return {"seq": str(pairs[0]), "values": values + [None] * (5 - len(values)), "bits": bits}
+
+
+def _telemetry_def(target, text):
+    """PARM. / UNIT. / EQNS. / BITS. message text -> {"target", <kind>: …}."""
+    kind, rest = text[:4].lower(), text[5:]
+    out = {"target": target}
+    if kind in ("parm", "unit"):
+        out[kind] = [x.strip()[:20] for x in rest.split(",")][:13]
+    elif kind == "eqns":
+        nums = [_number(x.strip()) for x in rest.split(",")][:15]
+        if len(nums) < 15 or None in nums:
+            return {}
+        out["eqns"] = [nums[i : i + 3] for i in range(0, 15, 3)]
+    elif kind == "bits":
+        sense, _, title = rest.partition(",")
+        if not re.fullmatch(r"[01]{8}", sense.strip()):
+            return {}
+        out["bits"] = sense.strip()
+        out["title"] = title.strip()[:40]
+    return out
 
 
 # ----------------------------------------------------------------------------- Mic-E
@@ -326,6 +457,11 @@ def _comment(p, text):
     if alt:
         p.altitude_ft = int(alt.group(1))
         text = text[: alt.start()] + text[alt.end() :]
+    if not p.telemetry:
+        try:
+            p.telemetry = _comment_telemetry(text)
+        except ValueError:
+            p.telemetry = {}
     text = TELEMETRY_IN_COMMENT.sub("", text)
     text = DAO.sub("", text)
     freq = FREQ.search(text)
@@ -421,8 +557,9 @@ def _body(p, dest, payload, depth=0):
             text, p.msgno = text.rsplit("{", 1)
             p.msgno = p.msgno[:5]
         p.text = text[:COMMENT_MAX]
-        if text.startswith(("PARM.", "UNIT.", "EQNS.", "BITS.")):
+        if text.startswith(TELEMETRY_DEF):
             p.kind = "telemetry"
+            p.telemetry_def = _telemetry_def(p.addressee, text.rstrip())
         elif p.addressee.startswith("BLN") or p.addressee.startswith(("NWS-", "NWS_")):
             p.kind = "bulletin"
         else:
@@ -430,11 +567,14 @@ def _body(p, dest, payload, depth=0):
     elif dti == "_":
         p.kind = "weather"
         p.weather = True
+        if re.match(r"\d{8}", body):  # positionless: a timestamp, then c s g t r p P h b
+            _wx_fields(body[8:], p.wx, set())
     elif dti in "#*":
         p.kind = "weather"  # Peet Bros weather stations
         p.weather = True
     elif dti == "T":
         p.kind = "telemetry"
+        p.telemetry = _telemetry(body)
     elif dti == "$":
         p.kind = "nmea"
         _nmea(p, payload)

@@ -74,6 +74,46 @@
   <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
 </details>
 
+<details class="panel fold" id="weather" open>
+  <summary><h2>Weather and telemetry</h2>
+    <span class="muted">weather {{ cfg.weather }} · telemetry {% if cfg.telemetry %}kept{% else %}off{% endif %}</span>
+  </summary>
+  <p class="muted small">APRS weather stations, including the Citizen Weather Observer Program (CWOP), report wind, gusts, temperature, rain, humidity and pressure. They show on the <b>APRS weather</b> map layer, with a temperature label and a wind arrow. Kept inside your area only, for the retention above; Measure only keeps nothing.</p>
+  <label>Weather
+    <select name="weather">{% for v, l in weather_choices %}<option value="{{ v }}"{% if v == cfg.weather %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <span class="muted small">Latest reading only costs one row per station. With history adds a row per station at most every 10 minutes.</span>
+  </label>
+  <label class="check"><input type="checkbox" name="weather_layer_default_on"{% if cfg.weather_layer_default_on %} checked{% endif %}> <span>APRS weather layer on by default</span></label>
+  <label class="check"><input type="checkbox" name="telemetry"{% if cfg.telemetry %} checked{% endif %}> <span>Keep telemetry (latest values only), decoded with each station's own names, units and scaling: mostly digipeater and iGate battery voltage and solar charge. Shown under a station's popup with its trail. The power and coverage signs use telemetry either way.</span></label>
+  <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
+</details>
+
+<details class="panel fold" id="power" open>
+  <summary><h2>Power and coverage</h2>
+    <span class="muted">{{ cfg.power.signals|length }} signal{{ cfg.power.signals|length|pluralize }} on · layer {% if cfg.power.layer_default_on %}on{% else %}off{% endif %} by default</span>
+  </summary>
+  <p class="muted small">Signs of <b>possible</b> power outages and lost APRS coverage, worked out every 5 minutes from what the monitor learns about each station: how often it's usually heard, and its supply voltage (from telemetry or its comment). Never confirmed: shown on the <b>APRS power and coverage</b> map layer, and new possible outages and silent iGates can be posted to Slack. If stations stop everywhere at once, it's our feed, not an outage: Status says so and nothing is reported. Signs need about a day of listening to learn each station's normal.</p>
+  <fieldset class="check-list"><legend>Signals</legend>
+    {% for v, l in power_choices %}<label class="check"><input type="checkbox" name="power_signals" value="{{ v }}"{% if v in cfg.power.signals %} checked{% endif %}> <span>{{ l }}</span></label>{% endfor %}
+  </fieldset>
+  <div class="row">
+    <label>Voltage drop <input type="number" name="power_voltage_drop" value="{{ cfg.power.voltage_drop }}" min="0.2" max="5" step="0.1" style="width:6em"> V</label>
+    <label>Smallest cluster <input type="number" name="power_min_cluster" value="{{ cfg.power.min_cluster }}" min="2" max="20" style="width:5em"> stations</label>
+    <label>Silent after <input type="number" name="power_silence_multiple" value="{{ cfg.power.silence_multiple }}" min="2" max="10" step="0.5" style="width:5em"> × usual interval (at least 30 min)</label>
+  </div>
+  <label>On-battery keywords (in a comment or status)
+    <input type="text" name="power_keywords" value="{{ cfg.power.keywords }}" maxlength="600">
+  </label>
+  <label>Always watch these stations (reported silent even when they're not a home, weather, digipeater or iGate station)
+    <input type="text" name="power_always_watch" value="{{ cfg.power.always_watch }}" placeholder="e.g. K4NWS-10 W4DIG" class="mono" maxlength="600">
+  </label>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="power_layer_default_on"{% if cfg.power.layer_default_on %} checked{% endif %}> <span>Layer on by default</span></label>
+    <label>Slack channel <input type="text" name="power_slack_channel" value="{{ cfg.power.slack_channel }}" placeholder="optional" maxlength="81" class="mono" style="width:10em"></label>
+  </div>
+  <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
+</details>
+
 <details class="panel fold" id="messages" open>
   <summary><h2>Messages and bulletins</h2>
     <span class="muted">{{ cfg.watched|length }} watched · bulletins {% if cfg.bulletins.on %}on{% else %}off{% endif %} · kept {{ cfg.message_days }} days</span>

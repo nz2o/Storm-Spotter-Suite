@@ -14,7 +14,7 @@ from apps.aprsmon.classify import LABELS, PACKET_LABELS, STATION_KINDS
 from . import client, config, live, sync
 
 ROW_BYTES = 330  # one history row with its index share, measured on PostGIS 17
-COUNTED_ONLY = {"telemetry"}  # stored with weather and telemetry (FR-178)
+COUNTED_ONLY = set()  # everything is kept now (FR-178): nothing is counted only
 
 
 def census():
@@ -117,6 +117,8 @@ def page(request):
             "who_choices": list(config.WHO_SHOWS.items()),
             "emergency_choices": list(config.EMERGENCY.items()),
             "audience_choices": list(config.AUDIENCES.items()),
+            "weather_choices": list(config.WEATHER.items()),
+            "power_choices": list(config.POWER_SIGNALS.items()),
             "kinds": [(k, label, cfg["store"][k]) for k, label in config.KIND_LABELS],
             "followed": len(live.followers()),
         },
@@ -161,6 +163,19 @@ def save(request):
         "layer_default_on": post.get("layer_default_on") == "on",
         "emergency": post.get("emergency", ""),
         "live_rf_only": post.get("live_rf_only") == "on",
+        "weather": post.get("weather", ""),
+        "telemetry": post.get("telemetry") == "on",
+        "weather_layer_default_on": post.get("weather_layer_default_on") == "on",
+        "power": {
+            "signals": post.getlist("power_signals"),
+            "voltage_drop": post.get("power_voltage_drop"),
+            "min_cluster": post.get("power_min_cluster"),
+            "silence_multiple": post.get("power_silence_multiple"),
+            "keywords": post.get("power_keywords", ""),
+            "always_watch": post.get("power_always_watch", ""),
+            "layer_default_on": post.get("power_layer_default_on") == "on",
+            "slack_channel": post.get("power_slack_channel", ""),
+        },
         "emergency_channel": post.get("emergency_channel", ""),
         "watched": _watched(post),
         "bulletins": {

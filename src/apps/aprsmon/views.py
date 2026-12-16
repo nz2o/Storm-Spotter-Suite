@@ -18,11 +18,24 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from . import follow, limits
+from . import follow, limits, power
 from .classify import STATION_KINDS
 from .keys import PREFIX as KEY_PREFIX
 from .keys import hash_key
-from .models import HISTORY_MODES, HourCount, Message, Monitor, Position, Recent, Site, Station
+from .models import (
+    HISTORY_MODES,
+    HourCount,
+    Message,
+    Monitor,
+    Position,
+    Recent,
+    Signal,
+    Site,
+    Station,
+    Telemetry,
+    Weather,
+    WeatherObs,
+)
 
 MAX_STATIONS = 5000
 MAX_TRACK = 2000
@@ -128,6 +141,9 @@ def config(request):
         "watch": lists["watch"],
         "messages": {"to": lists["messages.to"], "from": lists["messages.from"]},
         "bulletins": bool(body.get("bulletins")),
+        "weather": body.get("weather") if body.get("weather") in HISTORY_MODES else "latest",
+        "telemetry": bool(body.get("telemetry")),
+        "power": power.settings(body),
         "history": history,
         "store": store,
         "retention_hours": retention,
@@ -266,7 +282,96 @@ def station(request, callsign):
         [round(p.location.y, 5), round(p.location.x, 5), _iso(p.heard_at)]
         for p in track[:MAX_TRACK]
     ]
-    return JsonResponse({"station": _station_json(found), "track": points})
+    out = {"station": _station_json(found), "track": points}
+    tele = Telemetry.objects.filter(callsign=callsign).first()
+    if tele is not None:
+        out["telemetry"] = decode_telemetry(tele.values, tele.bits, tele.defs)
+        out["telemetry_at"] = _iso(tele.heard_at)
+    return JsonResponse(out)
+
+
+def decode_telemetry(values, bits, defs):
+    """[{name, value, unit}] for the analog channels (EQNS a·x² + b·x + c applied) and the
+    bits that have names (BITS sense: the bit's "on" value)."""
+    defs = defs or {}
+    parm, unit = defs.get("parm") or [], defs.get("unit") or []
+    eqns = defs.get("eqns") or [[0, 1, 0]] * 5
+    out = []
+    for i, raw in enumerate((values or [])[:5]):
+        if raw is None:
+            continue
+        a, b, c = eqns[i] if i < len(eqns) else (0, 1, 0)
+        name = parm[i] if i < len(parm) and parm[i] else f"Channel {i + 1}"
+        out.append({"name": name, "value": round(a * raw * raw + b * raw + c, 3),
+                    "unit": unit[i] if i < len(unit) else ""})  # fmt: skip
+    sense = defs.get("bits") or "11111111"
+    for i, bit in enumerate(bits or ""):
+        name = parm[5 + i] if 5 + i < len(parm) else ""
+        if name:
+            label = unit[5 + i] if 5 + i < len(unit) and unit[5 + i] else ""
+            on = bit == sense[i] if i < len(sense) else bit == "1"
+            out.append({"name": name, "value": "on" if on else "off", "unit": label})
+    return out
+
+
+def _wx_json(w):
+    return {
+        "callsign": w.callsign, "lat": round(w.location.y, 5), "lon": round(w.location.x, 5),
+        "heard_at": _iso(w.heard_at), "via_rf": w.via_rf, "wind_dir": w.wind_dir,
+        "wind_mph": w.wind_mph, "gust_mph": w.gust_mph, "temp_f": w.temp_f,
+        "rain_1h": w.rain_1h, "rain_24h": w.rain_24h, "rain_midnight": w.rain_midnight,
+        "humidity": w.humidity, "pressure_mb": w.pressure_mb,
+    }  # fmt: skip
+
+
+@site_key_required
+def power_signs(request):
+    """This site's possible power-outage and coverage signs (FR-179), as of the listener's
+    last look (every 5 minutes)."""
+    rows = Signal.objects.filter(site=request.site).order_by("kind", "callsign")
+    return JsonResponse({"signals": [
+        {"kind": s.kind, "callsign": s.callsign,
+         "lat": round(s.location.y, 5) if s.location else None,
+         "lon": round(s.location.x, 5) if s.location else None,
+         "area": json.loads(s.area.geojson) if s.area else None,
+         "since": _iso(s.since), "detail": s.detail}
+        for s in rows[:2000]
+    ]})  # fmt: skip
+
+
+@site_key_required
+def weather(request):
+    """The latest weather of stations inside this site's area (and the bbox), heard in the
+    last 3 hours; or one station's history with ?history=<callsign> (FR-178)."""
+    site = request.site
+    if site.area is None:
+        return JsonResponse({"weather": []})
+    call = request.GET.get("history", "")
+    if call:
+        if not CALLSIGN.match(call):
+            return _bad("history is a callsign")
+        latest = Weather.objects.filter(callsign=call, location__intersects=site.area).first()
+        if latest is None:
+            return JsonResponse({"history": []})
+        since = timezone.now() - timedelta(hours=24)
+        rows = WeatherObs.objects.filter(callsign=call, heard_at__gte=since).order_by("heard_at")
+        return JsonResponse({"history": [
+            {"heard_at": _iso(o.heard_at), "temp_f": o.temp_f, "wind_mph": o.wind_mph,
+             "gust_mph": o.gust_mph, "wind_dir": o.wind_dir}
+            for o in rows[:500]
+        ]})  # fmt: skip
+    qs = Weather.objects.filter(
+        location__intersects=site.area, heard_at__gte=timezone.now() - timedelta(hours=3)
+    )
+    if request.GET.get("bbox"):
+        box = _bbox(request.GET["bbox"])
+        if box is None:
+            return _bad("bbox is west,south,east,north")
+        box.srid = 4326
+        qs = qs.filter(location__intersects=box)
+    rows = list(qs.order_by("-heard_at")[: MAX_STATIONS + 1])
+    return JsonResponse({"weather": [_wx_json(w) for w in rows[:MAX_STATIONS]],
+                         "truncated": len(rows) > MAX_STATIONS})  # fmt: skip
 
 
 @site_key_required
