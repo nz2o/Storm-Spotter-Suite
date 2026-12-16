@@ -1215,124 +1215,134 @@
   }
 
   // --- Controls -----------------------------------------------------------------------
-  // The Layers tool: collapsed by default (a compact, accented button that glows briefly
-  // on load so it's found); open, its list scrolls inside the map, below its sticky
-  // header, as layers are added (owner request 2026-12-07).
+  // The Layers tool. On the home page and net control it lives in its own panel in the right
+  // column ([data-layers-slot]; minimize / restore like the other panels), so it never sits
+  // over the radar caption or legend (owner request 2026-12-16). Without a slot it's a
+  // collapsed button on the map (glowing briefly on load) whose list scrolls inside the map.
   var controlBox = null;
+  var layersSlot = document.querySelector("[data-layers-slot]");
   function fitControls() {
-    if (!controlBox) return;
+    if (!controlBox || layersSlot) return;
     var body = controlBox.querySelector(".layers-body");
     if (body) body.style.maxHeight = Math.max(120, el.clientHeight - 110) + "px";
   }
   var Controls = L.Control.extend({
     options: { position: "topright" },
-    onAdd: function () {
-      var div = L.DomUtil.create("div", "map-control");
-      function check(key, label) {
-        return '<label><input type="checkbox" data-pref="' + key + '"' + (prefs[key] ? " checked" : "") + "> " + label + "</label>";
-      }
-      function select(key, values, fmt) {
-        return '<select data-pref="' + key + '">' + values.map(function (v) {
-          return '<option value="' + v + '"' + (prefs[key] === v ? " selected" : "") + ">" + fmt(v) + "</option>";
-        }).join("") + "</select>";
-      }
-      function choose(key, pairs) {
-        return '<select data-pref="' + key + '" data-text>' + pairs.map(function (p) {
-          return '<option value="' + esc(p[0]) + '"' + (prefs[key] === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>";
-        }).join("") + "</select>";
-      }
-      div.innerHTML =
-        '<details class="layers"><summary class="layers-toggle" title="Map layers, radar and display">' +
-          '<span class="layers-icon" aria-hidden="true">☰</span> Layers</summary><div class="layers-body">' +
-        '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
-        (basemaps.length > 1 ? '<label>Base ' + choose("basemap", basemaps.map(function (b) { return [b.key, b.label]; })) + "</label>" : "") +
-        check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
-        check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
-        (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
-        (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
-        (cfg.obsUrl ? check("obs", "Surface observations") : "") +
-        (cfg.nwrUrl ? check("nwr", "NOAA Weather Radio coverage") : "") +
-        (cfg.aprsUrl ? check("aprs", "APRS stations") : "") +
-        (cfg.aprsWxUrl ? check("aprsWx", "APRS weather (CWOP)") : "") +
-        (cfg.aprsPowerUrl ? check("aprsPower", "APRS power and coverage (possible outages)") : "") +
-        (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
-          cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
-        (cfg.spcUrl ?
-          check("spc", "SPC outlook") +
-          '<label class="spc-opts">' + choose("spcView", spcViews) + "</label>" +
-          check("mds", "SPC mesoscale discussions") : "") +
-        check("radar", "Radar") +
-        '<div class="radar-opts">' +
-          '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
-          '<label class="radar-source">Source ' + choose("radarSource", radarSources) + "</label>" +
-          '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
-            '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
-          '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
-            ' <span class="mono" data-radar-opacity-label></span></label>' +
-        "</div>" +
-        (placefiles ? placefiles.controlsHtml() : "") +
-        orderHtml() +
-        (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
-        '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
-        "</div></details>";
+    onAdd: function () { return buildControls(L.DomUtil.create("div", "map-control")); },
+  });
+  function buildControls(div) {
+    function check(key, label) {
+      return '<label><input type="checkbox" data-pref="' + key + '"' + (prefs[key] ? " checked" : "") + "> " + label + "</label>";
+    }
+    function select(key, values, fmt) {
+      return '<select data-pref="' + key + '">' + values.map(function (v) {
+        return '<option value="' + v + '"' + (prefs[key] === v ? " selected" : "") + ">" + fmt(v) + "</option>";
+      }).join("") + "</select>";
+    }
+    function choose(key, pairs) {
+      return '<select data-pref="' + key + '" data-text>' + pairs.map(function (p) {
+        return '<option value="' + esc(p[0]) + '"' + (prefs[key] === p[0] ? " selected" : "") + ">" + esc(p[1]) + "</option>";
+      }).join("") + "</select>";
+    }
+    div.innerHTML = (layersSlot ? '<div class="layers-body">' :
+      '<details class="layers"><summary class="layers-toggle" title="Map layers, radar and display">' +
+        '<span class="layers-icon" aria-hidden="true">☰</span> Layers</summary><div class="layers-body">') +
+      '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
+      (basemaps.length > 1 ? '<label>Base ' + choose("basemap", basemaps.map(function (b) { return [b.key, b.label]; })) + "</label>" : "") +
+      check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
+      check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
+      (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
+      (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
+      (cfg.obsUrl ? check("obs", "Surface observations") : "") +
+      (cfg.nwrUrl ? check("nwr", "NOAA Weather Radio coverage") : "") +
+      (cfg.aprsUrl ? check("aprs", "APRS stations") : "") +
+      (cfg.aprsWxUrl ? check("aprsWx", "APRS weather (CWOP)") : "") +
+      (cfg.aprsPowerUrl ? check("aprsPower", "APRS power and coverage (possible outages)") : "") +
+      (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
+        cfg.myPlacesUrl ? '<div class="small"><a href="' + esc(cfg.myPlacesUrl) + '">Add Home / Work</a></div>' : "") +
+      (cfg.spcUrl ?
+        check("spc", "SPC outlook") +
+        '<label class="spc-opts">' + choose("spcView", spcViews) + "</label>" +
+        check("mds", "SPC mesoscale discussions") : "") +
+      check("radar", "Radar") +
+      '<div class="radar-opts">' +
+        '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
+        '<label class="radar-source">Source ' + choose("radarSource", radarSources) + "</label>" +
+        '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
+          '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
+        '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
+          ' <span class="mono" data-radar-opacity-label></span></label>' +
+      "</div>" +
+      (placefiles ? placefiles.controlsHtml() : "") +
+      orderHtml() +
+      (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
+      '<label>Refresh ' + select("refresh", cfg.refreshSeconds, function (s) { return s < 60 ? s + " s" : s / 60 + " min"; }) + "</label>" +
+      (layersSlot ? "</div>" : "</div></details>");
+    if (!layersSlot) {
       // Point it out once on load.
       div.classList.add("layers-flash");
       setTimeout(function () { div.classList.remove("layers-flash"); }, 1600);
       div.querySelector("details").addEventListener("toggle", fitControls);
-      L.DomEvent.disableClickPropagation(div);
-      L.DomEvent.disableScrollPropagation(div);
-      controlBox = div;
-      fitControls();
-      // Radar opacity: redraw live while dragging, save when let go.
-      div.addEventListener("input", function (ev) {
-        if (!ev.target.hasAttribute("data-radar-opacity")) return;
-        prefs.radarOpacity = parseInt(ev.target.value, 10) / 100;
-        radar.eachLayer(function (l) { l.setOpacity(prefs.radarOpacity); });
-        syncControls();
-      });
-      div.addEventListener("change", function (ev) {
-        if (placefiles && placefiles.handle(ev.target)) return;
-        if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
-        var key = ev.target.getAttribute("data-pref");
-        if (!key) return;
-        if (ev.target.type === "checkbox") {
-          prefs[key] = ev.target.checked;
-          applyLayers();
-        } else if (ev.target.hasAttribute("data-text")) {
-          prefs[key] = ev.target.value;
-          if (key === "theme" || key === "basemap") setBase();
-          if (key === "radarProduct" || key === "radarSource") {
-            prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
-          }
-          if (key === "spcView") {
-            var was = prefs.spc;
-            prefs.spc = true; applyLayers();
-            if (was) loadSpc();
-          }
-        } else {
-          prefs[key] = parseInt(ev.target.value, 10);
-          if (key === "refresh") schedule();
+    }
+    L.DomEvent.disableClickPropagation(div);
+    L.DomEvent.disableScrollPropagation(div);
+    controlBox = div;
+    fitControls();
+    // Radar opacity: redraw live while dragging, save when let go.
+    div.addEventListener("input", function (ev) {
+      if (!ev.target.hasAttribute("data-radar-opacity")) return;
+      prefs.radarOpacity = parseInt(ev.target.value, 10) / 100;
+      radar.eachLayer(function (l) { l.setOpacity(prefs.radarOpacity); });
+      syncControls();
+    });
+    div.addEventListener("change", function (ev) {
+      if (placefiles && placefiles.handle(ev.target)) return;
+      if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
+      var key = ev.target.getAttribute("data-pref");
+      if (!key) return;
+      if (ev.target.type === "checkbox") {
+        prefs[key] = ev.target.checked;
+        applyLayers();
+      } else if (ev.target.hasAttribute("data-text")) {
+        prefs[key] = ev.target.value;
+        if (key === "theme" || key === "basemap") setBase();
+        if (key === "radarProduct" || key === "radarSource") {
+          prefs.radar = true; applyLayers(); radarSig = ""; loadRadar();
         }
+        if (key === "spcView") {
+          var was = prefs.spc;
+          prefs.spc = true; applyLayers();
+          if (was) loadSpc();
+        }
+      } else {
+        prefs[key] = parseInt(ev.target.value, 10);
+        if (key === "refresh") schedule();
+      }
+      savePrefs();
+      syncControls();
+    });
+    div.addEventListener("click", function (ev) {
+      var mv = ev.target.closest("[data-order-move]");
+      if (mv) { moveLayer(mv.closest("li"), +mv.getAttribute("data-order-move")); mv.focus(); return; }
+      var rs = ev.target.closest("[data-order-reset]");
+      if (rs) {
+        delete prefs.layerOrder;
         savePrefs();
-        syncControls();
-      });
-      div.addEventListener("click", function (ev) {
-        var mv = ev.target.closest("[data-order-move]");
-        if (mv) { moveLayer(mv.closest("li"), +mv.getAttribute("data-order-move")); mv.focus(); return; }
-        var rs = ev.target.closest("[data-order-reset]");
-        if (rs) {
-          delete prefs.layerOrder;
-          savePrefs();
-          applyOrder();
-          rs.closest(".layer-order").outerHTML = orderHtml().replace("<details", "<details open");
-          return;
-        }
-        if (ev.target.closest("[data-action=pick-site]")) startPick();
-      });
-      return div;
-    },
-  });
-  new Controls().addTo(map);
+        applyOrder();
+        rs.closest(".layer-order").outerHTML = orderHtml().replace("<details", "<details open");
+        return;
+      }
+      if (ev.target.closest("[data-action=pick-site]")) startPick();
+    });
+    return div;
+  }
+  if (layersSlot) {
+    var side = document.createElement("div");
+    side.className = "map-control layers-side";
+    layersSlot.appendChild(buildControls(side));
+  } else {
+    new Controls().addTo(map);
+  }
 
   // --- You and distances (FR-85/86/87) -------------------------------------------------
   // Your status (top right of the page, left of your name; on the map if there's no slot)
@@ -1832,17 +1842,18 @@
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
   function syncControls() {
-    el.querySelectorAll("input[data-pref]").forEach(function (i) { i.checked = !!prefs[i.getAttribute("data-pref")]; });
-    el.querySelectorAll("select[data-text]").forEach(function (sel) { sel.value = prefs[sel.getAttribute("data-pref")]; });
-    var label = el.querySelector("[data-site-label]");
+    var root = controlBox || el;
+    root.querySelectorAll("input[data-pref]").forEach(function (i) { i.checked = !!prefs[i.getAttribute("data-pref")]; });
+    root.querySelectorAll("select[data-text]").forEach(function (sel) { sel.value = prefs[sel.getAttribute("data-pref")]; });
+    var label = root.querySelector("[data-site-label]");
     // With the mosaic every site is shown; picking a site switches to that site's radar.
     if (label) label.textContent = productInfo(prefs.radarProduct).site ? siteName(prefs.radarSite) : "all (mosaic)";
     var pct = Math.round(radarOpacity() * 100);
-    var slider = el.querySelector("[data-radar-opacity]");
+    var slider = root.querySelector("[data-radar-opacity]");
     if (slider && document.activeElement !== slider) slider.value = pct;
-    var pctLabel = el.querySelector("[data-radar-opacity-label]");
+    var pctLabel = root.querySelector("[data-radar-opacity-label]");
     if (pctLabel) pctLabel.textContent = pct + "%";
-    var pick = el.querySelector("[data-action=pick-site]");
+    var pick = root.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
   }
 

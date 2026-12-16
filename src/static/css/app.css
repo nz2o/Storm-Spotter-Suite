@@ -50,12 +50,13 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
 .ops-grid {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(220px, 1fr) 2.4fr minmax(240px, 1fr);
-  grid-template-rows: 1fr minmax(110px, 18vh);
-  grid-template-areas: "left map right" "bottom bottom bottom";
+  grid-template-rows: minmax(0, 0.45fr) minmax(0, 1fr) minmax(110px, 18vh);
+  grid-template-areas: "left map layers" "left map right" "bottom bottom bottom";
 }
 .panel-left { grid-area: left; }
 .panel-map { grid-area: map; display: flex; flex-direction: column; }
 .panel-right { grid-area: right; }
+.panel-layers { grid-area: layers; }
 .panel-bottom { grid-area: bottom; }
 /* Flash messages on the home page float over the grid instead of taking a cell, and fade. */
 .ops-grid > .flash { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(520px, calc(100% - 24px)); box-shadow: 0 6px 24px #000a; animation: flash-out 0.6s ease 8s forwards; }
@@ -72,7 +73,7 @@ main { flex: 1; min-height: 0; padding: var(--gap); }
   .ops-grid {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
-    grid-template-areas: "map" "left" "right" "bottom";
+    grid-template-areas: "map" "layers" "left" "right" "bottom";
     overflow-y: auto; align-content: start;
   }
   .ops-grid > .panel { overflow: visible; min-height: auto; }
@@ -381,6 +382,11 @@ main.report-main { align-items: flex-start; }
 .map-control .layers-icon { font-size: 15px; line-height: 1; }
 .map-control { border-color: var(--accent); }
 .map-control .layers-body { padding: 4px 10px 8px; overflow-y: auto; overscroll-behavior: contain; }
+/* The Layers tool in its own side panel (home page, net control): no floating box. */
+.map-control.layers-side { background: none; border: 0; border-radius: 0; padding: 0; font-size: 13px; }
+.map-control.layers-side .layers-body { padding: 0; overflow: visible; }
+.map-control.layers-side label { white-space: normal; }
+.panel-layers h2, .net-layers h2 { margin-bottom: 4px; }
 /* A brief glow on page load so the Layers tool is noticed. */
 @keyframes layers-glow {
   0%, 100% { box-shadow: 0 0 0 0 rgba(124, 196, 250, 0); }
@@ -495,8 +501,8 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-grid {
   display: grid; gap: var(--gap);
   grid-template-columns: minmax(240px, 1fr) 2.2fr minmax(260px, 1.1fr);
-  grid-template-rows: auto minmax(0, 1.3fr) minmax(0, 1fr) minmax(140px, 26vh);
-  grid-template-areas: "header header header" "stations map queue" "stations map tasks" "log log log";
+  grid-template-rows: auto minmax(0, 0.7fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(140px, 26vh);
+  grid-template-areas: "header header header" "stations map layers" "stations map queue" "stations map tasks" "log log log";
 }
 .net-grid > .flash { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(520px, calc(100% - 24px)); box-shadow: 0 6px 24px #000a; animation: flash-out 0.6s ease 8s forwards; }
 .net-grid > .flash p { margin: 0; background: #0f2a1a; padding: 12px 14px; font-weight: 600; }
@@ -535,6 +541,7 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 .net-map-panel { grid-area: map; }
 .net-queue { grid-area: queue; }
 .net-tasks { grid-area: tasks; }
+.net-layers { grid-area: layers; }
 .net-log { grid-area: log; display: flex; flex-direction: column; }
 .net-sub { font-size: 12px; color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
 .net-checkin input[name=callsign] { width: 100%; font-family: var(--mono); font-size: 16px; text-transform: uppercase; }
@@ -599,7 +606,7 @@ details.rf-section[open] > summary { margin-bottom: 8px; }
 @media (max-width: 900px) {
   .net-grid {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto;
-    grid-template-areas: "header" "stations" "queue" "map" "log" "tasks";
+    grid-template-areas: "header" "stations" "queue" "map" "layers" "log" "tasks";
     overflow-y: auto; align-content: start;
   }
   .net-grid > .panel { overflow: visible; min-height: auto; min-width: 0; }

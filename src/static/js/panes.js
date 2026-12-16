@@ -14,20 +14,23 @@
     home: {
       grid: "ops-grid", key: "sss.panes.home", stack: 800,
       cols: [1, 2.4, 1], colMin: [170, 320, 190],
-      rows: [1, 0.22], rowMin: [220, 60], rowPrefix: "",
-      colGutters: [{ after: 0, rows: [0, 0] }, { after: 1, rows: [0, 0] }],
-      rowGutters: [{ after: 0, cols: [0, 2] }],
-      panes: { left: { col: 0 }, right: { col: 2 }, bottom: { row: 1 }, map: { maximize: true } },
+      rows: [0.32, 0.68, 0.22], rowMin: [60, 110, 60], rowPrefix: "",
+      colGutters: [{ after: 0, rows: [0, 1] }, { after: 1, rows: [0, 1] }],
+      rowGutters: [{ after: 0, cols: [2, 2] }, { after: 1, cols: [0, 2] }],
+      panes: {
+        left: { col: 0 }, layers: { col: 2, row: 0, startMin: true }, right: { col: 2, row: 1 },
+        bottom: { row: 2 }, map: { maximize: true },
+      },
     },
     net: {
       grid: "net-grid", key: "sss.panes.net", stack: 900,
       cols: [1, 2.2, 1.1], colMin: [190, 320, 210],
-      rows: [1.3, 1, 0.75], rowMin: [90, 90, 70], rowPrefix: "auto ",
-      colGutters: [{ after: 0, rows: [0, 1] }, { after: 1, rows: [0, 1] }],
-      rowGutters: [{ after: 0, cols: [2, 2] }, { after: 1, cols: [0, 2] }],
+      rows: [0.7, 1.3, 1, 0.75], rowMin: [60, 90, 90, 70], rowPrefix: "auto ",
+      colGutters: [{ after: 0, rows: [0, 2] }, { after: 1, rows: [0, 2] }],
+      rowGutters: [{ after: 0, cols: [2, 2] }, { after: 1, cols: [2, 2] }, { after: 2, cols: [0, 2] }],
       panes: {
-        stations: { col: 0 }, queue: { col: 2, row: 0 }, tasks: { col: 2, row: 1 },
-        log: { row: 2 }, map: { maximize: true },
+        stations: { col: 0 }, layers: { col: 2, row: 0, startMin: true }, queue: { col: 2, row: 1 },
+        tasks: { col: 2, row: 2 }, log: { row: 3 }, map: { maximize: true },
       },
     },
   };
@@ -41,16 +44,26 @@
   var panes = {};
   main.querySelectorAll("[data-pane]").forEach(function (el) { panes[el.getAttribute("data-pane")] = el; });
 
-  var state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: {} };
+  // Panels that start minimized (the Layers panel) are kept as "opened" once restored, so
+  // the default still applies to layouts saved before the panel existed.
+  function defaultMin() {
+    var min = {};
+    Object.keys(spec.panes).forEach(function (n) { if (spec.panes[n].startMin && panes[n]) min[n] = true; });
+    return min;
+  }
+  var state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin() };
   try {
     var saved = window.sssPrefs.get(spec.key);
     if (saved && saved.cols && saved.cols.length === spec.cols.length) state.cols = saved.cols;
     if (saved && saved.rows && saved.rows.length === spec.rows.length) state.rows = saved.rows;
     if (saved && saved.min) Object.keys(saved.min).forEach(function (k) { if (panes[k]) state.min[k] = true; });
+    if (saved && saved.open) Object.keys(saved.open).forEach(function (k) { delete state.min[k]; });
   } catch (e) { /* ignore */ }
   var maxed = null;
   function save() {
-    window.sssPrefs.set(spec.key, { cols: state.cols, rows: state.rows, min: state.min });
+    var open = {};
+    Object.keys(spec.panes).forEach(function (n) { if (spec.panes[n].startMin && !state.min[n]) open[n] = true; });
+    window.sssPrefs.set(spec.key, { cols: state.cols, rows: state.rows, min: state.min, open: open });
   }
   var stackQuery = window.matchMedia("(max-width: " + spec.stack + "px)");
   function stacked() { return stackQuery.matches; }
@@ -73,11 +86,16 @@
       if (p.col !== undefined && cols[p.col]) return;
       rows[p.row] = true;
       if (p.col === undefined) return;
-      Object.keys(spec.panes).forEach(function (o) {
+      // Shared out among the column's open panels by their size, so the rows beside them
+      // keep their share of the height.
+      var others = Object.keys(spec.panes).filter(function (o) {
         var q = spec.panes[o];
-        if (o !== n && panes[o] && q.col === p.col && q.row !== undefined && !state.min[o]) {
-          give[q.row] = (give[q.row] || 0) + state.rows[p.row];
-        }
+        return o !== n && panes[o] && q.col === p.col && q.row !== undefined && !state.min[o];
+      });
+      var total = others.reduce(function (t, o) { return t + state.rows[spec.panes[o].row]; }, 0);
+      others.forEach(function (o) {
+        var r = spec.panes[o].row;
+        give[r] = (give[r] || 0) + state.rows[p.row] * (total ? state.rows[r] / total : 1 / others.length);
       });
     });
     return { cols: cols, rows: rows, give: give };
@@ -110,7 +128,8 @@
     main.classList.toggle("panes-maxed", !!maxed);
     Object.keys(panes).forEach(function (n) { panes[n].classList.toggle("pane-maxed", maxed === n); });
     var custom = JSON.stringify(state.cols) !== JSON.stringify(spec.cols) ||
-      JSON.stringify(state.rows) !== JSON.stringify(spec.rows) || Object.keys(state.min).length > 0;
+      JSON.stringify(state.rows) !== JSON.stringify(spec.rows) ||
+      Object.keys(state.min).some(function (n) { return !(spec.panes[n] || {}).startMin; });
     main.querySelectorAll("[data-pane-reset]").forEach(function (b) { b.hidden = !custom || !!maxed; });
     placeGutters();
   }
@@ -153,7 +172,7 @@
     }
     if (ev.target.closest("[data-pane-max]")) { setMax(maxed === name ? null : name); return; }
     if (ev.target.closest("[data-pane-reset]")) {
-      state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: {} };
+      state = { cols: spec.cols.slice(), rows: spec.rows.slice(), min: defaultMin() };
       save(); layout(); return;
     }
     // A click anywhere on a minimized strip / bar restores it.
