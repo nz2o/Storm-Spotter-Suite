@@ -192,8 +192,9 @@ MFA_ADAPTER = "apps.accounts.adapters.MFAAdapter"
 # passkey on both. Changing it later invalidates existing passkeys.
 WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", "").strip().lower()
 
-# Admin service URL, only used to show the sign-in callback URLs to register with
-# Slack/Google/Microsoft (Config -> Sign-in). Falls back to the URL the page is viewed at.
+# Admin service URL: the main site's "Admin panel" link for administrators, links in
+# Slack notices, and the sign-in callback URLs to register with Slack/Google/Microsoft
+# (Config -> Sign-in, which falls back to the URL the page is viewed at).
 ADMIN_BASE_URL = env("ADMIN_BASE_URL", "").rstrip("/")
 
 # Policy documents users agree to (FR-103); synced into accounts_policy_document on deploy.
