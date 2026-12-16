@@ -2,7 +2,20 @@ from django.conf import settings
 
 
 def service(request):
-    return {"service_role": settings.SERVICE_ROLE}
+    out = {"service_role": settings.SERVICE_ROLE}
+    # The admin panel link in the user menu, for people who can use it (staff:
+    # administrators), on the public site; needs ADMIN_BASE_URL (owner request 2026-12-16).
+    user = getattr(request, "user", None)
+    if (
+        settings.SERVICE_ROLE != "admin"
+        and settings.ADMIN_BASE_URL
+        and user is not None
+        and user.is_authenticated
+        and user.is_active
+        and user.is_staff
+    ):
+        out["admin_panel_url"] = settings.ADMIN_BASE_URL + "/config/"
+    return out
 
 
 def pending_accounts(request):

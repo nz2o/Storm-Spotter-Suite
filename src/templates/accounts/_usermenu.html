@@ -2,6 +2,7 @@
 <details class="usermenu">
   <summary>{% avatar request.user 24 True %}<span>{{ request.user.display_name }}</span></summary>
   <div class="menu">
+    {% if admin_panel_url %}<a href="{{ admin_panel_url }}" class="menu-admin">⚙️ Admin panel</a>{% endif %}
     {% if service_role != "admin" %}<a href="{% url 'account_profile' %}">Profile</a>{% if request.user.is_approved %}<a href="{% url 'person' request.user.pk %}">My profile page</a>{% endif %}{% endif %}{% url 'reports-mine' as mine_url %}{% if mine_url %}<a href="{{ mine_url }}">My reports</a>{% endif %}
     <a href="{% url 'mfa_index' %}">Two-factor &amp; passkeys</a>
     <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>
