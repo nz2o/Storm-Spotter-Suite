@@ -163,6 +163,10 @@
         <span class="muted small">Which of your stations, e.g. <code>9, 7</code> for {{ tracking.aprs.callsign }}-9 and -7 (0 = no SSID). Empty: any of them.</span>
       </label>
       <p class="muted small">Positions from {% if tracking.aprs.calls %}{{ tracking.aprs.calls|join:", " }}{% else %}your {{ tracking.aprs.callsign }} stations{% endif %} heard in this site's area go into your live dot and location history like your device's, even while you're signed out, with the same age colours and who can see them; they're marked <i>via APRS</i>. Your status Home or Work keeps you at your saved place; Offline becomes Mobile when you're heard. Outside the area, tracking by APRS stops.</p>
+      <label>APRS messages
+        <select name="aprs_messages">{% for v, l in tracking.aprs.messages %}<option value="{{ v }}"{% if tracking.p.aprs_messages == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+        <span class="muted small">Keeps a copy of APRS messages to or from your stations above, sent from anywhere, in {% url 'aprs-messages' as aprs_msgs_url %}{% if aprs_msgs_url %}<a href="{{ aprs_msgs_url }}">APRS messages</a>{% else %}APRS messages{% endif %}{% if request.user.slack_user_id %} and as a Slack direct message{% endif %}, even while you're signed out. Only you see them; they're kept {{ tracking.aprs.message_days }} days. Messages heard only over the internet are marked, since anyone can send as any callsign there. This site never answers or acknowledges them, so the sender's radio shows them as not delivered.</span>
+      </label>
       {% else %}
       <p class="muted small">Add your amateur radio callsign above to use your APRS position as your live location.</p>
       {% endif %}

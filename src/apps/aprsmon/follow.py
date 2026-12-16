@@ -45,6 +45,10 @@ class Matcher:
     def __bool__(self):
         return bool(self.exact or self.any_ssid)
 
+    def terms(self):
+        """For an APRS-IS g/ or b/ filter: exact calls, and CALL* for any SSID."""
+        return sorted(self.exact) + sorted(f"{b}*" for b in self.any_ssid)
+
     def matches(self, callsign):
         call = (callsign or "").upper()
         if call.endswith("-0"):

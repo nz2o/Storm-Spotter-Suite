@@ -51,6 +51,7 @@ def active_net(request):
         "show_stats": stats_views.can_see_any(user),
         # Callsign trustees and backup trustees (owner request 2026-12-08).
         "show_authorizations": keeps_any(user),
+        "show_aprs_messages": _aprs_messages(user),
     }
     from apps.reports import moderation
 
@@ -91,3 +92,10 @@ def user_prefs(request):
     from apps.accounts import prefs
 
     return {"user_prefs": {**prefs.for_user(user), "url": reverse("account_prefs")}}
+
+
+def _aprs_messages(user):
+    """The top bar's APRS messages link: when there's a list for this person (FR-175 to 177)."""
+    from apps.aprs.views import message_tabs
+
+    return bool(message_tabs(user))

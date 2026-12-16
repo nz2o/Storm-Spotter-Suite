@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from apps.core import status
 
-from . import client, config, live
+from . import client, config, live, messages
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ def body(cfg=None):
         "idle_seconds": cfg["idle_seconds"],
         "measure_only": cfg["measure_only"],
         "follow": live.follow_list(cfg),
+        **messages.monitor_lists(cfg),
     }
     digest = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
     return {"version": digest, **out}

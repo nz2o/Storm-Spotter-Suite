@@ -8,6 +8,7 @@ out of backups. See the migration for the storage settings.
 """
 
 from django.contrib.gis.db import models
+from django.contrib.postgres.fields import ArrayField
 
 HISTORY_MODES = ("full", "latest", "off")
 
@@ -149,3 +150,31 @@ class Monitor(models.Model):
     @classmethod
     def get(cls):
         return cls.objects.get_or_create(id=1)[0]
+
+
+class Message(models.Model):
+    """APRS messages and bulletins kept for the sites that asked (FR-175 to FR-177; UNLOGGED).
+
+    A message is kept when it's to a watched callsign, or to or from someone who opted in;
+    a bulletin when its sender was last heard inside a site's area, or is watched. A sender's
+    retries (same sender, addressee, message number and text) are one row: heard_count and
+    last_heard go up. site_ids: which sites it was kept for. Deleted after the retention.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    key = models.CharField(max_length=32, unique=True)  # retries merge on this
+    kind = models.CharField(max_length=8)  # message / bulletin
+    source = models.CharField(max_length=9)
+    addressee = models.CharField(max_length=9)
+    text = models.CharField(max_length=200)
+    msgno = models.CharField(max_length=5, blank=True, default="")
+    via_rf = models.BooleanField(default=False)
+    igate = models.CharField(max_length=9, blank=True, default="")
+    first_heard = models.DateTimeField()
+    last_heard = models.DateTimeField()
+    heard_count = models.IntegerField(default=1)
+    site_ids = ArrayField(models.IntegerField(), default=list)
+
+    class Meta:
+        db_table = "aprsmon_message"
+        indexes = [models.Index(fields=["last_heard"], name="aprsmon_message_last_heard")]

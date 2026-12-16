@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}APRS messages · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage aprs-messages{% endblock %}
+{% block content %}
+<h1>APRS messages</h1>
+<p class="muted small">Heard on APRS by this site's receive-only monitor. Nothing is answered or acknowledged, so senders' radios show these as not delivered. <b>Internet only</b> means it wasn't heard on the air: anyone can send as any callsign over the internet.</p>
+<nav class="row msg-tabs" aria-label="Message lists">
+  {% for key, label in tabs %}<a class="btn small{% if key == tab %} primary{% endif %}" href="?tab={{ key }}">{{ label }}</a>{% endfor %}
+</nav>
+{% if tab == "watched" and calls|length > 1 %}
+<p class="row small">{% for c in calls %}<a class="chip{% if c == call %} ok{% endif %}" href="?tab=watched&amp;call={{ c }}">{{ c }}</a> {% endfor %}{% if call %}<a class="small" href="?tab=watched">All</a>{% endif %}</p>
+{% endif %}
+<section class="panel" hx-get="?tab={{ tab }}{% if call %}&amp;call={{ call }}{% endif %}" hx-trigger="every 30s" hx-swap="innerHTML">
+  {% include "aprs/_messages.html" %}
+</section>
+{% endblock %}

@@ -7,7 +7,7 @@ PUT /v1/config, where a site sends its settings (FR-169), checked against the ow
 
 import json
 import re
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 
 from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, Polygon
@@ -22,7 +22,7 @@ from . import follow, limits
 from .classify import STATION_KINDS
 from .keys import PREFIX as KEY_PREFIX
 from .keys import hash_key
-from .models import HISTORY_MODES, HourCount, Monitor, Position, Recent, Site, Station
+from .models import HISTORY_MODES, HourCount, Message, Monitor, Position, Recent, Site, Station
 
 MAX_STATIONS = 5000
 MAX_TRACK = 2000
@@ -108,15 +108,26 @@ def config(request):
             return _bad(f"area is larger than this monitor allows ({limits.max_area_km2()} km²)")
         area = geom
 
-    followed = follow.clean(body.get("follow") or [])
-    if followed is None:
-        return _bad("follow is a list of callsigns")
-    if len(followed) > follow.MAX_FOLLOWED:
-        return _bad(f"follow has more than {follow.MAX_FOLLOWED} callsigns")
+    lists = {}
+    raw_messages = body.get("messages") or {}
+    if not isinstance(raw_messages, dict):
+        return _bad("messages is {to: [...], from: [...]}")
+    for name, value in (("follow", body.get("follow")), ("watch", body.get("watch")),
+                        ("messages.to", raw_messages.get("to")),
+                        ("messages.from", raw_messages.get("from"))):  # fmt: skip
+        cleaned = follow.clean(value or [])
+        if cleaned is None:
+            return _bad(f"{name} is a list of callsigns")
+        if len(cleaned) > follow.MAX_FOLLOWED:
+            return _bad(f"{name} has more than {follow.MAX_FOLLOWED} callsigns")
+        lists[name] = cleaned
 
     site = request.site
     site.config = {
-        "follow": followed,
+        "follow": lists["follow"],
+        "watch": lists["watch"],
+        "messages": {"to": lists["messages.to"], "from": lists["messages.from"]},
+        "bulletins": bool(body.get("bulletins")),
         "history": history,
         "store": store,
         "retention_hours": retention,
@@ -282,6 +293,50 @@ def followed(request):
         last_heard__gte=timezone.now() - timedelta(minutes=minutes),
     ).order_by("callsign")
     return JsonResponse({"stations": [_station_json(s) for s in rows[:MAX_STATIONS]]})
+
+
+MAX_MESSAGES = 500
+EMERGENCY_STATUSES = ("Emergency", "Priority")
+
+
+@site_key_required
+def messages(request):
+    """This site's kept messages and bulletins (FR-175 to FR-177) heard (or heard again) since
+    `since` (ISO time; default the last hour), oldest first, up to 500 at a time: the app
+    pages through with the last one's last_heard."""
+    site = request.site
+    text = request.GET.get("since", "")
+    try:
+        since = datetime.fromisoformat(text) if text else timezone.now() - timedelta(hours=1)
+    except ValueError:
+        return _bad("since is an ISO time")
+    if timezone.is_naive(since):
+        since = since.replace(tzinfo=UTC)
+    rows = Message.objects.filter(site_ids__contains=[site.pk], last_heard__gte=since).order_by(
+        "last_heard", "id"
+    )[:MAX_MESSAGES]
+    return JsonResponse({"messages": [
+        {"id": m.id, "kind": m.kind, "source": m.source, "addressee": m.addressee,
+         "text": m.text, "msgno": m.msgno, "via_rf": m.via_rf, "igate": m.igate,
+         "first_heard": _iso(m.first_heard), "last_heard": _iso(m.last_heard),
+         "heard_count": m.heard_count}
+        for m in rows
+    ]})  # fmt: skip
+
+
+@site_key_required
+def emergencies(request):
+    """Stations in this site's area whose Mic-E status is Emergency or Priority, heard in the
+    last 15 minutes (for the app's Slack post, FR-173)."""
+    site = request.site
+    if site.area is None:
+        return JsonResponse({"stations": []})
+    rows = Station.objects.filter(
+        location__intersects=site.area,
+        mice_status__in=EMERGENCY_STATUSES,
+        last_heard__gte=timezone.now() - timedelta(minutes=15),
+    ).order_by("callsign")[:100]
+    return JsonResponse({"stations": [_station_json(s) for s in rows]})
 
 
 @site_key_required

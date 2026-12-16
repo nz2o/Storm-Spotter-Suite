@@ -129,6 +129,14 @@ FEEDS = [
         15,
     ),  # fmt: skip
     Feed(
+        "aprs_messages",
+        "APRS messages and bulletins (and Mic-E emergencies to Slack)",
+        "apps.aprs.tasks.poll_messages",
+        None,
+        30,
+        15,
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",
