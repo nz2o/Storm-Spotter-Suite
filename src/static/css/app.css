@@ -996,3 +996,9 @@ td.person-cell { display: flex; align-items: center; gap: 8px; }
 .me-icon.me-photo { position: relative; }
 .me-icon .me-badge { position: absolute; right: -6px; bottom: -6px; font-size: 12px; line-height: 18px; width: 18px; height: 18px; text-align: center; border-radius: 50%; background: #0b0f17; border: 1px solid #7cc4fa; font-weight: normal; }
 .aprs-icon .aprs-glyph.aprs-photo { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #7cc4fa; overflow: hidden; box-sizing: border-box; background: #0b0f17; }
+/* APRS messages (FR-175 to FR-177) */
+.aprs-messages .panel { overflow-x: auto; }
+.aprs-msgs td.nowrap { white-space: nowrap; }
+.msg-tabs { margin: 8px 0; flex-wrap: wrap; }
+.net-aprs { margin-top: 10px; border-top: 1px solid var(--panel-border); padding-top: 6px; }
+.net-aprs .aprs-msgs { font-size: 0.85em; }

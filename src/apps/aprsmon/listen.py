@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import logging
 import math
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -28,7 +29,7 @@ from django.db import close_old_connections, connection, transaction
 from . import limits, partitions
 from .classify import DEFAULT_STORE, station_kind
 from .follow import Matcher
-from .models import HISTORY_MODES, HourCount, Monitor, Recent, Site, Station
+from .models import HISTORY_MODES, HourCount, Message, Monitor, Recent, Site, Station
 from .parse import parse
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,12 @@ class SiteRule:
     store: dict = field(default_factory=dict)
     retention_hours: int = 72
     follow: Matcher = field(default_factory=Matcher)
+    # APRS messages and bulletins (FR-175 to FR-177): messages to watched callsigns, to and
+    # from people who opted in, and bulletins from senders in the area (or watched).
+    watch: Matcher = field(default_factory=Matcher)
+    msg_to: Matcher = field(default_factory=Matcher)
+    msg_from: Matcher = field(default_factory=Matcher)
+    bulletins: bool = False
 
     def __post_init__(self):
         self.prepared = self.area.prepared
@@ -103,6 +110,10 @@ class SiteRule:
             store=config.get("store") or {},
             retention_hours=int(config.get("retention_hours") or limits.max_retention_hours()),
             follow=Matcher(config.get("follow") or []),
+            watch=Matcher(config.get("watch") or []),
+            msg_to=Matcher((config.get("messages") or {}).get("to") or []),
+            msg_from=Matcher((config.get("messages") or {}).get("from") or []),
+            bulletins=bool(config.get("bulletins")),
         )
 
 
@@ -139,7 +150,18 @@ def build_filter(rules):
             f"{math.floor(south * 100) / 100:.2f}/{math.ceil(east * 100) / 100:.2f}"
         )
 
-    return " ".join(box(e) for e in boxes)
+    terms = [box(e) for e in boxes]
+    # Messages to watched callsigns and to people who opted in, from anywhere (g/: by
+    # addressee); what people who opted in send (b/: by sender); bulletins (g/BLN*).
+    to = sorted({t for r in rules for m in (r.watch, r.msg_to) for t in m.terms()})
+    if any(r.bulletins for r in rules):
+        to.append("BLN*")
+    if to:
+        terms.append("g/" + "/".join(to))
+    senders = sorted({t for r in rules for t in r.msg_from.terms()})
+    if senders:
+        terms.append("b/" + "/".join(senders))
+    return " ".join(terms)
 
 
 def effective_retention(rules):
@@ -177,6 +199,7 @@ class Batch:
     counts: dict
     deletes: set
     statuses: dict
+    messages: dict
     recent: list
     packets: int
     seconds: float
@@ -199,6 +222,7 @@ class Processor:
         self.counts = {}
         self.deletes = set()
         self.statuses = {}
+        self.messages = {}
         self.packets = 0
         self.last_packet_at = None
         self.window_start = None
@@ -225,6 +249,8 @@ class Processor:
         self.packets += 1
         self.last_packet_at = now
         p = parse(line)
+        if p.kind in ("message", "bulletin"):
+            self._text(p, now)
         name = p.station
         state = self.cache.get(name)
         if p.has_position:
@@ -311,6 +337,45 @@ class Processor:
             state.wrote_at, state.wrote_lat, state.wrote_lon = now, lat, lon
             self.history.append((name[:9], now, lon, lat, p.course, p.speed_kt, p.altitude_ft))
 
+    def _text(self, p, now):
+        """Keep a message or bulletin for the sites that asked (FR-175 to FR-177)."""
+        if p.kind == "message" and _ACK.match(p.text) and not p.msgno:
+            return  # an acknowledgement or rejection, not a message
+        sites = []
+        for rule in self.rules:
+            if p.kind == "message":
+                wanted = (
+                    rule.watch.matches(p.addressee)
+                    or rule.msg_to.matches(p.addressee)
+                    or rule.msg_from.matches(p.source)
+                )
+            elif not rule.bulletins or p.addressee.startswith(("NWS-", "NWS_")):
+                wanted = False  # NWS products come to the app from NWS directly
+            else:
+                state = self.cache.get(p.source)
+                wanted = rule.watch.matches(p.source) or (
+                    state is not None and rule.contains(Point(state.lon, state.lat, srid=4326))
+                )
+            if wanted:
+                sites.append(rule.id)
+        if not sites:
+            return
+        raw = "\0".join((p.source, p.addressee, p.msgno, p.text))
+        key = hashlib.blake2b(raw.encode("utf-8", "replace"), digest_size=16).hexdigest()
+        held = self.messages.get(key)
+        if held:
+            held["heard_count"] += 1
+            held["last_heard"] = now
+            held["via_rf"] = held["via_rf"] or p.via_rf
+            held["site_ids"] = sorted(set(held["site_ids"]) | set(sites))
+            return
+        self.messages[key] = {
+            "key": key, "kind": p.kind, "source": p.source[:9], "addressee": p.addressee[:9],
+            "text": p.text[:200], "msgno": p.msgno[:5], "via_rf": p.via_rf,
+            "igate": p.igate[:9], "first_heard": now, "last_heard": now, "heard_count": 1,
+            "site_ids": sites,
+        }  # fmt: skip
+
     def take(self, now):
         """Hand over what's buffered since the last call (runs on the event loop: fast)."""
         seconds = (now - self.window_start).total_seconds() if self.window_start else 0
@@ -320,6 +385,7 @@ class Processor:
             counts=self.counts,
             deletes=self.deletes,
             statuses=self.statuses,
+            messages=self.messages,
             recent=list(self.recent),
             packets=self.packets,
             seconds=seconds,
@@ -336,6 +402,20 @@ class Processor:
 
 
 # ----------------------------------------------------------------------------- writes
+
+_ACK = re.compile(r"^(ack|rej)[A-Za-z0-9}]{1,10}$")
+
+_MESSAGE = """
+INSERT INTO aprsmon_message (key, kind, source, addressee, text, msgno, via_rf, igate,
+    first_heard, last_heard, heard_count, site_ids)
+VALUES (%(key)s, %(kind)s, %(source)s, %(addressee)s, %(text)s, %(msgno)s, %(via_rf)s,
+    %(igate)s, %(first_heard)s, %(last_heard)s, %(heard_count)s, %(site_ids)s)
+ON CONFLICT (key) DO UPDATE SET
+    last_heard = EXCLUDED.last_heard,
+    heard_count = aprsmon_message.heard_count + EXCLUDED.heard_count,
+    via_rf = aprsmon_message.via_rf OR EXCLUDED.via_rf,
+    site_ids = ARRAY(SELECT DISTINCT unnest(aprsmon_message.site_ids || EXCLUDED.site_ids))
+"""
 
 _UPSERT = """
 INSERT INTO aprsmon_station (
@@ -416,6 +496,8 @@ def write(batch, now):
         ]
         if rows:
             cur.executemany(_COUNTS, rows)
+        if batch.messages:
+            cur.executemany(_MESSAGE, list(batch.messages.values()))
         Recent.objects.update_or_create(
             id=1, defaults={"lines": batch.recent, "updated_at": now}
         )  # fmt: skip
@@ -433,6 +515,7 @@ def housekeeping(rules, now):
     retention = timedelta(hours=effective_retention(rules))
     partitions.drop_before(now - retention)
     Station.objects.filter(last_heard__lt=now - retention).delete()
+    Message.objects.filter(last_heard__lt=now - retention).delete()
     keep_counts = timedelta(hours=limits.max_retention_hours())
     HourCount.objects.filter(hour__lt=_hour(now) - keep_counts).delete()
 

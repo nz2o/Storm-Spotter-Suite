@@ -146,8 +146,9 @@ def _aprs_live_context(user, presence):
         return None
     from . import presence as pres
 
-    return {"callsign": user.callsign, "calls": pres.aprs_calls(user, presence) if user.callsign
-            else []}  # fmt: skip
+    return {"callsign": user.callsign, "calls": pres.my_stations(user, presence),
+            "messages": list(pres.APRS_MESSAGES.items()),
+            "message_days": aprs_config.get()["message_days"]}  # fmt: skip
 
 
 @login_required
@@ -777,7 +778,9 @@ def tracking_settings(request):
         return redirect(reverse("account_profile") + "#tracking")
     aprs = request.POST.get("aprs_form") == "1"
     try:
-        before = presence.aprs_calls(request.user, presence.get(request.user))
+        current = presence.get(request.user)
+        before = (presence.aprs_calls(request.user, current),
+                  presence.aprs_message_calls(request.user, current))  # fmt: skip
         saved = presence.save_settings(
             request.user,
             at_sign_in=request.POST.get("at_sign_in") or None,
@@ -785,8 +788,11 @@ def tracking_settings(request):
             days=request.POST.get("history_days") or None,
             aprs_live=(request.POST.get("aprs_live") == "on") if aprs else None,
             aprs_ssids=request.POST.get("aprs_ssids", "") if aprs else None,
+            aprs_messages=request.POST.get("aprs_messages") if aprs else None,
         )
-        if presence.aprs_calls(request.user, saved) != before:
+        after = (presence.aprs_calls(request.user, saved),
+                 presence.aprs_message_calls(request.user, saved))  # fmt: skip
+        if after != before:
             # The monitor follows the new list from now, not at the next 5-minute sync.
             from django.db import transaction
 

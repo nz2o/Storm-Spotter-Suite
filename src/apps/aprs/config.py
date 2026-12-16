@@ -2,6 +2,8 @@
 core_site_setting "aprs.settings". What to collect goes to the monitor (apps.aprs.sync); how
 it's shown (who shows, the layer's default, emergencies) stays here in the app."""
 
+import re
+
 from apps.aprsmon.classify import DEFAULT_STORE, LABELS, STATION_KINDS
 from apps.core.models import SiteSetting
 
@@ -24,8 +26,18 @@ WHO_SHOWS = {
 }
 EMERGENCY = {
     "highlight": "Highlight on the map",
-    # FR-173: posting to Slack comes with APRS messages (phase 3).
+    "highlight_slack": "Highlight on the map and post to Slack",
 }
+# Who in the app sees a watched callsign's messages (FR-175).
+AUDIENCES = {
+    "admins": "Administrators",
+    "net_managers": "Net managers and administrators",
+    "net_control": "Net control, net managers and administrators",
+    "registered": "All registered users",
+}
+MESSAGE_DAYS = (1, 365)
+MAX_WATCHED = 50
+BULLETIN_DEFAULTS = {"on": False, "show": True, "slack_channel": "", "keep": "", "ignore": ""}
 MARGIN_KM = (0, 500)
 RETENTION_HOURS = (1, 72)
 IDLE_SECONDS = (5, 300)
@@ -43,6 +55,11 @@ DEFAULTS = {
     "emergency": "highlight",
     # APRS as live location (FR-174): use only positions heard on RF (not internet-only).
     "live_rf_only": False,
+    # Messages and bulletins (FR-175 to FR-177).
+    "watched": [],  # [{"call", "any_ssid", "audience", "slack_channel"}]
+    "bulletins": dict(BULLETIN_DEFAULTS),
+    "message_days": 30,
+    "emergency_channel": "",  # Slack channel for Mic-E emergencies (FR-173)
 }
 KIND_LABELS = [(k, LABELS[k]) for k in STATION_KINDS]
 
@@ -52,6 +69,44 @@ def _clamp(value, bounds, default):
         return max(bounds[0], min(int(value), bounds[1]))
     except (TypeError, ValueError):
         return default
+
+
+def _channel(value):
+    """A Slack channel: its ID (C0123ABCD, as Config → Slack uses) or #name; else ""."""
+    value = str(value or "").strip()
+    return value if re.fullmatch(r"#?[A-Za-z0-9_.-]{1,80}", value) else ""
+
+
+def _groups(value):
+    """Bulletin groups, e.g. "ARES, SKYWARN" → "ARES,SKYWARN" (letters and digits, 1–5)."""
+    words = re.split(r"[\s,]+", str(value or "").upper())
+    return ",".join(sorted({w for w in words if re.fullmatch(r"[A-Z0-9]{1,5}", w)}))
+
+
+def clean_watched(rows):
+    """Watched callsigns as saved: valid calls, known audiences, at most MAX_WATCHED."""
+    from apps.aprsmon.follow import PATTERN
+
+    out, seen = [], set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        call = str(row.get("call", "")).strip().upper().removesuffix("-*")
+        if not PATTERN.match(call) or call in seen:
+            continue
+        seen.add(call)
+        out.append({
+            "call": call,
+            "any_ssid": bool(row.get("any_ssid")) and "-" not in call,
+            "audience": row.get("audience") if row.get("audience") in AUDIENCES else "admins",
+            "slack_channel": _channel(row.get("slack_channel")),
+        })  # fmt: skip
+    return out[:MAX_WATCHED]
+
+
+def watch_patterns(cfg):
+    """The watched callsigns as follow patterns (CALL-* for any SSID)."""
+    return sorted(f"{w['call']}-*" if w["any_ssid"] else w["call"] for w in cfg["watched"])
 
 
 def get():
@@ -66,6 +121,17 @@ def get():
     out["measure_only"] = bool(out["measure_only"])
     out["layer_default_on"] = bool(out["layer_default_on"])
     out["live_rf_only"] = bool(out["live_rf_only"])
+    out["watched"] = clean_watched(out["watched"])
+    raw = saved.get("bulletins") if isinstance(saved.get("bulletins"), dict) else {}
+    out["bulletins"] = {
+        "on": bool(raw.get("on", False)),
+        "show": bool(raw.get("show", True)),
+        "slack_channel": _channel(raw.get("slack_channel")),
+        "keep": _groups(raw.get("keep")),
+        "ignore": _groups(raw.get("ignore")),
+    }
+    out["message_days"] = _clamp(out["message_days"], MESSAGE_DAYS, DEFAULTS["message_days"])
+    out["emergency_channel"] = _channel(out["emergency_channel"])
     out["margin_km"] = _clamp(out["margin_km"], MARGIN_KM, DEFAULTS["margin_km"])
     out["idle_seconds"] = _clamp(out["idle_seconds"], IDLE_SECONDS, DEFAULTS["idle_seconds"])
     out["retention_hours"] = _clamp(

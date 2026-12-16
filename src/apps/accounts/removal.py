@@ -92,6 +92,9 @@ def _sign_in_data(user):
     from .models import LocationFix, UserPresence
 
     LocationFix.objects.filter(user=user).delete()  # location history (FR-85)
+    from apps.aprs.messages import forget_user
+
+    forget_user(user)  # their APRS messages (FR-176)
     UserPresence.objects.filter(user=user).delete()
     from .models import CallsignAuthority, CallsignAuthorization
 

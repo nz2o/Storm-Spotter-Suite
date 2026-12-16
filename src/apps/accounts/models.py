@@ -561,6 +561,8 @@ class UserPresence(models.Model):
     # SSIDs, e.g. "7,9" (0 = no SSID); empty = any.
     aprs_live = models.BooleanField(default=False)
     aprs_ssids = models.CharField(max_length=40, blank=True, default="")
+    # APRS messages (FR-176): to / from / both their stations (the SSIDs above), or off.
+    aprs_messages = models.CharField(max_length=4, blank=True, default="off")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

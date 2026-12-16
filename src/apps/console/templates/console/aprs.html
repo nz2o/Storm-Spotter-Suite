@@ -64,9 +64,57 @@
     </label>
     <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>APRS stations layer on by default (each person can still turn it off in Layers)</span></label>
     <label>Mic-E emergency
-      <select name="emergency">{% for v, label in emergency_choices %}<option value="{{ v }}"{% if v == cfg.emergency %} selected{% endif %}>{{ label }}</option>{% endfor %}<option disabled>Highlight and post to Slack (comes with APRS messages)</option></select>
+      <select name="emergency">{% for v, label in emergency_choices %}<option value="{{ v }}"{% if v == cfg.emergency %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>Slack channel for Mic-E emergencies
+      <input type="text" name="emergency_channel" value="{{ cfg.emergency_channel }}" placeholder="C0123ABCD or #channel" maxlength="81" class="mono" style="max-width:16rem">
+      <span class="muted small">With <i>post to Slack</i>: one post per station an hour while it reports Emergency or Priority, with an aprs.fi link. Needs the Slack bot (Config → Slack).</span>
     </label>
   </div>
+  <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
+</details>
+
+<details class="panel fold" id="messages" open>
+  <summary><h2>Messages and bulletins</h2>
+    <span class="muted">{{ cfg.watched|length }} watched · bulletins {% if cfg.bulletins.on %}on{% else %}off{% endif %} · kept {{ cfg.message_days }} days</span>
+  </summary>
+  <p class="muted small">Receive-only: nothing is answered or acknowledged, so senders' radios show messages as not delivered. Messages are kept in the app for the retention below (the monitor keeps them 72 hours). Slack posts need the Slack bot (Config → Slack); people who turn on APRS messages on their profile and have linked Slack get theirs as a direct message.</p>
+  <h3>Watched callsigns</h3>
+  <p class="muted small">Messages addressed to these callsigns, sent from anywhere, e.g. the club call. <i>Any SSID</i> also takes K4NWS-1, -2 and so on.</p>
+  <table class="data watched-table">
+    <thead><tr><th>Callsign</th><th>Any SSID</th><th>Who sees them</th><th>Slack channel</th><th>Remove</th></tr></thead>
+    <tbody>
+    {% for w in cfg.watched %}
+      <tr>
+        <td><input type="text" name="w_call_{{ forloop.counter0 }}" value="{{ w.call }}" maxlength="9" class="mono" style="width:7em" aria-label="Callsign"></td>
+        <td><input type="checkbox" name="w_any_{{ forloop.counter0 }}"{% if w.any_ssid %} checked{% endif %} aria-label="Any SSID"></td>
+        <td><select name="w_aud_{{ forloop.counter0 }}" aria-label="Who sees them">{% for v, l in audience_choices %}<option value="{{ v }}"{% if v == w.audience %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+        <td><input type="text" name="w_ch_{{ forloop.counter0 }}" value="{{ w.slack_channel }}" placeholder="optional" maxlength="81" class="mono" style="width:10em" aria-label="Slack channel"></td>
+        <td><input type="checkbox" name="w_del_{{ forloop.counter0 }}" aria-label="Remove"></td>
+      </tr>
+    {% endfor %}
+      <tr>
+        <td><input type="text" name="w_call_new" placeholder="Add, e.g. K4NWS" maxlength="9" class="mono" style="width:7em" autocapitalize="characters" aria-label="New callsign"></td>
+        <td><input type="checkbox" name="w_any_new" checked aria-label="Any SSID"></td>
+        <td><select name="w_aud_new" aria-label="Who sees them">{% for v, l in audience_choices %}<option value="{{ v }}"{% if v == "net_control" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+        <td><input type="text" name="w_ch_new" placeholder="optional" maxlength="81" class="mono" style="width:10em" aria-label="Slack channel"></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <input type="hidden" name="w_count" value="{{ cfg.watched|length }}">
+  <h3>Bulletins</h3>
+  <label class="check"><input type="checkbox" name="bln_on"{% if cfg.bulletins.on %} checked{% endif %}> <span>Keep bulletins (BLN0–9 general, BLNA–Z announcements, groups like BLN1ARES) from senders last heard in your area, or watched. NWS bulletins aren't kept: the app gets NWS directly.</span></label>
+  <label class="check"><input type="checkbox" name="bln_show"{% if cfg.bulletins.show %} checked{% endif %}> <span>Show them to all registered users (APRS messages page, and the net page)</span></label>
+  <div class="row">
+    <label>Only these groups <input type="text" name="bln_keep" value="{{ cfg.bulletins.keep }}" placeholder="all" class="mono" style="width:12em"></label>
+    <label>Ignore these groups <input type="text" name="bln_ignore" value="{{ cfg.bulletins.ignore }}" placeholder="none" class="mono" style="width:12em"></label>
+    <label>Slack channel <input type="text" name="bln_channel" value="{{ cfg.bulletins.slack_channel }}" placeholder="optional" maxlength="81" class="mono" style="width:10em"></label>
+  </div>
+  <p class="muted small">Groups are the letters after the number, e.g. ARES in BLN1ARES; separate them with commas. Bulletins without a group are always kept.</p>
+  <label>Keep messages and bulletins in the app for
+    <span class="row"><input type="number" name="message_days" value="{{ cfg.message_days }}" min="1" max="365" style="width:6em"> <span>days (1 to 365)</span></span>
+  </label>
   <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
 </details>
 

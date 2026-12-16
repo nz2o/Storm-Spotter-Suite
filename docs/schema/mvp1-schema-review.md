@@ -537,13 +537,22 @@ On the separate server, the monitor's own Postgres also runs with `wal_compressi
 | **`accounts_location_fix.source`** gains the value `aprs` (no DDL change) | Trail points from APRS are marked *via APRS* |
 | **`aprsmon_site.config`** jsonb gains `follow`, a list of callsigns (no DDL change) | The monitor always keeps the last positions of followed stations inside the site's area; `GET /v1/followed` reads them by primary key (exact calls) or a regex on `callsign` over the site's area, a small table |
 
+## 45. Round 40: APRS messages and bulletins (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`aprs_message`** (app DB, `aprs/0001`): `id` bigint identity, `monitor_id` bigint unique, `kind` varchar(8) (CHECK `message` / `bulletin`), `source`, `addressee` varchar(9), `text` varchar(200), `msgno` varchar(5), `bulletin_id` varchar(1), `group` varchar(5), `via_rf`, `igate`, `first_heard`, `last_heard`, `heard_count` (CHECK ≥ 1), `watched_call` varchar(9), `to_user_id` / `from_user_id` → `accounts_user` (cascade, nullable) | FR-175 to FR-177: the app's own copy, kept Config → APRS → *Message retention* (default 30 days, deleted nightly on `last_heard`). `monitor_id` makes each poll idempotent and lets retries update the row in place. Each list a page shows has its own **partial** index, by `first_heard`: `to_user_id` and `from_user_id` (only rows with an owner), `watched_call` (only watched rows), bulletins (`kind = 'bulletin'`); plus `last_heard` for the purge. The FKs have no plain index: the partial ones lead with them. Account removal deletes a person's own rows; a row that is also watched keeps, unowned |
+| **`accounts_user_presence.aprs_messages`** varchar(4) default `off` (`accounts/0021`) | FR-176: `off` / `to` / `from` / `both`, for the same SSIDs as live location (`aprs_ssids`). Validated in code like the other presence choices |
+| Monitor DB: new **`aprsmon_message`** (UNLOGGED, `aprsmon/0003`): `id`, `key` varchar(32) unique (hash of sender, addressee, message number and text: retries merge on it), `kind`, `source`, `addressee`, `text`, `msgno`, `via_rf`, `igate`, `first_heard`, `last_heard`, `heard_count`, `site_ids` integer[]; index on `last_heard` | Messages and bulletins kept for the sites that asked, for the monitor's retention (deleted in housekeeping). `GET /v1/messages?since=` reads by `last_heard` and filters `site_ids @>` in memory of a small table |
+| Monitor `aprsmon_site.config` gains `watch`, `messages` (`to`, `from`) and `bulletins` (no DDL change) | What each site asks the monitor to keep |
+
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
   -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
-  -t 'placefiles_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
+  -t 'placefiles_*' -t 'aprs_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
 ```
 
 The APRS monitor's database (`aprs-monitor-ddl.sql`): `pg_dump --schema-only --no-owner --no-privileges -d aprs -t 'aprsmon_*' -T 'aprsmon_position_p2*'`.

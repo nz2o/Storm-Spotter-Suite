@@ -342,6 +342,11 @@ CELERY_BEAT_SCHEDULE.update(
             "task": "apps.accounts.tasks.purge_location_history",
             "schedule": crontab(hour=4, minute=7),
         },
+        # APRS messages past Config -> APRS -> Message retention (FR-175 to FR-177).
+        "purge-aprs-messages": {
+            "task": "apps.aprs.tasks.purge_messages",
+            "schedule": crontab(hour=4, minute=17),
+        },
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",
             "schedule": 60,

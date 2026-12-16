@@ -229,3 +229,109 @@ def map_config(user=None):
         "aprsStationUrl": reverse("map-aprs-station", args=["CALL"]).replace("CALL/", ""),
         "aprsDefaultOn": config.get()["layer_default_on"],
     }
+
+
+# --- APRS messages and bulletins (FR-175 to FR-177) ------------------------------------------
+
+MESSAGE_ROWS = 200
+
+
+def message_tabs(user, cfg=None):
+    """[(key, label)] of the tabs this person has on the APRS messages page."""
+    from apps.accounts.models import UserPresence
+
+    from . import messages
+    from .models import AprsMessage
+
+    cfg = cfg or config.get()
+    if not cfg["enabled"] or not getattr(user, "is_authenticated", False) or not user.is_approved:
+        return []
+    choice = UserPresence.objects.filter(user=user).values_list("aprs_messages", flat=True).first()
+    tabs = []
+    if choice in ("to", "both") or AprsMessage.objects.filter(to_user=user).exists():
+        tabs.append(("to", "To me"))
+    if choice in ("from", "both") or AprsMessage.objects.filter(from_user=user).exists():
+        tabs.append(("from", "From me"))
+    if messages.watched_for(user, cfg):
+        tabs.append(("watched", "Watched callsigns"))
+    if cfg["bulletins"]["on"] and cfg["bulletins"]["show"]:
+        tabs.append(("bulletins", "Bulletins"))
+    return tabs
+
+
+def tab_rows(user, tab, cfg, call="", since=None):
+    from django.db.models import Q
+
+    from . import messages
+    from .models import AprsMessage
+
+    if tab == "to":
+        q = Q(to_user=user)
+    elif tab == "from":
+        q = Q(from_user=user)
+    elif tab == "watched":
+        calls = messages.watched_for(user, cfg)
+        q = Q(watched_call__in=[call] if call in calls else calls)
+    elif tab == "bulletins" and cfg["bulletins"]["on"] and cfg["bulletins"]["show"]:
+        q = Q(kind="bulletin")
+    else:
+        q = Q(pk__in=[])
+    rows = AprsMessage.objects.filter(q)
+    if since is not None:
+        rows = rows.filter(last_heard__gte=since)
+    return list(rows.order_by("-first_heard")[:MESSAGE_ROWS])
+
+
+def messages_page(request):
+    """APRS messages: to and from me, watched callsigns, bulletins (htmx refreshes the list)."""
+    from django.contrib.auth.views import redirect_to_login
+    from django.http import Http404
+    from django.shortcuts import render
+
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    cfg = config.get()
+    tabs = message_tabs(request.user, cfg)
+    if not tabs:
+        raise Http404("No APRS messages here.")
+    keys = [k for k, _ in tabs]
+    tab = request.GET.get("tab") if request.GET.get("tab") in keys else keys[0]
+    from . import messages
+
+    calls = messages.watched_for(request.user, cfg) if tab == "watched" else []
+    call = request.GET.get("call", "").upper()
+    context = {
+        "tabs": tabs, "tab": tab, "calls": calls, "call": call if call in calls else "",
+        "rows": tab_rows(request.user, tab, cfg, call),
+        "bulletin_mode": tab == "bulletins",
+    }  # fmt: skip
+    template = "aprs/_messages.html" if request.headers.get("HX-Request") else "aprs/messages.html"
+    return render(request, template, context)
+
+
+def messages_recent(request):
+    """The net page's APRS panel: the last 2 hours of watched-callsign messages this person
+    may see, and bulletins (htmx partial)."""
+    from datetime import timedelta
+
+    from django.db.models import Q
+    from django.http import HttpResponse
+    from django.shortcuts import render
+    from django.utils import timezone
+
+    from . import messages
+    from .models import AprsMessage
+
+    cfg = config.get()
+    if not message_tabs(request.user, cfg):
+        return HttpResponse("")
+    q = Q(pk__in=[])
+    calls = messages.watched_for(request.user, cfg)
+    if calls:
+        q |= Q(watched_call__in=calls)
+    if cfg["bulletins"]["on"] and cfg["bulletins"]["show"]:
+        q |= Q(kind="bulletin")
+    rows = AprsMessage.objects.filter(q, first_heard__gte=timezone.now() - timedelta(hours=2))
+    return render(request, "aprs/_messages.html", {
+        "rows": list(rows.order_by("-first_heard")[:20]), "compact": True,
+    })  # fmt: skip

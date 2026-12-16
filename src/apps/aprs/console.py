@@ -14,7 +14,7 @@ from apps.aprsmon.classify import LABELS, PACKET_LABELS, STATION_KINDS
 from . import client, config, live, sync
 
 ROW_BYTES = 330  # one history row with its index share, measured on PostGIS 17
-COUNTED_ONLY = {"message", "bulletin", "telemetry"}  # stored in later phases (FR-175 to 178)
+COUNTED_ONLY = {"telemetry"}  # stored with weather and telemetry (FR-178)
 
 
 def census():
@@ -116,6 +116,7 @@ def page(request):
             "store_choices": list(config.STORE.items()),
             "who_choices": list(config.WHO_SHOWS.items()),
             "emergency_choices": list(config.EMERGENCY.items()),
+            "audience_choices": list(config.AUDIENCES.items()),
             "kinds": [(k, label, cfg["store"][k]) for k, label in config.KIND_LABELS],
             "followed": len(live.followers()),
         },
@@ -127,6 +128,21 @@ def _int(value, default):
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _watched(post):
+    """Config → APRS → Watched callsigns from the form (cleaned by config.clean_watched)."""
+    rows = []
+    for i in [*range(_int(post.get("w_count"), 0)), "new"]:
+        if post.get(f"w_del_{i}") or not post.get(f"w_call_{i}", "").strip():
+            continue
+        rows.append({
+            "call": post.get(f"w_call_{i}", ""),
+            "any_ssid": post.get(f"w_any_{i}") == "on",
+            "audience": post.get(f"w_aud_{i}", ""),
+            "slack_channel": post.get(f"w_ch_{i}", ""),
+        })  # fmt: skip
+    return rows
 
 
 @staff_member_required
@@ -145,6 +161,16 @@ def save(request):
         "layer_default_on": post.get("layer_default_on") == "on",
         "emergency": post.get("emergency", ""),
         "live_rf_only": post.get("live_rf_only") == "on",
+        "emergency_channel": post.get("emergency_channel", ""),
+        "watched": _watched(post),
+        "bulletins": {
+            "on": post.get("bln_on") == "on",
+            "show": post.get("bln_show") == "on",
+            "keep": post.get("bln_keep", ""),
+            "ignore": post.get("bln_ignore", ""),
+            "slack_channel": post.get("bln_channel", ""),
+        },
+        "message_days": _int(post.get("message_days"), config.DEFAULTS["message_days"]),
     }
     config.save(values, by=request.user)
     result = sync.sync()

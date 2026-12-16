@@ -1,0 +1,18 @@
+{% if rows %}
+<table class="data aprs-msgs">
+  <thead><tr><th>Heard</th><th>From</th><th>To</th><th>Message</th><th>How</th></tr></thead>
+  <tbody>
+  {% for m in rows %}
+    <tr>
+      <td class="mono nowrap">{{ m.first_heard|local:"M j H:i" }}</td>
+      <td class="mono">{{ m.source }}</td>
+      <td class="mono">{% if m.kind == "bulletin" %}{{ m.addressee }}{% if m.group %} <span class="chip">{{ m.group }}</span>{% endif %}{% else %}{{ m.addressee }}{% endif %}</td>
+      <td>{{ m.text }}{% if m.heard_count > 1 %} <span class="muted small" title="The sender repeated it; last at {{ m.last_heard|local:'H:i' }}">×{{ m.heard_count }}</span>{% endif %}</td>
+      <td class="small nowrap">{% if m.via_rf %}<span class="chip ok">RF</span>{% if m.igate %} <span class="muted">via {{ m.igate }}</span>{% endif %}{% else %}<span class="chip">internet only</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted{% if compact %} small{% endif %}">{% if bulletin_mode %}No bulletins from this area yet.{% elif compact %}None in the last 2 hours.{% else %}Nothing yet.{% endif %}</p>
+{% endif %}

@@ -61,6 +61,12 @@
 
   <section class="panel net-tasks" aria-labelledby="h-tasks" data-pane="tasks" data-pane-title="Checklist">
     {% include "nets/_tasks.html" %}
+    {% if show_aprs_messages %}{% url "aprs-messages-recent" as aprs_recent %}{% if aprs_recent %}
+    <details class="net-aprs" open>
+      <summary class="small"><b>APRS messages</b> <span class="muted">last 2 hours · <a href="{% url 'aprs-messages' %}">all</a></span></summary>
+      <div hx-get="{{ aprs_recent }}" hx-trigger="load, every 30s" hx-swap="innerHTML"><p class="muted small">Loading…</p></div>
+    </details>
+    {% endif %}{% endif %}
   </section>
 
   <section class="panel net-log" aria-labelledby="h-log" data-pane="log" data-pane-title="Net log">

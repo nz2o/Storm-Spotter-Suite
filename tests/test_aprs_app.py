@@ -178,7 +178,7 @@ def test_config_page(admin_client, monitor, bmx):
         page = admin_client.get("/config/aprs/").content.decode()
         assert "What&#x27;s in the feed" in page or "What's in the feed" in page
         assert "360" in page  # moving: 720 packets over 2 hours
-        assert "Counted only for now" in page
+        assert "Counted only for now" not in page  # messages are kept now (FR-175)
         assert "Connected to" in page  # read live, though no sync has stored a status yet
         response = admin_client.post("/config/aprs/save/", {
             "enabled": "on", "margin_km": "100", "history": "latest", "retention_hours": "24",

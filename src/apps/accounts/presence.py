@@ -194,11 +194,37 @@ def clean_ssids(text):
     return ",".join(str(n) for n in sorted(out))
 
 
+APRS_MESSAGES = {
+    "off": "Off",
+    "to": "Messages to me",
+    "from": "Messages from me",
+    "both": "Messages to and from me",
+}
+
+
 def aprs_calls(user, presence):
     """The APRS stations followed for this person (FR-174): their own callsign with the
     SSIDs they chose ("NZ2O-9", "NZ2O" for SSID 0), or "NZ2O-*" for any."""
+    if not presence.aprs_live:
+        return []
+    return my_stations(user, presence)
+
+
+def aprs_message_calls(user, presence):
+    """(to, from): the stations whose messages are kept for this person (FR-176)."""
+    choice = presence.aprs_messages
+    if choice not in ("to", "from", "both"):
+        return [], []
+    calls = my_stations(user, presence)
+    return (calls if choice in ("to", "both") else []), (
+        calls if choice in ("from", "both") else []
+    )
+
+
+def my_stations(user, presence):
+    """Their own callsign with the SSIDs they chose, or CALL-* for any."""
     call = (user.callsign or "").strip().upper()
-    if not presence.aprs_live or not call or "/" in call:
+    if not call or "/" in call:
         return []
     if not presence.aprs_ssids:
         return [f"{call}-*"]
@@ -206,8 +232,12 @@ def aprs_calls(user, presence):
 
 
 def save_settings(user, at_sign_in=None, age_out=None, days=None, aprs_live=None,
-                  aprs_ssids=None):  # fmt: skip
+                  aprs_ssids=None, aprs_messages=None):  # fmt: skip
     presence = get(user)
+    if aprs_messages is not None:
+        if aprs_messages not in APRS_MESSAGES:
+            raise PresenceError("Unknown choice.")
+        presence.aprs_messages = aprs_messages
     if aprs_ssids is not None:
         presence.aprs_ssids = clean_ssids(aprs_ssids)
     if aprs_live is not None:
