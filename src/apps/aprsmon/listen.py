@@ -213,6 +213,9 @@ class Processor:
         return seen is not None and (now - seen).total_seconds() < DUPLICATE_SECONDS
 
     def feed(self, line, now):
+        # Postgres can't store NUL in text or JSON, and some stations send it: one such line
+        # failed every write (and stayed in Recent), so the listener kept reconnecting.
+        line = (line or "").replace("\x00", "")
         if not line or line.startswith("#"):
             return
         if self.window_start is None:
@@ -480,7 +483,12 @@ async def _session(proc, rules_filter):
         while True:
             await asyncio.sleep(FLUSH_SECONDS)
             batch = proc.take(datetime.now(UTC))
-            await _db(write, batch, datetime.now(UTC))
+            try:
+                await _db(write, batch, datetime.now(UTC))
+            except Exception as exc:  # a bad batch is dropped; the connection stays up
+                logger.warning("Could not write an APRS batch: %s", exc, exc_info=True)
+                proc.recent.clear()  # in case the bad line is there; it refills in seconds
+                await _db(_set_monitor, detail=f"Last write failed: {str(exc)[:150]}")
 
     async def refresher():
         nonlocal current
