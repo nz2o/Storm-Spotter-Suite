@@ -1002,3 +1002,19 @@ td.person-cell { display: flex; align-items: center; gap: 8px; }
 .msg-tabs { margin: 8px 0; flex-wrap: wrap; }
 .net-aprs { margin-top: 10px; border-top: 1px solid var(--panel-border); padding-top: 6px; }
 .net-aprs .aprs-msgs { font-size: 0.85em; }
+/* APRS weather (FR-178): temperature label and a wind arrow (pointing where the wind blows) */
+.aprs-wx-icon { display: flex; align-items: center; gap: 1px; white-space: nowrap; pointer-events: auto; }
+.aprs-wx-icon .wx-temp { font: 600 11px/14px var(--mono, monospace); color: #fde68a; background: rgba(15, 23, 42, .85);
+  border: 1px solid #a16207; border-radius: 3px; padding: 0 3px; }
+.aprs-wx-icon .wx-arrow { display: inline-block; color: #38bdf8; font-weight: 700; font-size: 13px; line-height: 13px; }
+.aprs-wx-icon.aprs-net { opacity: .75; }
+.map-light .aprs-wx-icon .wx-temp { color: #713f12; background: rgba(255, 255, 255, .9); }
+.wx-spark { display: block; margin-top: 4px; }
+.aprs-telemetry { margin-top: 4px; }
+/* APRS power and coverage (FR-179): possible signs only */
+.aprs-power-icon { display: flex; align-items: center; gap: 2px; white-space: nowrap; pointer-events: auto; }
+.aprs-power-icon .pw-glyph { font-size: 15px; line-height: 20px; width: 20px; height: 20px; text-align: center;
+  border-radius: 50%; background: rgba(15, 23, 42, .85); border: 1px solid #f59e0b; }
+.aprs-power-icon .pw-label { font-size: 10px; color: #fcd34d; background: rgba(15, 23, 42, .8); padding: 0 3px; border-radius: 3px; }
+.aprs-power-silent .pw-glyph, .aprs-power-igate_silent .pw-glyph { border-color: #94a3b8; }
+.map-light .aprs-power-icon .pw-glyph, .map-light .aprs-power-icon .pw-label { background: rgba(255, 255, 255, .9); color: #78350f; }

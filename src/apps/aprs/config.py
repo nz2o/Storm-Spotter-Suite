@@ -60,6 +60,34 @@ DEFAULTS = {
     "bulletins": dict(BULLETIN_DEFAULTS),
     "message_days": 30,
     "emergency_channel": "",  # Slack channel for Mic-E emergencies (FR-173)
+    # Weather and telemetry (FR-178).
+    "weather": "latest",
+    "telemetry": False,
+    "weather_layer_default_on": False,
+    # Possible power-outage and coverage signs (FR-179).
+    "power": {},
+}
+POWER_SIGNALS = {
+    "low_voltage": "Low voltage (below the station's learned normal)",
+    "on_battery": "On battery (telemetry bits, or keywords in a comment or status)",
+    "silent": "Single stations gone silent",
+    "outage": "Clusters of stations gone silent (possible outage)",
+    "igate_silent": "iGates gone silent (lost coverage)",
+}
+POWER_DEFAULTS = {
+    "signals": list(POWER_SIGNALS),
+    "voltage_drop": 1.0,
+    "min_cluster": 3,
+    "silence_multiple": 3,
+    "keywords": "ON BATTERY, ON BATT, AC FAIL, AC POWER FAIL, ON GEN, POWER OUT, MAINS FAIL",
+    "always_watch": "",
+    "layer_default_on": False,
+    "slack_channel": "",
+}
+WEATHER = {
+    "latest": "Latest reading of each station (default)",
+    "full": "With history (24-hour charts in the popups)",
+    "off": "Off",
 }
 KIND_LABELS = [(k, LABELS[k]) for k in STATION_KINDS]
 
@@ -104,6 +132,35 @@ def clean_watched(rows):
     return out[:MAX_WATCHED]
 
 
+def _num(value, lo, hi, default, cast=float):
+    try:
+        return max(lo, min(cast(value), hi))
+    except (TypeError, ValueError):
+        return default
+
+
+def clean_power(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    d = POWER_DEFAULTS
+    signals = raw.get("signals")
+    keywords = raw.get("keywords", d["keywords"])
+    calls = re.split(r"[\s,]+", str(raw.get("always_watch", "")).upper())
+    return {
+        "signals": [s for s in signals if s in POWER_SIGNALS]
+        if isinstance(signals, list)
+        else list(d["signals"]),
+        "voltage_drop": _num(raw.get("voltage_drop"), 0.2, 5.0, d["voltage_drop"]),
+        "min_cluster": _num(raw.get("min_cluster"), 2, 20, d["min_cluster"], int),
+        "silence_multiple": _num(raw.get("silence_multiple"), 2, 10, d["silence_multiple"]),
+        "keywords": ", ".join(
+            k.strip().upper()[:30] for k in str(keywords).split(",") if k.strip()
+        )[:600],
+        "always_watch": " ".join(c for c in calls if re.fullmatch(r"[A-Z0-9]{3,6}(-\d{1,2})?", c)),
+        "layer_default_on": bool(raw.get("layer_default_on")),
+        "slack_channel": _channel(raw.get("slack_channel")),
+    }
+
+
 def watch_patterns(cfg):
     """The watched callsigns as follow patterns (CALL-* for any SSID)."""
     return sorted(f"{w['call']}-*" if w["any_ssid"] else w["call"] for w in cfg["watched"])
@@ -132,6 +189,11 @@ def get():
     }
     out["message_days"] = _clamp(out["message_days"], MESSAGE_DAYS, DEFAULTS["message_days"])
     out["emergency_channel"] = _channel(out["emergency_channel"])
+    if out["weather"] not in WEATHER:
+        out["weather"] = DEFAULTS["weather"]
+    out["telemetry"] = bool(out["telemetry"])
+    out["weather_layer_default_on"] = bool(out["weather_layer_default_on"])
+    out["power"] = clean_power(saved.get("power"))
     out["margin_km"] = _clamp(out["margin_km"], MARGIN_KM, DEFAULTS["margin_km"])
     out["idle_seconds"] = _clamp(out["idle_seconds"], IDLE_SECONDS, DEFAULTS["idle_seconds"])
     out["retention_hours"] = _clamp(

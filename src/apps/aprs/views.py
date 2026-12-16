@@ -186,9 +186,78 @@ def map_aprs_station(request, callsign):
         return JsonResponse({"error": "not found"}, status=404)
     shaped = _shape(data["station"])
     add_photos(request.user, [shaped])
-    response = JsonResponse({"station": shaped, "track": data.get("track", [])})
+    out = {"station": shaped, "track": data.get("track", [])}
+    if data.get("telemetry"):
+        out["telemetry"], out["telemetryAt"] = data["telemetry"], data.get("telemetry_at")
+    response = JsonResponse(out)
     response["Cache-Control"] = "no-store"
     return response
+
+
+# --- APRS power and coverage (FR-179) ----------------------------------------------------
+
+
+@require_GET
+def map_aprs_power(request):
+    """Possible power-outage and coverage signs, for the map layer."""
+    if not enabled(request.user):
+        return JsonResponse({"off": True})
+
+    def produce():
+        from . import power
+
+        found = power.signals()
+        return None if found is None else {"signals": found}
+
+    data = cached_json("map:aprspower", WX_CACHE_SECONDS, produce)
+    if data is None:
+        return JsonResponse({"signals": [], "error": "APRS isn't available right now"})
+    response = JsonResponse(data)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+# --- APRS weather (FR-178) ----------------------------------------------------------------
+
+WX_CACHE_SECONDS = 30
+
+
+def _wx_on(user):
+    return enabled(user) and config.get()["weather"] != "off"
+
+
+@require_GET
+def map_aprs_weather(request):
+    """APRS weather stations (CWOP and others) in view: the latest reading of each."""
+    if not _wx_on(request.user):
+        return JsonResponse({"off": True})
+    box = _bbox(request.GET.get("bbox", "")) or ""
+
+    def produce():
+        try:
+            data = client.get("/v1/weather", {"bbox": box} if box else None) or {}
+        except client.MonitorUnavailable:
+            return None
+        return {"weather": data.get("weather", []), "truncated": data.get("truncated", False)}
+
+    data = cached_json(f"map:aprswx:{box}", WX_CACHE_SECONDS, produce)
+    if data is None:
+        return JsonResponse({"weather": [], "error": "APRS isn't available right now"})
+    response = JsonResponse(data)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@require_GET
+def map_aprs_weather_history(request, callsign):
+    """One weather station's last 24 hours (with history kept)."""
+    if not _wx_on(request.user) or not CALLSIGN.match(callsign):
+        return JsonResponse({"history": []}, status=404)
+    try:
+        data = client.get("/v1/weather", {"history": callsign}) or {}
+    except client.MonitorUnavailable:
+        data = {}
+    return JsonResponse({"history": data.get("history", [])})
 
 
 PERSON_KINDS = {"moving", "fixed", "other"}  # not weather stations, digipeaters, objects
@@ -228,6 +297,24 @@ def map_config(user=None):
         "aprsUrl": reverse("map-aprs"),
         "aprsStationUrl": reverse("map-aprs-station", args=["CALL"]).replace("CALL/", ""),
         "aprsDefaultOn": config.get()["layer_default_on"],
+        **_wx_config(user),
+        "aprsPowerUrl": reverse("map-aprs-power"),
+        "aprsPowerDefaultOn": config.get()["power"]["layer_default_on"],
+    }
+
+
+def _wx_config(user):
+    cfg = config.get()
+    if cfg["weather"] == "off":
+        return {}
+    from django.urls import reverse
+
+    return {
+        "aprsWxUrl": reverse("map-aprs-weather"),
+        "aprsWxHistoryUrl": reverse("map-aprs-weather-history", args=["CALL"]).replace("CALL/", "")
+        if cfg["weather"] == "full"
+        else "",
+        "aprsWxDefaultOn": cfg["weather_layer_default_on"],
     }
 
 

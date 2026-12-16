@@ -16,6 +16,7 @@ Processor holds the logic and never touches the socket, so tests feed it lines d
 
 import asyncio
 import hashlib
+import json
 import logging
 import math
 import re
@@ -26,10 +27,21 @@ from datetime import UTC, datetime, timedelta
 from django.contrib.gis.geos import Point
 from django.db import close_old_connections, connection, transaction
 
-from . import limits, partitions
+from . import limits, partitions, power
 from .classify import DEFAULT_STORE, station_kind
 from .follow import Matcher
-from .models import HISTORY_MODES, HourCount, Message, Monitor, Recent, Site, Station
+from .models import (
+    HISTORY_MODES,
+    HourCount,
+    Message,
+    Monitor,
+    Recent,
+    Site,
+    Station,
+    Telemetry,
+    Weather,
+    WeatherObs,
+)
 from .parse import parse
 
 logger = logging.getLogger(__name__)
@@ -77,12 +89,19 @@ class SiteRule:
     msg_to: Matcher = field(default_factory=Matcher)
     msg_from: Matcher = field(default_factory=Matcher)
     bulletins: bool = False
+    # Weather and telemetry (FR-178): weather off / latest / full; telemetry kept or not.
+    weather: str = "latest"
+    telemetry: bool = False
+    power: dict = field(default_factory=lambda: power.settings({}))
 
     def __post_init__(self):
         self.prepared = self.area.prepared
 
     def contains(self, point):
         return self.prepared.intersects(point)
+
+    def weather_mode(self):
+        return "off" if self.measure_only else self.weather
 
     @property
     def stores(self):
@@ -114,6 +133,9 @@ class SiteRule:
             msg_to=Matcher((config.get("messages") or {}).get("to") or []),
             msg_from=Matcher((config.get("messages") or {}).get("from") or []),
             bulletins=bool(config.get("bulletins")),
+            weather=config.get("weather") if config.get("weather") in RANK else "latest",
+            telemetry=bool(config.get("telemetry")),
+            power=power.settings(config),
         )
 
 
@@ -183,6 +205,9 @@ class _State:
     wrote_at: datetime | None = None
     wrote_lat: float | None = None
     wrote_lon: float | None = None
+    wx_at: datetime | None = None  # the last weather history row (at most one per 10 min)
+    kind: str = ""  # its station kind, from its last position
+    learned: power.Learned = field(default_factory=power.Learned)  # FR-179
 
     def history_due(self, at, lat, lon, last_at, last_lat, last_lon):
         return (
@@ -200,6 +225,9 @@ class Batch:
     deletes: set
     statuses: dict
     messages: dict
+    weather: dict
+    wx_obs: list
+    telemetry: dict
     recent: list
     packets: int
     seconds: float
@@ -213,6 +241,10 @@ class Processor:
         self.cache = {}
         self.recent = deque(maxlen=RECENT_LINES)
         self.dupes = {}
+        self.tdefs = {}  # telemetry definitions by station
+        self.tvals = {}  # latest telemetry values by station
+        self.gated = {}  # iGate -> {RF station: last passed on} (FR-179)
+        self.last_seen = None  # the last packet of any kind
         self._reset()
         self.started = None
 
@@ -223,6 +255,9 @@ class Processor:
         self.deletes = set()
         self.statuses = {}
         self.messages = {}
+        self.weather = {}
+        self.wx_obs = []
+        self.telemetry = {}
         self.packets = 0
         self.last_packet_at = None
         self.window_start = None
@@ -283,6 +318,23 @@ class Processor:
             if state.history_due(now, lat, lon, state.hist_at, state.hist_lat, state.hist_lon):
                 would_history = True
                 state.hist_at, state.hist_lat, state.hist_lon = now, lat, lon
+
+        if p.wx and lat is not None and sites:
+            self._weather(name, p, lat, lon, sites, now)
+        if p.telemetry or p.telemetry_def:
+            self._telemetry(p, now)
+        self.last_seen = now
+        if not p.object_name:
+            # Power and coverage signs (FR-179): learn this station's rhythm and supply.
+            mine = self.cache.get(p.source)
+            if mine is not None:
+                if p.has_position:
+                    mine.kind = kind
+                keywords = {k for r in self.rules for k in r.power["keywords"]}
+                power.observe(mine.learned, p, now, self.tdefs.get(p.source),
+                              self.tvals.get(p.source), keywords)  # fmt: skip
+            if p.via_rf and p.igate:
+                self.gated.setdefault(p.igate, {})[p.source] = now
 
         hour = _hour(now)
         for site_id in [r.id for r in sites] or [None]:
@@ -386,6 +438,9 @@ class Processor:
             deletes=self.deletes,
             statuses=self.statuses,
             messages=self.messages,
+            weather=self.weather,
+            wx_obs=self.wx_obs,
+            telemetry=self.telemetry,
             recent=list(self.recent),
             packets=self.packets,
             seconds=seconds,
@@ -399,6 +454,73 @@ class Processor:
 
     def forget_before(self, cutoff):
         self.cache = {k: s for k, s in self.cache.items() if s.heard >= cutoff}
+        self.tdefs = {k: v for k, v in self.tdefs.items() if k in self.cache}
+        self.tvals = {k: v for k, v in self.tvals.items() if k in self.cache}
+        self.gated = {
+            g: {s: t for s, t in seen.items() if t >= cutoff}
+            for g, seen in self.gated.items()
+            if any(t >= cutoff for t in seen.values())
+        }
+
+    def signals(self, now):
+        """({site id: [signal]}, [station updates]) for the power and coverage signs."""
+        by_site = {
+            r.id: power.evaluate(self.cache, self.gated, r, r.power, now, self.last_seen)
+            for r in self.rules
+        }
+        updates = []
+        for call, st in self.cache.items():
+            learned = st.learned
+            interval = learned.interval()
+            if interval or learned.voltage is not None:
+                normal = learned.normal(now)
+                updates.append((round(interval) if interval else None, learned.voltage,
+                                round(normal, 2) if normal else None, call[:9]))  # fmt: skip
+        return by_site, updates
+
+    def _sites_of(self, callsign):
+        state = self.cache.get(callsign)
+        if state is None:
+            return []
+        point = Point(state.lon, state.lat, srid=4326)
+        return [r for r in self.rules if r.contains(point)]
+
+    def _weather(self, name, p, lat, lon, sites, now):
+        """Keep a weather report (FR-178): the latest per station, and history if asked."""
+        mode = max((r.weather_mode() for r in sites), key=RANK.get, default="off")
+        if mode == "off":
+            return
+        wx = {k: p.wx.get(k) for k in WX_FIELDS}
+        self.weather[name] = {"callsign": name[:9], "lon": lon, "lat": lat, "heard_at": now,
+                              "via_rf": p.via_rf, **wx}  # fmt: skip
+        state = self.cache.get(name)
+        if (
+            mode == "full"
+            and state is not None
+            and (state.wx_at is None or now - state.wx_at >= HISTORY_EVERY)
+        ):
+            state.wx_at = now
+            self.wx_obs.append({"callsign": name[:9], "heard_at": now,
+                                **{k: wx[k] for k in WX_OBS_FIELDS}})  # fmt: skip
+
+    def _telemetry(self, p, now):
+        """Telemetry values and definitions (FR-178). Always held in memory (the power signs
+        use them); written when a site that covers the station keeps telemetry."""
+        if p.telemetry_def:
+            target = p.telemetry_def["target"][:9]
+            merged = self.tdefs.setdefault(target, {})
+            merged.update({k: v for k, v in p.telemetry_def.items() if k != "target"})
+        else:
+            target = p.source[:9]
+            self.tvals[target] = {**p.telemetry, "heard_at": now}
+        if not any(r.telemetry and not r.measure_only for r in self._sites_of(target)):
+            return
+        held = self.tvals.get(target) or {}
+        self.telemetry[target] = {
+            "callsign": target, "heard_at": held.get("heard_at") or now,
+            "seq": str(held.get("seq", ""))[:5], "values": json.dumps(held.get("values") or []),
+            "bits": held.get("bits", "")[:8], "defs": json.dumps(self.tdefs.get(target, {})),
+        }  # fmt: skip
 
 
 # ----------------------------------------------------------------------------- writes
@@ -415,6 +537,37 @@ ON CONFLICT (key) DO UPDATE SET
     heard_count = aprsmon_message.heard_count + EXCLUDED.heard_count,
     via_rf = aprsmon_message.via_rf OR EXCLUDED.via_rf,
     site_ids = ARRAY(SELECT DISTINCT unnest(aprsmon_message.site_ids || EXCLUDED.site_ids))
+"""
+
+WX_FIELDS = ("wind_dir", "wind_mph", "gust_mph", "temp_f", "rain_1h", "rain_24h",
+             "rain_midnight", "humidity", "pressure_mb")  # fmt: skip
+WX_OBS_FIELDS = ("wind_dir", "wind_mph", "gust_mph", "temp_f", "rain_1h", "humidity",
+                 "pressure_mb")  # fmt: skip
+_WEATHER = """
+INSERT INTO aprsmon_weather (callsign, location, heard_at, via_rf, wind_dir, wind_mph,
+    gust_mph, temp_f, rain_1h, rain_24h, rain_midnight, humidity, pressure_mb)
+VALUES (%(callsign)s, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326), %(heard_at)s,
+    %(via_rf)s, %(wind_dir)s, %(wind_mph)s, %(gust_mph)s, %(temp_f)s, %(rain_1h)s,
+    %(rain_24h)s, %(rain_midnight)s, %(humidity)s, %(pressure_mb)s)
+ON CONFLICT (callsign) DO UPDATE SET location = EXCLUDED.location,
+    heard_at = EXCLUDED.heard_at, via_rf = EXCLUDED.via_rf, wind_dir = EXCLUDED.wind_dir,
+    wind_mph = EXCLUDED.wind_mph, gust_mph = EXCLUDED.gust_mph, temp_f = EXCLUDED.temp_f,
+    rain_1h = EXCLUDED.rain_1h, rain_24h = EXCLUDED.rain_24h,
+    rain_midnight = EXCLUDED.rain_midnight, humidity = EXCLUDED.humidity,
+    pressure_mb = EXCLUDED.pressure_mb
+"""
+_WX_OBS = """
+INSERT INTO aprsmon_weather_obs (callsign, heard_at, wind_dir, wind_mph, gust_mph, temp_f,
+    rain_1h, humidity, pressure_mb)
+VALUES (%(callsign)s, %(heard_at)s, %(wind_dir)s, %(wind_mph)s, %(gust_mph)s, %(temp_f)s,
+    %(rain_1h)s, %(humidity)s, %(pressure_mb)s)
+ON CONFLICT DO NOTHING
+"""
+_TELEMETRY = """
+INSERT INTO aprsmon_telemetry (callsign, heard_at, seq, values, bits, defs)
+VALUES (%(callsign)s, %(heard_at)s, %(seq)s, %(values)s::jsonb, %(bits)s, %(defs)s::jsonb)
+ON CONFLICT (callsign) DO UPDATE SET heard_at = EXCLUDED.heard_at, seq = EXCLUDED.seq,
+    values = EXCLUDED.values, bits = EXCLUDED.bits, defs = EXCLUDED.defs
 """
 
 _UPSERT = """
@@ -498,6 +651,12 @@ def write(batch, now):
             cur.executemany(_COUNTS, rows)
         if batch.messages:
             cur.executemany(_MESSAGE, list(batch.messages.values()))
+        if batch.weather:
+            cur.executemany(_WEATHER, list(batch.weather.values()))
+        if batch.wx_obs:
+            cur.executemany(_WX_OBS, batch.wx_obs)
+        if batch.telemetry:
+            cur.executemany(_TELEMETRY, list(batch.telemetry.values()))
         Recent.objects.update_or_create(
             id=1, defaults={"lines": batch.recent, "updated_at": now}
         )  # fmt: skip
@@ -516,6 +675,9 @@ def housekeeping(rules, now):
     partitions.drop_before(now - retention)
     Station.objects.filter(last_heard__lt=now - retention).delete()
     Message.objects.filter(last_heard__lt=now - retention).delete()
+    Weather.objects.filter(heard_at__lt=now - retention).delete()
+    WeatherObs.objects.filter(heard_at__lt=now - retention).delete()
+    Telemetry.objects.filter(heard_at__lt=now - retention).delete()
     keep_counts = timedelta(hours=limits.max_retention_hours())
     HourCount.objects.filter(hour__lt=_hour(now) - keep_counts).delete()
 
@@ -593,6 +755,11 @@ async def _session(proc, rules_filter):
             await asyncio.sleep(HOUSEKEEPING_SECONDS)
             proc.capped = await _db(housekeeping, proc.rules, datetime.now(UTC))
             proc.forget_before(datetime.now(UTC) - timedelta(hours=effective_retention(proc.rules)))
+            try:  # possible power and coverage signs (FR-179)
+                by_site, updates = proc.signals(datetime.now(UTC))
+                await _db(power.write, by_site, updates)
+            except Exception:
+                logger.warning("Could not work out the APRS power signs", exc_info=True)
 
     async def reader_loop():
         while True:

@@ -136,6 +136,12 @@ def poll(now=None):
         emergencies(cfg)
     except Exception:  # never let a Slack problem stop the messages
         logger.exception("APRS emergency check failed")
+    try:
+        from . import power
+
+        power.check()  # possible power and coverage signs (FR-179), every 2 minutes
+    except Exception:
+        logger.exception("APRS power check failed")
     return new
 
 

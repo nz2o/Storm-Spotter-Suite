@@ -61,8 +61,11 @@ class Station(models.Model):
     first_heard = models.DateTimeField()
     last_heard = models.DateTimeField()
     last_moved = models.DateTimeField(null=True, blank=True)
-    # Learned state for power and coverage signs (FR-179, phase 4).
+    # Learned for the power and coverage signs (FR-179): the usual time between packets
+    # (rolling median), and the supply voltage now and normally (from telemetry or comments).
     beacon_interval_s = models.IntegerField(null=True, blank=True)
+    voltage = models.FloatField(null=True, blank=True)
+    voltage_normal = models.FloatField(null=True, blank=True)
 
     class Meta:
         db_table = "aprsmon_station"
@@ -178,3 +181,86 @@ class Message(models.Model):
     class Meta:
         db_table = "aprsmon_message"
         indexes = [models.Index(fields=["last_heard"], name="aprsmon_message_last_heard")]
+
+
+class Weather(models.Model):
+    """The latest weather report of each station inside a site's area (FR-178; UNLOGGED).
+
+    One row per station, updated in place, so CWOP's volume costs one row each. Units as APRS
+    sends them: °F, mph, inches of rain, % humidity, millibars.
+    """
+
+    callsign = models.CharField(max_length=9, primary_key=True)
+    location = models.PointField(srid=4326)
+    heard_at = models.DateTimeField()
+    wind_dir = models.SmallIntegerField(null=True)
+    wind_mph = models.FloatField(null=True)
+    gust_mph = models.FloatField(null=True)
+    temp_f = models.FloatField(null=True)
+    rain_1h = models.FloatField(null=True)
+    rain_24h = models.FloatField(null=True)
+    rain_midnight = models.FloatField(null=True)
+    humidity = models.SmallIntegerField(null=True)
+    pressure_mb = models.FloatField(null=True)
+    via_rf = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "aprsmon_weather"
+
+
+class WeatherObs(models.Model):
+    """Weather history (FR-178, "with history"; UNLOGGED): one row per station at most every
+    10 minutes, deleted after the retention period."""
+
+    pk = models.CompositePrimaryKey("callsign", "heard_at")
+    callsign = models.CharField(max_length=9)
+    heard_at = models.DateTimeField()
+    wind_dir = models.SmallIntegerField(null=True)
+    wind_mph = models.FloatField(null=True)
+    gust_mph = models.FloatField(null=True)
+    temp_f = models.FloatField(null=True)
+    rain_1h = models.FloatField(null=True)
+    humidity = models.SmallIntegerField(null=True)
+    pressure_mb = models.FloatField(null=True)
+
+    class Meta:
+        db_table = "aprsmon_weather_obs"
+        indexes = [models.Index(fields=["heard_at"], name="aprsmon_weather_obs_heard")]
+
+
+class Telemetry(models.Model):
+    """The latest telemetry of each station that sends it (FR-178, when a site keeps it;
+    UNLOGGED): raw values and bits, and the station's definitions (PARM names, UNIT units,
+    EQNS scaling a·x² + b·x + c, BITS sense and title)."""
+
+    callsign = models.CharField(max_length=9, primary_key=True)
+    heard_at = models.DateTimeField()
+    seq = models.CharField(max_length=5, blank=True, default="")
+    values = models.JSONField(default=list)
+    bits = models.CharField(max_length=8, blank=True, default="")
+    defs = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = "aprsmon_telemetry"
+
+
+class Signal(models.Model):
+    """Possible power-outage and coverage signs (FR-179; UNLOGGED), rewritten for each site
+    every few minutes from what the listener has learned. Never "confirmed": low_voltage and
+    on_battery are one station's own report; silent is one station not heard for well past
+    its usual interval; outage is a cluster of silent stations (area = their hull);
+    igate_silent is a gateway gone quiet (the RF stations it passed on lose coverage);
+    feed_problem means stations stopped everywhere at once, so it's our feed, not an outage.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=12)
+    callsign = models.CharField(max_length=9, blank=True, default="")
+    location = models.PointField(srid=4326, null=True, spatial_index=False)
+    area = models.PolygonField(srid=4326, null=True, spatial_index=False)
+    since = models.DateTimeField(null=True)
+    detail = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = "aprsmon_signal"

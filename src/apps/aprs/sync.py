@@ -62,6 +62,16 @@ def body(cfg=None):
         "measure_only": cfg["measure_only"],
         "follow": live.follow_list(cfg),
         **messages.monitor_lists(cfg),
+        "weather": cfg["weather"],
+        "telemetry": cfg["telemetry"],
+        "power": {
+            "signals": cfg["power"]["signals"],
+            "voltage_drop": cfg["power"]["voltage_drop"],
+            "min_cluster": cfg["power"]["min_cluster"],
+            "silence_multiple": cfg["power"]["silence_multiple"],
+            "keywords": [k.strip() for k in cfg["power"]["keywords"].split(",") if k.strip()],
+            "always_watch": cfg["power"]["always_watch"].split(),
+        },
     }
     digest = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
     return {"version": digest, **out}

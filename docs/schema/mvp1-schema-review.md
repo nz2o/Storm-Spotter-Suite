@@ -546,6 +546,18 @@ On the separate server, the monitor's own Postgres also runs with `wal_compressi
 | Monitor DB: new **`aprsmon_message`** (UNLOGGED, `aprsmon/0003`): `id`, `key` varchar(32) unique (hash of sender, addressee, message number and text: retries merge on it), `kind`, `source`, `addressee`, `text`, `msgno`, `via_rf`, `igate`, `first_heard`, `last_heard`, `heard_count`, `site_ids` integer[]; index on `last_heard` | Messages and bulletins kept for the sites that asked, for the monitor's retention (deleted in housekeeping). `GET /v1/messages?since=` reads by `last_heard` and filters `site_ids @>` in memory of a small table |
 | Monitor `aprsmon_site.config` gains `watch`, `messages` (`to`, `from`) and `bulletins` (no DDL change) | What each site asks the monitor to keep |
 
+## 46. Round 41: APRS weather, telemetry, power and coverage (2026-12-16, MVP3)
+
+All in the monitor's own database (no change to the app's). UNLOGGED like the rest: everything here is rebuilt by listening.
+
+| Change | Why |
+|---|---|
+| New **`aprsmon_weather`** (`aprsmon/0004`): `callsign` PK, `location` point (GiST), `heard_at`, `wind_dir`, `wind_mph`, `gust_mph`, `temp_f`, `rain_1h`, `rain_24h`, `rain_midnight`, `humidity`, `pressure_mb`, `via_rf`; fillfactor 70 | FR-178: the latest report of each weather station, updated in place, so CWOP costs one row per station. The map reads it by bbox inside the site's area. The `varchar_pattern_ops` indexes Django adds beside the weather and telemetry callsign keys and `aprsmon_message.key` are dropped (`aprsmon/0005`), as for `aprsmon_station`: nothing searches them by prefix |
+| New **`aprsmon_weather_obs`**: (`callsign`, `heard_at`) PK, the main readings; index on `heard_at` | *With history*: at most one row per station every 10 minutes, for the popup's 24-hour charts; deleted by `heard_at` after retention (small: a few rows per station an hour) |
+| New **`aprsmon_telemetry`**: `callsign` PK, `heard_at`, `seq`, `values` jsonb, `bits`, `defs` jsonb (PARM / UNIT / EQNS / BITS); fillfactor 70 | FR-178 when a site keeps telemetry: latest values only, decoded on read |
+| New **`aprsmon_signal`** (`aprsmon/0005`): `id`, `site_id` → `aprsmon_site` (cascade), `kind`, `callsign`, `location` point, `area` polygon, `since`, `detail` jsonb | FR-179: each site's possible signs, deleted and rewritten every 5 minutes (a few hundred rows at most), read whole by `GET /v1/power`, so no spatial index |
+| **`aprsmon_station`** gains `voltage`, `voltage_normal` (float, nullable); `beacon_interval_s` now filled | What the listener learned, for display and the DBA's curiosity; the signs themselves are worked out in memory |
+
 ## Regenerating the DDL
 
 ```

@@ -16,6 +16,8 @@ BUILTIN = [
     ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
     ("aprs", "APRS stations"),
+    ("aprsWx", "APRS weather"),
+    ("aprsPower", "APRS power and coverage"),
     ("netReports", "The net's reports (net map)"),
     ("reports", "Storm reports"),
     ("repeaters", "Repeaters"),

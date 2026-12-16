@@ -13,6 +13,8 @@ urlpatterns = [
     path("v1/followed", views.followed),
     path("v1/messages", views.messages),
     path("v1/emergencies", views.emergencies),
+    path("v1/weather", views.weather),
+    path("v1/power", views.power_signs),
     path("v1/census", views.census),
     path("v1/recent", views.recent),
 ]
