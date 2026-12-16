@@ -93,6 +93,9 @@ class User(AbstractUser):
     # Only an administrator can reactivate it. Contact details are kept but shown only to
     # administrators while it's set (FR-120).
     deactivated_at = models.DateTimeField(null=True, blank=True)
+    # FR-94/FR-180: which profile photo shows (apps.accounts.avatars.CHOICES). "auto": the
+    # upload, then the sign-in photos in Config's order.
+    avatar_choice = models.CharField(max_length=10, default="auto")
 
     modified_at = models.DateTimeField(auto_now=True)
     # FR-65. created_by is empty for self-service signups (and the bootstrap admin).
@@ -691,3 +694,38 @@ class CallsignAuthorization(AuditModel):
 
     def current(self, on):
         return self.starts_on <= on and (self.ends_on is None or on <= self.ends_on)
+
+
+class Avatar(models.Model):
+    """One profile photo of a person's (FR-94, FR-95, FR-180): their upload, or a copy of
+    their Slack or Google sign-in photo. A square JPEG in MEDIA_ROOT/avatars; at most one per
+    source. Which one shows: apps.accounts.avatars.pick."""
+
+    class Source(models.TextChoices):
+        UPLOAD = "upload", "Uploaded"
+        SLACK = "slack", "Slack"
+        GOOGLE = "google", "Google"
+
+    id = models.BigAutoField(primary_key=True)
+    # No index of its own: the unique (user, source) index leads with user.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="avatars", db_index=False
+    )
+    source = models.CharField(max_length=10, choices=Source.choices)
+    file_name = models.CharField(max_length=200)
+    # Sign-in photos: the link copied, so a sign-in with the same photo doesn't copy it again.
+    source_url = models.CharField(max_length=1000, blank=True, default="")
+    size_bytes = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_avatar"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "source"], name="accounts_avatar_user_source_uniq"
+            ),
+        ]
+
+    @property
+    def version(self):
+        return int(self.updated_at.timestamp()) if self.updated_at else 0

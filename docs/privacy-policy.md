@@ -64,6 +64,10 @@ A moderator can hide one photo, or the whole report, for breaking the [Code of C
 
   Share pages ask search engines not to index them. The app counts how often a link is opened and when it was last used; it doesn't record who opened it.
 
+## Profile photos
+
+A profile photo is optional (FR-94, FR-180). It can be a photo you upload, or the photo your Slack or Google account shows, which the site copies when you sign in with that account (an administrator chooses whether sign-in photos are used). Either way the site keeps its own copy, cropped to a square and re-saved without the image's metadata, and refreshes a sign-in photo each time you sign in. You choose which photo shows, or none (your initials show instead), and who sees it: other spotters or officials only, under Who sees my profile. Only signed-in, approved users ever see it, and a suspended, banned or deactivated account's photo isn't shown to others. Removing your uploaded photo deletes it; removing your account deletes all of them.
+
 ## Security
 
 - Every account requires an individual login — no shared credentials (FR-19); authentication supports Google OAuth and database accounts (FR-20/21); access is role-based (FR-23/80).
@@ -95,8 +99,8 @@ Data passing through this app may reach the following outside services, each gov
 
 | Service | What it sees | Why |
 |---|---|---|
-| Google (OAuth) | Whatever your Google account shares during sign-in (per FR-20) | Authentication |
-| Slack | Alerts, LSRs, and storm reports relayed by this app (FR-1, FR-32–37), including their photos (metadata removed) unless the operator chooses a count only, and any photo links the sender gave | Team alerting/coordination |
+| Google (OAuth) | Whatever your Google account shares during sign-in (per FR-20); if the operator uses sign-in photos, the site downloads your Google profile photo from Google | Authentication; profile photo |
+| Slack | Alerts, LSRs, and storm reports relayed by this app (FR-1, FR-32–37), including their photos (metadata removed) unless the operator chooses a count only, and any photo links the sender gave. If you sign in with Slack and the operator uses sign-in photos, the site downloads your Slack profile photo from Slack | Team alerting/coordination; sign-in; profile photo |
 | S3-compatible storage provider (only if the operator chooses it instead of the server's own disk) | Storm report photos, with their metadata removed, and the file exactly as sent if the operator keeps those | Photo storage |
 | Sites hosting linked photos (only if the operator turns on copying links) | A request from the deployment's server for the image at the link the sender gave | Keeping a copy of the linked photo |
 | Address lookup services: US Census Bureau geocoder and/or OpenStreetMap Nominatim, as the operator chooses (Config → Reports) | Places typed into a storm report (cross streets, landmarks), net check-in locations, addresses you look up for your Home / Work, and (planned) addresses from the FCC ULS import (FR-25). The request comes from the deployment's server, not from you | Turning addresses into map coordinates |

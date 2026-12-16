@@ -493,6 +493,7 @@ class SharingForm(forms.Form):
         for key, label, _ in sharing.FIELDS:
             self.fields[f"share_{key}"] = forms.ChoiceField(
                 label=label, choices=sharing.LEVELS, initial=current[key],
+                required=False,  # a form from before a line was added keeps that line as is
                 widget=forms.Select(attrs={"class": "share-level"}),
             )  # fmt: skip
 
@@ -504,8 +505,10 @@ class SharingForm(forms.Form):
 
         user = self.user
         user.profile_public = self.cleaned_data["profile_public"]
+        current = sharing.levels(user)
         user.profile_sharing = {
-            key: self.cleaned_data[f"share_{key}"] for key, _, _ in sharing.FIELDS
+            key: self.cleaned_data.get(f"share_{key}") or current[key]
+            for key, _, _ in sharing.FIELDS
         }
         user.save(update_fields=["profile_public", "profile_sharing", "modified_at"])
 

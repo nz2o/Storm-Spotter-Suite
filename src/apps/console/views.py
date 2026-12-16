@@ -1108,6 +1108,7 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         "gov_auto": gov,
         "gov_auto_domains": "\n".join(gov["domains"]),
         "gov_auto_modes": list(approval.GOV_AUTO_MODES.items()),
+        **_photo_settings_context(),
         "slack_auto_mode": approval.slack_auto_approve_mode(),
         "slack_auto_modes": list(approval.SLACK_AUTO_MODES.items()),
         "our_team": our_slack_team(),
@@ -1177,6 +1178,61 @@ def account_site_role(request, pk):
     else:
         messages.success(request, f"{name} is now {approval.SITE_ROLES[role].lower()}.")
     return _back_to_people(request)
+
+
+def _photo_settings_context():
+    from apps.accounts import avatars
+    from apps.accounts.models import Avatar
+
+    counts = {
+        row["source"]: row["n"] for row in Avatar.objects.values("source").annotate(n=Count("pk"))
+    }
+    return {
+        "photo_cfg": avatars.get_config(),
+        "photo_orders": list(avatars.ORDERS.items()),
+        "photo_max_mb": avatars.MAX_MB,
+        "photo_counts": [
+            (avatars.SOURCE_LABELS[k], counts.get(k, 0)) for k in avatars.SOURCE_LABELS
+        ],
+    }
+
+
+@staff_member_required
+@require_POST
+def account_photos(request):
+    """Config → Accounts → Profile photos (FR-94, FR-180)."""
+    from apps.accounts import avatars
+
+    try:
+        max_mb = int(request.POST.get("max_mb", ""))
+    except ValueError:
+        max_mb = avatars.DEFAULTS["max_mb"]
+    order = request.POST.get("order", "")
+    avatars.save_config(
+        {
+            "uploads": request.POST.get("uploads") == "on",
+            "order": order if order in avatars.ORDERS else avatars.DEFAULTS["order"],
+            "max_mb": max(avatars.MAX_MB[0], min(max_mb, avatars.MAX_MB[1])),
+        },
+        by=request.user,
+    )
+    messages.success(request, "Profile photo settings saved.")
+    return redirect(reverse("console:accounts") + "#photos")
+
+
+@staff_member_required
+@require_POST
+def account_photos_fetch(request):
+    """Fetch everyone's sign-in photos now (they also update at each sign-in)."""
+    from apps.accounts import avatars
+
+    count = avatars.refresh_everyone()
+    messages.success(
+        request,
+        f"Fetching sign-in photos for {count} linked account{'s' if count != 1 else ''} in the "
+        "background.",
+    )
+    return redirect(reverse("console:accounts") + "#photos")
 
 
 @staff_member_required

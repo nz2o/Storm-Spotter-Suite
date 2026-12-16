@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load accounts_tags %}
 {% block title %}{{ p.name }} · Storm Spotter Suite{% endblock %}
 {% block content %}
 <div class="person-page">
 <section class="panel">
-  <h1>{{ p.name }}{% if p.callsign %} <span class="mono muted">{{ p.callsign }}</span>{% endif %}</h1>
+  <div class="person-head">{% avatar p.user 96 photo_shown %}
+  <h1>{{ p.name }}{% if p.callsign %} <span class="mono muted">{{ p.callsign }}</span>{% endif %}</h1></div>
   {% if p.trained %}<p><span class="trained-badge small">🎓 Trained spotter</span></p>{% endif %}
   {% if p.deactivated %}<p class="result warn">This account is deactivated.{% if admin %} Contact details are shown because you're an administrator; reactivate it in Config → Accounts.{% endif %}</p>{% endif %}
   {% if is_me %}<p class="muted small">This is your own profile: you see everything. Others see what you chose in <a href="{% url 'account_profile' %}#sharing">Who sees my profile</a>.</p>{% endif %}

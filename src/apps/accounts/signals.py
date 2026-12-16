@@ -92,6 +92,10 @@ def _connected(request, sociallogin, **kwargs):
     from .signin import slack_ids
 
     account = sociallogin.account
+    # Their sign-in photo (FR-180), copied in the background.
+    from .avatars import queue_refresh
+
+    queue_refresh(sociallogin.user, account.provider)
     # A provider-verified email in a trusted public safety domain (FR-80).
     auto_grant_public_safety(sociallogin.user)
     if account.provider == "slack":

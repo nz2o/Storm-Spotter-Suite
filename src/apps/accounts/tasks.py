@@ -15,3 +15,11 @@ def purge_location_history():
     from .presence import purge
 
     return purge()
+
+
+@shared_task
+def refresh_signin_photo(user_id, provider, force=False):
+    """Copy a person's Slack or Google sign-in photo (FR-180)."""
+    from .avatars import refresh_signin
+
+    return refresh_signin(user_id, provider, force=force)

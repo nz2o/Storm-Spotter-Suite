@@ -243,6 +243,9 @@ article.policy h2 { font-size: 16px; margin-top: 18px; }
   border-radius: 6px; color: var(--text);
 }
 .usermenu summary::-webkit-details-marker { display: none; }
+.usermenu summary { display: flex; align-items: center; gap: 6px; }
+.usermenu summary > span { overflow: hidden; text-overflow: ellipsis; }
+.usermenu summary .avatar { margin: -2px 0; }
 .usermenu summary::after { content: " ▾"; color: var(--muted); }
 .usermenu .menu {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 1000; min-width: 200px;
@@ -973,3 +976,13 @@ dl.facts dd { margin: 0; }
 .stats-tabs { margin: 0.4rem 0 0.6rem; }
 .stats-totals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
 .stats-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Profile photos (FR-94): a round photo, else initials on a colour from the person's id. */
+.avatar { display: inline-block; flex: none; border-radius: 50%; object-fit: cover; vertical-align: middle; background: var(--panel-border); }
+.avatar.initials { --avatar-size: 32px; width: var(--avatar-size); height: var(--avatar-size); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: calc(var(--avatar-size) * .4); line-height: 1; color: #fff; background: hsl(var(--avatar-hue, 210) 45% 38%); user-select: none; }
+.person-head { display: flex; align-items: center; gap: 14px; }
+.person-head h1 { margin: 0; }
+td.person-cell { display: flex; align-items: center; gap: 8px; }
+.profile-photo .photo-row { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.profile-photo form { margin: 6px 0; }
+.photo-choice label { display: flex; flex-direction: row; align-items: center; gap: .5rem; }
