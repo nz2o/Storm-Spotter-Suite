@@ -7,6 +7,7 @@ from . import views
 urlpatterns = [
     path("accounts/profile/", views.profile, name="account_profile"),
     path("accounts/places/", views.places_save, name="account_places"),
+    path("accounts/photo/", views.photo_save, name="account_photo"),
     path("accounts/places/lookup/", views.places_lookup, name="account_places_lookup"),
     path("accounts/prefs/", views.prefs_save, name="account_prefs"),
     path("accounts/presence/", views.presence_save, name="account_presence"),
@@ -15,6 +16,7 @@ urlpatterns = [
     path("accounts/deactivate/", views.deactivate, name="account_deactivate"),
     path("people/", views.people, name="people"),
     path("people/<int:pk>/", views.person, name="person"),
+    path("people/<int:pk>/photo/", views.photo_file, name="person-photo"),
     path("people/<int:pk>/suspend/", views.person_suspend, name="person-suspend"),
     path("people/<int:pk>/trail/", views.person_trail, name="person-trail"),
     path("accounts/tracking/", views.tracking_settings, name="account_tracking"),

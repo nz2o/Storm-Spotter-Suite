@@ -165,8 +165,11 @@
       var a = age(), colour = a === null ? "place" : ageColour(a);
       marker = L.marker(here, {
         pane: opts.pane || "markerPane", keyboard: false, zIndexOffset: 1000,
-        icon: L.divIcon({ className: "me-icon me-" + colour + (tracking ? " me-live" : ""), iconSize: [28, 28],
-          html: "<span>" + (ICON[status] || "•") + "</span>" }),
+        icon: L.divIcon({ className: "me-icon me-" + colour + (tracking ? " me-live" : "") + (cfg.photo ? " me-photo" : ""),
+          iconSize: cfg.photo ? [34, 34] : [28, 28],
+          // Your profile photo, when you have one, with your status as a small badge.
+          html: cfg.photo ? '<span><img src="' + esc(cfg.photo) + '" alt=""></span><b class="me-badge">' + (ICON[status] || "•") + "</b>"
+            : "<span>" + (ICON[status] || "•") + "</span>" }),
       }).bindTooltip("You · " + esc(statusLabel()) + (source ? " (" + esc(source) + ")" : "") +
         (a !== null ? " · " + esc(ago(a)) : ""), { direction: "top" });
       marker.addTo(map);

@@ -85,12 +85,35 @@ def profile(request):
             "share": share,
             "tracking": _tracking_context(user),
             "can_deactivate": not (user.is_staff or user.is_superuser),
+            "photo": _photo_context(user),
             "missing": user.missing_profile_items(),
             "next": request.GET.get("next", ""),
             **placefile_views.mine_context(user),
             **placefile_views.feed_context(user, request),
         },
     )
+
+
+def _photo_context(user):
+    from allauth.socialaccount.models import SocialAccount
+
+    from . import avatars, sharing
+
+    cfg = avatars.get_config()
+    order = avatars.signin_order(cfg)
+    have = {a.source for a in user.avatars.all()}
+    linked = set(SocialAccount.objects.filter(user=user).values_list("provider", flat=True))
+    allowed = {"auto", "none"} | ({"upload"} if cfg["uploads"] else set()) | set(order)
+    picked = avatars.pick(user, cfg)
+    return {
+        "cfg": cfg,
+        "order": [(p, avatars.SOURCE_LABELS[p], p in have, p in linked) for p in order],
+        "has_upload": "upload" in have,
+        "picked": avatars.SOURCE_LABELS[picked.source] if picked else "",
+        "choices": [(k, label, k in allowed) for k, label in avatars.CHOICES],
+        "choice": user.avatar_choice,
+        "shared_with": dict(sharing.LEVELS)[sharing.levels(user)["photo"]],
+    }
 
 
 def _tracking_context(user):
@@ -112,6 +135,85 @@ def _tracking_context(user):
         "count": LocationFix.objects.filter(user=user).count(),
         "record_mode": pres.RECORD_MODES[pres.config()["record_mode"]],
     }
+
+
+@login_required
+@require_POST
+def photo_save(request):
+    """Profile → Profile photo: upload, remove, choose which photo shows, or fetch the
+    sign-in photos again (FR-94, FR-180)."""
+    from . import avatars
+
+    user = request.user
+    back = reverse("account_profile") + "#photo"
+    action = request.POST.get("action", "")
+    if action == "upload":
+        upload = request.FILES.get("photo")
+        if upload is None:
+            messages.error(request, "Choose a photo first.")
+            return redirect(back)
+        try:
+            avatars.upload(user, upload)
+        except avatars.AvatarError as exc:
+            messages.error(request, str(exc))
+            return redirect(back)
+        if user.avatar_choice not in ("auto", "upload"):
+            user.avatar_choice = "upload"
+            user.save(update_fields=["avatar_choice", "modified_at"])
+        messages.success(request, "Photo saved.")
+    elif action == "remove":
+        avatars.remove(user, "upload")
+        messages.success(request, "Uploaded photo removed.")
+    elif action == "refresh":
+        found = [
+            p
+            for p in avatars.signin_order()
+            if avatars.refresh_signin(user.pk, p, True) == "copied"
+        ]
+        if found:
+            labels = " and ".join(avatars.SOURCE_LABELS[p] for p in found)
+            messages.success(request, f"Fetched your {labels} photo.")
+        else:
+            messages.info(
+                request, "No sign-in photo found. Sign in with Slack or Google to add one."
+            )
+    else:
+        choice = request.POST.get("choice", "")
+        if choice in dict(avatars.CHOICES):
+            user.avatar_choice = choice
+            user.save(update_fields=["avatar_choice", "modified_at"])
+            messages.success(request, "Photo choice saved.")
+    return redirect(back)
+
+
+def photo_file(request, pk):
+    """A person's profile photo, to whoever may see it (the "Profile photo" line of Who sees
+    my profile; always the person themselves)."""
+    from django.http import HttpResponse
+    from django.shortcuts import get_object_or_404
+
+    from . import avatars, sharing
+    from .models import User
+
+    if not request.user.is_authenticated:
+        raise Http404
+    subject = get_object_or_404(User, pk=pk)
+    if subject.pk != request.user.pk and (
+        not subject.is_approved or "photo" not in sharing.visible(request.user, subject)
+    ):
+        raise Http404
+    avatar = avatars.pick(subject)
+    if avatar is None:
+        raise Http404
+    try:
+        data = avatars.read_bytes(avatar)
+    except OSError as exc:
+        raise Http404 from exc
+    response = HttpResponse(data, content_type="image/jpeg")
+    # The link carries the photo's version, so a changed photo is a new URL.
+    response["Cache-Control"] = "private, max-age=86400"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @login_required
@@ -340,7 +442,8 @@ def person(request, pk):
 
     context = {"p": data, "is_me": subject.pk == request.user.pk, "admin": ctx.admin,
                "official": ctx.official(subject), "labels": sharing.LABELS,
-               "trail_ok": trail.scope(request.user, subject) is not None}  # fmt: skip
+               "trail_ok": trail.scope(request.user, subject) is not None,
+               "photo_shown": "photo" in data["shown"]}  # fmt: skip
     if acting:
         open_ = susp.current(subject)
         context["standing"] = {
@@ -451,10 +554,11 @@ def people(request):
     qs = qs.order_by("last_name", "first_name", "callsign")
     total = qs.count()
     rows = []
-    for u in qs.prefetch_related("offices")[:200]:
+    for u in qs.prefetch_related("offices", "avatars")[:200]:
         shown = ctx.visible(u)
         rows.append({
             "u": u,
+            "photo": "photo" in shown,
             "gmrs": (u.gmrs_callsign or "") if "gmrs" in shown else "",
             "cwas": sorted(o.code for o in u.offices.all()) if "cwas" in shown else [],
         })  # fmt: skip

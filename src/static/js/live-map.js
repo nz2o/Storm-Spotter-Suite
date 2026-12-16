@@ -617,9 +617,12 @@
   }
   function aprsIcon(s) {
     var cls = "aprs-icon aprs-" + esc(s.kind) + (s.emergency ? " aprs-" + s.emergency : "") + (s.rf ? "" : " aprs-net");
+    // A registered person's station shows their profile photo (when they share it with you).
+    var glyph = s.photo ? '<span class="aprs-glyph aprs-photo"><img src="' + esc(s.photo) + '" alt=""></span>'
+      : '<span class="aprs-glyph">' + esc(s.icon || "•") + "</span>";
     return L.divIcon({
-      className: cls, iconSize: null, iconAnchor: [9, 9],
-      html: '<span class="aprs-glyph">' + esc(s.icon || "•") + '</span><span class="aprs-label mono">' + esc(s.call) + "</span>",
+      className: cls, iconSize: null, iconAnchor: s.photo ? [13, 13] : [9, 9],
+      html: glyph + '<span class="aprs-label mono">' + esc(s.call) + "</span>",
     });
   }
   function aprsLabels() {
@@ -644,7 +647,7 @@
         var seen = {};
         (data.stations || []).forEach(function (s) {
           seen[s.call] = true;
-          var sig = [s.lat, s.lon, s.icon, s.kind, s.emergency, s.rf].join("|");
+          var sig = [s.lat, s.lon, s.icon, s.kind, s.emergency, s.rf, s.photo || ""].join("|");
           var m = aprsMarkers[s.call];
           if (!m) {
             m = aprsMarkers[s.call] = L.marker([s.lat, s.lon], { pane: "aprsPane", icon: aprsIcon(s), keyboard: false });
@@ -870,7 +873,12 @@
       var p = f.properties;
       return L.marker(latlng, {
         pane: "stationPane",
-        icon: L.divIcon({
+        // The person's profile photo, when they share it with this viewer, ringed in the
+        // station's status colour; otherwise the status square.
+        icon: p.photo ? L.divIcon({
+          className: "station-icon station-photo" + (p.age ? " live-age age-ring-" + p.age : ""), iconSize: [30, 30],
+          html: '<span style="border-color:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"><img src="' + esc(p.photo) + '" alt=""></span>',
+        }) : L.divIcon({
           className: "station-icon" + (p.age ? " live-age age-ring-" + p.age : ""), iconSize: [14, 14],
           html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>',
         }),

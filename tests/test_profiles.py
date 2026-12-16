@@ -45,7 +45,7 @@ def test_defaults_share_radio_details_and_keep_contacts_for_officials():
     sam.gmrs_callsign, sam.dmr_id = "WRAB123", "3112345"
     sam.save()
     shown = sharing.visible(viewer, sam)
-    assert shown == {"gmrs", "radio_ids", "training", "cwas"}
+    assert shown == {"photo", "gmrs", "radio_ids", "training", "cwas"}
     data = sharing.profile(viewer, sam)
     assert data["gmrs"] == "WRAB123" and "phones" not in data and "email" not in data
 
@@ -55,7 +55,7 @@ def test_officials_see_everything_spotters_see_what_is_shared():
     sam.profile_sharing = {"gmrs": "officials", "phones": "spotters"}
     sam.save()
     spotter = person("vic", "KD4VIC")
-    assert sharing.visible(spotter, sam) == {"phones", "radio_ids", "training", "cwas"}
+    assert sharing.visible(spotter, sam) == {"photo", "phones", "radio_ids", "training", "cwas"}
     for group in ("moderator", "public_safety"):
         official = role(person(group, "K4" + group[:3].upper()), group)
         assert sharing.visible(official, sam) == set(sharing.DEFAULTS)

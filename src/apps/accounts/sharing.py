@@ -25,6 +25,7 @@ LEVELS = [(SPOTTERS, "Other spotters"), (OFFICIALS, "Officials only")]
 
 # (key, label, default). Order is the profile page's order.
 FIELDS = [
+    ("photo", "Profile photo", SPOTTERS),  # FR-94 (apps.accounts.avatars)
     ("gmrs", "GMRS callsign", SPOTTERS),
     ("radio_ids", "DMR ID and public safety radio ID", SPOTTERS),
     ("training", "Spotter training dates", SPOTTERS),

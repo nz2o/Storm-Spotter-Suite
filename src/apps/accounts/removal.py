@@ -86,6 +86,8 @@ def _sign_in_data(user):
     UserPhone.objects.filter(user=user).delete()
     UserOffice.objects.filter(user=user).delete()
     SavedPlace.objects.filter(user=user).delete()  # Home / Work: private, never kept
+    for avatar in user.avatars.all():  # profile photos (FR-94); post_delete takes the files
+        avatar.delete()
     UserPreferences.objects.filter(user=user).delete()  # display settings (FR-84)
     from .models import LocationFix, UserPresence
 

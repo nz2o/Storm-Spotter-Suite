@@ -125,6 +125,9 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         from . import approval
 
         approval.auto_grant_public_safety(user)
+        from .avatars import queue_refresh
+
+        queue_refresh(user, sociallogin.account.provider)  # their sign-in photo (FR-180)
         return user
 
 

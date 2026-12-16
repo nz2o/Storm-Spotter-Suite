@@ -297,10 +297,18 @@ def map_config(user, sign_in=False):
         "zipCode": user.zip_code,
         "profileUrl": reverse("account_profile"),
         "trailUrl": reverse("person-trail", args=[user.pk]),
+        "photo": _own_photo(user),
         "recordMode": config()["record_mode"],
         "checkedIn": station is not None,
         "net": _net_config(station, user),
     }  # fmt: skip
+
+
+def _own_photo(user):
+    """Your profile photo for your own marker on the map ("" for none)."""
+    from .avatars import map_photos
+
+    return map_photos(user, [user]).get(user.pk, "")
 
 
 def _net_config(station, user):

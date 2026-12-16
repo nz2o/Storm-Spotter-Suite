@@ -1,5 +1,5 @@
 {% extends "allauth/layouts/base.html" %}
-{% load static %}
+{% load static accounts_tags %}
 {% block head_title %}Profile{% endblock %}
 {% block main_class %}auth manage{% endblock %}
 {% block content %}
@@ -72,6 +72,44 @@
   </div>
   <div class="row"><button class="btn primary" type="submit">Save profile</button></div>
 </form>
+
+<section class="panel profile-photo" id="photo">
+  <h2>Profile photo</h2>
+  <div class="photo-row">
+    {% avatar request.user 96 True %}
+    <div class="stack">
+      <p class="muted small">{% if photo.picked %}Showing: {{ photo.picked }}.{% else %}No photo: your initials are shown.{% endif %} Seen by: {{ photo.shared_with|lower }} (change it in <a href="#sharing">Who sees my profile</a>). Photos are cropped to a square and kept on this site.</p>
+      <form method="post" action="{% url 'account_photo' %}" class="row photo-choice">{% csrf_token %}
+        <label><span>Show</span>
+          <select name="choice">{% for value, label, ok in photo.choices %}{% if ok %}<option value="{{ value }}"{% if value == photo.choice %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select>
+        </label>
+        <button class="btn" type="submit">Save</button>
+      </form>
+      <p class="muted small">Automatic: {% if photo.cfg.uploads %}your uploaded photo, then {% endif %}{% for p, label, have, linked in photo.order %}{{ label }}{% if not forloop.last %}, then {% endif %}{% empty %}nothing else{% endfor %}, else your initials.</p>
+    </div>
+  </div>
+  {% if photo.cfg.uploads %}
+  <form method="post" action="{% url 'account_photo' %}" enctype="multipart/form-data" class="row">{% csrf_token %}
+    <input type="hidden" name="action" value="upload">
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif" required aria-label="Photo to upload">
+    <button class="btn primary" type="submit">Upload</button>
+    <span class="muted small">JPEG, PNG, WebP or GIF, up to {{ photo.cfg.max_mb }} MB.</span>
+  </form>
+  {% if photo.has_upload %}
+  <form method="post" action="{% url 'account_photo' %}">{% csrf_token %}
+    <input type="hidden" name="action" value="remove">
+    <button class="btn" type="submit">Remove my uploaded photo</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if photo.order %}
+  <p class="muted small">Sign-in photos: {% for p, label, have, linked in photo.order %}{{ label }} {% if have %}✓ copied{% elif linked %}(linked, no photo yet){% else %}(not linked){% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}. They update each time you sign in with that service.</p>
+  <form method="post" action="{% url 'account_photo' %}">{% csrf_token %}
+    <input type="hidden" name="action" value="refresh">
+    <button class="btn small" type="submit">Fetch my sign-in photos now</button>
+  </form>
+  {% endif %}
+</section>
 
 <section class="panel my-places" id="my-places">
   <h2>My places on the map</h2>

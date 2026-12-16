@@ -64,6 +64,24 @@
     <div id="notify-test"></div>
   </section>
 
+  <section class="panel" id="photos">
+    <h2>Profile photos</h2>
+    <p class="muted">People's photos show in the top bar, the spotter directory and profile pages. Each photo is cropped to a square, stripped of its metadata and kept on this site; who sees it is each person's choice (Who sees my profile). Without one, their initials show.</p>
+    <form method="post" action="{% url 'console:account-photos' %}" class="stack">{% csrf_token %}
+      <label class="check"><input type="checkbox" name="uploads"{% if photo_cfg.uploads %} checked{% endif %}> <span>People can upload their own photo</span></label>
+      <label><span>Use sign-in photos</span>
+        <select name="order">{% for value, label in photo_orders %}<option value="{{ value }}"{% if value == photo_cfg.order %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <small class="muted">Copied from Slack or Google when someone signs in with it, and refreshed at each sign-in. An uploaded photo comes first unless the person chooses otherwise. Microsoft sign-in doesn't carry a photo.</small>
+      <label><span>Largest upload (MB)</span><input type="number" name="max_mb" min="{{ photo_max_mb.0 }}" max="{{ photo_max_mb.1 }}" value="{{ photo_cfg.max_mb }}"></label>
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+    <p class="muted small">Stored: {% for label, n in photo_counts %}{{ label }} {{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
+    <form method="post" action="{% url 'console:account-photos-fetch' %}">{% csrf_token %}
+      <button type="submit" class="btn">Fetch sign-in photos for everyone now</button>
+    </form>
+  </section>
+
   <section class="panel" id="public-safety-auto">
     <h2>Public safety role by email domain</h2>
     <p class="muted">People with a <b>verified</b> email address in one of these domains get the <b>Public safety / EMA / NWS</b> role automatically: when they sign in with Google, Microsoft or Slack (the provider vouches for the address), when they confirm an address by email, or when you approve them. The role is never taken away automatically.</p>

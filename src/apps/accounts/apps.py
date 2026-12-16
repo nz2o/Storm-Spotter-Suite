@@ -11,6 +11,13 @@ class AccountsConfig(AppConfig):
 
         signals.connect_allauth_signals()
 
+        from django.db.models.signals import post_delete
+
+        from .avatars import avatar_deleted
+        from .models import Avatar
+
+        post_delete.connect(avatar_deleted, sender=Avatar, dispatch_uid="accounts_avatar_file")
+
 
 class AllauthSlackProviderConfig(AppConfig):
     """allauth's "Sign in with Slack" provider under another app label: its default label

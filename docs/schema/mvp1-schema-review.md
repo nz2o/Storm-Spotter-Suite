@@ -522,6 +522,13 @@ The APRS monitor (FR-167, FR-168) has **its own database** (`APRS_DB_NAME`, defa
 
 On the separate server, the monitor's own Postgres also runs with `wal_compression=on`, `max_wal_size=1GB`, `checkpoint_timeout=15min` and `synchronous_commit=off` (command flags in `docker-compose.aprs.yml`).
 
+## 43. Round 38: profile photos (2026-12-15, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`accounts_avatar`**: `id` bigint identity, `user_id` → `accounts_user` (cascade), `source` varchar(10) (`upload` / `slack` / `google`), `file_name` varchar(200) (path under `MEDIA_ROOT/avatars`), `source_url` varchar(1000) (blank for uploads), `size_bytes` integer (CHECK ≥ 0), `updated_at`; unique (`user_id`, `source`) `accounts_avatar_user_source_uniq` (`accounts/0019`) | FR-94, FR-95, FR-180: at most one photo per source per person, the file a square JPEG without metadata. **No separate index on `user_id`**: the unique index leads with it, and every read is by user (one row per source, at most three). `source_url` lets a sign-in with the same photo skip copying it again. Rows are deleted with the account (cascade, and by account removal), and a `post_delete` handler deletes the file once the deletion commits |
+| **`accounts_user.avatar_choice`** varchar(10), default `auto` (`accounts/0019`) | Which photo shows: `auto` (upload, then the sign-in photos in Config's order), `upload`, `slack`, `google` or `none`. Not a CHECK: an unknown value is treated as `auto` in code, as with the other profile choices |
+
 ## Regenerating the DDL
 
 ```
