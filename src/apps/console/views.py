@@ -1081,12 +1081,15 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         p.has_net_control = p.pk in ncs_ids
         p.site_role = approval.site_role(p)
         p.is_public_safety = any(g.name == approval.PUBLIC_SAFETY_ROLE for g in p.groups.all())
+    from django.conf import settings
+
     from apps.accounts.deactivation import deactivated_users
     from apps.accounts.suspension import open_suspensions
 
     return {
         "query": query,
         "people": people,
+        "public_base": settings.PUBLIC_BASE_URL,
         "suspensions": list(open_suspensions()[:200]),
         "deactivated": list(deactivated_users()[:100]),
         "site_roles": list(approval.SITE_ROLES.items()),

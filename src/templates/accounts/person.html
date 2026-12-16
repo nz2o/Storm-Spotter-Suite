@@ -26,7 +26,7 @@
   </dl>
   {% if not is_me and not admin %}<p class="muted small">{% if official %}You're seeing what {{ p.name }} shares with officials.{% else %}You're seeing what {{ p.name }} shares with other spotters.{% endif %}</p>{% endif %}
   {% endif %}
-  <p class="small">{% if trail_ok %}<a href="{% url 'person-trail' p.user.pk %}">Location history</a> · {% endif %}<a href="{% url 'people' %}">← Spotter directory</a></p>
+  <p class="small">{% if can_edit %}<a href="{% url 'person-edit' p.user.pk %}">✏️ Edit profile</a> · {% endif %}{% if trail_ok %}<a href="{% url 'person-trail' p.user.pk %}">Location history</a> · {% endif %}<a href="{% url 'people' %}">← Spotter directory</a></p>
 </section>
 {% if standing %}
 <section class="panel" id="standing">

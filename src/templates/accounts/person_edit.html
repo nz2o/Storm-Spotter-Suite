@@ -1,0 +1,98 @@
+{% extends "allauth/layouts/base.html" %}
+{% load static accounts_tags %}
+{% block head_title %}Edit {{ subject.get_full_name|default:subject.username }}{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<div class="person-head">{% avatar subject 48 True %}
+  <h1>Edit {{ subject.get_full_name|default:subject.username }}{% if subject.callsign %} <span class="mono muted">{{ subject.callsign }}</span>{% endif %}</h1></div>
+<p class="result warn">You're editing someone else's profile as an administrator. Changes are saved as made by you.</p>
+<p class="small">{% if subject.is_approved %}<a href="{% url 'person' subject.pk %}">← Their profile page</a> · {% endif %}<a href="{% url 'people' %}">Spotter directory</a></p>
+{% if not subject.is_active %}<p class="muted small">This account is {% if subject.is_deactivated %}deactivated{% else %}suspended or banned{% endif %}; it can still be edited.</p>{% endif %}
+
+<form method="post" class="profile">
+  {% csrf_token %}
+  <div class="console-grid">
+    <section class="panel">
+      <h2>About</h2>
+      <div class="stack">
+        {% with form=form %}{% include "accounts/_form_fields.html" %}{% endwith %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Phone numbers</h2>
+      {{ phones.management_form }}
+      {% if phones.non_form_errors %}<div class="result err">{{ phones.non_form_errors }}</div>{% endif %}
+      <table class="data phones">
+        <thead><tr><th>Number</th><th>Type</th><th>Primary</th><th>Remove</th></tr></thead>
+        <tbody>
+        {% for f in phones %}
+          <tr>
+            <td>{{ f.id }}{{ f.number }}{{ f.number.errors }}</td>
+            <td>{{ f.kind }}</td>
+            <td>{{ f.is_primary }}</td>
+            <td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted small">Save to get another empty row.</p>
+
+      <h2 style="margin-top:16px">CWAs</h2>
+      {% if offices.non_field_errors %}<div class="result err">{{ offices.non_field_errors }}</div>{% endif %}
+      {% if offices.fields.offices.queryset.exists %}
+      <fieldset><legend>{{ offices.offices.label }}</legend>{{ offices.offices }}</fieldset>
+      <label>{{ offices.primary.label }} {{ offices.primary }}{{ offices.primary.errors }}</label>
+      {% else %}
+      <p class="muted">No NWS offices are set up on this site yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" id="sharing">
+      <h2>Who sees their profile</h2>
+      <p class="muted small">Their own choice, normally: change it only when they ask you to.</p>
+      <label class="check">{{ share.profile_public }} <span>{{ share.profile_public.label }}</span></label>
+      <table class="data share-table">
+        {% for f in share.rows %}<tr><td>{{ f.label }}</td><td>{{ f }}</td></tr>{% endfor %}
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Not here</h2>
+      <p class="muted small">Their email address, password, linked sign-ins and two-factor stay theirs to change. Approval, roles and training are in Config → Accounts; suspending is on their profile page. Their places and location tracking are private to them.</p>
+    </section>
+  </div>
+  <div class="row"><button class="btn primary" type="submit">Save profile</button></div>
+</form>
+
+<section class="panel profile-photo" id="photo">
+  <h2>Profile photo</h2>
+  <div class="photo-row">
+    {% avatar subject 96 True %}
+    <div class="stack">
+      <p class="muted small">{% if photo.picked %}Showing: {{ photo.picked }}.{% else %}No photo: their initials are shown.{% endif %} Seen by: {{ photo.shared_with|lower }}.</p>
+      <form method="post" action="{% url 'person-photo-edit' subject.pk %}" class="row photo-choice">{% csrf_token %}
+        <label><span>Show</span>
+          <select name="choice">{% for value, label, ok in photo.choices %}{% if ok %}<option value="{{ value }}"{% if value == photo.choice %} selected{% endif %}>{{ label|cut:"My "|cut:"my " }}</option>{% endif %}{% endfor %}</select>
+        </label>
+        <button class="btn" type="submit">Save</button>
+      </form>
+    </div>
+  </div>
+  {% if photo.cfg.uploads %}
+  <form method="post" action="{% url 'person-photo-edit' subject.pk %}" enctype="multipart/form-data" class="row">{% csrf_token %}
+    <input type="hidden" name="action" value="upload">
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif" required aria-label="Photo to upload">
+    <button class="btn primary" type="submit">Upload for them</button>
+    <span class="muted small">JPEG, PNG, WebP or GIF, up to {{ photo.cfg.max_mb }} MB.</span>
+  </form>
+  {% endif %}
+  {% for source, label in have_photos %}
+  <form method="post" action="{% url 'person-photo-edit' subject.pk %}" class="row" onsubmit="return confirm('Remove this photo?')">{% csrf_token %}
+    <input type="hidden" name="action" value="remove"><input type="hidden" name="source" value="{{ source }}">
+    <button class="btn small" type="submit">Remove their {{ label }}{% if source != "upload" %} copy{% endif %}</button>
+  </form>
+  {% endfor %}
+  {% if have_photos %}<p class="muted small">A removed Slack or Google photo is copied again at their next sign-in with it; to keep it off, set <i>Show</i> to <i>No photo</i> or to another photo.</p>{% endif %}
+</section>
+{% endblock %}
