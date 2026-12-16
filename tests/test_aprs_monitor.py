@@ -289,3 +289,13 @@ def test_idle_check_interval_is_tuneable(client, site, monkeypatch):
     Site.objects.create(name="two", key_hash=hash_key("aprs_two"), key_prefix="aprs_two",
                         config={"idle_seconds": 30})  # fmt: skip
     assert listen.idle_seconds() == 5
+
+
+def test_nul_characters_are_dropped_before_writing(site):
+    """A packet with a NUL in it once failed every write, so the listener kept reconnecting."""
+    proc, now = processor(site), timezone.now()
+    proc.feed(car(comment="bad\x00comment"), now)
+    proc.feed("K4ABC>APRS,qAR,W4X:>status\x00text", now)
+    flush(proc, now)  # no error
+    assert Station.objects.get(callsign="KD4SAM-9").comment == "badcomment"
+    assert all("\x00" not in line for line, _ in Recent.objects.get().lines)
