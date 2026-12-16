@@ -893,7 +893,7 @@
         (p.self ? '<div class="small">Status: <b>' + esc(p.self) + '</b></div>' : '') +
         (p.enRoute ? '<div class="small">→ On the way to <b>' + esc(p.enRoute) + '</b>' + (p.eta ? ', ETA ' + esc(hhmmz(p.eta)) : '') + '</div>' : '') +
         (p.located === "live" ? '<div class="small muted"><span class="age-dot age-' + esc(p.age) + '"></span> Live tracking, ' + esc(hhmmz(p.locatedAt)) +
-            (p.accuracy ? ' (±' + esc(p.accuracy) + ' m)' : '') + (p.tracking ? '' : ' · tracking stopped') + '</div>'
+            (p.accuracy ? ' (±' + esc(p.accuracy) + ' m)' : '') + (p.via === "aprs" ? ' · via APRS' : p.tracking ? '' : ' · tracking stopped') + '</div>'
           : p.located === "static" ? '<div class="small muted"><span class="age-dot age-static"></span> At their saved ' + esc(p.self) + ' place</div>'
           : p.located === "pinned" ? '<div class="small muted">Pinned on the map</div>' : p.located === "previous" ? '<div class="small muted">Last known location</div>' : '') +
         '<div class="small mono">in since ' + esc(hhmmz(p.since)) + '</div>' +
@@ -1308,7 +1308,7 @@
         pane: "trailPane", radius: last ? 6 : 3, color: last ? "#0b0f17" : t.colour, weight: last ? 2 : 1,
         fillColor: t.colour, fillOpacity: 0.9,
       }).bindTooltip(esc(t.name) + " · " + esc(window.sssTime.dayHm(p.at)) + (p.status ? " · " + esc(p.status.replace("_", " ")) : "") +
-        (p.acc ? " · ±" + esc(p.acc) + " m" : "") + (p.ncs ? " · pinned by net control" : ""), { direction: "top" }).addTo(t.layer);
+        (p.acc ? " · ±" + esc(p.acc) + " m" : "") + (p.ncs ? " · pinned by net control" : "") + (p.aprs ? " · via APRS" : ""), { direction: "top" }).addTo(t.layer);
     });
     if (first) {
       var b = L.latLngBounds(latlngs);

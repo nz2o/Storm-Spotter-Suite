@@ -529,6 +529,14 @@ On the separate server, the monitor's own Postgres also runs with `wal_compressi
 | New **`accounts_avatar`**: `id` bigint identity, `user_id` → `accounts_user` (cascade), `source` varchar(10) (`upload` / `slack` / `google`), `file_name` varchar(200) (path under `MEDIA_ROOT/avatars`), `source_url` varchar(1000) (blank for uploads), `size_bytes` integer (CHECK ≥ 0), `updated_at`; unique (`user_id`, `source`) `accounts_avatar_user_source_uniq` (`accounts/0019`) | FR-94, FR-95, FR-180: at most one photo per source per person, the file a square JPEG without metadata. **No separate index on `user_id`**: the unique index leads with it, and every read is by user (one row per source, at most three). `source_url` lets a sign-in with the same photo skip copying it again. Rows are deleted with the account (cascade, and by account removal), and a `post_delete` handler deletes the file once the deletion commits |
 | **`accounts_user.avatar_choice`** varchar(10), default `auto` (`accounts/0019`) | Which photo shows: `auto` (upload, then the sign-in photos in Config's order), `upload`, `slack`, `google` or `none`. Not a CHECK: an unknown value is treated as `auto` in code, as with the other profile choices |
 
+## 44. Round 39: APRS as live location (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| **`accounts_user_presence`**: `source` varchar(4) default `''`, `aprs_live` boolean default false, `aprs_ssids` varchar(40) default `''` (`accounts/0020`) | FR-174. `source` says where the live dot's position came from (`''` the device or saved place, `aprs` the person's APRS station), so the map can say *via APRS*. `aprs_ssids` is a short comma list (`7,9`, `0` = no SSID; empty = any), read whole with the row, so not a child table. No CHECKs, like the other presence choices that code validates. The followed list is built from these rows (`aprs_live` true, a few per site), so no index |
+| **`accounts_location_fix.source`** gains the value `aprs` (no DDL change) | Trail points from APRS are marked *via APRS* |
+| **`aprsmon_site.config`** jsonb gains `follow`, a list of callsigns (no DDL change) | The monitor always keeps the last positions of followed stations inside the site's area; `GET /v1/followed` reads them by primary key (exact calls) or a regex on `callsign` over the site's area, a small table |
+
 ## Regenerating the DDL
 
 ```

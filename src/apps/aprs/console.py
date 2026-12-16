@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from apps.aprsmon.classify import LABELS, PACKET_LABELS, STATION_KINDS
 
-from . import client, config, sync
+from . import client, config, live, sync
 
 ROW_BYTES = 330  # one history row with its index share, measured on PostGIS 17
 COUNTED_ONLY = {"message", "bulletin", "telemetry"}  # stored in later phases (FR-175 to 178)
@@ -117,6 +117,7 @@ def page(request):
             "who_choices": list(config.WHO_SHOWS.items()),
             "emergency_choices": list(config.EMERGENCY.items()),
             "kinds": [(k, label, cfg["store"][k]) for k, label in config.KIND_LABELS],
+            "followed": len(live.followers()),
         },
     )
 
@@ -143,6 +144,7 @@ def save(request):
         "who_shows": post.get("who_shows", ""),
         "layer_default_on": post.get("layer_default_on") == "on",
         "emergency": post.get("emergency", ""),
+        "live_rf_only": post.get("live_rf_only") == "on",
     }
     config.save(values, by=request.user)
     result = sync.sync()

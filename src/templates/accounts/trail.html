@@ -44,7 +44,7 @@
     L.circleMarker([p.lat, p.lon], {
       radius: last ? 7 : 3, color: last ? "#0b0f17" : "#7cc4fa", weight: last ? 2 : 1,
       fillColor: last ? "#22c55e" : "#7cc4fa", fillOpacity: 0.9,
-    }).bindTooltip(window.sssTime.dayHm(p.at) + (p.status ? " · " + p.status.replace("_", " ") : "") + (p.acc ? " · ±" + p.acc + " m" : "") + (p.ncs ? " · pinned by net control" : ""), { direction: "top" }).addTo(map);
+    }).bindTooltip(window.sssTime.dayHm(p.at) + (p.status ? " · " + p.status.replace("_", " ") : "") + (p.acc ? " · ±" + p.acc + " m" : "") + (p.ncs ? " · pinned by net control" : "") + (p.aprs ? " · via APRS" : ""), { direction: "top" }).addTo(map);
   });
   map.fitBounds(L.latLngBounds(latlngs).pad(0.2), { maxZoom: 15 });
 })();

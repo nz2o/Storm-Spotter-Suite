@@ -733,6 +733,7 @@ def net_map(request, pk):
                 if dot and dot["at"] else None,
                 "age": dot["colour"] if dot else "",
                 "tracking": bool(me.get("tracking")),
+                "via": dot.get("source", "") if dot else "",
                 "trailUrl": reverse("person-trail", args=[s.user_id]) if s.user_id else "",
                 "photo": photos.get(s.user_id, ""),
                 "self": me.get("label", ""),

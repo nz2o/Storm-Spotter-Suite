@@ -127,6 +127,7 @@
     opts = opts || {};
     var SEND_EVERY = 60000;  // at most one recorded position a minute
     var status = cfg.status || "offline", tracking = !!cfg.tracking;
+    var viaAprs = false;  // the last position came from their APRS station (FR-174)
     var here = null, source = "", accuracy = null, note = "", fixAt = null;
     var watchId = null, record = false, share = !!cfg.checkedIn, lastSentAt = 0, poll = null;
     var listeners = [];
@@ -249,6 +250,7 @@
       if (!last) return false;
       var at = Date.parse(last.at);
       if (isNaN(at) || (Date.now() - at) / 60000 > (cfg.ageOutMinutes || 60)) return false;
+      viaAprs = last.source === "aprs";
       set(L.latLng(last.lat, last.lon), "last position", last.accuracy, "", at);
       return true;
     }
@@ -380,7 +382,7 @@
         var parts = [], a = age();
         if (status !== "offline") {
           parts.push(here ? "You're shown " + (source === "device" ? "from your device" + (accuracy ? " (±" + accuracy + " m)" : "")
-            : source === "last position" ? "at your last position, " + ago(a) : "at your " + source) : "Not placed yet");
+            : source === "last position" ? "at your last position" + (viaAprs ? " via APRS" : "") + ", " + ago(a) : "at your " + source) : "Not placed yet");
           if (tracking) parts.push(record ? "recording" + (share ? "; net control sees you" : "")
             : cfg.recordMode === "net" ? "recorded only while checked in to a net" : "starting…");
         }
