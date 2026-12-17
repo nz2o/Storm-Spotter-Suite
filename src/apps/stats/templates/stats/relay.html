@@ -1,0 +1,61 @@
+{% extends "allauth/layouts/base.html" %}
+{% load sss_time %}
+{% block head_title %}Alert relay{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Statistics</h1>
+  {% include "stats/_head.html" %}
+  <p class="muted small">Everything sent to Slack from {{ period.start_date }} to {{ period.end_date }}, from the Slack post log, with test messages left out. <b>Delay</b> is from when NWS (or SPC) issued the product to when it was posted. It counts only automatic posts (new, updated, cancelled, expired) that went through. Manual re-posts are late on purpose, so they aren't counted.</p>
+  <p class="stats-totals">
+    <span><b>{{ summary.sent }}</b> sent</span>
+    {% for action, n in summary.actions %}<span>{{ n }} {{ action }}</span>{% endfor %}
+    <span>{% if summary.failed %}<b class="err">{{ summary.failed }}</b>{% else %}0{% endif %} failed</span>
+    <span>delay median <b>{{ summary.timing.median_text }}</b>, 90 % within <b>{{ summary.timing.p90_text }}</b>, worst {{ summary.timing.max_text }}</span>
+  </p>
+  {% if summary.posts %}
+  <h2>By stream</h2>
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Stream</th><th>Posts</th><th>Failed</th>{% for a in actions %}<th>{{ a|capfirst }}</th>{% endfor %}<th>Delay median</th><th>90 %</th><th>Worst</th></tr>
+    {% for g in summary.streams %}
+    <tr><td>{{ g.label }}</td><td class="num">{{ g.posts }}</td><td class="num">{% if g.failed %}<span class="err">{{ g.failed }}</span>{% else %}0{% endif %}</td>{% for n in g.actions %}<td class="num">{{ n }}</td>{% endfor %}<td class="num">{{ g.timing.median_text }}</td><td class="num">{{ g.timing.p90_text }}</td><td class="num">{{ g.timing.max_text }}</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% if summary.events %}
+  <h2>NWS alerts by type</h2>
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Alert type</th><th>Alerts</th><th>Posts</th><th>Failed</th>{% for a in actions %}<th>{{ a|capfirst }}</th>{% endfor %}<th>Delay median</th><th>90 %</th><th>Worst</th></tr>
+    {% for g in summary.events %}
+    <tr><td>{{ g.name }}</td><td class="num">{{ g.subjects }}</td><td class="num">{{ g.posts }}</td><td class="num">{% if g.failed %}<span class="err">{{ g.failed }}</span>{% else %}0{% endif %}</td>{% for n in g.actions %}<td class="num">{{ n }}</td>{% endfor %}<td class="num">{{ g.timing.median_text }}</td><td class="num">{{ g.timing.p90_text }}</td><td class="num">{{ g.timing.max_text }}</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+  {% if summary.slowest %}
+  <h2>Slowest posts</h2>
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Posted</th><th>Stream</th><th>Action</th><th>What</th><th>Reference</th><th>Issued</th><th>Delay</th></tr>
+    {% for r in summary.slowest %}
+    <tr><td class="mono small">{{ r.posted|local:"Y-m-d H:i:s" }}</td><td>{{ r.stream }}</td><td>{{ r.action }}</td><td>{{ r.subject }}</td><td class="mono small">{{ r.reference|truncatechars:48 }}</td><td class="mono small">{{ r.issued|local:"H:i:s" }}</td><td class="num">{{ r.latency_text }}</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+  {% if summary.failures %}
+  <h2>Failed posts</h2>
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Posted</th><th>Stream</th><th>Action</th><th>What</th><th>Error</th></tr>
+    {% for r in summary.failures %}
+    <tr><td class="mono small">{{ r.posted|local:"Y-m-d H:i:s" }}</td><td>{{ r.stream }}</td><td>{{ r.action }}</td><td>{{ r.subject }}</td><td class="err small">{{ r.error|truncatechars:200 }}</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+  {% else %}<p class="muted">Nothing was sent to Slack in this range.</p>{% endif %}
+</section>
+{% endblock %}
