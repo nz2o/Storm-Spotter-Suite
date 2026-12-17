@@ -1183,3 +1183,12 @@ img.pl-mini { object-fit: contain; }
 .map-control .layer-filter { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px 22px; font-size: 12px; }
 .map-control .layer-filter label { display: flex; flex-direction: row; align-items: center; gap: 4px; }
 .map-control .layer-filter select { font-size: 12px; }
+
+/* Config → Amateur operators (FCC ULS, FR-24 to FR-26) and the operators map layer (FR-10). */
+.uls-states { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.15rem 0.75rem; }
+.uls-fix { display: grid; grid-template-columns: minmax(18rem, 26rem) 1fr; gap: 1rem; align-items: start; }
+.uls-map { height: 560px; border-radius: var(--radius); border: 1px solid var(--panel-border); cursor: crosshair; }
+@media (max-width: 800px) { .uls-fix { grid-template-columns: 1fr; } .uls-map { height: 360px; order: -1; } }
+.uls-pop .uls-op + .uls-op { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--panel-border); }
+.uls-table td.num, .uls-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.uls-indent { margin-left: 1.6rem; }

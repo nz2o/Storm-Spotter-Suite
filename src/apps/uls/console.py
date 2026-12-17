@@ -1,0 +1,385 @@
+"""Config → Map → Amateur operators (FR-24 to FR-26, FR-10): turning the FCC ULS sync on,
+which states to geocode and how, the map layer, job monitoring, and fixing addresses."""
+
+import csv
+import io
+import uuid
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.gis.geos import Point
+from django.db.models import Count, Q
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from apps.core.models import ZipCentroid
+
+from . import config, geocode, jobs, problems
+from .models import AddressOverride, Geocode, License, Precision, Run, format_address
+from .normalize import zip5
+from .views import CLASSES
+
+
+def _when(text):
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def state_table(cfg):
+    """Per chosen state: licences, located, approximate, not found, left off, waiting."""
+    query = License.objects.all()
+    if not cfg["geocode_all"]:
+        query = query.filter(state__in=cfg["states"])
+    counts = {}
+    for row in query.values("state", "precision").annotate(n=Count("usi")):
+        counts.setdefault(row["state"], {})[row["precision"]] = row["n"]
+    names = dict(config.US_STATES)
+    out = []
+    for code in sorted(counts):
+        c = counts[code]
+        out.append({
+            "code": code,
+            "name": names.get(code, code or "(none)"),
+            "total": sum(c.values()),
+            "located": c.get(Precision.ADDRESS, 0) + c.get(Precision.PINNED, 0),
+            "approx": c.get(Precision.ZIP, 0),
+            "none": c.get(Precision.NONE, 0),
+            "hidden": c.get(Precision.HIDDEN, 0),
+            "waiting": c.get(Precision.PENDING, 0),
+        })  # fmt: skip
+    return out
+
+
+def _status(cfg):
+    held = dict(License.objects.values_list("service").annotate(n=Count("usi")))
+    kept = config.services(cfg)
+    services = []
+    for key, label in config.SERVICE_LABELS.items():
+        st = config.service_state(key)
+        full = _when(st.get("full_modified"))
+        daily = _when(st.get("daily_modified"))
+        services.append({
+            "key": key,
+            "label": label,
+            "on": key in kept,
+            "held": held.get(key, 0),
+            "full_loaded_at": _when(st.get("full_loaded_at")),
+            "full_modified": full,
+            "daily_modified": daily if daily and full and daily > full else None,
+        })  # fmt: skip
+    return {
+        "running": jobs.running(),
+        "licences": sum(held.values()),
+        "services": [x for x in services if x["on"] or x["held"]],
+        "loaded": any(x["full_loaded_at"] for x in services if x["on"]),
+        "cache": Geocode.objects.count(),
+        "cache_found": Geocode.objects.filter(location__isnull=False).count(),
+        "fixes": AddressOverride.objects.count(),
+        "problems": problems.count(cfg) if cfg["enabled"] else 0,
+        "runs": list(Run.objects.select_related("started_by").order_by("-started_at")[:30]),
+        "zip_centres": ZipCentroid.objects.exists(),
+    }
+
+
+@staff_member_required
+def page(request):
+    cfg = config.get()
+    return render(
+        request,
+        "console/uls.html",
+        {
+            "cfg": cfg,
+            "office_states": config.office_states(),
+            "status": _status(cfg),
+            "states": state_table(cfg) if cfg["enabled"] else [],
+            "us_states": config.US_STATES,
+            "geocoder_choices": list(config.GEOCODERS.items()),
+            "full_choices": list(config.FULL_EVERY.items()),
+            "retry_choices": list(config.RETRY_DAYS.items()),
+            "audience_choices": list(config.AUDIENCES.items()),
+            "nominatim_per_run": config.NOMINATIM_PER_RUN,
+        },
+    )
+
+
+@staff_member_required
+def status_panel(request):
+    """The job panel alone, refreshed while a job runs."""
+    cfg = config.get()
+    return render(request, "console/_uls_jobs.html", {"cfg": cfg, "status": _status(cfg)})
+
+
+@staff_member_required
+@require_POST
+def save(request):
+    post = request.POST
+    before = config.get()
+
+    def pick(name, choices, cast=str):
+        try:
+            value = cast(post.get(name, ""))
+        except ValueError:
+            return before[name]
+        return value if value in choices else before[name]
+
+    states = [s for s in post.getlist("states") if s in config.STATE_CODES]
+    amateur, gmrs = post.get("amateur") == "on", post.get("gmrs") == "on"
+    if not (amateur or gmrs):
+        messages.error(request, "Choose amateur, GMRS or both.")
+        return redirect(reverse("console:uls") + "#sync")
+    cfg = config.save(
+        by=request.user,
+        enabled=post.get("enabled") == "on",
+        amateur=amateur,
+        gmrs=gmrs,
+        states=states,
+        geocode_all=post.get("geocode_all") == "on",
+        geocoders=pick("geocoders", config.GEOCODERS),
+        daily=post.get("daily") == "on",
+        full_every=pick("full_every", config.FULL_EVERY, int),
+        retry_days=pick("retry_days", config.RETRY_DAYS, int),
+        audience=pick("audience", config.AUDIENCES),
+        layer_default_on=post.get("layer_default_on") == "on",
+        show_approximate=post.get("show_approximate") == "on",
+    )
+    if before["geocoders"] == "off" and cfg["geocoders"] != "off":
+        # ZIP centres only until now: look those addresses up properly.
+        License.objects.filter(geocode_source="zip", precision=Precision.ZIP).update(
+            geocode_due=timezone.now()
+        )
+    problems.forget_count()
+    messages.success(request, "Amateur operator settings saved.")
+    if cfg["enabled"] and (
+        not before["enabled"]
+        or (gmrs and not before["gmrs"])
+        or (amateur and not before["amateur"])
+    ):
+        messages.info(
+            request,
+            "The full FCC file loads within the hour (or use Run now → Full file).",
+        )
+    for key, label in config.SERVICE_LABELS.items():
+        if before["enabled"] and before[key] and not (cfg["enabled"] and cfg[key]):
+            messages.info(request, f"{label} licences are removed at the next hourly run.")
+    return redirect(reverse("console:uls"))
+
+
+@staff_member_required
+@require_POST
+def run(request):
+    from .tasks import run_now
+
+    kind = request.POST.get("kind", "")
+    if kind not in {"full", "daily", "geocode"}:
+        raise Http404
+    if jobs.running():
+        messages.error(request, "A ULS job is already running; try again when it's finished.")
+    else:
+        run_now.delay(kind, request.user.pk)
+        labels = {"full": "Full file", "daily": "Daily changes", "geocode": "Geocoding"}
+        messages.success(request, f"{labels[kind]} started in the background.")
+    return redirect(reverse("console:uls") + "#jobs")
+
+
+@staff_member_required
+def problems_page(request):
+    cfg = config.get()
+    state = request.GET.get("state", "")
+    reason = request.GET.get("reason", "")
+    search = request.GET.get("q", "")[:80]
+    if request.GET.get("format") == "csv":
+        found, _total = problems.rows(cfg, state, reason, search, limit=100000)
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["Address as filed", "Reason", "Licences", "Callsigns"])
+        for r in found:
+            writer.writerow([r["address"], r["reason_label"], r["n"], " ".join(r["calls"])])
+        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="uls-address-problems.csv"'
+        return response
+    found, total = problems.rows(cfg, state, reason, search)
+    return render(
+        request,
+        "console/uls_problems.html",
+        {
+            "cfg": cfg,
+            "rows": found,
+            "total": total,
+            "state": state,
+            "reason": reason,
+            "q": search,
+            "reasons": list(problems.REASONS.items()),
+            "state_options": [
+                (code, name)
+                for code, name in config.US_STATES
+                if cfg["geocode_all"] or code in cfg["states"]
+            ],
+            "fixes": problems.overrides(),
+        },
+    )
+
+
+def _parse_key(text):
+    try:
+        return uuid.UUID(str(text))
+    except ValueError as exc:
+        raise Http404 from exc
+
+
+def _address_context(raw_key):
+    licences = list(License.objects.filter(raw_key=raw_key).order_by("callsign"))
+    for lic in licences:
+        lic.class_label = "GMRS" if lic.service == "gmrs" else CLASSES.get(lic.operator_class, "")
+    fix = AddressOverride.objects.filter(raw_key=raw_key).first()
+    if not licences and fix is None:
+        raise Http404
+    first = licences[0] if licences else None
+    filed = (
+        format_address(first.street, first.po_box, first.city, first.state, first.zip_code)
+        if first
+        else fix.address
+    )
+    centre = ZipCentroid.objects.filter(zip_code=zip5(first.zip_code)).first() if first else None
+    here = next((x.location for x in licences if x.location is not None), None)
+    from apps.core import basemaps
+
+    point = here or (centre.location if centre else None) or (fix.location if fix else None)
+    return {
+        "raw_key": raw_key,
+        "licences": licences,
+        "fix": fix,
+        "filed": filed,
+        "first": first,
+        "zip_centre": centre,
+        "map": {
+            "point": [point.y, point.x] if point else None,
+            "precision": first.precision if first else "",
+            "lookupUrl": reverse("console:uls-lookup"),
+            "tileUrl": settings.MAP_TILE_URL,
+            "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+            "tileUrlDark": settings.MAP_TILE_URL_DARK,
+            "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK
+            or settings.MAP_TILE_ATTRIBUTION,
+            "basemaps": basemaps.for_map(),
+        },
+    }
+
+
+@staff_member_required
+def address(request, key):
+    raw_key = _parse_key(key)
+    if request.method == "POST":
+        return _fix(request, raw_key)
+    return render(request, "console/uls_address.html", _address_context(raw_key))
+
+
+def spellings(raw_key):
+    """{raw_key: address as filed} for every filed spelling of this address: those that
+    normalize to the same address (one fix covers them all)."""
+    norms = set(
+        License.objects.filter(raw_key=raw_key, norm_key__isnull=False).values_list(
+            "norm_key", flat=True
+        )
+    )
+    query = License.objects.filter(Q(raw_key=raw_key) | Q(norm_key__in=norms))
+    out = {}
+    for lic in query.only("raw_key", "street", "po_box", "city", "state", "zip_code"):
+        out.setdefault(lic.raw_key, lic.address_text)
+    if raw_key not in out:  # nobody's filed there any more: just the fix itself
+        fix = AddressOverride.objects.filter(raw_key=raw_key).first()
+        out[raw_key] = fix.address if fix else ""
+    return out
+
+
+def _fix(request, raw_key):
+    _address_context(raw_key)  # 404 for an unknown address
+    keys = spellings(raw_key)
+    action = request.POST.get("action", "")
+    note = request.POST.get("note", "")[:200]
+    back = redirect(reverse("console:uls-address", args=[raw_key]))
+
+    def save_all(**fields):
+        for key, filed in keys.items():
+            AddressOverride.objects.update_or_create(
+                raw_key=key,
+                defaults={
+                    "address": filed[:250],
+                    "note": note,
+                    "created_by": request.user,
+                    **fields,
+                },
+            )
+
+    if action == "remove":
+        AddressOverride.objects.filter(raw_key__in=keys).delete()
+        messages.success(request, "Fix removed: the address as filed is used again.")
+    elif action == "correct":
+        text = request.POST.get("corrected", "").strip()[:250]
+        if not text:
+            messages.error(request, "Type the corrected address.")
+            return back
+        found = geocode.lookup_one(text)
+        if not found:
+            messages.error(
+                request,
+                "The geocoders couldn't find that address either. Try another spelling, "
+                "or pin it on the map.",
+            )
+            return back
+        save_all(action="correct", corrected=text, location=None)
+        messages.success(request, f"Corrected address saved; found by {found[2]}.")
+    elif action == "pin":
+        try:
+            lat, lon = float(request.POST["lat"]), float(request.POST["lon"])
+        except (KeyError, ValueError):
+            messages.error(request, "Click the map to place the pin first.")
+            return back
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise Http404
+        save_all(action="pin", corrected="", location=Point(lon, lat, srid=4326))
+        messages.success(request, "Pinned.")
+    elif action in ("zip", "hide"):
+        save_all(action=action, corrected="", location=None)
+        messages.success(
+            request,
+            "ZIP code centre accepted." if action == "zip" else "Left off the map.",
+        )
+    else:
+        raise Http404
+    if len(keys) > 1:
+        messages.info(request, f"Applied to all {len(keys)} spellings of this address.")
+    geocode.relocate(*keys)
+    problems.forget_count()
+    if request.POST.get("next") == "problems":
+        return redirect(reverse("console:uls-problems"))
+    return back
+
+
+@staff_member_required
+@require_POST
+def lookup(request):
+    """Try a corrected address before saving it: {found, lat, lon, provider}."""
+    text = request.POST.get("text", "").strip()[:250]
+    found = geocode.lookup_one(text) if text else None
+    if not found:
+        return JsonResponse({"found": False})
+    return JsonResponse({"found": True, "lat": found[0], "lon": found[1], "provider": found[2]})
+
+
+@staff_member_required
+def callsign(request):
+    """Find a licence by callsign and go to its address."""
+    call = request.GET.get("call", "").strip().upper()[:10]
+    lic = License.objects.filter(Q(callsign=call)).first() if call else None
+    if lic is None:
+        messages.error(request, f"No active licence for {call or 'that callsign'}.")
+        return redirect(reverse("console:uls-problems"))
+    return redirect(reverse("console:uls-address", args=[lic.raw_key]))

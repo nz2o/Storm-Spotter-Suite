@@ -589,13 +589,27 @@ All in the monitor's own database (no change to the app's). UNLOGGED like the re
 | New **`nets_organization_role`** (`nets/0018`): `id`, `organization_id` → `nets_organization` (cascade; indexed), `title` varchar(60), `vacant`, `user_id` → `accounts_user` (cascade, nullable), `name`, `callsign`, `phone`, `email`, `sort` | Organization-level posts with the organization's own titles (owner request 2026-12-16), same contact rules as district coordinators. CHECK: an account, a name, or vacant |
 | **`nets_district_coordinator.county_ugc`** → `alerts_zone` (cascade, nullable; `nets/0018`), and **`vacant`** boolean (the CHECK becomes: an account, a name, or vacant) | County coordinators: one of the district's counties (checked in code); taking the county out of the district deletes them. A vacant post may still name an account or contact: who covers it, shown as the contact. Read by district, so no index of its own. `color` on `nets_district` is now any hex colour (the CHECK already allowed it) |
 
+## 51. Round 46: FCC ULS amateur licences (2026-12-17, MVP3 backlog)
+
+All public FCC data (owner decision 2026-12-17): no masking or separation. The two address keys are MD5 hashes held in `uuid` columns: 16 bytes, fixed length, small indexes. They're for speed, not secrecy. `raw_key` hashes the address exactly as filed (street, PO box, city, state, ZIP5, upper-cased and trimmed). `norm_key` hashes it after USPS-style normalization (`apps/uls/normalize.py`), so "123 North Main Street" and "123 N Main St" share one geocode.
+
+| Change | Why |
+|---|---|
+| New **`uls_license`** (`uls/0001`, `service` in `uls/0003`): `usi` bigint PK (the FCC's unique system identifier), `service` (CHECK: amateur / gmrs), `callsign` (indexed), `name`, `first_name`, `last_name`, `applicant_type`, `operator_class`, `trustee_callsign`, `previous_callsign`, `street`, `po_box`, `city`, `state` (indexed), `zip_code`, `granted`, `expires`, `last_action`, `raw_key` uuid (indexed), `norm_key` uuid, `location` point (GiST), `precision` (CHECK: '' / address / pinned / zip / none / hidden), `geocode_source`, `geocoded_at`, `geocode_due` (partial index WHERE NOT NULL), `loaded_at` | FR-24/25/10: every active amateur licence in the country (about 820,000 rows, 292 MB with indexes, measured), and GMRS ones if chosen (owner request 2026-12-17: about 490,000 more, 468 MB together). USIs are unique across radio services, so one table serves both; each service's load deletes only its own rows (`WHERE service = …`). Loaded through temporary tables and COPY, then one `INSERT … ON CONFLICT DO UPDATE … WHERE (…) IS DISTINCT FROM (…)`, so an unchanged licence isn't rewritten (a weekly reload changes 0 rows and doesn't bloat). A licence keeps its location unless its `raw_key` changes. The GiST index serves the map layer's box queries; the partial index finds what's due for geocoding without scanning the table |
+| New **`uls_geocode`**: `norm_key` uuid PK, `normalized`, `location` point (nullable, no spatial index), `provider`, `matched`, `looked_up_at`, `retry_after`, `tries` | FR-25: the geocode cache. An address found once is never looked up again. A miss is kept with when to try again (Config, default 90 days), so the same bad address isn't retried every week. Only read by key |
+| New **`uls_address_override`**: `id`, `raw_key` uuid UNIQUE, `address`, `action` (CHECK: correct / pin / zip / hide), `corrected`, `location` point (nullable), `note`, `created_by_id` → `accounts_user` (SET NULL), `created_at`, `updated_at`. CHECKs: a correction has text, a pin has a point | Administrators' fixes for bad addresses (owner request 2026-12-17). Keyed by the address as filed, so a fix comes back on every refresh while the FCC record is unchanged and covers everyone filed there. Once the licensee corrects it with the FCC, the fix goes unused (shown as such) |
+| New **`uls_run`**: `id`, `kind` (CHECK: full / daily / geocode), `service` (amateur / gmrs, empty for geocoding), `status` (CHECK: running / ok / failed), `started_at` (indexed, descending), `finished_at`, `source`, `counts` jsonb, `error`, `started_by_id` → `accounts_user` (SET NULL) | FR-26: job monitoring: what each run did, how long it took, how it ended, geocoding errors. The last 300 are kept |
+| `core_site_setting` keys `uls.settings` and `uls.state` | The settings (off by default; amateur and/or GMRS) and what the job has loaded, per service (each FCC file's Last-Modified) |
+| Data migration `uls/0002` | Re-queues licences whose street line is a PO box ("P.O. Box …"): they now go to their ZIP centre instead of a geocoder |
+
 ## Regenerating the DDL
 
 ```
 # apply migrations to an empty PostGIS (the image's `migrate` role), then:
 pg_dump --schema-only --no-owner --no-privileges \
   -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
-  -t 'placefiles_*' -t 'aprs_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' -T '*_p2*'
+  -t 'placefiles_*' -t 'aprs_*' -t 'uls_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' \
+  -T '*_p2*'
 ```
 
 The APRS monitor's database (`aprs-monitor-ddl.sql`): `pg_dump --schema-only --no-owner --no-privileges -d aprs -t 'aprsmon_*' -T 'aprsmon_position_p2*'`.

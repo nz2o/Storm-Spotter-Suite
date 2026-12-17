@@ -336,6 +336,49 @@ The monitor keeps at most 72 hours. History is kept in hourly partitions dropped
 
 The APRS tables are **unlogged** (no write-ahead log, so they don't add WAL churn to a shared Postgres): after a crash, though not a normal restart, they come back empty and refill within minutes. Everything can be rebuilt by listening again, so **leave the `aprs` database (or the separate server's volume) out of backups**; back up only the app's database.
 
+## Amateur operators (FCC ULS)
+
+Amateur radio licences, and GMRS licences if you choose, come from the FCC's Universal Licensing System (FR-24 to FR-26, FR-10): callsign, licensee, operator class (amateur), expiry and mailing address. They're public FCC records. It's **off by default**; turn it on in **Config → Map → Amateur operators (FCC)**, then tick amateur, GMRS or both.
+
+**What it downloads.** The FCC only publishes national files:
+- **The full file** (`l_amat.zip`, about 190 MB) is loaded weekly by default, and only when the FCC has a newer one.
+- **Daily change files** (a few KB each) are applied in between.
+
+Every active licence in the country is kept: about 820,000 rows, roughly 300 MB in the database.
+
+**GMRS** works the same way, with its own files (`l_gmrs.zip`, about 57 MB, and daily `l_gm_<day>.zip`). That's about 490,000 more licences, roughly 175 MB more. Turning a service off removes its licences at the next hourly run. Changing which states are mapped never needs another download. A full load takes under a minute.
+
+The hourly job (Celery beat) does the full file when it's due, then any new daily files, then up to 20 minutes of geocoding. `manage.py uls_sync` runs the same by hand (`--full`, `--daily`, `--geocode`, or `--file l_amat.zip` for a file you've downloaded). `ULS_BASE_URL` points at the FCC's files.
+
+**Geocoding.** Only the states you choose are placed on the map. The default is your NWS offices' states; you can also choose every state. Addresses are looked up in this order:
+1. an administrator's fix;
+2. the cache: an address is looked up once, whatever its spelling, so a refresh only looks up new and changed addresses;
+3. the US Census batch geocoder;
+4. OpenStreetMap Nominatim for Census misses, if you turn it on (at most 300 an hour, since its policy discourages bulk use);
+5. the ZIP code centre, marked approximate. **Load the ZIP code centres** in Config → Reports first.
+
+PO boxes, however they're written (PO Box, P.O. Box, P O Box, P. O. Box, Post Office Box, POB), are never sent to a geocoder. They go straight to their ZIP code centre.
+
+A typical state takes a few minutes the first time.
+
+**Address problems** (Config → Map → Address problems) lists addresses the geocoders couldn't place, and PO boxes whose ZIP has no centre, one row per address, filterable, with CSV export. For each you can:
+- correct the address (it's looked up and shown on a map before saving);
+- pin it on the map;
+- accept the ZIP centre;
+- leave it off the map.
+
+A fix is kept by the address as filed with the FCC, so it comes back on every refresh until the licensee corrects it there. To fix an address that was found but put in the wrong place, open the licence by callsign there, or use *Correct location* in the map popup (administrators, when `ADMIN_BASE_URL` is set).
+
+**The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from about county zoom in. Config sets:
+- who sees it (signed-in users by default, everyone, or administrators only);
+- whether it's on by default;
+- whether ZIP-centre-only operators show.
+
+**Job monitoring** is on the same Config page:
+- every run's duration, result and counts, including geocoding errors and what's still waiting;
+- a per-state table;
+- *Run now* buttons.
+
 ## Net control
 
 The **Net** link in the top bar (signed-in, approved users) opens the net pages. It shows a dot while a net is active, and the home page's bottom panel shows that net's latest log lines.

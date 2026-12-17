@@ -28,11 +28,13 @@ def pending_accounts(request):
     from apps.accounts.approval import pending_count
     from apps.accounts.models import DistressCall
     from apps.placefiles.lists import waiting_count
+    from apps.uls.problems import count_cached as uls_problem_count
 
     return {
         "pending_accounts": pending_count(),
         "place_lists_waiting": waiting_count(),
         "distress_open_count": DistressCall.objects.filter(cancelled_at__isnull=True).count(),
+        "uls_problems": uls_problem_count(),
     }
 
 

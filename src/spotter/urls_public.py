@@ -2,6 +2,7 @@ from django.urls import include, path
 
 from apps.aprs import views as aprs_views
 from apps.core import views
+from apps.uls import views as uls_views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -21,6 +22,7 @@ urlpatterns = [
         aprs_views.map_aprs_weather_history,
         name="map-aprs-weather-history",
     ),
+    path("map/operators/", uls_views.map_operators, name="map-operators"),
     path("aprs/messages/", aprs_views.messages_page, name="aprs-messages"),
     path("aprs/messages/recent/", aprs_views.messages_recent, name="aprs-messages-recent"),
     path("gauges/<str:lid>/", views.gauge_detail, name="gauge-detail"),

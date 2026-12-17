@@ -1,0 +1,73 @@
+{% extends "console/page.html" %}
+{% block page_title %}Amateur operators (FCC){% endblock %}
+{% block page %}
+<p class="muted">Amateur radio and GMRS licences from the FCC's Universal Licensing System (ULS): callsign, licensee, operator class (amateur), expiry and mailing address, for every active licence in the country. They're public FCC records. Licensees in the states you choose are placed on the map at their mailing address, as the <b>Radio operators (FCC)</b> layer. Nothing is downloaded until you turn it on.</p>
+
+{% include "console/_uls_jobs.html" %}
+
+{% if cfg.enabled and states %}
+<details class="panel fold" id="states-table" open>
+  <summary><h2>Geocoded states</h2><span class="muted">{{ states|length }} state{{ states|length|pluralize }}</span></summary>
+  <table class="data uls-table">
+    <thead><tr><th>State</th><th class="num">Licences</th><th class="num">Located</th><th class="num">ZIP centre only</th><th class="num">Not found</th><th class="num">Off the map</th><th class="num">Waiting</th></tr></thead>
+    <tbody>
+    {% for s in states %}
+      <tr><td>{{ s.name }}</td><td class="num">{{ s.total }}</td><td class="num">{{ s.located }}</td>
+        <td class="num">{% if s.approx %}<a href="{% url 'console:uls-problems' %}?state={{ s.code }}">{{ s.approx }}</a>{% else %}0{% endif %}</td>
+        <td class="num">{{ s.none }}</td><td class="num">{{ s.hidden }}</td><td class="num">{{ s.waiting }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Located: at the street address (or pinned). ZIP centre only: PO boxes and addresses the geocoders couldn't find; fix them under <a href="{% url 'console:uls-problems' %}">Address problems</a>. Waiting: not geocoded yet (each hourly run does up to 20 minutes' worth).</p>
+</details>
+{% endif %}
+
+<form method="post" action="{% url 'console:uls-save' %}">{% csrf_token %}
+<details class="panel fold" id="sync" open>
+  <summary><h2>FCC data</h2><span class="muted">{% if cfg.enabled %}on{% else %}off{% endif %}</span></summary>
+  <div class="stack">
+    <label class="check"><input type="checkbox" name="enabled"{% if cfg.enabled %} checked{% endif %}> <span><b>Keep FCC licences</b>, downloaded from the FCC and kept up to date:</span></label>
+    <label class="check uls-indent"><input type="checkbox" name="amateur"{% if cfg.amateur %} checked{% endif %}> <span><b>Amateur radio</b>: about 820,000 active licences (a 190 MB download weekly; about 300 MB in the database)</span></label>
+    <label class="check uls-indent"><input type="checkbox" name="gmrs"{% if cfg.gmrs %} checked{% endif %}> <span><b>GMRS</b>: about 490,000 active licences (a 57 MB download weekly; about 175 MB more). A GMRS licence covers the licensee's immediate family.</span></label>
+    <label>Full file
+      <select name="full_every">{% for v, label in full_choices %}<option value="{{ v }}"{% if v == cfg.full_every %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label class="check"><input type="checkbox" name="daily"{% if cfg.daily %} checked{% endif %}> <span><b>Daily changes in between</b> (recommended): the FCC's small daily files of new, changed and cancelled licences.</span></label>
+    <p class="muted small">The FCC only publishes national files; every state is kept, so changing the states below never needs another download, and callsign checks work for anyone.</p>
+  </div>
+</details>
+
+<details class="panel fold" id="geocoding" open>
+  <summary><h2>Geocoding</h2><span class="muted">{% if cfg.geocode_all %}every state{% else %}{{ cfg.states|join:", "|default:"no states" }}{% endif %}</span></summary>
+  <div class="stack">
+    <fieldset><legend>States to place on the map</legend>
+      {% if not cfg.states_chosen %}<p class="muted small">Following your NWS offices for now: {{ office_states|join:", "|default:"none selected" }}. Saving fixes the choice.</p>{% endif %}
+      <div class="uls-states">
+        {% for code, name in us_states %}<label class="check small"><input type="checkbox" name="states" value="{{ code }}"{% if code in cfg.states %} checked{% endif %}> {{ name }}</label>{% endfor %}
+      </div>
+    </fieldset>
+    <label class="check"><input type="checkbox" name="geocode_all"{% if cfg.geocode_all %} checked{% endif %}> <span><b>Geocode every state</b> instead: about 820,000 addresses, several hours the first time.</span></label>
+    <label>Geocoders
+      <select name="geocoders">{% for v, label in geocoder_choices %}<option value="{{ v }}"{% if v == cfg.geocoders %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <p class="muted small">Every address is looked up once: results are kept by address (before and after USPS-style normalization), so a refresh only looks up new and changed addresses. The Census batch geocoder takes 10,000 a request; Nominatim allows one a second, so it gets at most {{ nominatim_per_run }} Census misses a run. Whatever neither finds is placed at its ZIP code centre{% if not status.zip_centres %} (<b>load the ZIP code centres</b> in Config → Reports first){% endif %} and listed under Address problems.</p>
+    <label>Try addresses that weren't found again
+      <select name="retry_days">{% for v, label in retry_choices %}<option value="{{ v }}"{% if v == cfg.retry_days %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+  </div>
+</details>
+
+<details class="panel fold" id="layer" open>
+  <summary><h2>Map layer</h2><span class="muted">{% for v, label in audience_choices %}{% if v == cfg.audience %}{{ label|lower }}{% endif %}{% endfor %}</span></summary>
+  <div class="stack">
+    <label>Who sees the Radio operators layer
+      <select name="audience">{% for v, label in audience_choices %}<option value="{{ v }}"{% if v == cfg.audience %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>On by default (people can still turn it off in Layers)</span></label>
+    <label class="check"><input type="checkbox" name="show_approximate"{% if cfg.show_approximate %} checked{% endif %}> <span>Also show operators placed at their ZIP code centre (marked approximate)</span></label>
+    <p class="muted small">The layer shows once zoomed in to about county level; operators at the same address share one marker. With GMRS kept, the layer has Amateur and GMRS filters.</p>
+  </div>
+</details>
+<div class="row"><button class="btn primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

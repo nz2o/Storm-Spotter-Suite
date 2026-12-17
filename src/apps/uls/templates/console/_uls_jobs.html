@@ -1,0 +1,44 @@
+<details class="panel fold" id="jobs" open hx-get="{% url 'console:uls-jobs' %}" hx-trigger="{% if status.running %}every 10s{% else %}none{% endif %}" hx-swap="outerHTML">
+  <summary><h2>Jobs</h2>
+    <span class="muted">{% if status.running %}running…{% elif not cfg.enabled %}off{% elif status.loaded %}{{ status.licences|floatformat:"0g" }} licences{% else %}waiting for the first full file{% endif %}</span>
+  </summary>
+  <dl class="facts">
+    {% for svc in status.services %}
+    <dt>{{ svc.label }}</dt><dd>{% if not svc.on %}<span class="muted">off: {{ svc.held|floatformat:"0g" }} licences removed at the next run</span>{% elif svc.full_loaded_at %}{{ svc.held|floatformat:"0g" }} licences · full file loaded {{ svc.full_loaded_at|local:"M j H:i" }} <span class="muted small">(the FCC's of {{ svc.full_modified|local:"M j H:i" }}{% if svc.daily_modified %}; daily changes up to {{ svc.daily_modified|local:"M j H:i" }}{% elif cfg.daily %}; no daily changes since{% endif %})</span>{% else %}not loaded yet{% endif %}</dd>
+    {% endfor %}
+    <dt>Geocode cache</dt><dd>{{ status.cache|floatformat:"0g" }} addresses ({{ status.cache_found|floatformat:"0g" }} found)</dd>
+    <dt>Fixes</dt><dd>{{ status.fixes }} address fix{{ status.fixes|pluralize:"es" }}{% if status.problems %} · <a href="{% url 'console:uls-problems' %}">{{ status.problems|floatformat:"0g" }} address{{ status.problems|pluralize:"es" }} need{{ status.problems|pluralize:"s," }} a look</a>{% endif %}</dd>
+  </dl>
+  <form method="post" action="{% url 'console:uls-run' %}" class="row wrap">{% csrf_token %}
+    <span class="muted small">Run now:</span>
+    <button class="btn small" type="submit" name="kind" value="full"{% if status.running %} disabled{% endif %}>Full file</button>
+    <button class="btn small" type="submit" name="kind" value="daily"{% if status.running or not status.loaded %} disabled{% endif %}>Daily changes</button>
+    <button class="btn small" type="submit" name="kind" value="geocode"{% if status.running or not status.licences %} disabled{% endif %}>Geocoding</button>
+    <span class="muted small">Otherwise every hour while it's on: the full file when due, else new daily files, then up to 20 minutes of geocoding.</span>
+  </form>
+  {% if status.runs %}
+  <table class="data uls-table">
+    <thead><tr><th>Started</th><th>Job</th><th class="num">Took</th><th>Result</th><th>What it did</th></tr></thead>
+    <tbody>
+    {% for r in status.runs %}
+      <tr>
+        <td>{{ r.started_at|local:"M j H:i" }}{% if r.started_by %} <span class="muted">· {{ r.started_by.username }}</span>{% endif %}</td>
+        <td>{% if r.service == "gmrs" %}GMRS {% endif %}{{ r.get_kind_display }}{% if r.source %} <span class="muted small">{{ r.source }}{% if r.file_modified %} of {{ r.file_modified|local:"M j H:i" }}{% endif %}</span>{% endif %}</td>
+        <td class="num">{% if r.seconds is not None %}{% if r.seconds >= 120 %}{% widthratio r.seconds 60 1 %} min{% else %}{{ r.seconds }} s{% endif %}{% else %}…{% endif %}</td>
+        <td>{% if r.status == "ok" %}<span class="ok">{{ r.get_status_display }}</span>{% elif r.status == "failed" %}<span class="err">{{ r.get_status_display }}</span>{% else %}{{ r.get_status_display }}{% endif %}</td>
+        <td>
+          {% with c=r.counts %}
+          {% if r.kind == "geocode" %}
+            {{ c.done|default:0 }} located: {{ c.cache|default:0 }} from the cache, {{ c.census_found|default:0 }} of {{ c.census_sent|default:0 }} by Census{% if c.nominatim_sent %}, {{ c.nominatim_found }} of {{ c.nominatim_sent }} by Nominatim{% endif %}, {{ c.overrides|default:0 }} fixes, {{ c.zip|default:0 }} at ZIP centres{% if c.po_box %} ({{ c.po_box }} PO boxes){% endif %}, {{ c.not_found|default:0 }} not found{% if c.errors %} · <b>{{ c.errors }} error{{ c.errors|pluralize }}</b>{% endif %}{% if c.remaining %} · {{ c.remaining|floatformat:"0g" }} still waiting{% endif %}
+          {% elif c.records is not None %}
+            {{ c.records|floatformat:"0g" }} records: {{ c.added|floatformat:"0g" }} added, {{ c.updated|floatformat:"0g" }} changed, {{ c.removed|floatformat:"0g" }} removed · {{ c.active|floatformat:"0g" }} held
+          {% endif %}
+          {% endwith %}
+          {% if r.error %}<div class="{% if r.status == 'failed' %}err{% else %}muted{% endif %} small">{{ r.error }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</details>
