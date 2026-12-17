@@ -228,6 +228,6 @@ def test_new_topic_starts_on_for_saved_settings(client):
     SiteSetting.objects.update_or_create(
         key=config.KEY, defaults={"value": {"feeds": ["reports", "stations"]}}
     )
-    assert config.get()["feeds"] == ["reports", "stations", "places"]
+    assert config.get()["feeds"] == ["reports", "stations", "places", "districts"]
     config.save(feeds=["reports"], feeds_seen=[c for c, _, _ in config.FEED_TOPICS])
     assert config.get()["feeds"] == ["reports"]  # turned off on purpose stays off

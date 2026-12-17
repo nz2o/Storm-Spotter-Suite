@@ -12,6 +12,7 @@ from urllib.parse import unquote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import redirect_to_login
 from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -398,6 +399,7 @@ def _map_config(net, user=None, request=None):
     from apps.placefiles.views import catalog as placefile_catalog
 
     from .attach import area
+    from .districts import catalog as district_catalog
 
     shape = area(net)
     center = (shape.centroid.y, shape.centroid.x) if shape is not None else _home_center()
@@ -426,6 +428,8 @@ def _map_config(net, user=None, request=None):
         "placefiles": placefile_catalog(user),
         "placeLists": place_list_catalog(user),
         **playback_config(user),
+        "districts": district_catalog(),
+        "districtsPage": reverse("districts") if getattr(user, "is_approved", False) else "",
         "distressUrl": reverse("map-distress") if getattr(user, "is_authenticated", False) else "",
         "placeListsUrl": reverse("place-lists") if getattr(user, "is_authenticated", False) else "",
         "placefilesManageUrl": (
@@ -919,3 +923,35 @@ def log_recent(request, pk):
         return HttpResponseForbidden()
     net = get_object_or_404(Net, pk=pk)
     return render(request, "nets/_log.html", {"net": net, "log": list(net.log.all()[:10])})
+
+
+# --- Coordination districts (FR-76 to FR-78) -------------------------------------------------
+
+
+@require_GET
+def districts_page(request):
+    """Every organization's districts, their counties and coordinators (signed in and
+    approved: coordinators' contact details are for them)."""
+    from apps.reports.access import can_see_details
+
+    from . import districts
+
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    if not can_see_details(request.user):
+        raise Http404
+    return render(request, "nets/districts.html", {"orgs": districts.listing(contacts=True)})
+
+
+@require_GET
+def map_districts(request, org_id):
+    """An organization's districts for the map: outlines for everyone; coordinators' phone
+    and email only for signed-in, approved people."""
+    from apps.reports.access import can_see_details
+
+    from . import districts
+
+    org = get_object_or_404(Organization, pk=org_id, is_active=True)
+    response = JsonResponse(districts.features(org, contacts=can_see_details(request.user)))
+    response["Cache-Control"] = "private, max-age=60"
+    return response

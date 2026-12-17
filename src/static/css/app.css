@@ -1152,3 +1152,11 @@ img.pl-mini { object-fit: contain; }
 .net-key-form { margin-top: 6px; padding: 6px; border: 1px solid var(--panel-border); border-radius: 6px; }
 .net-key-form input[name=address], .net-key-form input[name=name] { flex: 1 1 140px; min-width: 0; }
 .map-draw-hint { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; pointer-events: auto; cursor: default; }
+
+/* Coordination districts (FR-76 to FR-78) */
+.district-counties { display: flex; flex-wrap: wrap; gap: 2px 14px; border: 1px solid var(--panel-border); border-radius: 6px; margin: 6px 0; padding: 6px 10px; }
+.district-counties label { min-width: 13em; }
+.district-row { padding: 8px 0; border-bottom: 1px solid var(--panel-border); }
+.district-row h3 { margin: 0 0 4px; font-size: 15px; }
+.leaflet-tooltip.district-label { background: rgba(17, 23, 35, 0.75); border: 0; color: var(--text); font-weight: 700; font-size: 11px; box-shadow: none; padding: 1px 5px; }
+.leaflet-tooltip.district-label::before { display: none; }

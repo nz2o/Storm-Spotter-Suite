@@ -76,6 +76,8 @@ def icon_colors(topic):
         return list(NOTE_COLORS.values())
     if topic == "repeaters":
         return [REPEATER_COLOR]
+    if topic == "districts":
+        return ["#E5E7EB"]  # no icons; the file still names a sheet
     return None
 
 
@@ -425,7 +427,43 @@ def places(icon_url, zone, user, list_id=None):
     return "\n".join(lines) + "\n"
 
 
-BUILDERS = {"reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes}
+def districts(icon_url, zone):
+    """Coordination districts (FR-76, FR-79): each organization's district outlines in the
+    district's colour, labelled with its name while zoomed in; coordinators' names in the
+    hover text (no phone numbers or emails: the plain link may be open)."""
+    from apps.nets.districts import organizations_with_districts
+
+    settings_ = config.get()
+    lines = _header("districts", icon_url, settings_)
+    for org in organizations_with_districts():
+        lines.append(f"; {org}")
+        for d in org.districts.filter(is_active=True, geom__isnull=False).prefetch_related(
+            "coordinators__user"
+        ):
+            who = [f"{c.title}: {c.display_name}" for c in d.coordinators.all()]
+            hover = _hover(f"{d.name}" + (f" ({d.code})" if d.code else ""), str(org), *who)
+            colour = " ".join(str(int(d.color[i : i + 2], 16)) for i in (1, 3, 5))
+            lines.append(f"Color: {colour}")
+            shape = d.geom.simplify(0.003, preserve_topology=True)
+            for poly in shape if shape.geom_type == "MultiPolygon" else [shape]:
+                ring = poly.exterior_ring.coords
+                lines.append(f"Line: 3, 0, {_q(hover)}")
+                lines += [f"  {lat:.5f}, {lon:.5f}" for lon, lat in ring]
+                lines.append("End:")
+            point = d.geom.point_on_surface
+            lines += [
+                "Threshold: 150",
+                f"Text: {_ll(point)}, 1, {_q(d.code or d.name)}, {_q(hover)}",
+                "Threshold: 999",
+                "Color: 255 255 255",
+            ]
+    return "\n".join(lines) + "\n"
+
+
+BUILDERS = {
+    "reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes,
+    "districts": districts,
+}  # fmt: skip
 
 
 def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None):

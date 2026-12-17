@@ -100,6 +100,8 @@
     ? window.sssPlaceLists.create(map, cfg.placeLists, prefs, savePrefs, { manageUrl: cfg.placeListsUrl })
     : null;
   var plCatalog = cfg.placeLists || [];
+  // Coordination districts (set up further down; the Layers panel needs the list first).
+  var districtCatalog = cfg.districts || [], districtLayers = {};
 
   // --- Base map: roads (dark or light), satellite or topographic -----------------------
   // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
@@ -145,7 +147,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netKeyPoints: "keyPointPane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", nwr: "nwrPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -1236,9 +1238,10 @@
     myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
+    districts: "Coordination districts",
   };
   var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
-    "alerts", "mds", "spc", "nwr", "radar", "cwas"];
+    "alerts", "mds", "spc", "nwr", "radar", "cwas", "districts"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
@@ -1247,6 +1250,7 @@
     if (k === "stations" || k === "netReports" || k === "netNotes" || k === "netKeyPoints") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     if (k === "nwr") return !!cfg.nwrUrl;
+    if (k === "districts") return !!(cfg.districts && cfg.districts.length);
     if (k === "aprs") return !!cfg.aprsUrl;
     if (k === "aprsWx") return !!cfg.aprsWxUrl;
     if (k === "aprsPower") return !!cfg.aprsPowerUrl;
@@ -1396,6 +1400,7 @@
           ' <span class="mono" data-radar-opacity-label></span></label>' +
       "</div>" +
       (placeLists ? placeLists.controlsHtml() : "") +
+      districtControlsHtml() +
       (placefiles ? placefiles.controlsHtml() : "") +
       orderHtml() +
       (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
@@ -1421,6 +1426,11 @@
     div.addEventListener("change", function (ev) {
       if (placefiles && placefiles.handle(ev.target)) return;
       if (placeLists && placeLists.handle(ev.target)) return;
+      if (ev.target.hasAttribute("data-district")) {
+        prefs.districts = Object.assign({}, prefs.districts || {});
+        prefs.districts[ev.target.getAttribute("data-district")] = ev.target.checked;
+        savePrefs(); applyDistricts(); return;
+      }
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
       var key = ev.target.getAttribute("data-pref");
       if (!key) return;
@@ -1984,6 +1994,51 @@
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
   }
 
+  // --- Coordination districts (FR-76 to FR-78) ---------------------------------------------
+  // One layer per organization (Layers → Districts; off until turned on): outlines in each
+  // district's colour, its name in the middle, coordinators in the popup (their phone and
+  // email only for signed-in, approved people: the server leaves them out otherwise).
+  districtCatalog.forEach(function (o) {
+    districtLayers[o.id] = { loaded: false, layer: L.geoJSON(null, {
+      pane: "districtPane",
+      style: function (f) { return { color: f.properties.color, weight: 2, opacity: 0.9, fillColor: f.properties.color, fillOpacity: 0.06 }; },
+      onEachFeature: function (f, layer) {
+        var p = f.properties;
+        layer.bindTooltip(esc(p.code || p.name), { permanent: true, direction: "center", className: "district-label" });
+        layer.bindPopup('<div class="map-popup"><b>' + esc(p.name) + "</b>" + (p.code ? ' <span class="mono small">' + esc(p.code) + "</span>" : "") +
+          '<div class="small muted">' + esc(p.organization) + " · " + p.counties + " count" + (p.counties === 1 ? "y" : "ies") + "</div>" +
+          (p.coordinators || []).map(function (c) {
+            return '<div class="small"><b>' + esc(c.title) + ":</b> " + esc(c.name) +
+              (c.phone ? ' · <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") +
+              (c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") + "</div>";
+          }).join("") + "</div>", { maxWidth: 300 });
+      },
+    }) };
+  });
+  function districtOn(o) { return !!(prefs.districts || {})[o.id]; }
+  function applyDistricts() {
+    districtCatalog.forEach(function (o) {
+      var d = districtLayers[o.id];
+      if (districtOn(o)) {
+        if (!map.hasLayer(d.layer)) d.layer.addTo(map);
+        if (!d.loaded) {
+          d.loaded = true;
+          fetch(o.url, { credentials: "same-origin" }).then(function (r) { return r.json(); })
+            .then(function (data) { d.layer.clearLayers(); d.layer.addData(data); })
+            .catch(function () { d.loaded = false; });
+        }
+      } else if (map.hasLayer(d.layer)) map.removeLayer(d.layer);
+    });
+  }
+  function districtControlsHtml() {
+    if (!districtCatalog.length) return "";
+    return '<details class="pf-group"' + (districtCatalog.some(districtOn) ? " open" : "") + "><summary>Districts</summary>" +
+      districtCatalog.map(function (o) {
+        return '<label><input type="checkbox" data-district="' + o.id + '"' + (districtOn(o) ? " checked" : "") + "> " + esc(o.name) + "</label>";
+      }).join("") + (cfg.districtsPage ? '<div class="small"><a href="' + esc(cfg.districtsPage) + '">Districts and coordinators…</a></div>' : "") +
+      "</details>";
+  }
+
   // --- Distress calls (FR-164) --------------------------------------------------------------
   // Open PAN-PAN / MAYDAY calls, above every other layer (under popups), refreshed every 30 s
   // and with the map, whatever the Layers settings. Only for viewers allowed to see them.
@@ -2296,6 +2351,7 @@
   applyLayers();
   if (placefiles) placefiles.apply();
   if (placeLists) placeLists.apply();
+  applyDistricts();
   refresh();
   refreshNet();
   schedule();

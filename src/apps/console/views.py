@@ -1488,6 +1488,7 @@ def nets_page(request):
     from apps.nets.models import (
         ChecklistTemplate,
         DispositionReason,
+        District,
         NetType,
         Organization,
         Repeater,
@@ -1514,6 +1515,7 @@ def nets_page(request):
         form = NetSettingsForm(initial=config.get())
     counts = {
         "organizations": Organization.objects.filter(is_active=True).count(),
+        "districts": District.objects.count(),
         "repeaters": Repeater.objects.filter(is_active=True).count(),
         "repeaters_on_map": Repeater.objects.filter(is_active=True, location__isnull=False).count(),
         "reasons": DispositionReason.objects.filter(is_active=True).count(),

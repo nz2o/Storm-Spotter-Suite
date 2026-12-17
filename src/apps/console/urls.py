@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.accounts import distress_console
 from apps.aprs import console as aprs_console
+from apps.nets import district_console
 from apps.placefiles import console as placefile_console
 from apps.placefiles import list_console, list_views
 from apps.reports import icon_console
@@ -46,6 +47,8 @@ urlpatterns = [
     path("photos/", views.photos_page, name="photos"),
     path("photos/check/", views.photos_check, name="photos-check"),
     path("nets/", views.nets_page, name="nets"),
+    path("districts/", district_console.page, name="districts"),
+    path("districts/<int:pk>/", district_console.edit, name="district"),
     path("map/", views.map_page, name="map"),
     path("map/location/", views.location_settings, name="location-settings"),
     path("map/base-maps/", views.basemap_settings, name="basemap-settings"),

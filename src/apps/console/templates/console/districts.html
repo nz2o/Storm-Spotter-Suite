@@ -1,0 +1,36 @@
+{% extends "console/page.html" %}
+{% block page_title %}Districts{% endblock %}
+{% block page %}
+<p class="muted">Coordination districts: each organization divides the counties of your CWAs into its own districts, and two organizations can divide the same counties differently. Within one organization a county is in one district at most. Each district has coordinators: an account here, or a contact (name, phone, email) for someone without one. They show on the map's <b>Districts</b> layer, on the <b>Districts</b> page (signed-in people), and as a GR2Analyst placefile. Organizations themselves are in <a href="/nets/organization/">Data admin → Organizations</a>.</p>
+{% if not orgs %}
+<p class="result warn">No organizations yet: add one in <a href="/nets/organization/add/">Data admin → Organizations</a> first.</p>
+{% else %}
+<form method="get" class="row">
+  <label>Organization <select name="org" onchange="this.form.submit()">{% for o in orgs %}<option value="{{ o.pk }}"{% if o == org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+  <noscript><button class="btn small" type="submit">Show</button></noscript>
+</form>
+<section class="panel">
+  <h2>{{ org.name }}'s districts</h2>
+  <p class="muted small">{{ covered }} of the {{ total }} counties in your CWAs are in one of its districts.</p>
+  {% if rows %}
+  <table class="data">
+    <tr><th>District</th><th>Code</th><th>Counties</th><th>Coordinators</th><th></th></tr>
+    {% for d in rows %}
+    <tr>
+      <td><span class="pl-swatch" style="background:{{ d.color }}"></span> <a href="{% url 'console:district' d.pk %}">{{ d.name }}</a>{% if not d.is_active %} <span class="muted small">(hidden)</span>{% endif %}</td>
+      <td class="mono">{{ d.code }}</td><td>{{ d.n }}</td><td>{{ d.c }}</td>
+      <td><a class="btn small" href="{% url 'console:district' d.pk %}">Edit</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">No districts yet.</p>{% endif %}
+  <form method="post" class="row wrap">{% csrf_token %}
+    <input type="hidden" name="org" value="{{ org.pk }}">
+    <input type="text" name="name" maxlength="80" required placeholder="New district, e.g. District 3" aria-label="District name">
+    <input type="text" name="code" maxlength="20" placeholder="Code (optional)" aria-label="Code" style="width:8em">
+    <select name="color" aria-label="Colour">{% for v, l in colors %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+    <button class="btn small primary" type="submit">Add district</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
