@@ -14,6 +14,7 @@ from django.views.decorators.http import require_GET
 from apps.alerts.models import Office
 from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
 from apps.aprs.views import map_config as aprs_map_config
+from apps.placefiles.lists import catalog as place_list_catalog
 from apps.placefiles.views import catalog as placefile_catalog
 
 from . import basemaps, layer_order, mapdata
@@ -33,7 +34,7 @@ def my_places_config(user, request=None):
     sign_in = bool(request is not None and request.session.pop("sss_signed_in", False))
     return {
         "myPlaces": places.geojson(user),
-        "myPlacesUrl": reverse("account_profile") + "#my-places",
+        "myPlacesUrl": reverse("places-home"),
         "me": presence.map_config(user, sign_in=sign_in),
     }
 
@@ -64,8 +65,12 @@ def home(request):
         "layerOrder": layer_order.get(),
         "basemaps": basemaps.for_map(),
         "placefiles": placefile_catalog(request.user),
+        "placeLists": place_list_catalog(request.user),
+        "placeListsUrl": reverse("place-lists")
+        if getattr(request.user, "is_authenticated", False)
+        else "",
         "placefilesManageUrl": (
-            reverse("account_profile") + "#my-placefiles" if request.user.is_authenticated else ""
+            reverse("places-placefiles") if request.user.is_authenticated else ""
         ),
         "radarOpacity": settings.RADAR_OPACITY,
         "center": list(_home_center()),

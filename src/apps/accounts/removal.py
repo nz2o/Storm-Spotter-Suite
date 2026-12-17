@@ -104,6 +104,9 @@ def _sign_in_data(user):
     from apps.placefiles.models import FeedKey
 
     FeedKey.objects.filter(user=user).delete()  # private placefile links (FR-79)
+    from apps.placefiles.lists import forget_user as forget_place_lists
+
+    forget_place_lists(user)  # their own place lists and private icons (FR-90/91)
 
 
 def _slack_posts_to_delete(reports):

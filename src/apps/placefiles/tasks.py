@@ -35,3 +35,37 @@ def fetch_placefile(placefile_id):
 
     placefile = Placefile.objects.filter(pk=placefile_id).first()
     return service.fetch(placefile) if placefile else None
+
+
+@shared_task
+def notify_list_request(list_id):
+    """Tell the administrators' Slack channel (Config → Polling → Placefiles) that someone
+    asked for a place list to be made public (FR-181). Names only: the places stay private
+    until approved."""
+    from django.conf import settings
+
+    from apps.aprs.messages import _bot, _esc, _send
+
+    from . import config
+    from .models import PlaceList
+
+    channel = config.get()["list_review_channel"]
+    lst = PlaceList.objects.filter(pk=list_id, status="requested").select_related("owner").first()
+    if not channel or lst is None:
+        return False
+    bot = _bot()
+    if bot is None:
+        return False
+    who = lst.owner.get_full_name() or lst.owner.get_username()
+    where = (
+        f" <{settings.ADMIN_BASE_URL}/config/place-lists/|Review it>"
+        if settings.ADMIN_BASE_URL
+        else " Review it in Config → Map → Place lists."
+    )
+    count = lst.items.count()
+    text = (
+        f"🗺️ {_esc(who)} asked for the place list “{_esc(lst.name)}” ({count} places) to be "
+        f"made public.{where}"
+    )
+    _send(bot, channel, text)
+    return True

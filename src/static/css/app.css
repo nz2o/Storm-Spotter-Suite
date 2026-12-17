@@ -141,7 +141,7 @@ fieldset input[type=checkbox], fieldset input[type=radio], label.check input {
   margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent);
 }
 legend { color: var(--muted); padding: 0 4px; }
-/* Profile → Location tracking → APRS: the SSIDs box stacks like other text fields. */
+/* Places → Location tracking → APRS: the SSIDs box stacks like other text fields. */
 fieldset.aprs-live label:not(.check) { flex-direction: column; align-items: stretch; cursor: auto; }
 input[type=text], input[type=password], input[type=search], select, textarea {
   background: #0e1520; color: var(--text); border: 1px solid var(--panel-border);
@@ -939,7 +939,7 @@ main.net-aar { max-width: 1000px; margin: 0 auto; padding: 16px; }
   .aar .chip { border: 1px solid #888; background: none; color: #000; }
 }
 
-/* Profile → Placefiles for GR2Analyst (FR-79). */
+/* Places → Placefiles for GR2Analyst (FR-79). */
 table.gr-feed-links th { white-space: nowrap; }
 table.gr-feed-links td:nth-child(2) { width: 100%; }
 table.gr-feed-links input { width: 100%; min-width: 12em; font-size: 12px; }
@@ -1056,3 +1056,44 @@ td.person-cell { display: flex; align-items: center; gap: 8px; }
 .aprs-power-icon .pw-label { font-size: 10px; color: #fcd34d; background: rgba(15, 23, 42, .8); padding: 0 3px; border-radius: 3px; }
 .aprs-power-silent .pw-glyph, .aprs-power-igate_silent .pw-glyph { border-color: #94a3b8; }
 .map-light .aprs-power-icon .pw-glyph, .map-light .aprs-power-icon .pw-label { background: rgba(255, 255, 255, .9); color: #78350f; }
+
+/* Place lists (FR-90/91, FR-181/182) */
+.pl-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #0008; vertical-align: middle; }
+.place-list-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--panel-border); }
+.place-list-row.review { display: grid; gap: 6px; }
+.pl-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.6fr); gap: 12px; align-items: start; }
+.pl-map { height: 560px; border-radius: var(--radius); border: 1px solid var(--panel-border); }
+.pl-map.pl-picking { cursor: crosshair; }
+.pl-tools .btn.on { outline: 2px solid var(--accent); }
+.pl-items { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.pl-items li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--panel-border); }
+.pl-items li .btn { margin-left: auto; }
+.pl-mini { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+img.pl-mini { object-fit: contain; }
+.pl-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0b0f17; }
+.pl-item-form { border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px; margin: 8px 0; }
+.pl-item-form h3 { margin: 0; }
+.pl-icon-pick { border: 1px solid var(--panel-border); border-radius: 6px; padding: 6px 8px; display: grid; gap: 6px; }
+.pl-emoji-input { width: 9em; font-size: 18px; }
+.pl-emoji-grid, .pl-icon-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.pl-emoji, .pl-icon { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; font-size: 20px;
+  background: #0e1520; border: 1px solid var(--panel-border); border-radius: 6px; cursor: pointer; padding: 2px; }
+.pl-icon img { max-width: 30px; max-height: 30px; }
+.pl-emoji.on, .pl-icon.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.leaflet-marker-icon.pl-marker { background: none; border: 0; }
+.pl-marker-emoji span { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 22px; line-height: 1;
+  filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+.pl-marker-img img { width: 30px; height: 30px; object-fit: contain; filter: drop-shadow(0 0 2px #000a); }
+.pl-marker-dot span { display: block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #0b0f17; box-shadow: 0 0 0 1px #fff8; box-sizing: border-box; }
+.pl-pending span { box-shadow: 0 0 0 3px var(--warn); }
+.pl-comments { white-space: normal; max-height: 10em; overflow: auto; }
+.pl-icon-admin { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.pl-icon-card { display: grid; justify-items: center; gap: 2px; width: 120px; padding: 6px; border: 1px solid var(--panel-border); border-radius: 6px; text-align: center; }
+.pl-icon-card img { max-width: 48px; max-height: 48px; }
+.map-control .pf-group .pl-swatch { width: 10px; height: 10px; }
+@media (max-width: 800px) { .pl-grid { grid-template-columns: 1fr; } .pl-map { height: 360px; order: -1; } }
+.hub-tabs { margin: 0 0 12px; gap: 6px; }
+.hub-tabs a { text-decoration: none; }
+.basemap-pick { padding: 4px 8px; }
+.basemap-pick label { margin: 0; }
+.pl-find input[data-address] { flex: 1 1 100%; min-width: 0; }

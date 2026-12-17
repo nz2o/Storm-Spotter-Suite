@@ -213,7 +213,7 @@ def test_profile_setting_and_sync(client, monitor, django_capture_on_commit_call
     monkeypatch.setattr(tasks.sync_monitor, "delay", lambda: sent.append(1))
     sam = person("sam", "KD4SAM")
     client.force_login(sam)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/tracking/").content.decode()
     assert "Use my APRS position as my live location" in page
     with django_capture_on_commit_callbacks(execute=True):
         client.post("/accounts/tracking/", {"aprs_form": "1", "aprs_live": "on",
@@ -228,13 +228,13 @@ def test_profile_setting_and_sync(client, monitor, django_capture_on_commit_call
     assert "SSIDs are numbers" in r.content.decode()
     config.save({"enabled": False})
     UserPresence.objects.filter(user=sam).update(aprs_live=False)
-    assert "Use my APRS position" not in client.get("/accounts/profile/").content.decode()
+    assert "Use my APRS position" not in client.get("/places/tracking/").content.decode()
 
 
 def test_profile_asks_for_a_callsign_first(client, monitor):
     pat = person("pat", None)
     client.force_login(pat)
-    assert "Add your amateur radio callsign" in client.get("/accounts/profile/").content.decode()
+    assert "Add your amateur radio callsign" in client.get("/places/tracking/").content.decode()
 
 
 @pytest.mark.urls("spotter.urls_admin")

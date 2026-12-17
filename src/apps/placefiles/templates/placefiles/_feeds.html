@@ -1,4 +1,4 @@
-{# Profile → Placefiles for GR2Analyst: this person's private links to the site's own data (FR-79). #}
+{# Places → Placefiles for GR2Analyst: this person's private links to the site's own data (FR-79). #}
 {% if feed_links %}
 <section class="panel gr-feeds" id="gr-feeds">
   <h2>Placefiles for GR2Analyst</h2>
@@ -14,6 +14,21 @@
     </tr>
     {% endfor %}
   </table>
+  {% if place_links %}
+  <details class="small">
+    <summary>One place list at a time ({{ place_links|length }})</summary>
+    <p class="muted">The <b>My place lists</b> link above has all of them; these have one list each. Points show their uploaded icon, or a dot in the list's colour (GR programs can't draw emoji); areas are filled outlines, and names show while zoomed in.</p>
+    <table class="data gr-feed-links">
+      {% for link in place_links %}
+      <tr>
+        <th>{{ link.name }}{% if link.public %} <span class="muted small">(public)</span>{% endif %}</th>
+        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" onfocus="this.select()"></td>
+        <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
   <p class="muted small">Made {{ feed_key.created_at|date:"Y-m-d" }}{% if feed_key.last_used_at %} · last used {{ feed_key.last_used_at|date:"Y-m-d H:i" }}{% endif %}.</p>
   <form method="post" action="{% url 'account_placefile_links' %}" class="row wrap">{% csrf_token %}
     <button class="btn small" type="submit" name="action" value="new" onclick="return confirm('Make new links? The old ones stop working; update them in GR2Analyst.')">Make new links</button>

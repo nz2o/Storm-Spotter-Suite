@@ -1,0 +1,5 @@
+{% extends "placefiles/hub.html" %}
+{% block hub_title %}Placefiles for GR2Analyst{% endblock %}
+{% block hub %}
+{% if feed_links %}{% include "placefiles/_feeds.html" %}{% else %}<p class="muted">This site's placefile links are turned off.</p>{% endif %}
+{% endblock %}

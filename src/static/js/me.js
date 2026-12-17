@@ -149,7 +149,7 @@
       if (h) { set(h, "home place", null, why); return; }
       var z = zip();
       if (z) { set(z, "ZIP " + (cfg.zipCode || ""), null, why); return; }
-      set(null, "", null, why ? why + " Add a Home place or ZIP code on your profile to be placed on the map." : "");
+      set(null, "", null, why ? why + " Add a Home place (Places → Home & Work) or a ZIP code on your profile to be placed on the map." : "");
     }
 
     function set(latlng, src, acc, why, at) {
@@ -388,7 +388,7 @@
         }
         if (note) parts.push(note);
         n.innerHTML = esc(parts.join(" · ")) +
-          (note && cfg.profileUrl && /profile/.test(note) ? ' <a href="' + esc(cfg.profileUrl) + '#my-places">Profile</a>' : "") +
+          (note && cfg.homeWorkUrl && /Home place/.test(note) ? ' <a href="' + esc(cfg.homeWorkUrl) + '">Home &amp; Work</a>' : "") +
           (cfg.trailUrl ? (parts.length ? " · " : "") + '<a href="' + esc(cfg.trailUrl) + '?hours=24" data-trail-toggle data-trail-name="You"' +
             ' data-trail-label="Show my trail|Hide my trail">Show my trail</a> · <a href="' + esc(cfg.trailUrl) + '">History page</a>' : "");
         if (window.sssTrails) window.sssTrails.mark();

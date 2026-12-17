@@ -233,6 +233,7 @@ def gr_streams_page(request):
         config.save(
             by=request.user,
             feeds=[c for c, _, _ in config.FEED_TOPICS if request.POST.get(f"feed_{c}")],
+            feeds_seen=[c for c, _, _ in config.FEED_TOPICS],
             feed_access=_choice("feed_access", dict(config.FEED_ACCESS_CHOICES), str),
             feed_hours=_choice("feed_hours", REPORT_HOURS),
             feed_refresh=_choice("feed_refresh", config.FEED_REFRESH_CHOICES),

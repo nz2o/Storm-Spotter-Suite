@@ -5,7 +5,8 @@ the map's Layers tool (kept with their display settings), and a layer they haven
 falls where the site order puts it (live-map.js).
 
 Keys: the built-in layers below, "pf:<id>" for a site-wide placefile placed on its own, and
-"pf:*" for every placefile not placed individually (new ones, and users' own).
+"pf:*" for every placefile not placed individually (new ones, and users' own); "pl:*" for the
+place lists (FR-90/91), people's own and the public ones.
 """
 
 from .models import SiteSetting
@@ -13,6 +14,7 @@ from .models import SiteSetting
 KEY = "map.layer_order"
 BUILTIN = [
     ("myPlaces", "My places (Home / Work)"),
+    ("pl:*", "Place lists (people's own and public ones)"),
     ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
     ("aprs", "APRS stations"),

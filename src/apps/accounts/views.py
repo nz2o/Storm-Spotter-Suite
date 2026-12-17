@@ -47,21 +47,40 @@ def profile(request):
         phones = PhoneFormSet(instance=user, prefix="phones")
         offices = OfficesForm(user=user, prefix="o")
         share = SharingForm(user=user, prefix="s")
+    return render(
+        request,
+        "accounts/profile.html",
+        {
+            "form": form,
+            "phones": phones,
+            "offices": offices,
+            "share": share,
+            "can_deactivate": not (user.is_staff or user.is_superuser),
+            "photo": _photo_context(user),
+            "missing": user.missing_profile_items(),
+            "next": request.GET.get("next", ""),
+        },
+    )
+
+
+def _places_config(user):
+    """What Places → Home & Work's map needs (my-places.js)."""
     from django.conf import settings
     from django.templatetags.static import static
 
-    from apps.placefiles import views as placefile_views
+    from apps.core import basemaps
 
     from . import places
 
     saved = places.for_user(user)
-    places_config = {
+    return saved, {
         "lookupUrl": reverse("account_places_lookup"),
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
         "tileUrlDark": settings.MAP_TILE_URL_DARK,
         "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
         "center": list(_profile_center()),
+        "basemaps": basemaps.for_map(),
         "places": {
             k: {"lat": p.location.y, "lon": p.location.x, "address": p.address}
             for k, p in saved.items()
@@ -73,24 +92,36 @@ def profile(request):
             "shadowUrl": static("vendor/leaflet/images/marker-shadow.png"),
         },
     }
+
+
+@login_required
+def places_home(request):
+    """Places → Home & Work (owner request 2026-12-16; was on the profile)."""
+    from apps.placefiles import hub
+
+    from . import places
+
+    saved, config = _places_config(request.user)
     return render(
         request,
-        "accounts/profile.html",
+        "accounts/places_home.html",
         {
-            "places_config": places_config,
+            "places_config": config,
             "place_kinds": [(k, label, saved.get(k)) for k, label in places.KINDS],
-            "form": form,
-            "phones": phones,
-            "offices": offices,
-            "share": share,
-            "tracking": _tracking_context(user),
-            "can_deactivate": not (user.is_staff or user.is_superuser),
-            "photo": _photo_context(user),
-            "missing": user.missing_profile_items(),
-            "next": request.GET.get("next", ""),
-            **placefile_views.mine_context(user),
-            **placefile_views.feed_context(user, request),
+            **hub.tabs("home"),
         },
+    )
+
+
+@login_required
+def places_tracking(request):
+    """Places → Location tracking (owner request 2026-12-16; was on the profile)."""
+    from apps.placefiles import hub
+
+    return render(
+        request,
+        "accounts/places_tracking.html",
+        {"tracking": _tracking_context(request.user), **hub.tabs("tracking")},
     )
 
 
@@ -237,11 +268,11 @@ def photo_file(request, pk):
 
 @login_required
 def places_save(request):
-    """Profile → My places: set or clear Home and Work (private to the person)."""
+    """Places → Home & Work: set or clear Home and Work (private to the person)."""
     from . import places
 
     if request.method != "POST":
-        return redirect(reverse("account_profile") + "#my-places")
+        return redirect("places-home")
     problems = []
     for kind, label in places.KINDS:
         if request.POST.get(f"{kind}_clear"):
@@ -258,7 +289,7 @@ def places_save(request):
         messages.error(request, " ".join(problems))
     else:
         messages.success(request, "Your places are saved. Only you see them, on your map.")
-    return redirect(reverse("account_profile") + "#my-places")
+    return redirect("places-home")
 
 
 @login_required
@@ -768,14 +799,14 @@ def person_trail(request, pk):
 @login_required
 @require_POST
 def tracking_settings(request):
-    """Profile → Location tracking: at sign-in, age-out, history kept; or delete history."""
+    """Places → Location tracking: at sign-in, age-out, history kept; or delete history."""
     from . import presence
     from .models import LocationFix
 
     if request.POST.get("delete_history"):
         count = LocationFix.objects.filter(user=request.user).delete()[0]
         messages.success(request, f"Deleted your location history ({count} positions).")
-        return redirect(reverse("account_profile") + "#tracking")
+        return redirect("places-tracking")
     aprs = request.POST.get("aprs_form") == "1"
     try:
         current = presence.get(request.user)
@@ -802,4 +833,4 @@ def tracking_settings(request):
         messages.success(request, "Location tracking settings saved.")
     except (ValueError, presence.PresenceError) as exc:
         messages.error(request, str(exc))
-    return redirect(reverse("account_profile") + "#tracking")
+    return redirect("places-tracking")

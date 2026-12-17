@@ -9,6 +9,11 @@ GRLevelX placefile format (version 1.2).
 - **Net stations**: stations checked in to open nets, where the net map puts them (the
   person's live position while they share it, else where net control put them).
 - **Net notes and traffic**: log notes and traffic pinned to the map in open nets.
+- **My place lists** (FR-90/91, owner request 2026-12-16): the person's own place lists and
+  the public ones (or one list, ?list=<id>): points as their uploaded icon, else a dot in the
+  list's colour (GR programs can't draw emoji), labelled while zoomed in; areas as a filled
+  outline in the list's colour. Its icon sheet is the person's own (their icons can be
+  private), at their private link too.
 
 Who sees what follows the maps: storm reports and repeaters are public; net stations and
 notes need a person's private link (apps.placefiles.models.FeedKey) and an approved account.
@@ -299,11 +304,134 @@ def notes(icon_url, zone):
     return "\n".join(lines) + "\n"
 
 
+# --- place lists ----------------------------------------------------------------------------
+
+PLACE_ICON = 28  # pixels per cell: room for an uploaded icon (stored at up to 64 px)
+
+
+def _place_lists(user, list_id=None):
+    from . import lists
+
+    rows = lists.visible(user).order_by("status", "sort", "name", "id")
+    if list_id:
+        rows = rows.filter(pk=list_id)
+    return list(rows)
+
+
+def _place_colors():
+    from .lists import COLOR_CHOICES
+
+    return [c for c, _ in COLOR_CHOICES]
+
+
+def place_icons(user, list_id=None):
+    """The icons the person's feed uses, in sheet order (after one dot per list colour)."""
+    from .models import PlaceIcon
+
+    ids = PlaceIcon.objects.filter(items__list__in=_place_lists(user, list_id)).distinct()
+    return list(ids.order_by("id").only("id", "sha256"))
+
+
+def place_icon_sheet(user, list_id=None):
+    icons = place_icons(user, list_id)
+    return _place_sheet(tuple((i.pk, i.sha256) for i in icons))
+
+
+@lru_cache(maxsize=64)
+def _place_sheet(icons):
+    from PIL import Image, ImageDraw
+
+    from .models import PlaceIcon
+
+    colors = _place_colors()
+    cell, scale = PLACE_ICON, 4
+    sheet = Image.new("RGBA", (cell * (len(colors) + len(icons)), cell), (0, 0, 0, 0))
+    dot = Image.new("RGBA", (cell * scale * len(colors), cell * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(dot)
+    pad = 8 * scale
+    for i, color in enumerate(colors):
+        x0, x1 = i * cell * scale + pad, (i + 1) * cell * scale - pad
+        draw.ellipse((x0, pad, x1, cell * scale - pad), fill=color, outline="#000000",
+                     width=2 * scale)  # fmt: skip
+    sheet.paste(dot.resize((cell * len(colors), cell), Image.LANCZOS), (0, 0))
+    data = {i.pk: bytes(i.data) for i in PlaceIcon.objects.filter(pk__in=[pk for pk, _ in icons])}
+    for n, (pk, _) in enumerate(icons):
+        if pk not in data:
+            continue
+        image = Image.open(io.BytesIO(data[pk])).convert("RGBA")
+        image.thumbnail((cell, cell), Image.LANCZOS)
+        x = cell * (len(colors) + n) + (cell - image.width) // 2
+        sheet.alpha_composite(image, (x, (cell - image.height) // 2))
+    out = io.BytesIO()
+    sheet.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def _rgb(color, alpha=None):
+    c = color.lstrip("#")
+    parts = [str(int(c[i : i + 2], 16)) for i in (0, 2, 4)]
+    return " ".join(parts + ([str(alpha)] if alpha is not None else []))
+
+
+def places(icon_url, zone, user, list_id=None):
+    settings_ = config.get()
+    label = config.FEED_LABELS["places"]
+    lists_ = _place_lists(user, list_id)
+    one = lists_[0].name if (list_id and lists_) else ""
+    lines = [
+        f"; Storm Spotter Suite: {one or label}. Generated {timezone.now():%Y-%m-%dT%H:%MZ}.",
+        "; Your own place lists are private: don't share this link.",
+        f"Title: Storm Spotter Suite: {one or 'My place lists'}",
+        f"RefreshSeconds: {max(settings_['feed_refresh'], 300)}",
+        "Threshold: 999",
+        'Font: 1, 11, 1, "Arial"',
+        f"IconFile: 1, {PLACE_ICON}, {PLACE_ICON}, {PLACE_ICON // 2}, {PLACE_ICON // 2}, "
+        f"{_q(icon_url)}",
+        "",
+    ]
+    colors = _place_colors()
+    icon_index = {i.pk: len(colors) + n + 1 for n, i in enumerate(place_icons(user, list_id))}
+    for lst in lists_:
+        dot = colors.index(lst.color) + 1 if lst.color in colors else 1
+        lines.append(f"; {lst.name}")
+        for item in lst.items.all():
+            hover = _hover(
+                item.name,
+                item.comments[:300],
+                f"{lst.name} ({'public list' if lst.is_public else 'only you see this'})",
+            )
+            icon = icon_index.get(item.icon_id, dot)
+            if item.geom.geom_type == "Polygon":
+                ring = item.geom.coords[0]
+                lines.append(f"Color: {_rgb(lst.color)}")
+                lines.append("Polygon:")
+                fill = _rgb(lst.color, 50).replace(" ", ", ")  # vertex colours are comma-separated
+                lines.append(f"  {ring[0][1]:.5f}, {ring[0][0]:.5f}, {fill}")
+                lines += [f"  {lat:.5f}, {lon:.5f}" for lon, lat in ring[1:]]
+                lines.append("End:")
+                lines.append(f"Line: 2, 0, {_q(hover)}")
+                lines += [f"  {lat:.5f}, {lon:.5f}" for lon, lat in ring]
+                lines.append("End:")
+                point = item.geom.point_on_surface
+                if item.icon_id:
+                    lines.append(f"Icon: {_ll(point)}, 0, 1, {icon}, {_q(hover)}")
+                lines += [
+                    "Threshold: 60",
+                    f"Text: {_ll(point)}, 1, {_q(item.name)}, {_q(hover)}",
+                    "Threshold: 999",
+                ]
+            else:
+                lines += _labelled(item.geom, icon, hover, label=item.name)
+    return "\n".join(lines) + "\n"
+
+
 BUILDERS = {"reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes}
 
 
-def build(topic, icon_url, zone_name, hours=None):
+def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None):
     zone = ZoneInfo(zone_name)
     if topic == "reports":
         return reports(icon_url, zone, hours)
+    if topic == "places":
+        return places(icon_url, zone, user, list_id)
     return BUILDERS[topic](icon_url, zone)

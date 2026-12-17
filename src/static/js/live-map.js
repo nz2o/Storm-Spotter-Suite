@@ -95,6 +95,11 @@
   var placefiles = window.sssPlacefiles
     ? window.sssPlacefiles.create(map, cfg.placefiles, prefs, savePrefs, { manageUrl: cfg.placefilesManageUrl })
     : null;
+  // Place lists (place-layers.js; FR-90/91): the viewer's own lists and the public ones.
+  var placeLists = window.sssPlaceLists
+    ? window.sssPlaceLists.create(map, cfg.placeLists, prefs, savePrefs, { manageUrl: cfg.placeListsUrl })
+    : null;
+  var plCatalog = cfg.placeLists || [];
 
   // --- Base map: roads (dark or light), satellite or topographic -----------------------
   // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
@@ -1141,11 +1146,12 @@
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "pl:*", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
     "alerts", "mds", "spc", "nwr", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
+    if (k.indexOf("pl:") === 0) return plCatalog.some(function (p) { return "pl:" + p.id === k; });
     if (k === "myPlaces") return hasPlaces;
     if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
@@ -1163,8 +1169,11 @@
     base.forEach(function (k) {
       if (k === "pf:*") {
         pfCatalog.forEach(function (p) { if (!placed["pf:" + p.id]) out.push("pf:" + p.id); });
+      } else if (k === "pl:*") {
+        plCatalog.forEach(function (p) { if (!placed["pl:" + p.id]) out.push("pl:" + p.id); });
       } else out.push(k);
     });
+    plCatalog.forEach(function (p) { if (out.indexOf("pl:" + p.id) < 0) out.unshift("pl:" + p.id); });
     // A placefile the site order doesn't mention, with no "pf:*" either: on top.
     pfCatalog.forEach(function (p) { if (out.indexOf("pf:" + p.id) < 0) out.unshift("pf:" + p.id); });
     return out.filter(availableKey);
@@ -1188,6 +1197,7 @@
   }
   function paneOf(k) {
     if (k.indexOf("pf:") === 0) return placefiles ? placefiles.paneName(k.slice(3)) : null;
+    if (k.indexOf("pl:") === 0) return placeLists ? placeLists.paneName(k.slice(3)) : null;
     return LAYER_PANES[k];
   }
   function applyOrder() {
@@ -1206,6 +1216,10 @@
     if (k.indexOf("pf:") === 0) {
       var p = pfCatalog.filter(function (x) { return "pf:" + x.id === k; })[0];
       return p ? "📌 " + p.name + (p.mine ? " (mine)" : "") : k;
+    }
+    if (k.indexOf("pl:") === 0) {
+      var q = plCatalog.filter(function (x) { return "pl:" + x.id === k; })[0];
+      return q ? "📍 " + q.name + (q.mine ? " (mine)" : "") : k;
     }
     return ORDER_LABELS[k] || k;
   }
@@ -1290,6 +1304,7 @@
         '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
           ' <span class="mono" data-radar-opacity-label></span></label>' +
       "</div>" +
+      (placeLists ? placeLists.controlsHtml() : "") +
       (placefiles ? placefiles.controlsHtml() : "") +
       orderHtml() +
       (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
@@ -1314,6 +1329,7 @@
     });
     div.addEventListener("change", function (ev) {
       if (placefiles && placefiles.handle(ev.target)) return;
+      if (placeLists && placeLists.handle(ev.target)) return;
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
       var key = ev.target.getAttribute("data-pref");
       if (!key) return;
@@ -1881,6 +1897,7 @@
   applyOrder();
   applyLayers();
   if (placefiles) placefiles.apply();
+  if (placeLists) placeLists.apply();
   refresh();
   refreshNet();
   schedule();

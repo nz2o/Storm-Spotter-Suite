@@ -12,7 +12,7 @@
     </select>
     {% if net_id %}<input type="hidden" name="net" value="{{ net_id }}"><span class="muted small">Only while checked in to net #{{ net_id }} · <a href="?hours={{ hours }}">all I may see</a></span>{% endif %}
   </form>
-  <p class="muted small">{{ count }} position{{ count|pluralize }}{% if count %}, from <span class="mono" data-oldest></span> to <span class="mono" data-newest></span>{% endif %}. Live tracking records a position at most once a minute. Times on the map are your local time.{% if is_me %} Change how long it's kept, or delete it, in <a href="{% url 'account_profile' %}#tracking">your profile</a>.{% endif %}</p>
+  <p class="muted small">{{ count }} position{{ count|pluralize }}{% if count %}, from <span class="mono" data-oldest></span> to <span class="mono" data-newest></span>{% endif %}. Live tracking records a position at most once a minute. Times on the map are your local time.{% if is_me %} Change how long it's kept, or delete it, in <a href="{% url 'places-tracking' %}">Places → Location tracking</a>.{% endif %}</p>
   <div id="trail-map" class="trail-map" role="application" aria-label="Map of the location history"></div>
 </section>
 </div>

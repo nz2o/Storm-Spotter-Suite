@@ -102,11 +102,11 @@ def test_new_links_replace_old_and_can_be_turned_off(client, data):
     assert client.get(f"/gr/{new}/reports.txt").status_code == 200
     assert FeedKey.objects.get(user=ncs).last_used_at is not None
     client.force_login(ncs)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/gr/").content.decode()
     assert "Placefiles for GR2Analyst" in page and f"/gr/{new}/stations.txt" in page
     client.post("/accounts/placefiles/links/", {"action": "delete"})
     assert not FeedKey.objects.filter(user=ncs).exists()
-    assert "Make my placefile links" in client.get("/accounts/profile/").content.decode()
+    assert "Make my placefile links" in client.get("/places/gr/").content.decode()
 
 
 def test_plain_links_only_when_open_and_never_for_people(client, data):
@@ -125,7 +125,7 @@ def test_topics_can_be_turned_off(client, data):
     assert client.get(f"/gr/{key}/reports.txt").status_code == 200
     assert client.get(f"/gr/{key}/stations.txt").status_code == 404
     client.force_login(ncs)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/gr/").content.decode()
     assert f"/gr/{key}/reports.txt" in page and f"/gr/{key}/stations.txt" not in page
 
 
@@ -172,3 +172,62 @@ def test_config_tab(client, admin_user, settings):
     assert (saved["feed_hours"], saved["feed_refresh"]) == (6, 60)  # 9 s isn't a choice
     page = client.get("/config/gr-streams/").content.decode()
     assert "/gr/reports.txt" in page and "/gr/repeaters.txt" in page
+
+
+def test_place_lists_feed(client, data):
+    from apps.placefiles import lists
+
+    from .test_place_lists import POINT, SQUARE, admin, png
+
+    _, ncs, _ = data
+    icon = lists.add_icon(ncs, png())
+    mine = lists.create_list(ncs, "Family", "#f87171")
+    lists.save_item(mine, ncs, {"name": "Mom's", "comments": 'Key "under" mat',
+                                "emoji": "🏠", "geometry": POINT})  # fmt: skip
+    lists.save_item(mine, ncs, {"name": "Shelter", "icon": icon.pk, "geometry": SQUARE})
+    other = person("sam", "KD4SAM")
+    secret = lists.create_list(other, "Sam's secret")
+    lists.save_item(secret, other, {"name": "Hidden", "geometry": POINT})
+    shared = lists.create_list(other, "County shelters")
+    lists.save_item(shared, other, {"name": "Gym", "geometry": POINT})
+    lists.request_public(shared, other)
+    lists.approve(shared, admin())
+    key = link(client, ncs)
+    text, parsed = get(client, f"/gr/{key}/places.txt")
+    assert "Mom's" in text and "Key 'under' mat" in text and "Shelter" in text
+    assert "Gym" in text and "Hidden" not in text and "🏠" not in text
+    assert ", 248, 113, 113, 50" in text  # the area's fill, comma-separated
+    polygon = next(i for i in parsed["items"] if i["type"] == "polygon")
+    assert polygon["color"][:3] == [248, 113, 113]
+    kinds = {i["type"] for i in parsed["items"]}
+    assert {"icon", "polygon", "line", "text"} <= kinds
+    assert f"/gr/{key}/icons/places.png?v=" in text
+    sheet = client.get(f"/gr/{key}/icons/places.png")
+    assert sheet.status_code == 200
+    assert Image.open(io.BytesIO(sheet.content)).size == (28 * (8 + 1), 28)
+    assert client.get("/gr/not-a-real-key-not-a-real-key-123/icons/places.png").status_code == 404
+    # One list only
+    text, _ = get(client, f"/gr/{key}/places.txt?list={shared.pk}")
+    assert (
+        "Gym" in text
+        and "Mom's" not in text
+        and "Title: Storm Spotter Suite: County shelters" in text
+    )
+    text, _ = get(client, f"/gr/{key}/places.txt?list={secret.pk}")
+    assert "Hidden" not in text
+    # The per-list links on Places → Placefiles for GR2Analyst
+    client.force_login(ncs)
+    page = client.get("/places/gr/").content.decode()
+    assert f"/gr/{key}/places.txt?list={mine.pk}" in page and "County shelters" in page
+    assert "Sam&#x27;s secret" not in page and "Sam's secret" not in page
+
+
+def test_new_topic_starts_on_for_saved_settings(client):
+    from apps.core.models import SiteSetting
+
+    SiteSetting.objects.update_or_create(
+        key=config.KEY, defaults={"value": {"feeds": ["reports", "stations"]}}
+    )
+    assert config.get()["feeds"] == ["reports", "stations", "places"]
+    config.save(feeds=["reports"], feeds_seen=[c for c, _, _ in config.FEED_TOPICS])
+    assert config.get()["feeds"] == ["reports"]  # turned off on purpose stays off

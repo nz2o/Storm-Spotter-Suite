@@ -1,0 +1,51 @@
+{% extends "placefiles/hub.html" %}
+{% block hub_title %}My place lists{% endblock %}
+{% block hub %}
+<p class="muted small">Make your own lists of places: points or areas, each with a name, comments and an emoji or small icon. Turn each list on and off in the map's <b>Layers</b> panel. <b>Only you see your lists</b>, unless you ask the administrators to make one public: once they approve it, everyone can turn it on, and the administrators look after it from then on (you're credited as the one who made it). Your lists are deleted if your account is removed. Home and Work are under <a href="{% url 'places-home' %}">Home &amp; Work</a>.</p>
+
+<section class="panel">
+  <h2>New list</h2>
+  {% if mine|length < limit %}
+  <form method="post" class="row wrap">{% csrf_token %}
+    <input type="text" name="name" maxlength="100" required placeholder="e.g. Family, Shelters, Low-water crossings" aria-label="List name">
+    <label>Colour <select name="color">{% for value, label in colors %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+    <button class="btn primary" type="submit">Make list</button>
+  </form>
+  <p class="muted small">Up to {{ limit }} list{{ limit|pluralize }}.</p>
+  {% elif limit %}
+  <p class="muted">You have the most lists allowed ({{ limit }}). Remove one to make another.</p>
+  {% else %}
+  <p class="muted">Place lists are turned off on this site.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Your lists</h2>
+  {% for lst in mine %}
+  <div class="place-list-row">
+    <span class="pl-swatch" style="background:{{ lst.color }}"></span>
+    <a href="{% url 'place-list' lst.pk %}"><b>{{ lst.name }}</b></a>
+    <span class="muted small">{{ lst.n }} place{{ lst.n|pluralize }}</span>
+    {% if lst.status == "requested" %}<span class="chip warn">Waiting for review</span>{% else %}<span class="chip">Private</span>{% endif %}
+    {% if lst.review_note and lst.status == "private" %}<span class="small warn-text">Not made public: {{ lst.review_note }}</span>{% endif %}
+  </div>
+  {% empty %}
+  <p class="muted small">No lists yet.</p>
+  {% endfor %}
+</section>
+
+<section class="panel">
+  <h2>Public lists</h2>
+  <p class="muted small">Lists the administrators share with everyone. Turn them on in the map's Layers panel.</p>
+  {% for lst in public %}
+  <div class="place-list-row">
+    <span class="pl-swatch" style="background:{{ lst.color }}"></span>
+    <b>{{ lst.name }}</b>
+    <span class="muted small">{{ lst.n }} place{{ lst.n|pluralize }}{% if lst.submitted_by_id == request.user.pk %} · submitted by you{% endif %}</span>
+    <a class="small" href="{% url 'place-list-export' lst.pk %}">Download (GeoJSON)</a>
+  </div>
+  {% empty %}
+  <p class="muted small">None yet.</p>
+  {% endfor %}
+</section>
+{% endblock %}

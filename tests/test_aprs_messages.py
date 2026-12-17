@@ -295,7 +295,7 @@ def test_profile_setting_queues_sync(client, monitor, django_capture_on_commit_c
     monkeypatch.setattr(tasks.sync_monitor, "delay", lambda: sent.append(1))
     sam = person("sam", "KD4SAM")
     client.force_login(sam)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/tracking/").content.decode()
     assert 'name="aprs_messages"' in page
     with django_capture_on_commit_callbacks(execute=True):
         client.post("/accounts/tracking/", {"aprs_form": "1", "aprs_ssids": "",

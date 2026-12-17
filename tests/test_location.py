@@ -165,7 +165,7 @@ def test_history_limits_and_purge():
 def test_profile_tracking_settings(client):
     sam = person("sam", "KD4SAM")
     client.force_login(sam)
-    page = client.get("/accounts/profile/").content.decode()
+    page = client.get("/places/tracking/").content.decode()
     assert 'id="tracking"' in page and "Keep my location history for" in page
     client.post(
         "/accounts/tracking/", {"at_sign_in": "start", "age_out": "120", "history_days": "14"}

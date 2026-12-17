@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{% block hub_title %}Places{% endblock %} · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage places-hub{% endblock %}
+{% block content %}
+<h1>Places</h1>
+<nav class="row wrap hub-tabs" aria-label="Places">
+  {% for key, label, url in hub_tabs %}<a class="btn small{% if key == hub_tab %} primary{% endif %}" href="{{ url }}"{% if key == hub_tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% block hub %}{% endblock %}
+{% endblock %}
