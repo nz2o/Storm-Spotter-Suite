@@ -28,6 +28,8 @@ urlpatterns = [
     path("outlooks/<int:pk>/", views.outlook_detail, name="outlook-detail"),
     path("outlooks/office/<str:code>/", views.outlook_office, name="outlook-office"),
     path("map/radar/sites/", views.map_radar_sites, name="map-radar-sites"),
+    path("map/playback/", views.map_playback, name="map-playback"),
+    path("map/playback/l2/", views.map_playback_l2, name="map-playback-l2"),
     path("map/radar/image/<str:key>.png", views.map_radar_image, name="map-radar-image"),
     path(
         "map/radar/l2/<str:site>/<str:stamp>/<str:moment>/<int:z>/<int:x>/<int:y>.png",

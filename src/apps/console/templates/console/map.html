@@ -50,6 +50,21 @@
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
 </details>
+<details class="panel fold" id="playback"{% if open == "playback" %} open{% endif %}>
+  <summary><h2>Playback</h2>
+    <span class="muted">up to {{ playback.settings.max_hours }} h at a time, {% if playback.settings.max_days %}back {{ playback.settings.max_days }} days{% else %}any time back{% endif %}</span>
+  </summary>
+  <p class="muted">Signed-in people can play the map back over a past window (<b>▶ Playback</b> on the map): radar, the alerts that were in effect at each moment (from the alert history) and storm reports. Other layers stay live. Past radar comes from the Iowa Environmental Mesonet's archive (the national mosaic, and each radar's scans), and for a single radar from NOAA's Level II archive when IEM has none (drawn here, so slower: at most one volume per 10 minutes). Only the national mosaic from IEM goes back years; NOAA's GeoServer keeps no history. Wider-reach alerts (beyond your CWAs) aren't kept, so they aren't in playback.</p>
+  <form method="post" action="{% url 'console:playback-settings' %}" class="stack">{% csrf_token %}
+    <div class="row wrap">
+      <label>Longest window <select name="max_hours">{% for h in playback.max_hours %}<option value="{{ h }}"{% if h == playback.settings.max_hours %} selected{% endif %}>{{ h }} hours</option>{% endfor %}</select></label>
+      <label>How far back <select name="max_days">{% for d in playback.max_days %}<option value="{{ d }}"{% if d == playback.settings.max_days %} selected{% endif %}>{% if d %}{{ d }} days{% else %}No limit{% endif %}</option>{% endfor %}</select></label>
+      <label>Mosaic frames every <select name="step">{% for m in playback.steps %}<option value="{{ m }}"{% if m == playback.settings.step %} selected{% endif %}>{{ m }} minutes</option>{% endfor %}</select></label>
+    </div>
+    <label>Past radar from <select name="radar">{% for v, label in playback.radar %}<option value="{{ v }}"{% if v == playback.settings.radar %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
 <details class="panel fold" id="location-tracking"{% if open == "location-tracking" %} open{% endif %}>
   <summary><h2>Location tracking</h2>
     <span class="muted">{{ location.mode_label }} · history up to {{ location.history_days }} days</span>

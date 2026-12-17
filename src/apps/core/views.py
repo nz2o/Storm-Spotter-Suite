@@ -39,6 +39,24 @@ def my_places_config(user, request=None):
     }
 
 
+def playback_config(user):
+    """The map's playback (FR-98): offered to signed-in people."""
+    from . import playback
+
+    if not getattr(user, "is_authenticated", False):
+        return {}
+    cfg = playback.get()
+    return {
+        "playback": {
+            "url": reverse("map-playback"),
+            "maxHours": cfg["max_hours"],
+            "maxDays": cfg["max_days"],
+            "presets": [h for h in playback.WINDOW_PRESETS if h <= cfg["max_hours"]],
+            "radar": cfg["radar"] != "off",
+        }
+    }
+
+
 def home(request):
     config = {
         "dataUrl": reverse("map-data"),
@@ -66,6 +84,7 @@ def home(request):
         "basemaps": basemaps.for_map(),
         "placefiles": placefile_catalog(request.user),
         "placeLists": place_list_catalog(request.user),
+        **playback_config(request.user),
         "placeListsUrl": reverse("place-lists")
         if getattr(request.user, "is_authenticated", False)
         else "",
@@ -686,3 +705,91 @@ def gauge_detail(request, lid):
             "page": conditions.gauge_page_url(gauge),
         },
     )
+
+
+# --- Map playback (FR-98 to FR-100) ---------------------------------------------------------
+
+L2_ARCHIVE_KEY_RE = re.compile(r"^\d{4}/\d{2}/\d{2}/[A-Z]{4}/[A-Z]{4}\d{8}_\d{6}_V\d{2}$")
+
+
+def _when(value):
+    from django.utils.dateparse import parse_datetime
+
+    when = parse_datetime((value or "").strip().replace(" ", "+"))
+    if when is None or when.tzinfo is None:
+        return None
+    return when
+
+
+@require_GET
+def map_playback(request):
+    """Radar frames, alerts in effect over time and storm reports for a past window, for the
+    map's time slider. Signed in only (it reaches back through archives)."""
+    from datetime import timedelta
+
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from apps.reports.access import can_see_details
+    from apps.reports.feed import ReportFilter
+
+    from . import playback
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to play back the map."}, status=403)
+    cfg = playback.get()
+    try:
+        start, end = playback.window(
+            _when(request.GET.get("start")), _when(request.GET.get("end")), cfg=cfg
+        )
+    except playback.PlaybackProblem as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    start, end = start.replace(second=0, microsecond=0), end.replace(second=0, microsecond=0)
+    product = request.GET.get("product", "mosaic")
+    site = request.GET.get("site", "")
+    key = f"playback:{start:%Y%m%d%H%M}:{end:%Y%m%d%H%M}:{product}:{site}"
+    shared = cache.get(key)
+    if shared is None:
+        shared = {
+            **playback.alert_intervals(start, end),
+            "radar": playback.radar_frames(product, site, start, end, cfg),
+        }
+        # A window that ended over an hour ago won't change; a recent one might.
+        recent = end > timezone.now() - timedelta(hours=1)
+        cache.set(key, shared, 60 if recent else 3600)
+    data = {
+        "start": playback._iso(start),
+        "end": playback._iso(end),
+        **shared,
+        "reports": playback.reports(
+            start,
+            end,
+            ReportFilter.from_query(request.GET),
+            viewer=request.user if can_see_details(request.user) else None,
+        ),
+    }
+    return JsonResponse(data)
+
+
+@require_GET
+def map_playback_l2(request):
+    """Get one past Level II volume ready to draw (decoded once, then cached) for playback."""
+    import httpx
+
+    from apps.alerts import radar
+
+    from . import playback
+
+    if not request.user.is_authenticated:
+        raise Http404
+    site = radar.valid_site(request.GET.get("site"))
+    key = request.GET.get("key", "")
+    moment = request.GET.get("moment", "")
+    if site is None or not L2_ARCHIVE_KEY_RE.match(key) or moment not in radar.L2_COLORMAPS:
+        raise Http404
+    try:
+        ready = playback.prepare_l2(site, key, moment)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.info("Playback Level II %s unavailable: %s", key, exc)
+        ready = False
+    return JsonResponse({"ok": ready})

@@ -46,6 +46,7 @@ urlpatterns = [
     path("map/location/", views.location_settings, name="location-settings"),
     path("map/base-maps/", views.basemap_settings, name="basemap-settings"),
     path("map/observations/", views.obs_settings, name="obs-settings"),
+    path("map/playback/", views.playback_settings, name="playback-settings"),
     path("map-layers/", views.map_layers_page, name="map-layers"),
     path("placefiles/", placefile_console.placefiles_page, name="placefiles"),
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),

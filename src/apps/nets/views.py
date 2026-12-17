@@ -388,7 +388,7 @@ def _map_config(net, user=None, request=None):
 
     from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
     from apps.core import basemaps, layer_order, mapdata
-    from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config
+    from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config, playback_config
     from apps.placefiles.lists import catalog as place_list_catalog
     from apps.placefiles.views import catalog as placefile_catalog
 
@@ -420,6 +420,7 @@ def _map_config(net, user=None, request=None):
         "basemaps": basemaps.for_map(),
         "placefiles": placefile_catalog(user),
         "placeLists": place_list_catalog(user),
+        **playback_config(user),
         "placeListsUrl": reverse("place-lists") if getattr(user, "is_authenticated", False) else "",
         "placefilesManageUrl": (
             reverse("places-placefiles") if getattr(user, "is_authenticated", False) else ""

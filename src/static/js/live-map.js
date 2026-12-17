@@ -215,7 +215,7 @@
         }).join("") + "</div>";
     }
     // When the next scan should arrive (from the radar's scan mode), and this one's age.
-    if (text && !problem && prefs.radar) html += '<div class="radar-next mono" data-radar-next></div>';
+    if (text && !problem && prefs.radar && !pb) html += '<div class="radar-next mono" data-radar-next></div>';
     div.innerHTML = html;
     countdown();
   }
@@ -241,7 +241,7 @@
   }
 
   function loadRadar() {
-    if (!prefs.radar) return;
+    if (!prefs.radar || pb) return;  // playback draws its own radar frames
     var product = productInfo(prefs.radarProduct);
     if (product.site && !prefs.radarSite) {
       loadSites().then(function (sites) {
@@ -906,7 +906,10 @@
           '<div class="small">' + esc(p.area) + (p.office ? ' (' + esc(p.office) + ')' : '') + '</div>' +
           (p.headline ? '<div class="small muted">' + esc(p.headline) + '</div>' : '') +
           '<div class="small mono">' + (p.expires ? 'Until ' + esc(dayHhmmz(p.expires)) : 'No end time') + '</div>' +
-          (p.wide ? '<div class="small muted">Outside your CWAs: shown for context, not posted to Slack</div>' :
+          (p.past ? '<div class="small pb-note">▶ Playback: in effect at ' + esc(dayHhmmz(p.past)) + '</div>' +
+            (cfg.alertDetailUrl ? '<div class="popup-actions"><button type="button" class="btn small" data-report-detail="' +
+              esc(cfg.alertDetailUrl.replace("/0/", "/" + encodeURIComponent(p.id) + "/")) + '">Full text…</button></div>' : '') :
+          p.wide ? '<div class="small muted">Outside your CWAs: shown for context, not posted to Slack</div>' :
             '<div class="popup-actions"><a class="btn small primary" href="' + esc(p.reportUrl) + '">📝 Report what you see</a>' +
             (cfg.alertDetailUrl ? ' <button type="button" class="btn small" data-report-detail="' +
               esc(cfg.alertDetailUrl.replace("/0/", "/" + encodeURIComponent(p.id) + "/")) + '">Full text…</button>' : '') +
@@ -1105,7 +1108,7 @@
   });
 
   function applyLayers() {
-    var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar], [repeaters, prefs.repeaters]];
+    var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar && !pb], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
     if (cfg.outlooksUrl) pairs.push([outlooks, prefs.outlooks]);
     if (cfg.gaugesUrl) pairs.push([gaugeLayer, prefs.gauges]);
@@ -1752,7 +1755,7 @@
   var statusBase = "", nextAt = 0;
   function countdown() {
     var left = nextAt ? (nextAt - Date.now()) / 1000 : 0;
-    var txt = nextAt ? "next in " + window.sssTime.left(left) : "";
+    var txt = nextAt && !pb ? "next in " + window.sssTime.left(left) : "";
     if (statusBase) statusEl.textContent = statusBase + (txt ? " · " + txt : "");
     var r = el.querySelector("[data-radar-next]");
     if (r) {
@@ -1783,7 +1786,7 @@
   function refresh(force) {
     if (inflight) { if (force) again = true; return; }  // a filter change waits its turn
     inflight = true;
-    if (map.hasLayer(radar)) loadRadar();
+    if (map.hasLayer(radar) && !pb) loadRadar();
     if (map.hasLayer(spc)) loadSpc();
     if (map.hasLayer(mds)) loadMds();
     if (map.hasLayer(outlooks)) loadOutlooks();
@@ -1801,6 +1804,7 @@
       return Math.max(-lim, Math.min(lim, n)).toFixed(2);
     }).join(",");
     query = (query ? query + "&" : "") + "bbox=" + box;
+    if (pb) { inflight = false; return; }  // playback: alerts and reports come from its window
     fetch(cfg.dataUrl + (query ? "?" + query : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(render)
@@ -1888,6 +1892,266 @@
     if (pctLabel) pctLabel.textContent = pct + "%";
     var pick = root.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
+  }
+
+  // --- Playback (FR-98 to FR-100) ----------------------------------------------------------
+  // ▶ Playback (signed in): radar, the alerts in effect at each moment and storm reports over
+  // a past window, frame by frame. Other layers stay live. While it's on, the live refresh
+  // leaves alerts, reports and radar alone; "Back to live" puts them back.
+  var pb = null, pbBar = null;
+  var PB_SPEEDS = [1, 2, 4];
+  function pbIso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z"); }
+  function pbOpen() {
+    if (!cfg.playback || pbBar) return;
+    pbBar = document.createElement("div");
+    pbBar.className = "pb-bar";
+    var presets = cfg.playback.presets.map(function (h) {
+      return '<option value="' + h + '"' + (String(prefs.pbHours || 3) === String(h) ? " selected" : "") + ">Last " + h + " h</option>";
+    }).join("");
+    pbBar.innerHTML =
+      '<div class="pb-row">' +
+        '<b class="pb-title">▶ Playback</b>' +
+        '<select data-pb-window aria-label="Window">' + presets + '<option value="custom">Custom…</option></select>' +
+        '<span class="pb-custom" hidden><input type="datetime-local" data-pb-start aria-label="Start"> – ' +
+          '<input type="datetime-local" data-pb-end aria-label="End"></span>' +
+        '<button type="button" class="btn small primary" data-pb-load>Load</button>' +
+        '<span class="pb-status small" role="status" data-pb-status></span>' +
+        '<button type="button" class="btn small pb-live" data-pb-live>Back to live</button>' +
+      '</div>' +
+      '<div class="pb-row pb-controls" hidden>' +
+        '<button type="button" class="btn small" data-pb-first title="First frame">⏮</button>' +
+        '<button type="button" class="btn small" data-pb-prev title="Previous frame">◀</button>' +
+        '<button type="button" class="btn small primary" data-pb-play title="Play / pause (space)">▶</button>' +
+        '<button type="button" class="btn small" data-pb-next title="Next frame">▶|</button>' +
+        '<button type="button" class="btn small" data-pb-last title="Last frame">⏭</button>' +
+        '<input type="range" min="0" max="0" value="0" data-pb-slider aria-label="Time">' +
+        '<b class="mono pb-time" data-pb-time></b>' +
+        '<label class="small">Speed <select data-pb-speed>' + PB_SPEEDS.map(function (v) {
+          return '<option value="' + v + '"' + ((prefs.pbSpeed || 2) === v ? " selected" : "") + ">" + v + " frames/s</option>";
+        }).join("") + "</select></label>" +
+        '<label class="small check"><input type="checkbox" data-pb-keep' + (prefs.pbKeep ? " checked" : "") + '> Keep earlier reports</label>' +
+        '<label class="small check"><input type="checkbox" data-pb-loop' + (prefs.pbLoop !== false ? " checked" : "") + '> Loop</label>' +
+      '</div>' +
+      '<div class="pb-banner small" data-pb-banner hidden></div>';
+    el.appendChild(pbBar);
+    el.classList.add("pb-on");
+    L.DomEvent.disableClickPropagation(pbBar);
+    L.DomEvent.disableScrollPropagation(pbBar);
+    var q = function (sel) { return pbBar.querySelector(sel); };
+    q("[data-pb-window]").addEventListener("change", function (ev) {
+      q(".pb-custom").hidden = ev.target.value !== "custom";
+      if (ev.target.value === "custom") {
+        var end = new Date(), start = new Date(end.getTime() - 3 * 3600e3);
+        var local = function (d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16); };
+        if (!q("[data-pb-start]").value) q("[data-pb-start]").value = local(start);
+        if (!q("[data-pb-end]").value) q("[data-pb-end]").value = local(end);
+      }
+    });
+    q("[data-pb-load]").addEventListener("click", pbLoad);
+    q("[data-pb-live]").addEventListener("click", pbClose);
+    q("[data-pb-play]").addEventListener("click", function () { pbPlaying(!(pb && pb.timer)); });
+    q("[data-pb-first]").addEventListener("click", function () { pbPlaying(false); pbShow(0); });
+    q("[data-pb-last]").addEventListener("click", function () { pbPlaying(false); if (pb) pbShow(pb.times.length - 1); });
+    q("[data-pb-prev]").addEventListener("click", function () { pbPlaying(false); if (pb) pbShow(Math.max(0, pb.idx - 1)); });
+    q("[data-pb-next]").addEventListener("click", function () { pbPlaying(false); if (pb) pbShow(Math.min(pb.times.length - 1, pb.idx + 1)); });
+    q("[data-pb-slider]").addEventListener("input", function (ev) { pbPlaying(false); pbShow(+ev.target.value); });
+    q("[data-pb-speed]").addEventListener("change", function (ev) {
+      prefs.pbSpeed = +ev.target.value; savePrefs();
+      if (pb && pb.timer) { pbPlaying(false); pbPlaying(true); }
+      if (pb) pbShow(pb.idx);
+    });
+    q("[data-pb-keep]").addEventListener("change", function (ev) { prefs.pbKeep = ev.target.checked; savePrefs(); if (pb) pbShow(pb.idx); });
+    q("[data-pb-loop]").addEventListener("change", function (ev) { prefs.pbLoop = ev.target.checked; savePrefs(); });
+    pbBar.addEventListener("keydown", function (ev) {
+      if (ev.key === " " && ev.target.tagName !== "SELECT" && ev.target.tagName !== "INPUT") { ev.preventDefault(); pbPlaying(!(pb && pb.timer)); }
+    });
+    map.invalidateSize();
+  }
+  function pbStatus(text, bad) {
+    var s = pbBar && pbBar.querySelector("[data-pb-status]");
+    if (s) { s.textContent = text || ""; s.classList.toggle("err", !!bad); }
+  }
+  function pbLoad() {
+    var q = function (sel) { return pbBar.querySelector(sel); };
+    var choice = q("[data-pb-window]").value, start, end;
+    if (choice === "custom") {
+      start = new Date(q("[data-pb-start]").value); end = new Date(q("[data-pb-end]").value);
+      if (isNaN(start) || isNaN(end)) { pbStatus("Choose a start and an end.", true); return; }
+    } else {
+      prefs.pbHours = +choice; savePrefs();
+      end = new Date(); start = new Date(end.getTime() - (+choice) * 3600e3);
+    }
+    var product = productInfo(prefs.radarProduct);
+    var params = "start=" + encodeURIComponent(start.toISOString()) + "&end=" + encodeURIComponent(end.toISOString()) +
+      "&product=" + encodeURIComponent(product.id) + (product.site && prefs.radarSite ? "&site=" + encodeURIComponent(prefs.radarSite) : "");
+    var filter = window.sssReportFilter ? window.sssReportFilter.query() : "";
+    pbStatus("Loading…");
+    fetch(cfg.playback.url + "?" + params + (filter ? "&" + filter : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+      .then(function (res) {
+        if (!res.ok || res.b.error) { pbStatus(res.b.error || "Couldn't load that window.", true); return; }
+        pbStart(res.b);
+      })
+      .catch(function () { pbStatus("Couldn't reach the server.", true); });
+  }
+  function pbStart(data) {
+    pbStop();
+    var t0 = Date.parse(data.start), t1 = Date.parse(data.end), times = [];
+    var frames = data.radar && data.radar.frames ? data.radar.frames : [];
+    if (frames.length) times = frames.map(function (f) { return Date.parse(f.time); });
+    else for (var t = t0; t <= t1; t += 5 * 60e3) times.push(t);
+    if (!times.length) times = [t0];
+    var step = times.length > 1 ? (times[times.length - 1] - times[0]) / (times.length - 1) : 5 * 60e3;
+    data.reports.features.forEach(function (f) { f._t = Date.parse(f.properties.observed); });
+    data.alerts.forEach(function (a) {
+      a.intervals.forEach(function (iv) { iv._from = Date.parse(iv.from); iv._to = iv.to ? Date.parse(iv.to) : Infinity; });
+    });
+    pb = { data: data, times: times, step: step, idx: 0, timer: null, radar: L.layerGroup().addTo(map), tiles: {}, ready: {} };
+    // Live radar off while playing back; the frames draw in the same pane.
+    if (map.hasLayer(radar)) map.removeLayer(radar);
+    if (radarTimer) { clearTimeout(radarTimer); radarTimer = null; }
+    var q = function (sel) { return pbBar.querySelector(sel); };
+    q(".pb-controls").hidden = false;
+    var slider = q("[data-pb-slider]");
+    slider.max = String(times.length - 1);
+    var banner = q("[data-pb-banner]");
+    banner.hidden = false;
+    var radarNote = !prefs.radar ? "radar off (Layers)" : data.radar && data.radar.error ? data.radar.error : data.radar ? "radar: " + data.radar.label : "";
+    banner.textContent = "Radar, alerts and storm reports as they were; other layers are live. " + radarNote;
+    pbStatus(times.length + " frames · " + data.alerts.length + " alert" + (data.alerts.length === 1 ? "" : "s") +
+      " · " + data.reports.features.length + " report" + (data.reports.features.length === 1 ? "" : "s"));
+    pbShow(0);
+  }
+  function pbRadarLayer(i) {
+    var frames = pb.data.radar && pb.data.radar.frames;
+    if (!prefs.radar || !frames || !frames[i]) return null;
+    if (pb.tiles[i]) return pb.tiles[i];
+    var f = frames[i];
+    var make = function () {
+      var layer = L.tileLayer(f.url, Object.assign({ pane: "radarPane", opacity: 0, maxZoom: 18, attribution: pb.data.radar.attribution },
+        f.maxNativeZoom ? { maxNativeZoom: f.maxNativeZoom } : {}));
+      pb.tiles[i] = layer;
+      pb.radar.addLayer(layer);
+      return layer;
+    };
+    if (f.prepare && !pb.ready[i]) {
+      // A past Level II volume: decoded on the server first (a few seconds), then drawn.
+      pb.ready[i] = "pending";
+      var mine = pb;
+      fetch(f.prepare, { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (b) {
+        if (pb !== mine) return;
+        pb.ready[i] = b.ok ? "ok" : "failed";
+        if (b.ok) { make(); if (pb.idx === i) pbShowRadar(i); }
+      }).catch(function () { if (pb === mine) pb.ready[i] = "failed"; });
+      return null;
+    }
+    if (f.prepare && pb.ready[i] !== "ok") return null;
+    return make();
+  }
+  function pbShowRadar(i) {
+    if (!pb.data.radar || !pb.data.radar.frames) return;
+    // The frame at or before this time, and a few ahead loading (hidden) so playing is smooth.
+    var shown = pbRadarLayer(i);
+    for (var k = 1; k <= 3; k++) pbRadarLayer(i + k);
+    Object.keys(pb.tiles).forEach(function (key) {
+      var n = +key, layer = pb.tiles[key];
+      if (n === i) layer.setOpacity(radarOpacity());
+      else if (shown || n !== pb.shownRadar) layer.setOpacity(0);
+      if (n < i - 2 || n > i + 6) { pb.radar.removeLayer(layer); delete pb.tiles[key]; }
+    });
+    if (shown) pb.shownRadar = i;
+    var f = pb.data.radar.frames[i];
+    if (f) setCaption(pb.data.radar.caption + " " + dayHhmmz(f.time), false, null, null, pb.data.radar.label);
+  }
+  function pbShow(i) {
+    if (!pb) return;
+    pb.idx = i;
+    var t = pb.times[i];
+    var q = function (sel) { return pbBar.querySelector(sel); };
+    q("[data-pb-slider]").value = String(i);
+    q("[data-pb-time]").textContent = dayHhmmz(pbIso(t));
+    // Alerts in effect at t (FR-99).
+    var geoms = pb.data.geometries, af = [];
+    pb.data.alerts.forEach(function (a) {
+      var iv = null;
+      for (var k = 0; k < a.intervals.length; k++) {
+        if (a.intervals[k]._from <= t && t < a.intervals[k]._to) { iv = a.intervals[k]; break; }
+      }
+      if (!iv || !geoms[iv.g]) return;
+      af.push({ type: "Feature", geometry: geoms[iv.g], properties: {
+        id: a.id, event: a.event, emoji: a.emoji, priority: a.priority, kind: a.kind, color: a.color,
+        fillOpacity: a.fillOpacity, weight: a.weight, dashed: a.dashed, headline: iv.headline,
+        area: a.area, office: a.office, expires: iv.expires, past: pbIso(t),
+      } });
+    });
+    // Reports (FR-100): each stays at least 5 seconds of playback after its time.
+    var fps = prefs.pbSpeed || 2, keep = Math.max(5 * fps * pb.step, pb.step);
+    var rf = pb.data.reports.features.filter(function (f) {
+      return f._t <= t && (prefs.pbKeep || f._t > t - keep);
+    });
+    var data = { alerts: { type: "FeatureCollection", features: af }, wideAlerts: { type: "FeatureCollection", features: [] },
+      reports: { type: "FeatureCollection", features: rf }, cwas: lastData ? lastData.cwas : { features: [] },
+      repeaters: lastData ? lastData.repeaters : null };
+    redrawing = true;
+    alertLayers = {}; reportLayers = {};
+    alerts.clearLayers(); reports.clearLayers();
+    alerts.addData({ type: "FeatureCollection", features: af.filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; }) });
+    reports.addData({ type: "FeatureCollection", features: rf.filter(shown) });
+    redrawing = false;
+    reopen();
+    legend.update(data);
+    annotateDistances();
+    statusBase = "▶ Playback " + dayHhmmz(pbIso(t)) + " · " + af.length + " alert" + (af.length === 1 ? "" : "s") +
+      " · " + rf.length + " report" + (rf.length === 1 ? "" : "s");
+    statusEl.textContent = statusBase;
+    if (prefs.radar) pbShowRadar(i);
+  }
+  function pbPlaying(on) {
+    if (!pb) return;
+    var btn = pbBar.querySelector("[data-pb-play]");
+    if (pb.timer) { clearInterval(pb.timer); pb.timer = null; }
+    btn.textContent = on ? "⏸" : "▶";
+    if (!on) return;
+    if (pb.idx >= pb.times.length - 1) pbShow(0);
+    pb.timer = setInterval(function () {
+      var next = pb.idx + 1;
+      if (next >= pb.times.length) {
+        if (prefs.pbLoop !== false) next = 0;
+        else { pbPlaying(false); return; }
+      }
+      // Wait for a Level II frame still being prepared, rather than skipping it.
+      var fr = pb.data.radar && pb.data.radar.frames && pb.data.radar.frames[next];
+      if (prefs.radar && fr && fr.prepare && pb.ready[next] === "pending") return;
+      pbShow(next);
+    }, 1000 / (prefs.pbSpeed || 2));
+  }
+  function pbStop() {
+    if (!pb) return;
+    if (pb.timer) clearInterval(pb.timer);
+    map.removeLayer(pb.radar);
+    pb = null;
+  }
+  function pbClose() {
+    pbStop();
+    if (pbBar) { pbBar.remove(); pbBar = null; }
+    el.classList.remove("pb-on");
+    map.invalidateSize();
+    radarSig = "";
+    applyLayers();
+    refresh(true);
+    if (map.hasLayer(radar)) loadRadar();
+  }
+  if (cfg.playback) {
+    var head = el.closest(".panel") && el.closest(".panel").querySelector(".map-head");
+    if (head) {
+      var pbButton = document.createElement("button");
+      pbButton.type = "button";
+      pbButton.className = "btn small pb-button";
+      pbButton.title = "Play back radar, alerts and storm reports over a past window";
+      pbButton.textContent = "▶ Playback";
+      pbButton.addEventListener("click", function () { if (pbBar) pbClose(); else pbOpen(); });
+      head.appendChild(pbButton);
+    }
   }
 
   // The grid can resize the map's box without a window resize.
