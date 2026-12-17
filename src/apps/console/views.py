@@ -110,6 +110,60 @@ def status_page(request):
     return render(request, "console/status.html", context)
 
 
+def _errorlog_context(request):
+    from django.utils.dateparse import parse_datetime
+
+    from apps.core import errorlog
+
+    level = request.GET.get("level", "") if request.GET.get("level") == "error" else ""
+    service = request.GET.get("service", "")[:40]
+    try:
+        rows = errorlog.entries(level=level, service=service)
+        services = errorlog.services()
+        error = ""
+    except Exception as exc:  # Redis down: say so instead of failing the page
+        rows, services, error = [], [], f"Error log unavailable: {exc.__class__.__name__}"
+    for row in rows:
+        row["at"] = parse_datetime(row.get("at") or "")
+        row["first"] = parse_datetime(row.get("first") or "")
+    return {
+        "errorlog_rows": rows[:ERRORLOG_SHOWN],
+        "errorlog_total": len(rows),
+        "errorlog_services": services,
+        "errorlog_level": level,
+        "errorlog_service": service,
+        "errorlog_error": error,
+        "errorlog_live": request.GET.get("live", "1") != "0",
+    }
+
+
+ERRORLOG_SHOWN = 200
+
+
+@staff_member_required
+def errorlog_page(request):
+    """Status → Errors & warnings, on a page of its own."""
+    return render(request, "console/errors.html", _errorlog_context(request))
+
+
+@staff_member_required
+def errorlog_panel(request):
+    """Status → Errors & warnings: refreshed every few seconds while Live is ticked."""
+    return render(request, "console/_errorlog.html", _errorlog_context(request))
+
+
+@staff_member_required
+@require_POST
+def errorlog_clear(request):
+    from apps.core import errorlog
+
+    try:
+        errorlog.clear()
+    except Exception:  # noqa: S110 - Redis down: the panel says so
+        pass
+    return render(request, "console/_errorlog.html", _errorlog_context(request))
+
+
 # --- Slack ---------------------------------------------------------------------------------
 
 

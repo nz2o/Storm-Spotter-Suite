@@ -498,6 +498,18 @@ docker compose ps                       # web and admin show (healthy)
 
 `/healthz` returns HTTP 503 with the failing check marked `"error"` if the database or Redis can't be reached.
 
+### Errors and warnings
+
+**Config → Status → Errors & warnings** (a page of its own, next to *Overview*) lists the warnings and errors the web, admin, worker, beat and NWWS-OI services have logged, newest first, including Gunicorn's own messages such as a worker timing out or being killed, so you don't need shell access to the host to see what went wrong.
+- **Live:** with *Live* ticked, it refreshes every 5 seconds. It pauses while you have a row open to read its traceback.
+- **Filters:** errors only, or one service.
+- **Repeats:** a message that repeats is counted on one row ("×12 since 14:02") rather than filling the list.
+- **What's left out:** pages not found and other visitor mistakes (4xx). The APRS monitor runs without Redis, so its state shows under Feeds on *Status → Overview* instead.
+- **Secrets are masked** before anything is stored: `DJANGO_SECRET_KEY`, the values of environment variables whose names contain KEY, SECRET, TOKEN or PASSWORD, passwords in URLs, Slack tokens and webhook paths, and `Authorization` headers. Messages can still contain things such as user names and addresses, so the list is admin-only.
+- **Where it's kept:** in Redis, the newest `ERRORLOG_KEEP` rows (default 500). **Clear** empties it. Losing Redis only loses this list. The full output, including INFO lines, is still each container's own log (`docker compose logs -f worker`).
+
+The page doesn't read the Docker socket, on purpose: even mounted read-only, the socket gives full control of the host.
+
 ## Running tests without Docker
 
 Tests need a reachable PostGIS and Redis (the stack's own `db`/`redis` don't publish ports). Point `POSTGRES_HOST`, `POSTGRES_PASSWORD` and `REDIS_URL` at them:

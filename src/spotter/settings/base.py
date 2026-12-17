@@ -386,6 +386,13 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
-    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
-    "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "plain"},
+        # Warnings and errors, secrets masked, for Config → Status → Errors & warnings.
+        "errorlog": {"class": "apps.core.errorlog.RedisHandler", "level": "WARNING"},
+    },
+    "root": {"handlers": ["console", "errorlog"], "level": env("LOG_LEVEL", "INFO")},
 }
+# How many recent warnings and errors the Status page keeps (repeats are counted, not kept).
+ERRORLOG_KEEP = int(env("ERRORLOG_KEEP", "500"))
+ERRORLOG_ENABLED = True

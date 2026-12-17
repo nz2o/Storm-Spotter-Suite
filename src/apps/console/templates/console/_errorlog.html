@@ -1,0 +1,38 @@
+<div id="errorlog"
+  {% if errorlog_live %}hx-get="{% url 'console:errorlog' %}" hx-include="#errorlog-filter" hx-trigger="every 5s [!document.querySelector('#errorlog details[open]')]" hx-swap="outerHTML"{% endif %}>
+  <form id="errorlog-filter" class="row" hx-get="{% url 'console:errorlog' %}" hx-target="#errorlog" hx-swap="outerHTML" hx-trigger="change">
+    <label>Show
+      <select name="level">
+        <option value="">Warnings and errors</option>
+        <option value="error"{% if errorlog_level == "error" %} selected{% endif %}>Errors only</option>
+      </select>
+    </label>
+    <label>Service
+      <select name="service">
+        <option value="">All</option>
+        {% for s in errorlog_services %}<option value="{{ s }}"{% if s == errorlog_service %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <input type="hidden" name="live" value="0"><label class="check errorlog-live"><input type="checkbox" name="live" value="1"{% if errorlog_live %} checked{% endif %}> Live (every 5 s)</label>
+    <button type="button" class="btn small" hx-post="{% url 'console:errorlog-clear' %}" hx-include="#errorlog-filter" hx-target="#errorlog" hx-swap="outerHTML" hx-confirm="Clear every stored warning and error, for all services?">Clear</button>
+    <span class="muted small">{% if errorlog_live %}Paused while a row is open.{% endif %}</span>
+  </form>
+  {% if errorlog_error %}<p class="err">{{ errorlog_error }}</p>{% endif %}
+  <div class="errorlog-rows">
+  <table class="data">
+    <tr><th>Last seen</th><th>Level</th><th>Service</th><th>Where</th><th>Message</th></tr>
+    {% for e in errorlog_rows %}
+    <tr>
+      <td class="mono">{{ e.at|local:"M d H:i:s" }}{% if e.count > 1 %}<br><span class="muted small">×{{ e.count }} since {{ e.first|local:"M d H:i" }}</span>{% endif %}</td>
+      <td>{% if e.level == "WARNING" %}<span class="warn-text">Warning</span>{% else %}<span class="err">{{ e.level|title }}</span>{% endif %}</td>
+      <td class="mono">{{ e.service }}</td>
+      <td class="mono small">{{ e.logger }}</td>
+      <td class="errorlog-msg">{% if e.trace %}<details><summary>{{ e.message|truncatechars:300 }}</summary><pre>{{ e.message }}
+
+{{ e.trace }}</pre></details>{% else %}{{ e.message|truncatechars:600 }}{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="5" class="muted">{% if errorlog_level or errorlog_service %}Nothing matches.{% else %}No warnings or errors logged.{% endif %}</td></tr>{% endfor %}
+  </table>
+  </div>
+  {% if errorlog_total > errorlog_rows|length %}<p class="muted small">Showing the newest {{ errorlog_rows|length }} of {{ errorlog_total }}.</p>{% endif %}
+</div>

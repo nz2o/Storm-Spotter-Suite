@@ -191,6 +191,12 @@ table.events input[type=color] {
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
 .events-log { max-height: 420px; overflow-y: auto; }
 .events-log p { margin: 0 0 8px; overflow-wrap: anywhere; line-height: 1.45; }
+#errorlog-filter { align-items: flex-end; flex-wrap: wrap; }
+.errorlog-live { align-self: center; margin-top: 18px; }
+.errorlog-rows { max-height: 560px; overflow-y: auto; }
+.errorlog-msg { overflow-wrap: anywhere; }
+.errorlog-msg summary { cursor: pointer; }
+.errorlog-msg pre { white-space: pre-wrap; font-size: 12px; max-height: 360px; overflow: auto; margin: 6px 0 0; }
 
 /* --- Accounts / sign-in ------------------------------------------------------------------ */
 .small { font-size: 12px; }

@@ -91,6 +91,7 @@ A profile photo is optional (FR-94, FR-180). It can be a photo you upload, or th
 
 - The [User Profile Data](requirements.md#user-profile-data) table in the requirements doc marks each field **Required**, **Requested**, or **Suggested** specifically so collection stays deliberate — "Suggested" fields exist for the project owner to confirm or cut, not as defaults to just build.
 - **Storm reports, nets and net logs, and alerts are kept indefinitely.** They're the historical record of each event, so they aren't deleted on a schedule. Only an administrator can delete a storm report (FR-118).
+- The admin Status page keeps the most recent service warnings and errors (default 500 rows) for administrators to troubleshoot. Secrets are masked, but a row may include a user name or the address of a page that failed. Older rows drop off as new ones arrive, and an administrator can clear the list at any time.
 - Sign-in history and the Slack relay log are kept for a set time and then removed: by default each month moves to an archive after 12 months and is deleted 24 months after that. A site operator can change both periods in the admin panel. See the Data Retention non-functional requirement.
 
 ## Accountability
