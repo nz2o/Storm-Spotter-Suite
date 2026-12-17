@@ -12,7 +12,10 @@ DEFAULTS = {
     # (30 two-minute frames) run past 2 MB.
     "max_mb": 10,
     # The site's own data as GR placefiles (FR-79), one file per topic. Which topics are on:
-    "feeds": ["reports", "repeaters", "stations", "notes"],
+    "feeds": ["reports", "repeaters", "stations", "notes", "places"],
+    # The topics that existed when an administrator last saved the list: a topic added
+    # since (e.g. "places") starts on until they choose.
+    "feeds_seen": [],
     # Who may use them: "key" (each person's private link, from their profile) or "open"
     # (storm reports and repeaters also at a plain link anyone can use, as the public map
     # shows them; net stations and notes always need a person's link).
@@ -37,6 +40,7 @@ FEED_TOPICS = [
     ("repeaters", "Repeaters", False),
     ("stations", "Net stations", True),
     ("notes", "Net notes and traffic", True),
+    ("places", "Place lists (own and public)", True),
 ]
 FEED_LABELS = {code: label for code, label, _ in FEED_TOPICS}
 FEED_ACCESS_CHOICES = [
@@ -69,6 +73,11 @@ def get():
     if value["max_mb"] not in MAX_MB_CHOICES:
         value["max_mb"] = DEFAULTS["max_mb"]
     feeds = value["feeds"] if isinstance(value["feeds"], list) else DEFAULTS["feeds"]
+    seen = value["feeds_seen"] if isinstance(value["feeds_seen"], list) else []
+    if row and isinstance(row.value, dict) and "feeds" in row.value:
+        # Saved before a topic existed: the new topic is on.
+        known = set(seen) or {"reports", "repeaters", "stations", "notes"}
+        feeds = [*feeds, *(code for code, _, _ in FEED_TOPICS if code not in known)]
     value["feeds"] = [code for code, _, _ in FEED_TOPICS if code in feeds]
     if value["feed_access"] not in dict(FEED_ACCESS_CHOICES):
         value["feed_access"] = DEFAULTS["feed_access"]

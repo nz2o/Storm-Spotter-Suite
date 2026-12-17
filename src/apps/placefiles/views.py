@@ -306,23 +306,42 @@ def _feed_user(key):
     return user
 
 
-def _feed_response(request, topic, user):
+def _list_id(request):
+    try:
+        return int(request.GET.get("list", 0)) or None
+    except ValueError:
+        return None
+
+
+def _feed_response(request, topic, user, key=""):
     from apps.reports.config import get as report_config
     from apps.reports.config import user_time_zone
     from apps.reports.feed import REPORT_HOURS
 
     from . import feeds
 
-    icon_url = request.build_absolute_uri(
-        reverse("gr-feed-icons", args=[topic])
-        + f"?v={hashlib.sha256(feeds.icon_sheet(topic)).hexdigest()[:10]}"
-    )
+    list_id = _list_id(request) if topic == "places" else None
+    if topic == "places":
+        # The person's own icon sheet (their icons may be private), at their private link.
+        sheet = feeds.place_icon_sheet(user, list_id)
+        icon_url = request.build_absolute_uri(
+            reverse("gr-feed-place-icons", args=[key])
+            + f"?v={hashlib.sha256(sheet).hexdigest()[:10]}"
+            + (f"&list={list_id}" if list_id else "")
+        )
+    else:
+        icon_url = request.build_absolute_uri(
+            reverse("gr-feed-icons", args=[topic])
+            + f"?v={hashlib.sha256(feeds.icon_sheet(topic)).hexdigest()[:10]}"
+        )
     zone = user_time_zone(user) if user else report_config()["default_tz"]
     try:
         hours = int(request.GET.get("hours", 0))
     except ValueError:
         hours = 0
-    body = feeds.build(topic, icon_url, zone, hours if hours in REPORT_HOURS else None)
+    body = feeds.build(
+        topic, icon_url, zone, hours if hours in REPORT_HOURS else None, user=user, list_id=list_id
+    )
     response = HttpResponse(body, content_type="text/plain; charset=utf-8")
     response["Cache-Control"] = "private, no-store" if user else "public, max-age=30"
     response["X-Robots-Tag"] = "noindex"
@@ -345,7 +364,24 @@ def gr_feed(request, topic, key=""):
         if settings_["feed_access"] != "open" or needs_key[topic]:
             raise Http404
         user = None
-    return _feed_response(request, topic, user)
+    return _feed_response(request, topic, user, key)
+
+
+@require_GET
+def gr_feed_place_icons(request, key):
+    """The icon sheet of a person's place lists feed (their private link)."""
+    from . import feeds
+
+    if "places" not in config.get()["feeds"]:
+        raise Http404
+    user = _feed_user(key)
+    if user is None:
+        raise Http404
+    response = HttpResponse(
+        feeds.place_icon_sheet(user, _list_id(request)), content_type="image/png"
+    )
+    response["Cache-Control"] = "private, max-age=86400"
+    return response
 
 
 @require_GET
@@ -374,7 +410,24 @@ def feed_context(user, request=None):
             "code": code, "label": label, "private": private,
             "url": request.build_absolute_uri(path) if (row and request) else path,
         })  # fmt: skip
-    return {"feed_key": row, "feed_links": links, "feed_hours": settings_["feed_hours"]}
+    # The place lists feed: also one link per list (own and public), for adding just one.
+    place_links = []
+    if row and "places" in settings_["feeds"]:
+        from . import lists
+
+        base = reverse("gr-feed-key", args=[row.key, "places"])
+        for lst in lists.visible(user).order_by("status", "sort", "name"):
+            url = f"{base}?list={lst.pk}"
+            place_links.append({
+                "name": lst.name, "public": lst.is_public,
+                "url": request.build_absolute_uri(url) if request else url,
+            })  # fmt: skip
+    return {
+        "feed_key": row,
+        "feed_links": links,
+        "feed_hours": settings_["feed_hours"],
+        "place_links": place_links,
+    }
 
 
 @login_required

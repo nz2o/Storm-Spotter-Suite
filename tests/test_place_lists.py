@@ -345,7 +345,7 @@ def test_places_tab_pages(client):
         assert marker in page, url
         assert 'aria-current="page"' in page and "Home &amp; Work" in page
         assert ">Places</a>" in page  # the top bar's tab, marked on
-    config.save(feeds=[])
+    config.save(feeds=[], feeds_seen=[c for c, _, _ in config.FEED_TOPICS])
     assert "Placefiles for GR2Analyst" not in client.get("/places/").content.decode()
     profile = client.get("/accounts/profile/").content.decode()
     assert "Keep my location history" not in profile and 'href="/places/"' in profile
