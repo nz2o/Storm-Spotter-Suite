@@ -1117,3 +1117,26 @@ img.pl-mini { object-fit: contain; }
   .pb-row label.small:not(.check) { display: none; }
 }
 .pb-row label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; margin: 0; }
+
+/* Distress calls (FR-163 to FR-166) */
+.distress-btn { border-color: var(--danger); color: var(--danger); font-size: 15px; padding: 2px 8px; }
+.distress-open { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 700; animation: distress-pulse 1.2s ease-in-out infinite alternate; }
+.distress-open.distress-pan { background: #f0a830; border-color: #f0a830; color: #111; }
+@keyframes distress-pulse { to { box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.45); } }
+@media (prefers-reduced-motion: reduce) { .distress-open { animation: none; } }
+.distress-dialog { max-width: 560px; width: calc(100% - 24px); background: var(--panel); color: var(--text); border: 2px solid var(--danger); border-radius: var(--radius); padding: 16px; }
+.distress-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.distress-dialog h2 { margin-top: 0; }
+.distress-close-x { float: right; }
+.distress-choice { display: flex; gap: 8px; align-items: flex-start; flex-direction: row; padding: 8px; border: 1px solid var(--panel-border); border-radius: 6px; }
+.distress-choice.mayday { border-color: var(--danger); }
+.distress-choice input { margin-top: 3px; }
+.distress-cancel { margin-top: 12px; border-top: 1px solid var(--panel-border); padding-top: 10px; }
+.leaflet-marker-icon.distress-icon { background: none; border: 0; }
+.distress-icon span { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%;
+  font: 900 12px/1 Arial, Helvetica, sans-serif; letter-spacing: 0.5px; color: #fff; border: 3px solid #fff; box-shadow: 0 0 0 3px #000a, 0 0 18px 6px rgba(248, 113, 113, 0.8);
+  animation: distress-ring 1s ease-in-out infinite alternate; }
+.distress-icon.mayday span { background: #dc2626; }
+.distress-icon.pan span { background: #f59e0b; color: #111; box-shadow: 0 0 0 3px #000a, 0 0 16px 5px rgba(245, 158, 11, 0.8); }
+@keyframes distress-ring { to { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .distress-icon span { animation: none; } }

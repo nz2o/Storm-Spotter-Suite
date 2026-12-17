@@ -1,0 +1,59 @@
+{% extends "console/page.html" %}
+{% block page_title %}Distress calls{% endblock %}
+{% block page %}
+<p class="muted">Signed-in, approved people can raise a distress call from 🆘 in the top bar: <b>PAN-PAN</b> (urgent: they need help, no immediate danger to life) or <b>MAYDAY</b> (grave and imminent danger to life), with an optional reason. While it's open they're on the map with an emergency marker above everything else, following their live position (recorded whatever the record mode), else at their Home place or ZIP centre, and it's posted to Slack. They close it with a reason. The app tells them to call 911 first if life is at risk.</p>
+
+<details class="panel fold" id="open" open>
+  <summary><h2>Open</h2> <span class="muted">{{ open_calls|length }}</span></summary>
+  {% for c in open_calls %}
+  <div class="place-list-row review">
+    <div><b class="{% if c.kind == 'mayday' %}warn-text{% endif %}">🆘 {{ c.get_kind_display }}</b> from <b>{{ c.user.display_name }}</b>{% if c.user.callsign %} <span class="mono">{{ c.user.callsign }}</span>{% endif %} · raised {{ c.raised_at|date:"M j, H:i" }}{% if c.reason %} · “{{ c.reason }}”{% endif %}
+      {% if c.location %}<div class="small"><a href="https://www.google.com/maps?q={{ c.location.y|floatformat:5 }},{{ c.location.x|floatformat:5 }}" target="_blank" rel="noopener">{{ c.location.y|floatformat:5 }}, {{ c.location.x|floatformat:5 }}</a> · {{ c.location_source|default:"no location" }}{% if c.located_at %} · {{ c.located_at|date:"H:i" }}{% endif %}</div>{% endif %}
+      {% for u in c.updates %}<div class="small">Update: {{ u.text }}</div>{% endfor %}
+    </div>
+    <form method="post" action="{% url 'console:distress-close' c.pk %}" class="row wrap small">{% csrf_token %}
+      <input type="text" name="reason" maxlength="500" required placeholder="Why it's closed (e.g. reached by phone, safe)" aria-label="Reason for closing">
+      <button class="btn small danger" type="submit">Close it for them</button>
+    </form>
+  </div>
+  {% empty %}
+  <p class="muted small">None open.</p>
+  {% endfor %}
+</details>
+
+<details class="panel fold" id="settings">
+  <summary><h2>Settings</h2> <span class="muted">{% if settings.enabled %}on{% else %}off{% endif %}</span></summary>
+  <form method="post" action="{% url 'console:distress-settings' %}" class="stack">{% csrf_token %}
+    <label class="check"><input type="checkbox" name="enabled"{% if settings.enabled %} checked{% endif %}> People can raise distress calls</label>
+    <label>Who sees others' calls on the map <select name="visibility">{% for v, l in visibility %}<option value="{{ v }}"{% if v == settings.visibility %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label>Slack channel (the Slack bot posts each call there, with updates and the closing in its thread) <input type="text" name="slack_channel" value="{{ settings.slack_channel }}" maxlength="80" placeholder="Channel ID, e.g. C0123456789"></label>
+    <label>Or a Slack webhook (each message posted separately; used when there's no bot channel) <input type="url" name="webhook" placeholder="{% if settings.webhook_encrypted %}Saved: type a new one to replace it{% else %}https://hooks.slack.com/services/…{% endif %}"></label>
+    {% if settings.webhook_encrypted %}<label class="check small"><input type="checkbox" name="webhook_clear"> Remove the saved webhook</label>{% endif %}
+    <div class="row wrap">
+      <label>Post a position update at most every <select name="update_minutes">{% for m in update_minutes %}<option value="{{ m }}"{% if m == settings.update_minutes %} selected{% endif %}>{{ m }} min</option>{% endfor %}</select></label>
+      <label>and only after moving <select name="update_metres">{% for m in update_metres %}<option value="{{ m }}"{% if m == settings.update_metres %} selected{% endif %}>{{ m }} m</option>{% endfor %}</select></label>
+    </div>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
+
+<details class="panel fold" id="past">
+  <summary><h2>Record</h2> <span class="muted">{{ past_calls|length }} closed (newest 200)</span></summary>
+  <table class="data">
+    <tr><th>Raised</th><th>Who</th><th>Type</th><th>Reason</th><th>Where</th><th>Closed</th><th>Why</th></tr>
+    {% for c in past_calls %}
+    <tr>
+      <td class="mono">{{ c.raised_at|date:"Y-m-d H:i" }}</td>
+      <td>{{ c.user.display_name }}{% if c.user.callsign %} <span class="mono">{{ c.user.callsign }}</span>{% endif %}</td>
+      <td>{{ c.get_kind_display }}</td>
+      <td>{{ c.reason }}{% for u in c.updates %}<div class="small muted">Update: {{ u.text }}</div>{% endfor %}</td>
+      <td class="mono small">{% if c.location %}{{ c.location.y|floatformat:4 }}, {{ c.location.x|floatformat:4 }}{% endif %}</td>
+      <td class="mono">{{ c.cancelled_at|date:"Y-m-d H:i" }}{% if c.cancelled_by and c.cancelled_by != c.user %}<div class="small muted">by {{ c.cancelled_by.display_name }}</div>{% endif %}</td>
+      <td>{{ c.cancel_reason }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="7" class="muted">None yet.</td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% endblock %}

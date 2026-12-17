@@ -2,7 +2,7 @@
 
 from django.urls import include, path, re_path
 
-from . import views
+from . import distress_views, views
 
 urlpatterns = [
     path("accounts/profile/", views.profile, name="account_profile"),
@@ -24,6 +24,10 @@ urlpatterns = [
     path("people/<int:pk>/suspend/", views.person_suspend, name="person-suspend"),
     path("people/<int:pk>/trail/", views.person_trail, name="person-trail"),
     path("accounts/tracking/", views.tracking_settings, name="account_tracking"),
+    path("distress/raise/", distress_views.raise_call, name="distress-raise"),
+    path("distress/update/", distress_views.update, name="distress-update"),
+    path("distress/cancel/", distress_views.cancel, name="distress-cancel"),
+    path("map/distress/", distress_views.map_distress, name="map-distress"),
     path("people/<int:pk>/lift/", views.person_lift, name="person-lift"),
     path("accounts/pending/", views.pending, name="account_pending"),
     # Guards allauth's own provider login views (same URLs, so reverse() is unchanged).

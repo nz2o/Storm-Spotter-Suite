@@ -299,3 +299,12 @@ def test_nul_characters_are_dropped_before_writing(site):
     flush(proc, now)  # no error
     assert Station.objects.get(callsign="KD4SAM-9").comment == "badcomment"
     assert all("\x00" not in line for line, _ in Recent.objects.get().lines)
+
+
+def test_server_keepalive_lines_are_not_kept_as_notes():
+    from apps.aprsmon.listen import _keepalive
+
+    assert _keepalive("# aprsc 2.1.19-g730c5c0 17 Dec 2026 00:51:49 GMT T2USANE 1.2.3.4:14580")
+    assert _keepalive("# javAPRSSrvr 4.3.1b05")
+    assert not _keepalive("# Port full.")
+    assert not _keepalive("# logresp N0CALL unverified, server T2USANE")

@@ -26,9 +26,14 @@ def pending_accounts(request):
     if user is None or not user.is_authenticated or not user.is_staff:
         return {}
     from apps.accounts.approval import pending_count
+    from apps.accounts.models import DistressCall
     from apps.placefiles.lists import waiting_count
 
-    return {"pending_accounts": pending_count(), "place_lists_waiting": waiting_count()}
+    return {
+        "pending_accounts": pending_count(),
+        "place_lists_waiting": waiting_count(),
+        "distress_open_count": DistressCall.objects.filter(cancelled_at__isnull=True).count(),
+    }
 
 
 def active_net(request):
@@ -100,3 +105,18 @@ def _aprs_messages(user):
     from apps.aprs.views import message_tabs
 
     return bool(message_tabs(user))
+
+
+def distress(request):
+    """The top bar's distress button (FR-163) and the person's open call, if any (public
+    site, signed in and approved)."""
+    if settings.SERVICE_ROLE == "admin":
+        return {}
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return {}
+    from apps.accounts import distress as d
+
+    if not d.can_raise(user):
+        return {}
+    return {"distress_on": True, "distress_open": d.open_call(user), "distress_texts": d.TEXTS}

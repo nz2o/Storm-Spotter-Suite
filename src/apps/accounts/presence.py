@@ -108,11 +108,16 @@ def checked_in(user):
 
 
 def records(user, presence=None):
-    """Would a position sent now be recorded?"""
+    """Would a position sent now be recorded? Always while they have a distress call open
+    (FR-164), whatever the record mode."""
     presence = presence or get(user)
     if not presence.tracking:
         return False
-    return config()["record_mode"] == "always" or checked_in(user) is not None
+    if config()["record_mode"] == "always" or checked_in(user) is not None:
+        return True
+    from .distress import open_call
+
+    return open_call(user) is not None
 
 
 def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, now=None):
@@ -165,6 +170,9 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
             LocationFix.objects.create(
                 user=user, at=now, location=point, accuracy_m=acc, status=presence.status
             )
+            from .distress import moved
+
+            moved(user, now)  # an open distress call follows them (FR-164)
             return _result(presence, record, user)
     presence.save()
     return _result(presence, record, user)
@@ -274,7 +282,9 @@ def record_aprs(user, lat, lon, heard_at, accuracy=None, now=None):
         return False
     if heard_at > now + timedelta(minutes=1):
         return False
-    if config()["record_mode"] != "always" and checked_in(user) is None:
+    from .distress import moved, open_call
+
+    if config()["record_mode"] != "always" and checked_in(user) is None and open_call(user) is None:
         return False
     last = presence.located_at
     if last is not None:
@@ -292,6 +302,7 @@ def record_aprs(user, lat, lon, heard_at, accuracy=None, now=None):
         user=user, at=heard_at, location=point, accuracy_m=accuracy, status=presence.status,
         source="aprs",
     )  # fmt: skip
+    moved(user, now)  # an open distress call follows them (FR-164)
     return True
 
 

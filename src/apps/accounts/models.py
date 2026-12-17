@@ -739,3 +739,73 @@ class Avatar(models.Model):
     @property
     def version(self):
         return int(self.updated_at.timestamp()) if self.updated_at else 0
+
+
+class DistressCall(models.Model):
+    """A distress call (FR-163 to FR-166; owner request 2026-12-13): PAN-PAN (urgent, no
+    immediate danger to life) or MAYDAY (grave and imminent danger to life), raised by a
+    signed-in person from the top bar. While open it puts them on the map with an emergency
+    marker (following their live position) and is posted to Slack; they close it with a
+    reason. Every call and its closing are kept as a record."""
+
+    class Kind(models.TextChoices):
+        PAN = "pan", "PAN-PAN"
+        MAYDAY = "mayday", "MAYDAY"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="distress_calls",
+        db_index=False,  # accounts_distress_user covers it
+    )
+    kind = models.CharField(max_length=6, choices=Kind.choices)
+    reason = models.CharField(max_length=500, blank=True, default="")
+    raised_at = models.DateTimeField()
+    # Where they were: their live position, else their Home place or ZIP centre (FR-164).
+    location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    location_source = models.CharField(max_length=10, blank=True, default="")
+    located_at = models.DateTimeField(null=True, blank=True)
+    updates = models.JSONField(default=list, blank=True)  # [{"at", "text"}] sent while open
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=500, blank=True, default="")
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )  # fmt: skip
+    slack_channel = models.CharField(max_length=32, blank=True, default="")
+    slack_ts = models.CharField(max_length=32, blank=True, default="")
+    slack_posted_at = models.DateTimeField(null=True, blank=True)  # last position update
+
+    class Meta:
+        db_table = "accounts_distress_call"
+        ordering = ["-raised_at"]
+        indexes = [
+            models.Index(fields=["user", "-raised_at"], name="accounts_distress_user"),
+            models.Index(
+                fields=["raised_at"],
+                name="accounts_distress_open",
+                condition=Q(cancelled_at__isnull=True),
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=["pan", "mayday"]), name="accounts_distress_kind"
+            ),
+            # One open call per person.
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(cancelled_at__isnull=True),
+                name="accounts_distress_one_open",
+            ),
+            models.CheckConstraint(
+                condition=Q(cancelled_at__isnull=True) | ~Q(cancel_reason=""),
+                name="accounts_distress_cancel_reason",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} from {self.user}"
+
+    @property
+    def is_open(self):
+        return self.cancelled_at is None

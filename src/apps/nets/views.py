@@ -421,6 +421,7 @@ def _map_config(net, user=None, request=None):
         "placefiles": placefile_catalog(user),
         "placeLists": place_list_catalog(user),
         **playback_config(user),
+        "distressUrl": reverse("map-distress") if getattr(user, "is_authenticated", False) else "",
         "placeListsUrl": reverse("place-lists") if getattr(user, "is_authenticated", False) else "",
         "placefilesManageUrl": (
             reverse("places-placefiles") if getattr(user, "is_authenticated", False) else ""

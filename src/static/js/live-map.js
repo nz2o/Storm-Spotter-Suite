@@ -1894,6 +1894,50 @@
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
   }
 
+  // --- Distress calls (FR-164) --------------------------------------------------------------
+  // Open PAN-PAN / MAYDAY calls, above every other layer (under popups), refreshed every 30 s
+  // and with the map, whatever the Layers settings. Only for viewers allowed to see them.
+  if (cfg.distressUrl) {
+    map.createPane("distressPane").style.zIndex = 690;
+    var distressLayer = L.layerGroup().addTo(map);
+    var loadDistress = function () {
+      fetch(cfg.distressUrl, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          var open = null;
+          distressLayer.eachLayer(function (l) { if (l.isPopupOpen()) open = l._distressId; });
+          distressLayer.clearLayers();
+          d.features.forEach(function (f) {
+            var p = f.properties, c = f.geometry.coordinates;
+            var marker = L.marker([c[1], c[0]], {
+              pane: "distressPane", zIndexOffset: 10000, keyboard: true, title: p.label + " " + p.name,
+              icon: L.divIcon({ className: "distress-icon " + p.kind, iconSize: [40, 40], iconAnchor: [20, 20],
+                html: "<span>" + (p.kind === "mayday" ? "SOS" : "PAN") + "</span>" }),
+            });
+            marker._distressId = p.id;
+            var updates = (p.updates || []).map(function (u) {
+              return '<div class="small">' + esc(dayHhmmz(u.at)) + ": " + esc(u.text) + "</div>";
+            }).join("");
+            marker.bindTooltip(esc(p.label) + ": " + esc(p.name), { direction: "top" });
+            marker.bindPopup('<div class="map-popup"><b class="' + (p.kind === "mayday" ? "warn-text" : "") + '">🆘 ' + esc(p.label) + "</b>" +
+              "<div><b>" + esc(p.name) + "</b>" + (p.callsign && p.name.indexOf(p.callsign) < 0 ? ' <span class="mono">' + esc(p.callsign) + "</span>" : "") + "</div>" +
+              (p.reason ? "<div>" + esc(p.reason) + "</div>" : "") +
+              '<div class="small mono">Raised ' + esc(dayHhmmz(p.raised)) + "</div>" +
+              '<div class="small">Position: ' + esc(p.source) + (p.located ? " · " + esc(dayHhmmz(p.located)) : "") + "</div>" +
+              updates +
+              (p.mine ? '<div class="small muted">This is you. Close it from 🆘 in the top bar when you\'re OK.</div>' : "") +
+              '<div class="small muted">If life is at risk, call 911.</div></div>', { maxWidth: 300 });
+            distressLayer.addLayer(marker);
+            if (open === p.id) marker.openPopup();
+          });
+        })
+        .catch(function () { /* next time */ });
+    };
+    loadDistress();
+    setInterval(function () { if (!document.hidden) loadDistress(); }, 30000);
+  }
+
   // --- Playback (FR-98 to FR-100) ----------------------------------------------------------
   // ▶ Playback (signed in): radar, the alerts in effect at each moment and storm reports over
   // a past window, frame by frame. Other layers stay live. While it's on, the live refresh
