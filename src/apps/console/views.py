@@ -527,6 +527,7 @@ def map_page(request):
             "basemap_rows": _basemap_rows(),
             "obs": _obs_context(),
             "playback": _playback_context(),
+            "radar_colours": _radar_colours_context(),
         },
     )
 
@@ -564,6 +565,74 @@ def playback_settings(request):
     )
     messages.success(request, "Playback settings saved.")
     return _map_section("playback")
+
+
+def _colour_bar(stops):
+    """CSS gradient and end labels for a palette's colour bar."""
+    if not stops:
+        return {"css": "", "low": "", "high": ""}
+    lo, hi = stops[0][0], stops[-1][0]
+    span = (hi - lo) or 1
+    parts = [f"{color} {100 * (value - lo) / span:.1f}%" for value, color, _label in stops]
+    labelled = [label for _v, _c, label in stops if label]
+    return {
+        "css": "linear-gradient(to right, " + ", ".join(parts) + ")",
+        "low": labelled[0] if labelled else f"{lo:g}",
+        "high": labelled[-1] if labelled else f"{hi:g}",
+    }
+
+
+def _radar_colours_context():
+    from apps.alerts import palettes
+
+    rows = []
+    for row in palettes.rows():
+        rows.append({
+            **row,
+            "items": [
+                {"palette": p, "bar": _colour_bar(p.scale())} for p in row["palettes"]
+            ],
+        })  # fmt: skip
+    return {"rows": rows, "moments": list(palettes.MOMENTS.items())}
+
+
+@staff_member_required
+@require_POST
+def radar_colours(request):
+    """Config → Map → Radar colours (FR-89): the default per moment, and GR2Analyst-format
+    palettes added or removed."""
+    from apps.alerts import palettes
+
+    action = request.POST.get("action", "")
+    if action == "defaults":
+        palettes.set_defaults(
+            {m: request.POST.get(f"default_{m}", "") for m in palettes.MOMENTS}, by=request.user
+        )
+        messages.success(request, "Default radar colours saved.")
+    elif action == "add":
+        text = request.POST.get("text", "")
+        upload = request.FILES.get("file")
+        if upload:
+            if upload.size > palettes.MAX_TEXT:
+                messages.error(request, "That file is too big for a palette (20 KB at most).")
+                return _map_section("radar-colours")
+            text = upload.read().decode("utf-8", errors="replace")
+        try:
+            palette = palettes.add(
+                request.POST.get("name", ""),
+                text,
+                request.POST.get("moment") or None,
+                by=request.user,
+            )
+        except palettes.PaletteError as exc:
+            messages.error(request, f"Palette not added: {exc}")
+        else:
+            label = palettes.MOMENTS[palette.moment].lower()
+            messages.success(request, f"Added {palette.name} for {label}.")
+    elif action == "remove":
+        palettes.remove(request.POST.get("palette", ""), by=request.user)
+        messages.success(request, "Palette removed. Anyone using it gets the site default.")
+    return _map_section("radar-colours")
 
 
 def _obs_context():

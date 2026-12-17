@@ -253,6 +253,12 @@ The map switches to the fallback when the preferred source's first tiles all fai
 
 In clear air, CC is mostly noise (insects, ground clutter); it matters inside storms, where a drop in a hook or velocity couplet can mean lofted debris.
 
+**Radar colours** (FR-89): for single-site products this site draws itself, **Colours** in the radar controls picks the colour table. That covers Level II reflectivity, velocity, CC and ZDR, and the Level III CC and ZDR images. The choice is per product and is saved with the person's display settings.
+- **Built in:** reflectivity uses the NWS table from radar.weather.gov. Velocity, CC and ZDR use this site's own *Classic* tables, because no freely licensed NWS table for them was found.
+- **Config → Map → Radar colours** sets the default for everyone per product and adds palettes in **GR2Analyst `.pal` format**, uploaded or pasted (20 KB at most). The file's `Product:` line (BR, BV, SRV, CC or ZDR) says which product it's for; if it has none, choose one. Velocity palettes in `KTS` or `MPH` are converted from the radar's m/s unless the file gives its own `Scale:`. The parts used are `Color`, `Color4`, `SolidColor`, `SolidColor4`, `Scale`, `Offset` and `Units`. Values under the first entry are left clear.
+- **Removing a palette** moves anyone using it back to the site default.
+- **Sources that send their own colours:** the national mosaic and tiles from IEM or the NOAA GeoServer come already coloured, so the map's source line adds "its own colours" for them.
+
 **Where the radar comes from:** *Best available* (the default) prefers **Level II**, the radar's full-resolution data, and falls back to **Level III**:
 1. **Level II, NOAA real-time** (`LEVEL2_CHUNKS_BASE`): the server reads NOAA's real-time Level II feed on AWS, which has a volume's lowest tilt about a minute after the scan starts, decodes the tilt and serves it to the map as its own tiles, with a colour bar. If the real-time feed has nothing current, it uses the newest complete volume file (`LEVEL2_ARCHIVE_BASE`). A decoded tilt is cached for an hour, so each radar is fetched once per scan however many people are watching.
 2. **Level III, Iowa Environmental Mesonet** (`RADAR_TILE_BASE`, `RADAR_INFO_BASE`): the first choice for the mosaic and storm-relative velocity.
