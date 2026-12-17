@@ -104,6 +104,29 @@ def test_sync_pushes_settings_and_reads_status(monitor, bmx):
         assert "key" in sync.sync()["error"]
 
 
+def test_a_dropped_connection_is_only_a_problem_if_it_lasts(monitor, bmx):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    config.save({"enabled": True})
+
+    def run(last_packet):
+        with respx.mock() as mock:
+            mock.put(f"{MON}/v1/config").respond(json={"applied_version": "x", "limits": {}})
+            mock.get(f"{MON}/v1/status").respond(json={
+                "connected": False, "detail": "Reconnecting: server closed the connection",
+                "last_packet_at": (timezone.now() - last_packet).isoformat(),
+            })  # fmt: skip
+            sync.sync()
+        return status.feeds()["aprs"]
+
+    feed = run(timedelta(seconds=30))
+    assert feed["ok"] and feed["detail"].startswith("Reconnecting to APRS-IS")
+    feed = run(timedelta(minutes=10))
+    assert not feed["ok"] and feed["detail"].startswith("Monitor not connected")
+
+
 def test_map_layer_off_until_enabled_and_configured(client, monitor):
     assert client.get("/map/aprs/").json() == {"off": True}
     assert "aprsUrl" not in client.get("/").content.decode()

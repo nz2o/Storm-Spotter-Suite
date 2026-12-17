@@ -50,6 +50,16 @@ def area(margin_km):
     return json.loads(shape.geojson)
 
 
+RECONNECT_GRACE = 180  # seconds since the last packet before a drop counts as a problem
+
+
+def _recent(iso):
+    from django.utils.dateparse import parse_datetime
+
+    when = parse_datetime(iso or "")
+    return bool(when and (timezone.now() - when).total_seconds() < RECONNECT_GRACE)
+
+
 def body(cfg=None):
     cfg = cfg or config.get()
     out = {
@@ -129,6 +139,10 @@ def sync():
     mon = value["status"]
     if not cfg["enabled"]:
         detail, ok = "Off (Config → APRS); monitor reachable", True
+    elif not mon.get("connected") and _recent(mon.get("last_packet_at")):
+        # A drop the monitor is already reconnecting from (servers close connections now
+        # and then): not a problem unless it lasts.
+        detail, ok = f"Reconnecting to APRS-IS: {mon.get('detail', '')}", True
     elif not mon.get("connected"):
         detail, ok = f"Monitor not connected to APRS-IS: {mon.get('detail', '')}", False
     else:

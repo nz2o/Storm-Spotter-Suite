@@ -50,6 +50,7 @@ FLUSH_SECONDS = 5
 SITES_SECONDS = 60
 HOUSEKEEPING_SECONDS = 300
 SILENCE_SECONDS = 120  # servers send a "#" keepalive every 20 s; this long with nothing = dead
+STABLE_SECONDS = 60  # a session up this long was fine: reconnect after a drop without waiting long
 DUPLICATE_SECONDS = 30
 HISTORY_EVERY = timedelta(minutes=10)
 HISTORY_MOVE_M = 50
@@ -761,12 +762,20 @@ async def _session(proc, rules_filter):
             except Exception:
                 logger.warning("Could not work out the APRS power signs", exc_info=True)
 
+    server_note = ""
+
     async def reader_loop():
+        nonlocal server_note
         while True:
             raw = await asyncio.wait_for(reader.readline(), timeout=SILENCE_SECONDS)
             if not raw:
-                raise ConnectionResetError("server closed the connection")
-            proc.feed(raw.decode("utf-8", "replace").rstrip("\r\n"), datetime.now(UTC))
+                # The server's last own line often says why (port full, a bad filter…).
+                note = f" (server said: {server_note[:100]})" if server_note else ""
+                raise ConnectionResetError("server closed the connection" + note)
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith("#") and not _keepalive(line):
+                server_note = line[1:].strip()
+            proc.feed(line, datetime.now(UTC))
 
     tasks = [asyncio.create_task(t()) for t in (flusher, refresher, keeper, reader_loop)]
     try:
@@ -782,6 +791,12 @@ async def _session(proc, rules_filter):
             await _db(write, batch, datetime.now(UTC))
         except Exception:
             logger.warning("Could not write the last APRS batch", exc_info=True)
+
+
+def _keepalive(line):
+    """The server's 20-second "# aprsc 2.1.19 17 Dec 2026 00:51:49 GMT T2USANE 1.2.3.4:14580"
+    (or javAPRSSrvr's equivalent): nothing to keep."""
+    return bool(re.match(r"^#\s*(aprsc|javAPRSSrvr)\b", line))
 
 
 async def _run():
@@ -800,12 +815,17 @@ async def _run():
                 )  # fmt: skip
                 await asyncio.sleep(await _db(idle_seconds))
                 continue
+            started = datetime.now(UTC)
             await _session(proc, wanted)
             backoff = 5
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning("APRS-IS session ended: %s", exc)
+            lasted = (datetime.now(UTC) - started).total_seconds() if "started" in locals() else 0
+            if lasted >= STABLE_SECONDS:
+                backoff = 5  # it had been fine: an ordinary drop, reconnect soon
+            logger.warning("APRS-IS session ended after %d s: %s; retrying in %d s",
+                           lasted, exc, backoff)  # fmt: skip
             await _db(_set_monitor, connected=False, detail=f"Reconnecting: {str(exc)[:150]}")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 300)
