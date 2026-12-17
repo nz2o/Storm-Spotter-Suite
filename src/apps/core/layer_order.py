@@ -15,6 +15,7 @@ KEY = "map.layer_order"
 BUILTIN = [
     ("myPlaces", "My places (Home / Work)"),
     ("pl:*", "Place lists (people's own and public ones)"),
+    ("netKeyPoints", "Net key points: ICS posts, staging areas (net map)"),
     ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
     ("aprs", "APRS stations"),

@@ -572,6 +572,13 @@ All in the monitor's own database (no change to the app's). UNLOGGED like the re
 |---|---|
 | New **`accounts_distress_call`** (`accounts/0022`): `id`, `user_id` → `accounts_user` (cascade), `kind` varchar(6) (CHECK `pan` / `mayday`), `reason` varchar(500), `raised_at`, `location` point (nullable), `location_source` varchar(10), `located_at`, `updates` jsonb, `cancelled_at`, `cancel_reason` varchar(500), `cancelled_by_id` → `accounts_user` (set null), `slack_channel`, `slack_ts` varchar(32), `slack_posted_at` | FR-163 to FR-166: each call and its closing, kept as a record. **Partial unique** index on `user_id` where open (one open call per person); index (`user_id`, `raised_at` desc) for a person's calls (the FK has no plain index); **partial** index on `raised_at` where open, for the map and Config. CHECK: a closed call has a reason. Tiny table: no spatial index |
 
+## 49. Round 44: net key points (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`nets_key_point`** (`nets/0016`): `id`, `net_id` → `nets_net` (cascade; indexed), `kind` varchar(10) (CHECK: the ICS types), `name` varchar(80), `notes` varchar(500), `geom` geometry(4326) (a point or a polygon, checked in code), `address` varchar(200), `set_at`, `set_by_id` → `accounts_user` (PROTECT), `removed_at` | FR-17: a net's ICS sites. Read by net (a handful per net), so no spatial index. Removed ones keep their row, so the net's record and log still make sense |
+| `nets_log_entry.kind` CHECK gains `key_point` | Setting, moving, changing or removing one is a net log line, with the spot in `location` |
+
 ## Regenerating the DDL
 
 ```

@@ -40,6 +40,7 @@
         <button type="button" class="btn small on" data-net-layer="reports" aria-pressed="true">● Reports</button>
         <button type="button" class="btn small on" data-net-layer="stations" aria-pressed="true">■ Stations</button>
         <button type="button" class="btn small on" data-net-layer="notes" aria-pressed="true">✎ Notes</button>
+        <button type="button" class="btn small on" data-net-layer="keypoints" aria-pressed="true">⚑ Key points</button>
       </div>
       <span class="muted small" id="map-status" aria-live="polite"></span>
     </div>
@@ -65,6 +66,8 @@
 
   <section class="panel net-tasks" aria-labelledby="h-tasks" data-pane="tasks" data-pane-title="Checklist">
     {% include "nets/_tasks.html" %}
+    {% include "nets/_key_points.html" %}
+    {% if operate and net.is_open %}{% include "nets/_key_point_form.html" %}{% endif %}
     {% if show_aprs_messages %}{% url "aprs-messages-recent" as aprs_recent %}{% if aprs_recent %}
     <details class="net-aprs" open>
       <summary class="small"><b>APRS messages</b> <span class="muted">last 2 hours · <a href="{% url 'aprs-messages' %}">all</a></span></summary>

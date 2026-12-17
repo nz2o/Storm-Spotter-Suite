@@ -550,6 +550,7 @@ LOG_KINDS = [
     "cancelled",
     "off_frequency",
     "on_frequency",
+    "key_point",
 ]
 
 
@@ -598,6 +599,7 @@ class LogEntry(models.Model):
         CANCELLED = "cancelled", "Net cancelled"
         OFF_FREQUENCY = "off_frequency", "Off net frequency"
         ON_FREQUENCY = "on_frequency", "Back on net frequency"
+        KEY_POINT = "key_point", "Key point"
 
     net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="log")
     at = models.DateTimeField()
@@ -774,3 +776,63 @@ class Task(models.Model):
     class Meta:
         db_table = "nets_task"
         ordering = ["sort", "id"]
+
+
+# ICS facility types (NIMS ICS map symbols) for a net's key points (FR-17): (code, label,
+# map badge text, colour).
+KEY_POINT_KINDS = [
+    ("icp", "Incident Command Post", "ICP", "#ef4444"),
+    ("staging", "Staging Area", "S", "#f59e0b"),
+    ("base", "Base", "B", "#a78bfa"),
+    ("camp", "Camp", "C", "#34d399"),
+    ("helibase", "Helibase", "H", "#60a5fa"),
+    ("helispot", "Helispot", "H•", "#38bdf8"),
+    ("eoc", "Emergency Operations Center", "EOC", "#f472b6"),
+    ("shelter", "Shelter", "SH", "#22c55e"),
+    ("medical", "Medical / triage", "+", "#fb7185"),
+    ("rally", "Rally point", "R", "#fde047"),
+    ("other", "Other", "★", "#e5e7eb"),
+]
+KEY_POINT_LABELS = {k: label for k, label, _, _ in KEY_POINT_KINDS}
+
+
+class KeyPoint(models.Model):
+    """A net's key point (FR-17; owner request 2026-12-16): an ICS post, staging area or other
+    site, as a point or an area, set from an address or on the net map. Net control can move
+    it (reset) or remove it; each change is a net log line. Removed ones are kept (removed_at)
+    so the log and the net's record still make sense."""
+
+    net = models.ForeignKey(Net, on_delete=models.CASCADE, related_name="key_points")
+    kind = models.CharField(
+        max_length=10, choices=[(k, label) for k, label, _, _ in KEY_POINT_KINDS]
+    )
+    name = models.CharField(max_length=80)
+    notes = models.CharField(max_length=500, blank=True, default="")
+    geom = gis.GeometryField(srid=4326, spatial_index=False)
+    address = models.CharField(max_length=200, blank=True, default="")
+    set_at = models.DateTimeField()
+    set_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    removed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "nets_key_point"
+        ordering = ["kind", "name", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind__in=[k for k, _, _, _ in KEY_POINT_KINDS]),
+                name="nets_key_point_kind",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def kind_label(self):
+        return KEY_POINT_LABELS.get(self.kind, self.kind)
+
+    @property
+    def is_area(self):
+        return self.geom.geom_type == "Polygon"

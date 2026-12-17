@@ -1140,3 +1140,15 @@ img.pl-mini { object-fit: contain; }
 .distress-icon.pan span { background: #f59e0b; color: #111; box-shadow: 0 0 0 3px #000a, 0 0 16px 5px rgba(245, 158, 11, 0.8); }
 @keyframes distress-ring { to { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .distress-icon span { animation: none; } }
+
+/* Net key points (FR-17) */
+.leaflet-marker-icon.kp-icon { background: none; border: 0; }
+.kp-icon span { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px;
+  border: 2px solid #0b0f17; border-radius: 4px; color: #0b0f17; font: 800 11px/1 Arial, Helvetica, sans-serif; box-shadow: 0 0 0 1px #fff9; white-space: nowrap; }
+.net-keypoints { margin-top: 8px; }
+.net-key-list { list-style: none; margin: 4px 0; padding: 0; }
+.net-key-list li { padding: 4px 0; border-bottom: 1px solid var(--panel-border); }
+.net-key-actions { display: inline-flex; gap: 4px; margin-left: 4px; }
+.net-key-form { margin-top: 6px; padding: 6px; border: 1px solid var(--panel-border); border-radius: 6px; }
+.net-key-form input[name=address], .net-key-form input[name=name] { flex: 1 1 140px; min-width: 0; }
+.map-draw-hint { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; pointer-events: auto; cursor: default; }
