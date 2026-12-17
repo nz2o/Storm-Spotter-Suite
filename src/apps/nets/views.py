@@ -952,6 +952,11 @@ def map_districts(request, org_id):
     from . import districts
 
     org = get_object_or_404(Organization, pk=org_id, is_active=True)
-    response = JsonResponse(districts.features(org, contacts=can_see_details(request.user)))
+    level = request.GET.get("level", "district")
+    if level not in ("org", "district", "county"):
+        level = "district"
+    response = JsonResponse(
+        districts.features(org, contacts=can_see_details(request.user), level=level)
+    )
     response["Cache-Control"] = "private, max-age=60"
     return response

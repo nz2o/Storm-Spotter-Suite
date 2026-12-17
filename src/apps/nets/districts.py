@@ -264,8 +264,67 @@ def _coordinators(district, contacts):
     return out
 
 
-def features(org, contacts=False):
-    """An organization's active districts as GeoJSON (outlines simplified for the map)."""
+def org_feature(org, contacts=False):
+    """The organization's whole area (its districts together) with its own roles."""
+    from django.contrib.gis.db.models import Union
+
+    from apps.core.mapdata import _geometry
+
+    area = org.districts.filter(is_active=True, geom__isnull=False).aggregate(u=Union("geom"))["u"]
+    if area is None:
+        return {"type": "FeatureCollection", "features": []}
+    return {"type": "FeatureCollection", "features": [{
+        "type": "Feature",
+        "geometry": _geometry(area, 0.005),
+        "properties": {"level": "org", "name": org.name, "label": str(org),
+                       "districts": org.districts.filter(is_active=True).count(),
+                       "roles": org_roles(org, contacts)},
+    }]}  # fmt: skip
+
+
+def county_features(org, contacts=False):
+    """Each county in the organization's districts, in its district's colour, with its
+    county coordinators (else the district's, marked as such)."""
+    from apps.core.mapdata import _geometry
+
+    out = []
+    for d in org.districts.filter(is_active=True):
+        everyone = coordinators_in_order(d)
+        district_level = [c for c in everyone if not c.county_id]
+        for link in d.counties.select_related("county"):
+            z = link.county
+            if z.geom is None:
+                continue
+            here = [c for c in everyone if c.county_id == z.ugc]
+            rows = here or district_level
+            out.append({
+                "type": "Feature",
+                "geometry": _geometry(z.geom, 0.002),
+                "properties": {
+                    "level": "county", "name": county_label(z), "label": z.name or z.ugc,
+                    "district": d.name, "code": d.code, "color": d.color,
+                    "organization": str(org), "fallback": not here,
+                    "coordinators": [_contact_row(c, contacts) for c in rows],
+                },
+            })  # fmt: skip
+    return {"type": "FeatureCollection", "features": out}
+
+
+def _contact_row(c, contacts):
+    row = {"title": c.title, "name": c.contact_name, "vacant": c.vacant,
+           "county": county_label(c.county) if getattr(c, "county_id", None) else ""}  # fmt: skip
+    if contacts:
+        row.update(phone=c.contact_phone, email=c.contact_email)
+    return row
+
+
+def features(org, contacts=False, level="district"):
+    """An organization's districts as GeoJSON for the map (outlines simplified): level
+    "district" (default), "org" (its whole area) or "county" (each county)."""
+    if level == "org":
+        return org_feature(org, contacts)
+    if level == "county":
+        return county_features(org, contacts)
     from apps.core.mapdata import _geometry
 
     out = []
@@ -275,9 +334,11 @@ def features(org, contacts=False):
             "type": "Feature",
             "geometry": _geometry(d.geom, 0.003),
             "properties": {
-                "id": d.pk, "name": d.name, "code": d.code, "color": d.color,
-                "organization": str(org), "counties": d.n,
-                "coordinators": _coordinators(d, contacts),
+                "level": "district", "id": d.pk, "name": d.name, "code": d.code,
+                "color": d.color, "organization": str(org), "counties": d.n,
+                "coordinators": [
+                    r for r in _coordinators(d, contacts) if not r["county"]
+                ],  # the district's own; county coordinators are on the Counties level
             },
         })  # fmt: skip
     return {"type": "FeatureCollection", "features": out}

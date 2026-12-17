@@ -247,14 +247,18 @@ def test_county_coordinators(client, area):
     other = districts.save_district(club, None, "All")
     districts.set_counties(other, ["ALC073"])
     districts.add_coordinator(other, name="Cy Club", county="ALC073")
+    districts.refresh_shape(d.pk)
     client.force_login(person("pat", "KD4PAT"))
-    coords = client.get(f"/map/districts/{ares.pk}.geojson").json()["features"][0]["properties"][
-        "coordinators"
-    ]
-    assert [(c["county"], c["name"]) for c in coords] == [
-        ("", "Dee District"),
-        ("Jefferson, AL", "Jo Jefferson"),
-    ]
+    url = f"/map/districts/{ares.pk}.geojson"
+    coords = client.get(url).json()["features"][0]["properties"]["coordinators"]
+    assert [c["name"] for c in coords] == ["Dee District"]  # districts: their own coordinators
+    counties = {f["properties"]["name"]: f["properties"]
+                for f in client.get(url, {"level": "county"}).json()["features"]}  # fmt: skip
+    assert [c["name"] for c in counties["Jefferson, AL"]["coordinators"]] == ["Jo Jefferson"]
+    shelby = counties["Shelby, AL"]  # no county coordinator: the district's, marked
+    assert shelby["fallback"] and [c["name"] for c in shelby["coordinators"]] == ["Dee District"]
+    org = client.get(url, {"level": "org"}).json()["features"]
+    assert len(org) == 1 and org[0]["properties"]["districts"] == 1
     assert "Jefferson, AL" in client.get("/districts/").content.decode()
     # Taking the county out of the district removes its coordinator.
     districts.set_counties(d, ["ALC117"])
@@ -277,10 +281,8 @@ def test_vacant_posts_still_show_who_covers_them(client, area):
     with pytest.raises(DistrictProblem):
         districts.set_vacant(empty, False)  # nobody to fill it with
     client.force_login(person("pat", "KD4PAT"))
-    rows = client.get(f"/map/districts/{ares.pk}.geojson").json()["features"][0]["properties"][
-        "coordinators"
-    ]
-    by_county = {r["county"]: r for r in rows}
+    feats = client.get(f"/map/districts/{ares.pk}.geojson", {"level": "county"}).json()["features"]
+    by_county = {f["properties"]["name"]: f["properties"]["coordinators"][0] for f in feats}
     assert (
         by_county["Jefferson, AL"]["vacant"]
         and by_county["Jefferson, AL"]["phone"] == "205-555-0199"

@@ -102,6 +102,7 @@
   var plCatalog = cfg.placeLists || [];
   // Coordination districts (set up further down; the Layers panel needs the list first).
   var districtCatalog = cfg.districts || [], districtLayers = {};
+  var DISTRICT_LEVELS = [["org", "Organization area"], ["district", "Districts"], ["county", "Counties"]];
 
   // --- Base map: roads (dark or light), satellite or topographic -----------------------
   // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
@@ -1440,6 +1441,11 @@
         prefs.districts[ev.target.getAttribute("data-district")] = ev.target.checked;
         savePrefs(); applyDistricts(); return;
       }
+      if (ev.target.hasAttribute("data-district-level")) {
+        prefs.districtLevels = Object.assign({}, prefs.districtLevels || {});
+        prefs.districtLevels[ev.target.getAttribute("data-district-level")] = ev.target.checked;
+        savePrefs(); applyDistricts(); return;
+      }
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
       var key = ev.target.getAttribute("data-pref");
       if (!key) return;
@@ -2011,44 +2017,78 @@
   // One layer per organization (Layers → Districts; off until turned on): outlines in each
   // district's colour, its name in the middle, coordinators in the popup (their phone and
   // email only for signed-in, approved people: the server leaves them out otherwise).
-  districtCatalog.forEach(function (o) {
-    districtLayers[o.id] = { loaded: false, layer: L.geoJSON(null, {
+  // Three levels, each its own layer per organization (Layers → Districts → Show): the
+  // organization's area, its districts, and each district county (county coordinators).
+  function contactLines(rows) {
+    return (rows || []).map(function (c) {
+      return '<div class="small">' + (c.county ? '<span class="muted">' + esc(c.county) + " · </span>" : "") + "<b>" + esc(c.title) + ":</b> " +
+        (c.vacant ? "<i>Vacant</i>" + (c.name ? ", contact " + esc(c.name) : "") : esc(c.name)) +
+        (c.phone ? ' · <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") +
+        (c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") + "</div>";
+    }).join("");
+  }
+  function districtLayer(level) {
+    return L.geoJSON(null, {
       pane: "districtPane",
-      style: function (f) { return { color: f.properties.color, weight: 2, opacity: 0.9, fillColor: f.properties.color, fillOpacity: 0.06 }; },
-      onEachFeature: function (f, layer) {
+      style: function (f) {
         var p = f.properties;
-        layer.bindTooltip(esc(p.code || p.name), { permanent: true, direction: "center", className: "district-label" });
-        layer.bindPopup('<div class="map-popup"><b>' + esc(p.name) + "</b>" + (p.code ? ' <span class="mono small">' + esc(p.code) + "</span>" : "") +
-          '<div class="small muted">' + esc(p.organization) + " · " + p.counties + " count" + (p.counties === 1 ? "y" : "ies") + "</div>" +
-          (p.coordinators || []).map(function (c) {
-            return '<div class="small">' + (c.county ? '<span class="muted">' + esc(c.county) + " · </span>" : "") + "<b>" + esc(c.title) + ":</b> " + (c.vacant ? "<i>Vacant</i>" + (c.name ? ", contact " + esc(c.name) : "") : esc(c.name)) +
-              (c.phone ? ' · <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") +
-              (c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") + "</div>";
-          }).join("") + "</div>", { maxWidth: 300 });
+        if (level === "org") return { color: "#f8fafc", weight: 4, opacity: 0.9, dashArray: "10 6", fill: false };
+        if (level === "county") return { color: p.color, weight: 1.5, opacity: 0.9, dashArray: "3 4", fillColor: p.color, fillOpacity: 0.04 };
+        return { color: p.color, weight: 2.5, opacity: 0.9, fillColor: p.color, fillOpacity: 0.06 };
       },
-    }) };
-  });
-  function districtOn(o) { return !!(prefs.districts || {})[o.id]; }
-  function applyDistricts() {
-    districtCatalog.forEach(function (o) {
-      var d = districtLayers[o.id];
-      if (districtOn(o)) {
-        if (!map.hasLayer(d.layer)) d.layer.addTo(map);
-        if (!d.loaded) {
-          d.loaded = true;
-          fetch(o.url, { credentials: "same-origin" }).then(function (r) { return r.json(); })
-            .then(function (data) { d.layer.clearLayers(); d.layer.addData(data); })
-            .catch(function () { d.loaded = false; });
-        }
-      } else if (map.hasLayer(d.layer)) map.removeLayer(d.layer);
+      onEachFeature: function (f, layer) {
+        var p = f.properties, label = level === "district" ? (p.code || p.name) : p.label;
+        layer.bindTooltip(esc(label), { permanent: true, direction: "center", className: "district-label district-label-" + level });
+        var head = level === "org"
+          ? "<b>" + esc(p.name) + '</b><div class="small muted">' + p.districts + " district" + (p.districts === 1 ? "" : "s") + "</div>" + contactLines(p.roles)
+          : level === "county"
+            ? "<b>" + esc(p.name) + '</b><div class="small muted">' + esc(p.district) + " · " + esc(p.organization) + "</div>" +
+              (p.fallback ? '<div class="small muted">No county coordinator; the district\'s:</div>' : "") + contactLines(p.coordinators)
+            : "<b>" + esc(p.name) + "</b>" + (p.code ? ' <span class="mono small">' + esc(p.code) + "</span>" : "") +
+              '<div class="small muted">' + esc(p.organization) + " · " + p.counties + " count" + (p.counties === 1 ? "y" : "ies") + "</div>" + contactLines(p.coordinators);
+        layer.bindPopup('<div class="map-popup">' + head + "</div>", { maxWidth: 320 });
+      },
     });
   }
+  districtCatalog.forEach(function (o) {
+    districtLayers[o.id] = {};
+    DISTRICT_LEVELS.forEach(function (lv) { districtLayers[o.id][lv[0]] = { loaded: false, layer: districtLayer(lv[0]) }; });
+  });
+  function districtOn(o) { return !!(prefs.districts || {})[o.id]; }
+  function levelOn(level) {
+    var lv = prefs.districtLevels || {};
+    return lv[level] === undefined ? level === "district" : !!lv[level];
+  }
+  function applyDistricts() {
+    districtCatalog.forEach(function (o) {
+      DISTRICT_LEVELS.forEach(function (lv) {
+        var d = districtLayers[o.id][lv[0]];
+        if (districtOn(o) && levelOn(lv[0])) {
+          if (!map.hasLayer(d.layer)) d.layer.addTo(map);
+          if (!d.loaded) {
+            d.loaded = true;
+            fetch(o.url + "?level=" + lv[0], { credentials: "same-origin" }).then(function (r) { return r.json(); })
+              .then(function (data) { d.layer.clearLayers(); d.layer.addData(data); })
+              .catch(function () { d.loaded = false; });
+          }
+        } else if (map.hasLayer(d.layer)) map.removeLayer(d.layer);
+      });
+    });
+    var c = map.getContainer();
+    c.classList.toggle("county-labels", map.getZoom() >= 9);
+  }
+  map.on("zoomend", function () { map.getContainer().classList.toggle("county-labels", map.getZoom() >= 9); });
   function districtControlsHtml() {
     if (!districtCatalog.length) return "";
     return '<details class="pf-group"' + (districtCatalog.some(districtOn) ? " open" : "") + "><summary>Districts</summary>" +
       districtCatalog.map(function (o) {
         return '<label><input type="checkbox" data-district="' + o.id + '"' + (districtOn(o) ? " checked" : "") + "> " + esc(o.name) + "</label>";
-      }).join("") + (cfg.districtsPage ? '<div class="small"><a href="' + esc(cfg.districtsPage) + '">Districts and coordinators…</a></div>' : "") +
+      }).join("") +
+      '<div class="small muted">Show</div>' +
+      DISTRICT_LEVELS.map(function (lv) {
+        return '<label class="small"><input type="checkbox" data-district-level="' + lv[0] + '"' + (levelOn(lv[0]) ? " checked" : "") + "> " + lv[1] + "</label>";
+      }).join("") +
+      (cfg.districtsPage ? '<div class="small"><a href="' + esc(cfg.districtsPage) + '">Districts and coordinators…</a></div>' : "") +
       "</details>";
   }
 
