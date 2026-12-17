@@ -62,6 +62,42 @@ def organizations(request):
 
 
 @staff_member_required
+@require_http_methods(["POST"])
+def org_roles(request, org_id):
+    """An organization's own roles (custom titles), added, marked vacant/filled or removed."""
+    from .models import OrganizationRole
+
+    org = get_object_or_404(Organization, pk=org_id)
+    action = request.POST.get("action")
+    try:
+        if action == "add":
+            districts.add_org_role(
+                org, request.POST.get("title", ""), who=request.POST.get("who", ""),
+                name=request.POST.get("name", ""), callsign=request.POST.get("callsign", ""),
+                phone=request.POST.get("phone", ""), email=request.POST.get("email", ""),
+                vacant=bool(request.POST.get("vacant")),
+            )  # fmt: skip
+            messages.success(request, "Role added.")
+        else:
+            role = OrganizationRole.objects.filter(
+                organization=org, pk=_int(request.POST.get("role"))
+            ).first()
+            if role is None:
+                raise Http404
+            if action == "vacant":
+                districts.set_vacant(role, request.POST.get("on") == "1")
+                messages.success(request, "Marked vacant." if role.vacant else "Marked filled.")
+            elif action == "remove":
+                role.delete()
+                messages.success(request, "Role removed.")
+            else:
+                raise Http404
+    except DistrictProblem as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse("console:districts") + f"?org={org.pk}#roles")
+
+
+@staff_member_required
 @require_http_methods(["GET", "POST"])
 def page(request):
     from django.db.models import Count as _Count
@@ -93,6 +129,7 @@ def page(request):
     total = districts.site_counties().count()
     covered = DistrictCounty.objects.filter(organization=org).count() if org else 0
     return render(request, "console/districts.html", {
+        "roles": org.roles.select_related("user") if org else [],
         "all_orgs": all_orgs,
         "orgs": orgs, "org": org, "rows": rows, "colors": districts.COLORS,
         "total": total, "covered": covered,
@@ -124,8 +161,17 @@ def edit(request, pk):
                     district, who=request.POST.get("who", ""), title=request.POST.get("title", ""),
                     name=request.POST.get("name", ""), callsign=request.POST.get("callsign", ""),
                     phone=request.POST.get("phone", ""), email=request.POST.get("email", ""),
+                    county=request.POST.get("county_for", ""),
+                    vacant=bool(request.POST.get("vacant")),
                 )  # fmt: skip
                 messages.success(request, "Coordinator added.")
+            elif action == "vacant":
+                c = DistrictCoordinator.objects.filter(
+                    district=district, pk=_int(request.POST.get("coordinator"))
+                ).first()
+                if c is not None:
+                    districts.set_vacant(c, request.POST.get("on") == "1")
+                    messages.success(request, "Marked vacant." if c.vacant else "Marked filled.")
             elif action == "remove_coordinator":
                 DistrictCoordinator.objects.filter(
                     district=district, pk=_int(request.POST.get("coordinator"))
@@ -160,5 +206,10 @@ def edit(request, pk):
         })  # fmt: skip
     return render(request, "console/district.html", {
         "d": district, "groups": sorted(groups.items()), "colors": districts.COLORS,
-        "coordinators": district.coordinators.select_related("user"), "count": len(mine),
+        "coordinators": districts.coordinators_in_order(district),
+        "my_counties": sorted(
+            (c.county_id, districts.county_label(c.county))
+            for c in district.counties.select_related("county")
+        ),
+        "count": len(mine),
     })  # fmt: skip

@@ -4,16 +4,19 @@
 {% block content %}
 <h1>Districts</h1>
 <p class="muted small">Coordination districts and their coordinators, by organization. Turn on <b>Districts</b> in the map's Layers panel to see them on the map. Coordinators' phone numbers and email addresses are for people signed in here only: don't share them outside it.</p>
-{% for org, rows in orgs %}
+{% for org, roles, rows in orgs %}
 <section class="panel">
   <h2>{{ org.name }}</h2>
+  {% for c in roles %}
+  <div class="small"><b>{{ c.title }}:</b> {% if c.vacant %}<i>Vacant</i>{% if c.name %}, contact {{ c.name }}{% endif %}{% else %}{{ c.name }}{% endif %}{% if c.phone %} · <a href="tel:{{ c.phone }}">{{ c.phone }}</a>{% endif %}{% if c.email %} · <a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</div>
+  {% endfor %}
   {% for d, counties, coordinators in rows %}
   <div class="district-row">
     <h3><span class="pl-swatch" style="background:{{ d.color }}"></span> {{ d.name }}{% if d.code %} <span class="muted small mono">{{ d.code }}</span>{% endif %}</h3>
     <p class="small">{{ counties|join:", "|default:"No counties yet." }}</p>
     {% if d.notes %}<p class="small muted">{{ d.notes }}</p>{% endif %}
     {% for c in coordinators %}
-    <div class="small"><b>{{ c.title }}:</b> {{ c.name }}{% if c.phone %} · <a href="tel:{{ c.phone }}">{{ c.phone }}</a>{% endif %}{% if c.email %} · <a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</div>
+    <div class="small">{% if c.county %}<span class="muted">{{ c.county }} ·</span> {% endif %}<b>{{ c.title }}:</b> {% if c.vacant %}<i>Vacant</i>{% if c.name %}, contact {{ c.name }}{% endif %}{% else %}{{ c.name }}{% endif %}{% if c.phone %} · <a href="tel:{{ c.phone }}">{{ c.phone }}</a>{% endif %}{% if c.email %} · <a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}</div>
     {% empty %}
     <div class="small muted">No coordinator listed.</div>
     {% endfor %}

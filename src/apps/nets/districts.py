@@ -17,7 +17,7 @@ import logging
 from django.db import transaction
 from django.db.models import Count, Q
 
-from .models import District, DistrictCoordinator, DistrictCounty, Organization
+from .models import District, DistrictCoordinator, DistrictCounty, Organization, OrganizationRole
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +52,18 @@ def organizations_with_districts():
     )
 
 
-def clean_color(value):
+def clean_color(value, fallback=None):
+    """Any #rrggbb (from the colour picker or typed; "#abc" is widened), else the fallback."""
+    import re
+
     value = (value or "").strip().lower()
-    return value if value in dict(COLORS) else COLORS[0][0]
+    if not value.startswith("#"):
+        value = "#" + value
+    if re.fullmatch(r"#[0-9a-f]{3}", value):
+        value = "#" + "".join(c * 2 for c in value[1:])
+    if re.fullmatch(r"#[0-9a-f]{6}", value):
+        return value
+    return fallback or COLORS[0][0]
 
 
 def save_district(org, by, name, code="", notes="", color="", is_active=True, sort=0,
@@ -72,7 +81,8 @@ def save_district(org, by, name, code="", notes="", color="", is_active=True, so
     district.name = name
     district.code = " ".join((code or "").split())[:20]
     district.notes = (notes or "").strip()[:2000]
-    district.color = clean_color(color)
+    if color or district.pk is None:
+        district.color = clean_color(color, district.color if district.pk else None)
     district.is_active = bool(is_active)
     district.sort = sort
     district.modified_by = by
@@ -97,6 +107,8 @@ def set_counties(district, ugcs, by=None):
         raise DistrictProblem(f"Already in another district of {district.organization}: {names}.")
     with transaction.atomic():
         DistrictCounty.objects.filter(district=district).exclude(county_id__in=wanted).delete()
+        # A county taken out of the district takes its county coordinators with it.
+        district.coordinators.filter(county__isnull=False).exclude(county_id__in=wanted).delete()
         have = set(
             DistrictCounty.objects.filter(district=district).values_list("county_id", flat=True)
         )
@@ -151,35 +163,101 @@ def _person(who):
     return found[0]
 
 
-def add_coordinator(district, who="", title="", name="", callsign="", phone="", email=""):
-    """A linked account (who: callsign, username or email), or a standalone contact."""
-    title = " ".join((title or "").split())[:60] or "Coordinator"
+def add_coordinator(district, who="", title="", name="", callsign="", phone="", email="",
+                    county="", vacant=False):  # fmt: skip
+    """A linked account (who: callsign, username or email), or a standalone contact. With a
+    county (one of the district's), that county's coordinator. Vacant: the post is empty;
+    anyone given is who covers it (shown as the contact), and no one at all is fine."""
+    county = (county or "").strip().upper()
+    if county and not district.counties.filter(county_id=county).exists():
+        raise DistrictProblem("That county isn't in this district.")
+    title = " ".join((title or "").split())[:60] or (
+        "County coordinator" if county else "Coordinator"
+    )
     top = district.coordinators.order_by("-sort").values_list("sort", flat=True).first() or 0
     if who:
         user = _person(who)
-        if district.coordinators.filter(user=user).exists():
+        if district.coordinators.filter(user=user, county_id=county or None).exists():
             raise DistrictProblem(f"{user.display_name} is already a coordinator here.")
-        return DistrictCoordinator.objects.create(district=district, user=user, title=title,
-                                                  sort=top + 1)  # fmt: skip
+        return DistrictCoordinator.objects.create(
+            district=district, user=user, title=title, county_id=county or None, sort=top + 1,
+            vacant=bool(vacant),
+        )  # fmt: skip
     name = " ".join((name or "").split())[:100]
-    if not name:
-        raise DistrictProblem("Give an account (callsign, username or email) or a name.")
+    if not name and not vacant:
+        raise DistrictProblem(
+            "Give an account (callsign, username or email) or a name, or tick Vacant."
+        )
     email = (email or "").strip()[:254]
     if email and "@" not in email:
         raise DistrictProblem("That email address doesn't look right.")
     return DistrictCoordinator.objects.create(
         district=district, title=title, name=name, callsign=(callsign or "").strip().upper()[:10],
-        phone=(phone or "").strip()[:30], email=email, sort=top + 1,
+        phone=(phone or "").strip()[:30], email=email, sort=top + 1, county_id=county or None,
+        vacant=bool(vacant),
     )  # fmt: skip
 
 
 # --- what people see ------------------------------------------------------------------------
 
 
+def add_org_role(org, title, who="", name="", callsign="", phone="", email="", vacant=False):
+    """An organization-level role with its own title (e.g. "Section Emergency Coordinator"):
+    an account, a contact, or vacant (then anyone named covers it)."""
+    title = " ".join((title or "").split())[:60]
+    if not title:
+        raise DistrictProblem("Give the role a title (e.g. Section Emergency Coordinator).")
+    top = org.roles.order_by("-sort").values_list("sort", flat=True).first() or 0
+    if who:
+        return OrganizationRole.objects.create(organization=org, title=title, user=_person(who),
+                                               vacant=bool(vacant), sort=top + 1)  # fmt: skip
+    name = " ".join((name or "").split())[:100]
+    if not name and not vacant:
+        raise DistrictProblem(
+            "Give an account (callsign, username or email) or a name, or tick Vacant."
+        )
+    email = (email or "").strip()[:254]
+    if email and "@" not in email:
+        raise DistrictProblem("That email address doesn't look right.")
+    return OrganizationRole.objects.create(
+        organization=org, title=title, name=name, callsign=(callsign or "").strip().upper()[:10],
+        phone=(phone or "").strip()[:30], email=email, vacant=bool(vacant), sort=top + 1,
+    )  # fmt: skip
+
+
+def org_roles(org, contacts=False):
+    out = []
+    for r in org.roles.select_related("user"):
+        row = {"title": r.title, "name": r.contact_name, "vacant": r.vacant}
+        if contacts:
+            row.update(phone=r.contact_phone, email=r.contact_email)
+        out.append(row)
+    return out
+
+
+def set_vacant(coordinator, vacant):
+    if not vacant and not (coordinator.user_id or coordinator.name):
+        raise DistrictProblem(
+            "Give it a person first (remove it and add them), or leave it vacant."
+        )
+    coordinator.vacant = bool(vacant)
+    coordinator.save(update_fields=["vacant"])
+
+
+def coordinators_in_order(district):
+    """The district's own coordinators first, then each county's, by county name."""
+    rows = district.coordinators.select_related("user", "county")
+    return sorted(
+        rows, key=lambda c: (c.county_id is not None, c.county.name if c.county_id else "", c.sort)
+    )
+
+
 def _coordinators(district, contacts):
     out = []
-    for c in district.coordinators.select_related("user"):
-        row = {"title": c.title, "name": c.display_name}
+    for c in coordinators_in_order(district):
+        # name: the person (a vacant post: who covers it, or ""); vacant says which.
+        row = {"title": c.title, "name": c.contact_name, "vacant": c.vacant,
+               "county": county_label(c.county) if c.county_id else ""}  # fmt: skip
         if contacts:
             row.update(phone=c.contact_phone, email=c.contact_email)
         out.append(row)
@@ -216,14 +294,15 @@ def catalog():
 
 
 def listing(contacts=False):
-    """[(organization, [(district, [county labels], coordinators)])] for the Districts page."""
+    """[(organization, roles, [(district, [county labels], coordinators)])] for the Districts
+    page."""
     out = []
     for org in organizations_with_districts():
         rows = []
         for d in org.districts.filter(is_active=True).prefetch_related("counties__county"):
             counties = sorted(county_label(c.county) for c in d.counties.all())
             rows.append((d, counties, _coordinators(d, contacts)))
-        out.append((org, rows))
+        out.append((org, org_roles(org, contacts), rows))
     return out
 
 

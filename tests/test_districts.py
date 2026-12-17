@@ -80,7 +80,7 @@ def test_map_and_page_hide_contacts_from_the_public(client, area):
     districts.add_coordinator(d, name="Lee Ham", phone="205-555-0100", email="lee@example.org")
     data = client.get(f"/map/districts/{ares.pk}.geojson").json()
     c = data["features"][0]["properties"]["coordinators"][0]
-    assert c == {"title": "Coordinator", "name": "Lee Ham"}  # no phone or email signed out
+    assert c == {"title": "Coordinator", "name": "Lee Ham", "county": "", "vacant": False}
     assert client.get("/districts/").status_code == 302
     client.force_login(person("pat", "KD4PAT"))
     c = client.get(f"/map/districts/{ares.pk}.geojson").json()["features"][0]["properties"][
@@ -93,20 +93,56 @@ def test_map_and_page_hide_contacts_from_the_public(client, area):
     assert '"districts"' in home and '"name": "ARES"' in home
 
 
-def test_gr_feed(client, area):
+def test_gr_feeds_organizations_districts_counties(client, area):
     from apps.placefiles import config
 
-    ares, _ = area
+    ares, club = area
+    districts.add_org_role(ares, "Section Emergency Coordinator", name="Sam Section")
+    districts.add_org_role(ares, "Public information officer", vacant=True, name="Sam Section")
     d = districts.save_district(ares, None, "North", "D1", color="#34d399")
     districts.set_counties(d, ["ALC073", "ALC117"])
     districts.refresh_shape(d.pk)
-    districts.add_coordinator(d, name="Lee Ham", phone="205-555-0100")
+    districts.add_coordinator(d, name="Dee District", title="District EC", phone="205-555-0100")
+    districts.add_coordinator(d, county="ALC073", name="Jo Jefferson", title="EC")
+    other = districts.save_district(club, None, "All")
+    districts.set_counties(other, ["ALC009"])
+    districts.refresh_shape(other.pk)
     config.save(feed_access="open")
-    r = client.get("/gr/districts.txt")
-    text = r.content.decode()
-    assert r.status_code == 200 and parse(text)["skipped"] == 0
-    assert "Coordinator: Lee Ham" in text and "205-555-0100" not in text
-    assert "Color: 52 211 153" in text and '"D1"' in text
+
+    def get(url):
+        r = client.get(url)
+        text = r.content.decode()
+        assert r.status_code == 200 and parse(text)["skipped"] == 0, url
+        return text
+
+    text = get("/gr/organizations.txt")
+    assert "Section Emergency Coordinator: Sam Section" in text
+    assert "Public information officer: Vacant (contact: Sam Section)" in text
+    assert '"ARES"' in text and '"Shelby Radio Club"' in text
+    text = get("/gr/districts.txt")
+    assert "District EC: Dee District" in text and "Jo Jefferson" not in text  # district's own
+    assert "Color: 52 211 153" in text and '"D1"' in text and "205-555-0100" not in text
+    text = get("/gr/counties.txt")
+    assert "Jefferson County, AL" in text and "EC: Jo Jefferson" in text
+    assert "Shelby County, AL" in text and "No county coordinator" in text
+    assert "District District EC: Dee District" in text  # Shelby falls back to the district's
+    text = get(f"/gr/counties.txt?org={club.pk}")
+    assert "Blount County" in text and "Jefferson County" not in text
+
+
+def test_org_roles_on_the_page(client, area):
+    ares, _ = area
+    d = districts.save_district(ares, None, "North")
+    districts.set_counties(d, ["ALC073"])
+    role = districts.add_org_role(ares, "Section Emergency Coordinator", name="Sam Section",
+                                  phone="205-555-0111")  # fmt: skip
+    with pytest.raises(DistrictProblem, match="title"):
+        districts.add_org_role(ares, "", name="x")
+    client.force_login(person("pat", "KD4PAT"))
+    page = client.get("/districts/").content.decode()
+    assert "Section Emergency Coordinator:</b> Sam Section" in page and "tel:205-555-0111" in page
+    districts.set_vacant(role, True)
+    assert "<i>Vacant</i>, contact Sam Section" in client.get("/districts/").content.decode()
 
 
 @pytest.mark.urls("spotter.urls_admin")
@@ -128,6 +164,21 @@ def test_config_pages(admin_client, area):
     assert "(North)" in page  # Jefferson and Shelby shown as taken
     admin_client.post(r.url, {"action": "delete"})
     assert not District.objects.filter(pk=d.pk).exists()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_org_roles_in_config(admin_client, area):
+    ares, _ = area
+    url = f"/config/districts/organizations/{ares.pk}/roles/"
+    admin_client.post(
+        url, {"action": "add", "title": "Section Emergency Coordinator", "vacant": "1"}
+    )
+    role = ares.roles.get()
+    assert role.vacant and role.display_name == "Vacant"
+    page = admin_client.get(f"/config/districts/?org={ares.pk}").content.decode()
+    assert "Section Emergency Coordinator" in page and 'id="roles"' in page
+    admin_client.post(url, {"action": "remove", "role": role.pk})
+    assert not ares.roles.exists()
 
 
 @pytest.mark.urls("spotter.urls_admin")
@@ -169,3 +220,75 @@ def test_administrator_role_can_use_data_admin(client):
     assert boss.has_perm("nets.delete_organization")
     plain = person("sam", "KD4SAM")
     assert not plain.has_perm("nets.view_organization")
+
+
+def test_any_hex_colour(area):
+    ares, _ = area
+    d = districts.save_district(ares, None, "North", color="#123ABC")
+    assert d.color == "#123abc"
+    d = districts.save_district(ares, None, "North", color="abc", district=d)
+    assert d.color == "#aabbcc"  # short form widened, # added
+    d = districts.save_district(ares, None, "North", color="not a colour", district=d)
+    assert d.color == "#aabbcc"  # a bad value keeps the one it had
+    assert districts.save_district(ares, None, "South", color="").color == "#7cc4fa"
+
+
+def test_county_coordinators(client, area):
+    ares, club = area
+    d = districts.save_district(ares, None, "North", "D1")
+    districts.set_counties(d, ["ALC073", "ALC117"])
+    districts.refresh_shape(d.pk)
+    districts.add_coordinator(d, name="Dee District", title="District EC")
+    jeff = districts.add_coordinator(d, name="Jo Jefferson", county="alc073")
+    assert jeff.county_id == "ALC073" and jeff.title == "County coordinator"
+    with pytest.raises(DistrictProblem, match="isn't in this district"):
+        districts.add_coordinator(d, name="Bo Blount", county="ALC009")
+    # Another organization's coordinator for the same county.
+    other = districts.save_district(club, None, "All")
+    districts.set_counties(other, ["ALC073"])
+    districts.add_coordinator(other, name="Cy Club", county="ALC073")
+    client.force_login(person("pat", "KD4PAT"))
+    coords = client.get(f"/map/districts/{ares.pk}.geojson").json()["features"][0]["properties"][
+        "coordinators"
+    ]
+    assert [(c["county"], c["name"]) for c in coords] == [
+        ("", "Dee District"),
+        ("Jefferson, AL", "Jo Jefferson"),
+    ]
+    assert "Jefferson, AL" in client.get("/districts/").content.decode()
+    # Taking the county out of the district removes its coordinator.
+    districts.set_counties(d, ["ALC117"])
+    assert not d.coordinators.filter(name="Jo Jefferson").exists()
+    assert other.coordinators.filter(name="Cy Club").exists()
+
+
+def test_vacant_posts_still_show_who_covers_them(client, area):
+    ares, _ = area
+    d = districts.save_district(ares, None, "North", "D1")
+    districts.set_counties(d, ["ALC073", "ALC117"])
+    districts.refresh_shape(d.pk)
+    empty = districts.add_coordinator(d, county="ALC117", vacant=True)
+    covered = districts.add_coordinator(d, county="ALC073", vacant=True, name="Dee District",
+                                        callsign="kd4dee", phone="205-555-0199")  # fmt: skip
+    assert empty.display_name == "Vacant"
+    assert covered.display_name == "Vacant (contact: Dee District (KD4DEE))"
+    with pytest.raises(DistrictProblem, match="Vacant"):
+        districts.add_coordinator(d)  # neither a person nor vacant
+    with pytest.raises(DistrictProblem):
+        districts.set_vacant(empty, False)  # nobody to fill it with
+    client.force_login(person("pat", "KD4PAT"))
+    rows = client.get(f"/map/districts/{ares.pk}.geojson").json()["features"][0]["properties"][
+        "coordinators"
+    ]
+    by_county = {r["county"]: r for r in rows}
+    assert (
+        by_county["Jefferson, AL"]["vacant"]
+        and by_county["Jefferson, AL"]["phone"] == "205-555-0199"
+    )
+    shelby = by_county["Shelby, AL"]
+    assert shelby["vacant"] and shelby["name"] == "" and shelby["title"] == "County coordinator"
+    page = client.get("/districts/").content.decode()
+    assert "<i>Vacant</i>, contact Dee District (KD4DEE)" in page
+    districts.set_vacant(covered, False)
+    covered.refresh_from_db()
+    assert not covered.vacant and covered.display_name == "Dee District (KD4DEE)"

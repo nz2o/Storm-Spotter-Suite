@@ -1162,3 +1162,5 @@ img.pl-mini { object-fit: contain; }
 .leaflet-tooltip.district-label::before { display: none; }
 .org-row { padding: 6px 0; border-bottom: 1px solid var(--panel-border); }
 .org-row input[name=notes] { flex: 1 1 160px; }
+.color-pick { display: inline-flex; align-items: center; gap: 4px; }
+.color-pick input[type=color] { width: 2.4em; height: 2em; padding: 0; border: 1px solid var(--panel-border); border-radius: 4px; background: none; cursor: pointer; }

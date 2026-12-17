@@ -709,6 +709,14 @@
   }
   map.on("zoomend", aprsLabels);
   aprsLabels();
+  // Kinds hidden from the legend ("aprs:<kind>") come off the map; the markers are kept.
+  function applyAprsHidden() {
+    Object.keys(aprsMarkers).forEach(function (call) {
+      var m = aprsMarkers[call], hide = !!prefs.hidden["aprs:" + m.aprsKind] && !m.isPopupOpen();
+      if (hide && aprsLayer.hasLayer(m)) aprsLayer.removeLayer(m);
+      else if (!hide && !aprsLayer.hasLayer(m)) aprsLayer.addLayer(m);
+    });
+  }
   function loadAprs() {
     if (!cfg.aprsUrl || !prefs.aprs) return;
     var seq = ++aprsSeq;
@@ -749,6 +757,7 @@
             delete aprsMarkers[call];
           }
         });
+        applyAprsHidden();
         if (lastData) legend.update(lastData);
       })
       .catch(function () { /* next refresh tries again */ });
@@ -1752,15 +1761,18 @@
       if (nwrRows.length) html += '<div class="legend-sub">NOAA Weather Radio</div>' + nwrRows.join("");
     }
     if (map.hasLayer(aprsLayer)) {
+      // Every station in view, shown or hidden, so a hidden kind keeps its row to show again.
       var aprsSeenKinds = {}, aprsAlarm = false;
-      aprsLayer.eachLayer(function (l) {
+      Object.keys(aprsMarkers).forEach(function (call) {
+        var l = aprsMarkers[call];
         if (l.aprsKind && map.getBounds().contains(l.getLatLng())) {
           aprsSeenKinds[l.aprsKind] = APRS_GLYPHS[l.aprsKind] || "•";
           if (l.aprsAlarm) aprsAlarm = true;
         }
       });
       var aprsRows = Object.keys(APRS_KINDS).filter(function (k) { return aprsSeenKinds[k]; }).map(function (k) {
-        return '<div class="legend-static"><span class="sw">' + aprsSeenKinds[k] + '</span><span class="legend-label">' + esc(APRS_KINDS[k]) + "</span></div>";
+        seen["aprs:" + k] = 1;
+        return row("aprs:" + k, '<span class="sw">' + aprsSeenKinds[k] + "</span>", APRS_KINDS[k]);
       });
       if (aprsAlarm) aprsRows.unshift('<div class="legend-static"><span class="sw aprs-alarm">⚠</span><span class="legend-label">Mic-E emergency / priority</span></div>');
       if (aprsRows.length) html += '<div class="legend-sub">APRS (via APRS-IS)</div>' + aprsRows.join("");
@@ -1785,6 +1797,7 @@
           prefs.hidden = {};
         } else return;
         savePrefs();
+        applyAprsHidden();
         if (lastData) render(lastData);
       });
       return div;
@@ -2008,7 +2021,7 @@
         layer.bindPopup('<div class="map-popup"><b>' + esc(p.name) + "</b>" + (p.code ? ' <span class="mono small">' + esc(p.code) + "</span>" : "") +
           '<div class="small muted">' + esc(p.organization) + " · " + p.counties + " count" + (p.counties === 1 ? "y" : "ies") + "</div>" +
           (p.coordinators || []).map(function (c) {
-            return '<div class="small"><b>' + esc(c.title) + ":</b> " + esc(c.name) +
+            return '<div class="small">' + (c.county ? '<span class="muted">' + esc(c.county) + " · </span>" : "") + "<b>" + esc(c.title) + ":</b> " + (c.vacant ? "<i>Vacant</i>" + (c.name ? ", contact " + esc(c.name) : "") : esc(c.name)) +
               (c.phone ? ' · <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") +
               (c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") + "</div>";
           }).join("") + "</div>", { maxWidth: 300 });

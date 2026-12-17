@@ -306,6 +306,13 @@ def _feed_user(key):
     return user
 
 
+def _org_id(request):
+    try:
+        return int(request.GET.get("org", 0)) or None
+    except ValueError:
+        return None
+
+
 def _list_id(request):
     try:
         return int(request.GET.get("list", 0)) or None
@@ -320,7 +327,12 @@ def _feed_response(request, topic, user, key=""):
 
     from . import feeds
 
-    list_id = _list_id(request) if topic == "places" else None
+    if topic == "places":
+        list_id = _list_id(request)
+    elif topic in ("organizations", "districts", "counties"):
+        list_id = _org_id(request)  # one organization (?org=)
+    else:
+        list_id = None
     if topic == "places":
         # The person's own icon sheet (their icons may be private), at their private link.
         sheet = feeds.place_icon_sheet(user, list_id)
@@ -422,11 +434,25 @@ def feed_context(user, request=None):
                 "name": lst.name, "public": lst.is_public,
                 "url": request.build_absolute_uri(url) if request else url,
             })  # fmt: skip
+    # Organizations, districts and counties: also one organization at a time (?org=).
+    org_links = []
+    topics = [t for t in ("organizations", "districts", "counties") if t in settings_["feeds"]]
+    if row and topics:
+        from apps.nets.districts import organizations_with_districts
+
+        for org in organizations_with_districts():
+            urls = []
+            for t in topics:
+                url = reverse("gr-feed-key", args=[row.key, t]) + f"?org={org.pk}"
+                full = request.build_absolute_uri(url) if request else url
+                urls.append({"topic": config.FEED_LABELS[t], "url": full})
+            org_links.append({"name": org.name, "links": urls})
     return {
         "feed_key": row,
         "feed_links": links,
         "feed_hours": settings_["feed_hours"],
         "place_links": place_links,
+        "org_links": org_links,
     }
 
 
