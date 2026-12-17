@@ -12,7 +12,7 @@ Only one runs at a time (a Redis lock). A run that does nothing leaves no record
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import redis
 from django.conf import settings
@@ -23,6 +23,12 @@ from .models import License, Run
 
 logger = logging.getLogger(__name__)
 
+# The FCC publishes its files once a day: daily change files about 13:00 UTC, the weekly full
+# files on Sundays about 14:00-15:00 UTC. So the scheduled job asks the FCC once a day, at the
+# first hourly run after CHECK_HOUR_UTC, not every hour (owner, 2026-12-17: it updates daily
+# and rate-limits). Until a service's first full file is in, and after a failed check, it
+# asks hourly. "Run now" always asks.
+CHECK_HOUR_UTC = 16
 LOCK = "sss:uls:lock"
 LOCK_SECONDS = 6 * 3600
 GEOCODE_BUDGET = 20 * 60
@@ -129,8 +135,26 @@ def apply_daily(service="amateur", by=None):
     return applied
 
 
-def refresh_service(service, cfg, force_full=False, by=None):
-    """One service's download: its full file if due (and newer), then newer daily files."""
+def last_publish(now=None):
+    """The most recent CHECK_HOUR_UTC: checks since then have seen today's files."""
+    now = now or timezone.now()
+    mark = now.astimezone(UTC).replace(hour=CHECK_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return mark if mark <= now else mark - timedelta(days=1)
+
+
+def check_due(service, now=None):
+    st = config.service_state(service)
+    if not st.get("full_loaded_at"):
+        return True
+    checked = _when(st.get("checked_at"))
+    return checked is None or checked < last_publish(now)
+
+
+def refresh_service(service, cfg, force_full=False, by=None, scheduled=False):
+    """One service's download: its full file if due (and newer), then newer daily files.
+    Scheduled, it asks the FCC only once a day (check_due)."""
+    if scheduled and not force_full and not check_due(service):
+        return
     st = config.service_state(service)
     loaded_at = _when(st.get("full_loaded_at"))
     due = (
@@ -147,6 +171,7 @@ def refresh_service(service, cfg, force_full=False, by=None):
         # Daily files newer than the full file just loaded come on top of it at once, so
         # the data never goes back to the (older) weekly file's state, even for an hour.
         apply_daily(service, by=by)
+    config.set_service_state(service, checked_at=timezone.now().isoformat())
 
 
 def purge(service):
@@ -156,7 +181,7 @@ def purge(service):
     return removed
 
 
-def refresh(cfg=None, force_full=False, by=None):
+def refresh(cfg=None, force_full=False, by=None, scheduled=False):
     """The download part of a tick, for each service that's on; a service turned off has
     its licences removed. One service failing doesn't stop the other."""
     cfg = cfg or config.get()
@@ -167,7 +192,7 @@ def refresh(cfg=None, force_full=False, by=None):
                 purge(service)
             continue
         try:
-            refresh_service(service, cfg, force_full=force_full, by=by)
+            refresh_service(service, cfg, force_full=force_full, by=by, scheduled=scheduled)
         except (fcc.FccError, load.LoadError) as exc:
             failed = exc
     if failed is not None:
@@ -201,7 +226,7 @@ def tick():
     try:
         with _Lock():
             try:
-                refresh(cfg)
+                refresh(cfg, scheduled=True)
             except (fcc.FccError, load.LoadError) as exc:
                 logger.warning("ULS refresh failed: %s", exc)
             geocode_due(cfg)

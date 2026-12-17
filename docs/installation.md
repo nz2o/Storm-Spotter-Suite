@@ -348,7 +348,9 @@ Every active licence in the country is kept: about 820,000 rows, roughly 300 MB 
 
 **GMRS** works the same way, with its own files (`l_gmrs.zip`, about 57 MB, and daily `l_gm_<day>.zip`). That's about 490,000 more licences, roughly 175 MB more. Turning a service off removes its licences at the next hourly run. Changing which states are mapped never needs another download. A full load takes under a minute.
 
-The hourly job (Celery beat) does the full file when it's due, then any new daily files, then up to 20 minutes of geocoding. `manage.py uls_sync` runs the same by hand (`--full`, `--daily`, `--geocode`, or `--file l_amat.zip` for a file you've downloaded). `ULS_BASE_URL` points at the FCC's files.
+The FCC publishes once a day and rate-limits its file server, so the job asks it **once a day**: it runs hourly (Celery beat), but asks the FCC only at the first run after 16:00 UTC, when that day's files are out. Then it loads the full file when due and any new daily files. Every run does up to 20 minutes of geocoding.
+
+Requests to the FCC are spaced a second apart. If the FCC answers "too many requests", nothing more is asked until its cooldown ends; Config → Status shows it under *FCC ULS files*. *Run now* always asks, unless a cooldown is running. `manage.py uls_sync` runs the same by hand (`--full`, `--daily`, `--geocode`, or `--file l_amat.zip` for a file you've downloaded). `ULS_BASE_URL` points at the FCC's files.
 
 **Geocoding.** Only the states you choose are placed on the map. The default is your NWS offices' states; you can also choose every state. Addresses are looked up in this order:
 1. an administrator's fix;

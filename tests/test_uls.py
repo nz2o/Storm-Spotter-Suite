@@ -22,6 +22,11 @@ ULS = "https://data.fcc.gov/download/pub/uls"
 CENSUS = "https://geocoding.geo.census.gov/geocoder/locations/addressbatch"
 
 
+@pytest.fixture(autouse=True)
+def no_request_spacing(monkeypatch):
+    monkeypatch.setattr(fcc, "PAUSE", 0)
+
+
 def hd(usi, call, status="A", service="HA", expires="05/09/2031"):
     f = [""] * 59
     f[0], f[1], f[4], f[5], f[6] = "HD", str(usi), call, status, service
@@ -373,7 +378,8 @@ def test_tick_loads_the_full_file_then_only_newer_daily_files(zips):
     assert [r.kind for r in runs] == ["full", "geocode"]
     assert runs[0].status == "ok" and runs[0].counts["added"] == 4
     assert License.objects.get(callsign="K4AAA").precision == Precision.ADDRESS
-    # Next hour: the full file isn't due; one daily file is newer than it, the rest older.
+    # The next day: the full file isn't due; one daily file is newer than it, the rest older.
+    yesterday()
     daily = make_zip([hd(2, "K4BBB", status="C")], [], [])
     respx.routes.clear()
     respx.post(CENSUS).mock(side_effect=census_reply)
@@ -385,8 +391,62 @@ def test_tick_loads_the_full_file_then_only_newer_daily_files(zips):
     assert got.call_count == 1
     assert not License.objects.filter(callsign="K4BBB").exists()
     assert Run.objects.filter(kind="daily", status="ok").count() == 1
+    yesterday()
     jobs.tick()  # nothing new: no new runs
     assert got.call_count == 1 and Run.objects.count() == 3
+
+
+def yesterday(service="amateur"):
+    """As if the last FCC check was a day ago (the job asks once a day)."""
+    config.set_service_state(
+        service, checked_at=(timezone.now() - timedelta(days=1, hours=1)).isoformat()
+    )
+
+
+@respx.mock
+def test_the_fcc_is_asked_once_a_day(zips):
+    on()
+    when = "Sun, 13 Dec 2026 14:10:00 GMT"
+    head = respx.head(url__regex=rf"{ULS}/.*").respond(headers={"last-modified": when})
+    respx.get(f"{ULS}/complete/l_amat.zip").respond(
+        content=base_file(), headers={"last-modified": when}
+    )
+    respx.post(CENSUS).mock(side_effect=census_reply)
+    jobs.tick()
+    asked = head.call_count
+    assert asked == 8  # the full file, then the seven daily files
+    jobs.tick()  # an hour later: the FCC isn't asked again today
+    assert head.call_count == asked
+    yesterday()
+    jobs.tick()  # a new day: asked again (full file not due: just the daily files)
+    assert head.call_count == asked + 7
+    jobs.run_now("daily")  # "Run now" always asks
+    assert head.call_count == asked + 14
+
+
+@respx.mock
+def test_a_rate_limit_stops_asking_until_the_cooldown_ends():
+    from apps.core import upstream
+
+    on()
+    head = respx.head(f"{ULS}/complete/l_amat.zip").respond(429, headers={"retry-after": "600"})
+    jobs.tick()
+    assert head.call_count == 1 and upstream.cooldown_remaining("data.fcc.gov") > 500
+    assert not Run.objects.filter(kind="full").exists()
+    jobs.tick()  # cooling down: nothing asked
+    assert head.call_count == 1
+    with pytest.raises(fcc.FccError):
+        jobs.run_now("full")
+    assert head.call_count == 1
+
+
+def test_last_publish_is_the_most_recent_check_hour():
+    from datetime import UTC, datetime
+
+    morning = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+    evening = datetime(2026, 12, 17, 20, 0, tzinfo=UTC)
+    assert jobs.last_publish(morning) == datetime(2026, 12, 16, 16, 0, tzinfo=UTC)
+    assert jobs.last_publish(evening) == datetime(2026, 12, 17, 16, 0, tzinfo=UTC)
 
 
 @respx.mock
@@ -626,7 +686,7 @@ def test_tick_loads_gmrs_when_chosen_and_removes_it_when_not(zips):
     # Same address as K4AAA: one geocode serves both.
     assert gamma.location == License.objects.get(callsign="K4AAA").location
     config.save(gmrs=False)
-    jobs.tick()
+    jobs.tick()  # removing a service needs no FCC request, so no waiting for tomorrow
     assert not License.objects.filter(service="gmrs").exists()
     assert License.objects.filter(service="amateur").count() == 4
 

@@ -21,12 +21,15 @@ too few fields is joined to the next.
 import io
 import logging
 import tempfile
+import time
 import zipfile
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
 import httpx
 from django.conf import settings
+
+from apps.core import upstream
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +60,50 @@ def _headers():
     return {"User-Agent": f"storm-spotter-suite (+{settings.PUBLIC_BASE_URL})"}
 
 
+# The FCC rate-limits its file server (owner, 2026-12-17). Requests are spaced out, a 429
+# (or 503) starts the shared upstream cooldown (Config → Status shows it), and nothing is
+# asked of the FCC until the cooldown is over.
+PAUSE = 1.0
+_last_request = 0.0
+
+
+def _before(url):
+    global _last_request
+    host = httpx.URL(url).host
+    wait = upstream.cooldown_remaining(host)
+    if wait:
+        raise FccError(f"The FCC asked us to slow down; trying again in {wait} s or later.")
+    gap = PAUSE - (time.monotonic() - _last_request)
+    if gap > 0:
+        time.sleep(gap)
+    _last_request = time.monotonic()
+    return host
+
+
+def _after(host, response):
+    status = response.status_code
+    retry = upstream.parse_retry_after(response.headers.get("retry-after"))
+    outcome = upstream.outcome_for_status(status)
+    if status == 503 and retry:
+        outcome = "rate_limited"
+    upstream.record(host, outcome, retry_after=retry, detail="uls")
+    if outcome == "rate_limited":
+        raise FccError("The FCC asked us to slow down (rate limited); trying again later.")
+
+
 def last_modified(url):
     """The file's Last-Modified time (UTC), or None if the server doesn't say."""
+    host = _before(url)
     try:
         response = httpx.head(url, headers=_headers(), timeout=30, follow_redirects=True)
-        response.raise_for_status()
     except httpx.HTTPError as exc:
+        upstream.record(host, "timeout", detail="uls")
         raise FccError(f"Couldn't reach the FCC ({type(exc).__name__}).") from exc
+    _after(host, response)
+    if response.status_code >= 400:
+        raise FccError(
+            f"The FCC answered HTTP {response.status_code} for {url.rsplit('/', 1)[-1]}."
+        )
     return _parse_date(response.headers.get("last-modified"))
 
 
@@ -78,12 +118,14 @@ def _parse_date(text):
 def download(url):
     """Download to a temporary file; returns (file object positioned at 0, Last-Modified).
     The caller closes it (it's deleted then)."""
+    host = _before(url)
     out = tempfile.TemporaryFile(prefix="uls-")
     size = 0
     try:
         with httpx.stream(
             "GET", url, headers=_headers(), timeout=TIMEOUT, follow_redirects=True
         ) as response:
+            _after(host, response)
             response.raise_for_status()
             modified = _parse_date(response.headers.get("last-modified"))
             for chunk in response.iter_bytes(1024 * 1024):
