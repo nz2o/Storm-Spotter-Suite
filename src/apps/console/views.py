@@ -126,7 +126,14 @@ def _errorlog_context(request):
     for row in rows:
         row["at"] = parse_datetime(row.get("at") or "")
         row["first"] = parse_datetime(row.get("first") or "")
+    try:
+        events = status.events()
+    except Exception as exc:  # Redis down
+        events = [{"at": "", "message": f"Status store unavailable: {exc.__class__.__name__}"}]
+    for item in events:
+        item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
     return {
+        "events": events,
         "errorlog_rows": rows[:ERRORLOG_SHOWN],
         "errorlog_total": len(rows),
         "errorlog_services": services,

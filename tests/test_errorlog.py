@@ -145,13 +145,17 @@ def test_service_filter(fake, monkeypatch):
 
 
 @ADMIN_URLS
-def test_errors_page_under_status_menu(fake, admin_client, settings):
+def test_errors_page_under_status_menu(fake, admin_client, settings, monkeypatch):
     settings.SERVICE_ROLE = "admin"
     _log(logging.ERROR, "feed failed")
     status = admin_client.get("/config/status/").content.decode()
     assert 'href="/config/status/errors/"' in status and 'id="errorlog"' not in status
+    monkeypatch.setattr(
+        "apps.core.status.events",
+        lambda: [{"at": "2026-12-17T15:00:00+00:00", "message": "Ingest paused"}],
+    )
     page = admin_client.get("/config/status/errors/").content.decode()
-    assert "feed failed" in page and 'id="errorlog"' in page
+    assert "feed failed" in page and 'id="errorlog"' in page and "Ingest paused" in page
 
 
 @ADMIN_URLS

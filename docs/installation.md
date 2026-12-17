@@ -502,6 +502,7 @@ docker compose ps                       # web and admin show (healthy)
 
 **Config → Status → Errors & warnings** (a page of its own, next to *Overview*) lists the warnings and errors the web, admin, worker, beat and NWWS-OI services have logged, newest first, including Gunicorn's own messages such as a worker timing out or being killed, so you don't need shell access to the host to see what went wrong.
 - **Live:** with *Live* ticked, it refreshes every 5 seconds. It pauses while you have a row open to read its traceback.
+- **Events:** below the list, the same Events as on *Status → Overview* (ingest paused, streams re-baselined after downtime and so on), also refreshed live.
 - **Filters:** errors only, or one service.
 - **Repeats:** a message that repeats is counted on one row ("×12 since 14:02") rather than filling the list.
 - **What's left out:** pages not found and other visitor mistakes (4xx). The APRS monitor runs without Redis, so its state shows under Feeds on *Status → Overview* instead.
