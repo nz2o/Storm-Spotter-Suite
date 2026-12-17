@@ -127,7 +127,7 @@ test:
   needs: [ci-image]
   stage: test
   services:
-    - name: postgis/postgis:17-3.5
+    - name: postgis/postgis:18-3.6
       alias: db
     - name: redis:7-alpine
       alias: redis
@@ -205,6 +205,9 @@ build-release:
     - cp "$ENV_FILE" .env
     - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
     - docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml pull
+    # One-time move from PostgreSQL 17 to 18 (does nothing once done, or on a new stack).
+    # It fails the job, before the app starts, if anything doesn't copy cleanly.
+    - sh docker/pg-upgrade.sh -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml
     # --wait: fail the job unless every service is running/healthy (and the one-shot
     # migrate service has exited successfully) within the timeout.
     - docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml up -d --remove-orphans --wait --wait-timeout 180

@@ -17,7 +17,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
 | `nwws` | NWWS-OI listener: warnings within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
-| `db` | PostgreSQL 17 + PostGIS | none (internal only) |
+| `db` | PostgreSQL 18 + PostGIS 3.6 | none (internal only) |
 | `redis` | Celery broker | none (internal only) |
 | `aprs-api` / `aprs-listen` / `aprs-migrate` | Optional APRS monitor (`COMPOSE_PROFILES=aprs`): receive-only APRS-IS listener, its read-only API and its own database (see *APRS* below). Can run on a separate server instead. | none (internal only) |
 
@@ -512,6 +512,53 @@ Dev is one shared stack: the latest MR pipeline wins. Each environment is its ow
 4. **Protected tags**: add a `v*` pattern (Settings → Repository → Protected tags), so release pipelines can read the production `ENV_FILE`.
 
 Releasing to production: create and push a tag such as `v0.1.0` from `main`.
+
+## Upgrading from PostgreSQL 17
+
+The stack runs **PostgreSQL 18 with PostGIS 3.6** (`postgis/postgis:18-3.6`). Stacks made before that ran PostgreSQL 17 with PostGIS 3.5. A new major version can't open the old data files, and the PostgreSQL 18 images keep their data in a different place (a versioned folder under `/var/lib/postgresql`, volume `pgsql`). So the data is moved once, by dump and restore, into a new volume.
+
+**Deployed stacks move by themselves.** The deploy job runs `docker/pg-upgrade.sh` before starting the app, and the script works like this:
+
+1. If there's PostgreSQL 17 data that hasn't been moved yet, it stops the stack.
+2. It starts the old data under PostgreSQL 17 (service `db-old`, which runs only for this).
+3. It copies every database into PostgreSQL 18 with PostgreSQL 18's own `pg_dump` and `pg_restore`, stopping at the first error.
+4. It compares row counts table by table and analyzes the new database.
+
+The copy includes the APRS monitor's database. Its site keys and settings come across. The data in its unlogged tables (positions, counters) doesn't: it's rebuilt by listening.
+
+On a typical dev database it takes well under a minute. Later deploys see the move is done and skip it. A new stack has nothing to move.
+
+If anything fails, the deploy stops before the app starts. The half-filled new volume is removed, so the next deploy tries again from the start.
+
+**The old data is kept.** The PostgreSQL 17 volume (`<project>_pgdata`) is never changed. To go back, deploy the previous release. Once you're happy with the new database, remove the old volume on the host, for example:
+
+```bash
+docker volume rm storm-spotter-suite-dev_pgdata
+```
+
+**Local development:** after pulling, run this once before `docker compose up`:
+
+```bash
+docker/pg-upgrade.sh -f docker-compose.yml
+```
+
+If you started PostgreSQL 18 before moving, the script stops and changes nothing. In that case remove the new, empty `<project>_pgsql` volume and run the script again.
+
+**A manual deploy** runs the same command with your project name and compose file before `up`:
+
+```bash
+APP_IMAGE=<image> docker/pg-upgrade.sh -p storm-spotter-suite -f docker-compose.deploy.yml
+```
+
+**APRS monitor on its own server:** run the script there with the monitor's old volume named:
+
+```bash
+OLD_VOLUME=aprsdata docker/pg-upgrade.sh -p aprs-monitor -f docker-compose.aprs.yml
+```
+
+Its site keys come across, so the app's `APRS_MONITOR_KEY` keeps working.
+
+**Backups:** take one with `pg_dump` before a production upgrade, as before any release.
 
 ## Verifying the Install
 
