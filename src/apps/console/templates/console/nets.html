@@ -57,7 +57,8 @@
     <h2>Net records</h2>
     <p class="muted">Kept in Data admin. Nets themselves are run from the public site's <b>Net</b> page.</p>
     <table class="data">
-      <tr><th><a href="/nets/organization/">Sponsoring organizations</a></th><td class="mono">{{ counts.organizations }}</td></tr>
+      <tr><th><a href="{% url 'console:districts' %}#organizations">Sponsoring organizations</a></th><td class="mono">{{ counts.organizations }}</td></tr>
+      <tr><th><a href="{% url 'console:districts' %}">Coordination districts</a></th><td class="mono">{{ counts.districts }}</td></tr>
       <tr><th><a href="/nets/repeater/">Repeaters</a></th><td class="mono">{{ counts.repeaters }} <span class="muted small">({{ counts.repeaters_on_map }} on the map)</span></td></tr>
       <tr><th><a href="/nets/nettype/">Net types</a></th><td class="mono">{{ counts.net_types }}</td></tr>
       <tr><th><a href="/accounts/callsignauthority/">Callsign authorizations</a></th><td class="mono">{{ counts.callsign_lists }} <span class="muted small">callsigns</span></td></tr>

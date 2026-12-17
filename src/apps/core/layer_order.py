@@ -34,6 +34,7 @@ BUILTIN = [
     ("nwr", "NOAA Weather Radio coverage (counties)"),
     ("radar", "Radar"),
     ("cwas", "NWS office areas (CWA)"),
+    ("districts", "Coordination districts"),
 ]
 DEFAULT = [k for k, _ in BUILTIN]
 LABELS = dict(BUILTIN)

@@ -5,6 +5,7 @@
 <div class="people-page">
 <section class="panel">
   <h1>Directory</h1>
+  {% url "districts" as districts_url %}{% if districts_url %}<p class="small"><a href="{{ districts_url }}">Coordination districts and their coordinators →</a></p>{% endif %}
   <form method="get" class="row">
     <input type="search" name="q" value="{{ query }}" placeholder="Name, callsign or CWA (e.g. BMX)" aria-label="Search spotters">
     <button class="btn" type="submit">Search</button>

@@ -579,6 +579,16 @@ All in the monitor's own database (no change to the app's). UNLOGGED like the re
 | New **`nets_key_point`** (`nets/0016`): `id`, `net_id` → `nets_net` (cascade; indexed), `kind` varchar(10) (CHECK: the ICS types), `name` varchar(80), `notes` varchar(500), `geom` geometry(4326) (a point or a polygon, checked in code), `address` varchar(200), `set_at`, `set_by_id` → `accounts_user` (PROTECT), `removed_at` | FR-17: a net's ICS sites. Read by net (a handful per net), so no spatial index. Removed ones keep their row, so the net's record and log still make sense |
 | `nets_log_entry.kind` CHECK gains `key_point` | Setting, moving, changing or removing one is a net log line, with the spot in `location` |
 
+## 50. Round 45: coordination districts (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`nets_district`** (`nets/0017`): AuditModel columns, `organization_id` → `nets_organization` (cascade), `name` varchar(80), `code` varchar(20), `notes`, `color` varchar(7) (CHECK hex), `is_active`, `sort`, `geom` multipolygon (nullable) | FR-76: a district of one organization. UNIQUE (`organization_id`, `name`) also serves the FK (no plain index). `geom` is the union of its counties' shapes, stored when the counties change, so the map and GR feed never union on the fly |
+| New **`nets_district_county`**: `id`, `district_id` → `nets_district` (cascade; indexed), `organization_id` → `nets_organization` (cascade), `county_ugc` → `alerts_zone` (PROTECT, no index of its own) | FR-76/77: the counties in a district. `organization_id` is the district's, copied so **UNIQUE (`organization_id`, `county_ugc`)** makes a county one district per organization while other organizations can use it too. No `varchar_pattern_ops` index on the UGC (nothing searches it by prefix) |
+| New **`nets_district_coordinator`**: `id`, `district_id` (cascade), `user_id` → `accounts_user` (cascade, nullable), `title`, `name`, `callsign`, `phone`, `email`, `sort` | FR-78: a linked account or a standalone contact. CHECK: an account or a name |
+| New **`nets_organization_role`** (`nets/0018`): `id`, `organization_id` → `nets_organization` (cascade; indexed), `title` varchar(60), `vacant`, `user_id` → `accounts_user` (cascade, nullable), `name`, `callsign`, `phone`, `email`, `sort` | Organization-level posts with the organization's own titles (owner request 2026-12-16), same contact rules as district coordinators. CHECK: an account, a name, or vacant |
+| **`nets_district_coordinator.county_ugc`** → `alerts_zone` (cascade, nullable; `nets/0018`), and **`vacant`** boolean (the CHECK becomes: an account, a name, or vacant) | County coordinators: one of the district's counties (checked in code); taking the county out of the district deletes them. A vacant post may still name an account or contact: who covers it, shown as the contact. Read by district, so no index of its own. `color` on `nets_district` is now any hex colour (the CHECK already allowed it) |
+
 ## Regenerating the DDL
 
 ```

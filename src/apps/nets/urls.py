@@ -4,6 +4,8 @@ from . import callsign_views, schedule_views, views
 
 urlpatterns = [
     path("net/", views.index, name="nets"),
+    path("districts/", views.districts_page, name="districts"),
+    path("map/districts/<int:org_id>.geojson", views.map_districts, name="map-districts"),
     path("net/start/", views.start, name="net-start"),
     path("net/join/", views.join, name="net-join"),
     path("net/status/", views.net_status, name="net-status"),

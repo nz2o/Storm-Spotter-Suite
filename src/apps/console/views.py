@@ -64,13 +64,13 @@ def index(request):
 @staff_member_required
 def status_page(request):
     try:
-        feeds, events = status.feeds(), status.events()
-    except Exception as exc:  # Redis down: show the page anyway
-        feeds, events = {}, [{"at": "", "message": f"Status store unavailable: {exc}"}]
+        feeds = status.feeds()
+    except Exception:  # Redis down: show the page anyway
+        feeds = {}
     # Shown in the viewer's time zone, not as stored (UTC ISO text).
     from django.utils.dateparse import parse_datetime
 
-    for item in [*feeds.values(), *events]:
+    for item in feeds.values():
         item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
     active = Alert.objects.filter(status=Alert.Status.ACTIVE).select_related("event_type")
     posted = {
@@ -102,12 +102,72 @@ def status_page(request):
         "limit_hits": limits.summary(),
         "spc_rows": spc_rows,
         "feeds": feeds,
-        "events": events,
         "active": [(a, posted.get(a.id)) for a in active.order_by("-last_sent_at")[:100]],
         "posts": SlackPost.objects.select_related("stream").order_by("-posted_at")[:50],
         "selected_offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
     }
     return render(request, "console/status.html", context)
+
+
+def _errorlog_context(request):
+    from django.utils.dateparse import parse_datetime
+
+    from apps.core import errorlog
+
+    level = request.GET.get("level", "") if request.GET.get("level") == "error" else ""
+    service = request.GET.get("service", "")[:40]
+    try:
+        rows = errorlog.entries(level=level, service=service)
+        services = errorlog.services()
+        error = ""
+    except Exception as exc:  # Redis down: say so instead of failing the page
+        rows, services, error = [], [], f"Error log unavailable: {exc.__class__.__name__}"
+    for row in rows:
+        row["at"] = parse_datetime(row.get("at") or "")
+        row["first"] = parse_datetime(row.get("first") or "")
+    try:
+        events = status.events()
+    except Exception as exc:  # Redis down
+        events = [{"at": "", "message": f"Status store unavailable: {exc.__class__.__name__}"}]
+    for item in events:
+        item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
+    return {
+        "events": events,
+        "errorlog_rows": rows[:ERRORLOG_SHOWN],
+        "errorlog_total": len(rows),
+        "errorlog_services": services,
+        "errorlog_level": level,
+        "errorlog_service": service,
+        "errorlog_error": error,
+        "errorlog_live": request.GET.get("live", "1") != "0",
+    }
+
+
+ERRORLOG_SHOWN = 200
+
+
+@staff_member_required
+def errorlog_page(request):
+    """Status → Errors & warnings, on a page of its own."""
+    return render(request, "console/errors.html", _errorlog_context(request))
+
+
+@staff_member_required
+def errorlog_panel(request):
+    """Status → Errors & warnings: refreshed every few seconds while Live is ticked."""
+    return render(request, "console/_errorlog.html", _errorlog_context(request))
+
+
+@staff_member_required
+@require_POST
+def errorlog_clear(request):
+    from apps.core import errorlog
+
+    try:
+        errorlog.clear()
+    except Exception:  # noqa: S110 - Redis down: the panel says so
+        pass
+    return render(request, "console/_errorlog.html", _errorlog_context(request))
 
 
 # --- Slack ---------------------------------------------------------------------------------
@@ -644,7 +704,7 @@ def alerts_refire(request):
     refire_alerts_task.delay(ids)
     detail = (
         f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
-        "and reply on the newest. Results appear under Events."
+        "and reply on the newest. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -710,7 +770,7 @@ def alert_history_repost(request):
     repost_history_task.delay(ids)
     detail = (
         f"Queued: posting {len(ids)} alert(s) from the history to Slack, each marked as not in "
-        "effect. Results appear under Events."
+        "effect. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -733,7 +793,8 @@ def spc_refire(request):
     refire_spc_task.delay(ids)
     detail = (
         f"Queued: re-posting {what} as new Slack messages (only those over your CWAs). Later "
-        "SPC reissues will edit every copy and reply on the newest. Results appear under Events."
+        "SPC reissues will edit every copy and reply on the newest. Results appear under "
+        "Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -744,7 +805,7 @@ def refire_everything(request):
     refire_everything_task.delay()
     detail = (
         "Queued: re-posting every active NWS alert and every current SPC outlook/discussion over "
-        "your CWAs as new Slack messages. Results appear under Status → Events."
+        "your CWAs as new Slack messages. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -1475,7 +1536,10 @@ def account_notify_test(request):
     detail = (
         "Test notice sent."
         if ok
-        else "Nothing sent: set a channel (bot) or webhook URL first, or check Status → Events."
+        else (
+            "Nothing sent: set a channel (bot) or webhook URL first, or check "
+            "Status → Errors & warnings → Events."
+        )
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
 
@@ -1488,6 +1552,7 @@ def nets_page(request):
     from apps.nets.models import (
         ChecklistTemplate,
         DispositionReason,
+        District,
         NetType,
         Organization,
         Repeater,
@@ -1514,6 +1579,7 @@ def nets_page(request):
         form = NetSettingsForm(initial=config.get())
     counts = {
         "organizations": Organization.objects.filter(is_active=True).count(),
+        "districts": District.objects.count(),
         "repeaters": Repeater.objects.filter(is_active=True).count(),
         "repeaters_on_map": Repeater.objects.filter(is_active=True, location__isnull=False).count(),
         "reasons": DispositionReason.objects.filter(is_active=True).count(),

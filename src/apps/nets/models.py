@@ -836,3 +836,163 @@ class KeyPoint(models.Model):
     @property
     def is_area(self):
         return self.geom.geom_type == "Polygon"
+
+
+# --- Coordination districts (FR-76 to FR-78; owner request 2026-12-16) ----------------------
+# Generic: each sponsoring organization carves the counties into its own districts (not
+# modelled on any one organization's terms), and two organizations can carve the same counties
+# differently. Within one organization a county is in at most one district.
+
+
+class District(AuditModel):
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="districts", db_index=False
+    )
+    name = models.CharField(max_length=80)
+    code = models.CharField(max_length=20, blank=True, default="", help_text='e.g. "D3"')
+    notes = models.TextField(blank=True, default="")
+    color = models.CharField(max_length=7, default="#7cc4fa")
+    is_active = models.BooleanField(default=True)
+    sort = models.IntegerField(default=0)
+    # The union of its counties' shapes, kept up to date when counties change (for the map).
+    geom = gis.MultiPolygonField(srid=4326, spatial_index=False, null=True, blank=True)
+
+    class Meta:
+        db_table = "nets_district"
+        ordering = ["organization_id", "sort", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="nets_district_name"),
+            models.CheckConstraint(
+                condition=Q(color__regex=r"^#[0-9a-f]{6}$"), name="nets_district_color"
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class DistrictCounty(models.Model):
+    """One county in a district. organization is the district's, kept here so a county can be
+    in only one district per organization (a unique constraint)."""
+
+    district = models.ForeignKey(
+        District, on_delete=models.CASCADE, related_name="counties", db_index=False
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="+",
+        db_index=False,  # nets_district_county_one_per_org leads with it
+    )  # fmt: skip
+    # No index of its own (zones are never deleted; the unique constraint serves lookups).
+    county = models.ForeignKey(
+        "alerts.Zone", on_delete=models.PROTECT, related_name="+", db_column="county_ugc",
+        db_index=False,
+    )  # fmt: skip
+
+    class Meta:
+        db_table = "nets_district_county"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "county"], name="nets_district_county_one_per_org"
+            ),
+        ]
+        indexes = [models.Index(fields=["district"], name="nets_district_county_district")]
+
+
+class ContactMixin:
+    """Who a coordinator or role is: a linked account, or a standalone contact; a vacant post
+    may still name who covers it (the contact)."""
+
+    @property
+    def contact_name(self):
+        """Who it is (or, for a vacant post, who covers it); "" for a vacant post with no one."""
+        if self.user_id:
+            return self.user.display_name
+        return self.name + (f" ({self.callsign})" if self.callsign else "")
+
+    @property
+    def display_name(self):
+        if self.vacant:
+            who = self.contact_name
+            return f"Vacant (contact: {who})" if who else "Vacant"
+        return self.contact_name
+
+    @property
+    def contact_phone(self):
+        if self.user_id:
+            phone = self.user.phones.filter(is_primary=True).first()
+            return phone.number if phone else ""
+        return self.phone
+
+    @property
+    def contact_email(self):
+        return self.user.email if self.user_id else self.email
+
+
+class OrganizationRole(ContactMixin, models.Model):
+    """An organization-level role (owner request 2026-12-16), with the organization's own title
+    (e.g. "Section Emergency Coordinator", "Public information officer"): an account or a
+    contact, or vacant (then whoever is named covers it)."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="roles")
+    title = models.CharField(max_length=60)
+    vacant = models.BooleanField(default=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="organization_roles",
+    )  # fmt: skip
+    name = models.CharField(max_length=100, blank=True, default="")
+    callsign = models.CharField(max_length=10, blank=True, default="")
+    phone = models.CharField(max_length=30, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    sort = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = "nets_organization_role"
+        ordering = ["organization_id", "sort", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(user__isnull=False) | ~Q(name="") | Q(vacant=True),
+                name="nets_organization_role_who",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title}: {self.display_name}"
+
+
+class DistrictCoordinator(ContactMixin, models.Model):
+    """A district's coordinator (FR-78): a linked account, or a standalone contact (name,
+    phone, email) for someone without one. With a county, that county's coordinator (one of
+    the district's counties; owner request 2026-12-16)."""
+
+    district = models.ForeignKey(District, on_delete=models.CASCADE, related_name="coordinators")
+    county = models.ForeignKey(
+        "alerts.Zone", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+        db_column="county_ugc", db_index=False,  # read by district
+    )  # fmt: skip
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+        related_name="district_roles",
+    )  # fmt: skip
+    title = models.CharField(max_length=60, default="Coordinator")  # e.g. "Assistant coordinator"
+    # The post is vacant (owner request 2026-12-16). Who's filled in then (an account or a
+    # contact) is who covers it further up the chain, and is still shown as the contact.
+    vacant = models.BooleanField(default=False)
+    name = models.CharField(max_length=100, blank=True, default="")
+    callsign = models.CharField(max_length=10, blank=True, default="")
+    phone = models.CharField(max_length=30, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    sort = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = "nets_district_coordinator"
+        ordering = ["district_id", "sort", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(user__isnull=False) | ~Q(name="") | Q(vacant=True),
+                name="nets_district_coord_who",
+            ),
+        ]
+
+    def __str__(self):
+        return self.display_name

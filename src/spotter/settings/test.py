@@ -22,3 +22,6 @@ DEV_SEED_CWA = ""
 # The APRS monitor (spotter.settings.aprs) has its own database in deployment; tests install
 # its app here so both sides run against the one test database.
 INSTALLED_APPS = [*INSTALLED_APPS, "apps.aprsmon"]  # noqa: F405
+
+# Tests that need the Status error log switch it on and use an in-memory list.
+ERRORLOG_ENABLED = False

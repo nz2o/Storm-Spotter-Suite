@@ -100,6 +100,9 @@
     ? window.sssPlaceLists.create(map, cfg.placeLists, prefs, savePrefs, { manageUrl: cfg.placeListsUrl })
     : null;
   var plCatalog = cfg.placeLists || [];
+  // Coordination districts (set up further down; the Layers panel needs the list first).
+  var districtCatalog = cfg.districts || [], districtLayers = {};
+  var DISTRICT_LEVELS = [["org", "Organization area"], ["district", "Districts"], ["county", "Counties"]];
 
   // --- Base map: roads (dark or light), satellite or topographic -----------------------
   // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
@@ -145,7 +148,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netKeyPoints: "keyPointPane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", nwr: "nwrPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -707,6 +710,14 @@
   }
   map.on("zoomend", aprsLabels);
   aprsLabels();
+  // Kinds hidden from the legend ("aprs:<kind>") come off the map; the markers are kept.
+  function applyAprsHidden() {
+    Object.keys(aprsMarkers).forEach(function (call) {
+      var m = aprsMarkers[call], hide = !!prefs.hidden["aprs:" + m.aprsKind] && !m.isPopupOpen();
+      if (hide && aprsLayer.hasLayer(m)) aprsLayer.removeLayer(m);
+      else if (!hide && !aprsLayer.hasLayer(m)) aprsLayer.addLayer(m);
+    });
+  }
   function loadAprs() {
     if (!cfg.aprsUrl || !prefs.aprs) return;
     var seq = ++aprsSeq;
@@ -747,6 +758,7 @@
             delete aprsMarkers[call];
           }
         });
+        applyAprsHidden();
         if (lastData) legend.update(lastData);
       })
       .catch(function () { /* next refresh tries again */ });
@@ -1236,9 +1248,10 @@
     myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
+    districts: "Coordination districts",
   };
   var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
-    "alerts", "mds", "spc", "nwr", "radar", "cwas"];
+    "alerts", "mds", "spc", "nwr", "radar", "cwas", "districts"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
@@ -1247,6 +1260,7 @@
     if (k === "stations" || k === "netReports" || k === "netNotes" || k === "netKeyPoints") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     if (k === "nwr") return !!cfg.nwrUrl;
+    if (k === "districts") return !!(cfg.districts && cfg.districts.length);
     if (k === "aprs") return !!cfg.aprsUrl;
     if (k === "aprsWx") return !!cfg.aprsWxUrl;
     if (k === "aprsPower") return !!cfg.aprsPowerUrl;
@@ -1396,6 +1410,7 @@
           ' <span class="mono" data-radar-opacity-label></span></label>' +
       "</div>" +
       (placeLists ? placeLists.controlsHtml() : "") +
+      districtControlsHtml() +
       (placefiles ? placefiles.controlsHtml() : "") +
       orderHtml() +
       (netMode ? "" : '<div class="small muted">Which reports: Filter on Recent reports</div>') +
@@ -1421,6 +1436,16 @@
     div.addEventListener("change", function (ev) {
       if (placefiles && placefiles.handle(ev.target)) return;
       if (placeLists && placeLists.handle(ev.target)) return;
+      if (ev.target.hasAttribute("data-district")) {
+        prefs.districts = Object.assign({}, prefs.districts || {});
+        prefs.districts[ev.target.getAttribute("data-district")] = ev.target.checked;
+        savePrefs(); applyDistricts(); return;
+      }
+      if (ev.target.hasAttribute("data-district-level")) {
+        prefs.districtLevels = Object.assign({}, prefs.districtLevels || {});
+        prefs.districtLevels[ev.target.getAttribute("data-district-level")] = ev.target.checked;
+        savePrefs(); applyDistricts(); return;
+      }
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
       var key = ev.target.getAttribute("data-pref");
       if (!key) return;
@@ -1742,15 +1767,18 @@
       if (nwrRows.length) html += '<div class="legend-sub">NOAA Weather Radio</div>' + nwrRows.join("");
     }
     if (map.hasLayer(aprsLayer)) {
+      // Every station in view, shown or hidden, so a hidden kind keeps its row to show again.
       var aprsSeenKinds = {}, aprsAlarm = false;
-      aprsLayer.eachLayer(function (l) {
+      Object.keys(aprsMarkers).forEach(function (call) {
+        var l = aprsMarkers[call];
         if (l.aprsKind && map.getBounds().contains(l.getLatLng())) {
           aprsSeenKinds[l.aprsKind] = APRS_GLYPHS[l.aprsKind] || "•";
           if (l.aprsAlarm) aprsAlarm = true;
         }
       });
       var aprsRows = Object.keys(APRS_KINDS).filter(function (k) { return aprsSeenKinds[k]; }).map(function (k) {
-        return '<div class="legend-static"><span class="sw">' + aprsSeenKinds[k] + '</span><span class="legend-label">' + esc(APRS_KINDS[k]) + "</span></div>";
+        seen["aprs:" + k] = 1;
+        return row("aprs:" + k, '<span class="sw">' + aprsSeenKinds[k] + "</span>", APRS_KINDS[k]);
       });
       if (aprsAlarm) aprsRows.unshift('<div class="legend-static"><span class="sw aprs-alarm">⚠</span><span class="legend-label">Mic-E emergency / priority</span></div>');
       if (aprsRows.length) html += '<div class="legend-sub">APRS (via APRS-IS)</div>' + aprsRows.join("");
@@ -1775,6 +1803,7 @@
           prefs.hidden = {};
         } else return;
         savePrefs();
+        applyAprsHidden();
         if (lastData) render(lastData);
       });
       return div;
@@ -1982,6 +2011,85 @@
     if (pctLabel) pctLabel.textContent = pct + "%";
     var pick = root.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
+  }
+
+  // --- Coordination districts (FR-76 to FR-78) ---------------------------------------------
+  // One layer per organization (Layers → Districts; off until turned on): outlines in each
+  // district's colour, its name in the middle, coordinators in the popup (their phone and
+  // email only for signed-in, approved people: the server leaves them out otherwise).
+  // Three levels, each its own layer per organization (Layers → Districts → Show): the
+  // organization's area, its districts, and each district county (county coordinators).
+  function contactLines(rows) {
+    return (rows || []).map(function (c) {
+      return '<div class="small">' + (c.county ? '<span class="muted">' + esc(c.county) + " · </span>" : "") + "<b>" + esc(c.title) + ":</b> " +
+        (c.vacant ? "<i>Vacant</i>" + (c.name ? ", contact " + esc(c.name) : "") : esc(c.name)) +
+        (c.phone ? ' · <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + "</a>" : "") +
+        (c.email ? ' · <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + "</a>" : "") + "</div>";
+    }).join("");
+  }
+  function districtLayer(level) {
+    return L.geoJSON(null, {
+      pane: "districtPane",
+      style: function (f) {
+        var p = f.properties;
+        if (level === "org") return { color: "#f8fafc", weight: 4, opacity: 0.9, dashArray: "10 6", fill: false };
+        if (level === "county") return { color: p.color, weight: 1.5, opacity: 0.9, dashArray: "3 4", fillColor: p.color, fillOpacity: 0.04 };
+        return { color: p.color, weight: 2.5, opacity: 0.9, fillColor: p.color, fillOpacity: 0.06 };
+      },
+      onEachFeature: function (f, layer) {
+        var p = f.properties, label = level === "district" ? (p.code || p.name) : p.label;
+        layer.bindTooltip(esc(label), { permanent: true, direction: "center", className: "district-label district-label-" + level });
+        var head = level === "org"
+          ? "<b>" + esc(p.name) + '</b><div class="small muted">' + p.districts + " district" + (p.districts === 1 ? "" : "s") + "</div>" + contactLines(p.roles)
+          : level === "county"
+            ? "<b>" + esc(p.name) + '</b><div class="small muted">' + esc(p.district) + " · " + esc(p.organization) + "</div>" +
+              (p.fallback ? '<div class="small muted">No county coordinator; the district\'s:</div>' : "") + contactLines(p.coordinators)
+            : "<b>" + esc(p.name) + "</b>" + (p.code ? ' <span class="mono small">' + esc(p.code) + "</span>" : "") +
+              '<div class="small muted">' + esc(p.organization) + " · " + p.counties + " count" + (p.counties === 1 ? "y" : "ies") + "</div>" + contactLines(p.coordinators);
+        layer.bindPopup('<div class="map-popup">' + head + "</div>", { maxWidth: 320 });
+      },
+    });
+  }
+  districtCatalog.forEach(function (o) {
+    districtLayers[o.id] = {};
+    DISTRICT_LEVELS.forEach(function (lv) { districtLayers[o.id][lv[0]] = { loaded: false, layer: districtLayer(lv[0]) }; });
+  });
+  function districtOn(o) { return !!(prefs.districts || {})[o.id]; }
+  function levelOn(level) {
+    var lv = prefs.districtLevels || {};
+    return lv[level] === undefined ? level === "district" : !!lv[level];
+  }
+  function applyDistricts() {
+    districtCatalog.forEach(function (o) {
+      DISTRICT_LEVELS.forEach(function (lv) {
+        var d = districtLayers[o.id][lv[0]];
+        if (districtOn(o) && levelOn(lv[0])) {
+          if (!map.hasLayer(d.layer)) d.layer.addTo(map);
+          if (!d.loaded) {
+            d.loaded = true;
+            fetch(o.url + "?level=" + lv[0], { credentials: "same-origin" }).then(function (r) { return r.json(); })
+              .then(function (data) { d.layer.clearLayers(); d.layer.addData(data); })
+              .catch(function () { d.loaded = false; });
+          }
+        } else if (map.hasLayer(d.layer)) map.removeLayer(d.layer);
+      });
+    });
+    var c = map.getContainer();
+    c.classList.toggle("county-labels", map.getZoom() >= 9);
+  }
+  map.on("zoomend", function () { map.getContainer().classList.toggle("county-labels", map.getZoom() >= 9); });
+  function districtControlsHtml() {
+    if (!districtCatalog.length) return "";
+    return '<details class="pf-group"' + (districtCatalog.some(districtOn) ? " open" : "") + "><summary>Districts</summary>" +
+      districtCatalog.map(function (o) {
+        return '<label><input type="checkbox" data-district="' + o.id + '"' + (districtOn(o) ? " checked" : "") + "> " + esc(o.name) + "</label>";
+      }).join("") +
+      '<div class="small muted">Show</div>' +
+      DISTRICT_LEVELS.map(function (lv) {
+        return '<label class="small"><input type="checkbox" data-district-level="' + lv[0] + '"' + (levelOn(lv[0]) ? " checked" : "") + "> " + lv[1] + "</label>";
+      }).join("") +
+      (cfg.districtsPage ? '<div class="small"><a href="' + esc(cfg.districtsPage) + '">Districts and coordinators…</a></div>' : "") +
+      "</details>";
   }
 
   // --- Distress calls (FR-164) --------------------------------------------------------------
@@ -2296,6 +2404,7 @@
   applyLayers();
   if (placefiles) placefiles.apply();
   if (placeLists) placeLists.apply();
+  applyDistricts();
   refresh();
   refreshNet();
   schedule();

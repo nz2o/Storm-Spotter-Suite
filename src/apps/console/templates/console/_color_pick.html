@@ -1,0 +1,13 @@
+{# Keeps a colour picker and its hex box in step (either can be used). #}
+<script>
+document.querySelectorAll(".color-pick").forEach(function (box) {
+  var pick = box.querySelector("[data-color-picker]"), hex = box.querySelector("[data-color-hex]");
+  pick.addEventListener("input", function () { hex.value = pick.value; });
+  hex.addEventListener("input", function () {
+    var v = hex.value.trim().toLowerCase();
+    if (v && v[0] !== "#") v = "#" + v;
+    if (/^#[0-9a-f]{3}$/.test(v)) v = "#" + v.slice(1).split("").map(function (c) { return c + c; }).join("");
+    if (/^#[0-9a-f]{6}$/.test(v)) pick.value = v;
+  });
+});
+</script>

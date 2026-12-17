@@ -1,0 +1,82 @@
+{% extends "console/page.html" %}
+{% block page_title %}{{ d.name }} · Districts{% include "console/_color_pick.html" %}
+{% endblock %}
+{% block page %}
+<p class="small"><a href="{% url 'console:districts' %}?org={{ d.organization_id }}">← {{ d.organization.name }}'s districts</a></p>
+<section class="panel">
+  <h2><span class="pl-swatch" style="background:{{ d.color }}"></span> {{ d.name }}</h2>
+  <form method="post" class="stack">{% csrf_token %}
+    <div class="row wrap">
+      <label>Name <input type="text" name="name" value="{{ d.name }}" maxlength="80" required></label>
+      <label>Code <input type="text" name="code" value="{{ d.code }}" maxlength="20" style="width:8em"></label>
+      <label>Colour <span class="color-pick"><input type="color" value="{{ d.color }}" aria-label="Colour" data-color-picker> <input type="text" name="color" value="{{ d.color }}" maxlength="7" pattern="#?[0-9A-Fa-f]{3}([0-9A-Fa-f]{3})?" title="A hex colour, e.g. #3b82f6" aria-label="Colour (hex)" class="mono" style="width:6.5em" data-color-hex></span></label>
+      <label>Order <input type="number" name="sort" value="{{ d.sort }}" style="width:5em"></label>
+      <label class="check"><input type="checkbox" name="is_active"{% if d.is_active %} checked{% endif %}> Shown</label>
+    </div>
+    <label>Notes <textarea name="notes" rows="2" maxlength="2000">{{ d.notes }}</textarea></label>
+    <div class="row">
+      <button class="btn small primary" type="submit" name="action" value="save">Save</button>
+      <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Remove this district, its counties and coordinators?')">Remove district</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel" id="coordinators">
+  <h2>Coordinators</h2>
+  <p class="muted small">The district's, and each county's (choose the county under <i>For</i>; save the district's counties first). Tick <b>Vacant</b> for an empty post: whoever you fill in then is who covers it further up the chain, and is shown as its contact (or leave them out to show just "Vacant").</p>
+  {% if coordinators %}
+  <table class="data">
+    <tr><th>For</th><th>Title</th><th>Who</th><th>Phone</th><th>Email</th><th></th></tr>
+    {% for c in coordinators %}
+    <tr>
+      <td>{% if c.county %}{{ c.county.name|default:c.county.ugc }} County{% else %}<b>District</b>{% endif %}</td>
+      <td>{{ c.title }}</td>
+      <td>{% if c.vacant %}<span class="chip warn">Vacant</span> {% if c.contact_name %}<span class="small">contact:</span> {{ c.contact_name }}{% endif %}{% else %}{{ c.contact_name }}{% endif %}{% if c.user %} <span class="muted small">(account)</span>{% endif %}</td>
+      <td class="mono">{{ c.contact_phone }}</td><td>{{ c.contact_email }}</td>
+      <td><form method="post" class="row">{% csrf_token %}<input type="hidden" name="coordinator" value="{{ c.pk }}"><input type="hidden" name="on" value="{% if c.vacant %}0{% else %}1{% endif %}">
+        <button class="btn small" type="submit" name="action" value="vacant">{% if c.vacant %}Mark filled{% else %}Mark vacant{% endif %}</button>
+        <button class="btn small" type="submit" name="action" value="remove_coordinator">Remove</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">None yet.</p>{% endif %}
+  <form method="post" class="stack small">{% csrf_token %}
+    <div class="row wrap">
+      <select name="county_for" aria-label="Coordinator for">
+        <option value="">The district</option>
+        {% for ugc, label in my_counties %}<option value="{{ ugc }}">{{ label }} (county)</option>{% endfor %}
+      </select>
+      <input type="text" name="title" maxlength="60" placeholder="Title (Coordinator)" aria-label="Title" style="width:12em">
+      <input type="text" name="who" placeholder="Their account: callsign, username or email" aria-label="Account">
+      <label class="check small" title="The post is empty. Anyone you give here is who covers it (up the chain), shown as the contact."><input type="checkbox" name="vacant" value="1"> Vacant</label>
+      <button class="btn small primary" type="submit" name="action" value="coordinator">Add</button>
+    </div>
+    <details><summary>Or someone without an account here…</summary>
+      <div class="row wrap">
+        <input type="text" name="name" maxlength="100" placeholder="Name" aria-label="Name">
+        <input type="text" name="callsign" maxlength="10" placeholder="Callsign" aria-label="Callsign" style="width:8em">
+        <input type="tel" name="phone" maxlength="30" placeholder="Phone" aria-label="Phone">
+        <input type="email" name="email" maxlength="254" placeholder="Email" aria-label="Email">
+      </div>
+    </details>
+  </form>
+</section>
+
+<section class="panel" id="counties">
+  <h2>Counties <span class="muted small">{{ count }} chosen</span></h2>
+  <p class="muted small">The counties of your CWAs. One that's in another of {{ d.organization.name }}'s districts can't be chosen until it's taken out of that one. The outline on the map is redrawn from the county shapes after saving.</p>
+  <form method="post">{% csrf_token %}
+    {% for group, counties in groups %}
+    <fieldset class="district-counties"><legend>{{ group }}</legend>
+      {% for c in counties %}<label class="check small{% if c.other %} muted{% endif %}"><input type="checkbox" name="county" value="{{ c.ugc }}"{% if c.mine %} checked{% endif %}{% if c.other %} disabled{% endif %}> {{ c.label }}{% if c.other %} <i>({{ c.other }})</i>{% endif %}</label>{% endfor %}
+    </fieldset>
+    {% empty %}
+    <p class="muted">No counties: add your CWAs in Config → Alerts → CWAs.</p>
+    {% endfor %}
+    <div class="row"><button class="btn small primary" type="submit" name="action" value="counties">Save counties</button>
+      <button class="btn small" type="submit" name="action" value="outline">Redraw outline</button>
+      <span class="muted small">{% if d.geom %}Outline drawn.{% else %}No outline yet.{% endif %}</span></div>
+  </form>
+</section>
+{% include "console/_color_pick.html" %}
+{% endblock %}

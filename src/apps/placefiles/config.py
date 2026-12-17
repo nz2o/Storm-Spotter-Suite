@@ -12,7 +12,16 @@ DEFAULTS = {
     # (30 two-minute frames) run past 2 MB.
     "max_mb": 10,
     # The site's own data as GR placefiles (FR-79), one file per topic. Which topics are on:
-    "feeds": ["reports", "repeaters", "stations", "notes", "places"],
+    "feeds": [
+        "reports",
+        "repeaters",
+        "stations",
+        "notes",
+        "places",
+        "organizations",
+        "districts",
+        "counties",
+    ],  # fmt: skip
     # The topics that existed when an administrator last saved the list: a topic added
     # since (e.g. "places") starts on until they choose.
     "feeds_seen": [],
@@ -41,6 +50,9 @@ FEED_TOPICS = [
     ("stations", "Net stations", True),
     ("notes", "Net notes and traffic", True),
     ("places", "Place lists (own and public)", True),
+    ("organizations", "Organizations (their areas and roles)", False),
+    ("districts", "Coordination districts", False),
+    ("counties", "District counties and county coordinators", False),
 ]
 FEED_LABELS = {code: label for code, label, _ in FEED_TOPICS}
 FEED_ACCESS_CHOICES = [

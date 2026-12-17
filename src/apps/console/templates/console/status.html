@@ -2,10 +2,10 @@
 {% block page_title %}Status{% endblock %}
 {% block page %}
 <div class="console-grid">
-  <div class="split wide">
-  <section class="panel">
+  <section class="panel wide">
     <h2>Feeds</h2>
     <p class="muted">CWAs: {% for o in selected_offices %}<span class="chip{% if o.is_primary %} primary{% endif %}">{{ o.code }}</span>{% empty %}none selected — <a href="{% url 'console:cwas' %}">choose CWAs</a>{% endfor %}</p>
+    <p class="muted small">Events such as ingest paused or streams re-baselined are under <a href="{% url 'console:errors' %}">Status → Errors &amp; warnings</a>.</p>
     <table class="data">
       <tr><th>Feed</th><th>State</th><th>Last poll</th><th>Detail</th></tr>
       {% for name, f in feeds.items %}
@@ -13,13 +13,6 @@
       {% empty %}<tr><td colspan="4" class="muted">No polls yet. Ingest runs from the worker every few seconds once NWS_USER_AGENT is set and a CWA is selected.</td></tr>{% endfor %}
     </table>
   </section>
-  <section class="panel">
-    <h2>Events</h2>
-    <div class="events-log">
-    {% for e in events %}<p><span class="mono muted">{{ e.at|local:"Y-m-d H:i:s" }}</span> {{ e.message }}</p>{% empty %}<p class="muted">None.</p>{% endfor %}
-    </div>
-  </section>
-  </div>
   <section class="panel wide">
     <h2>Upstream APIs (last 60 min)</h2>
     <table class="data">
@@ -39,7 +32,7 @@
       </tr>
       {% empty %}<tr><td colspan="10" class="muted">Monitoring unavailable (Redis).</td></tr>{% endfor %}
     </table>
-    <p class="muted">A 429 pauses calls to that API for its Retry-After (60 s if not given) and is logged under Events. Not-modified responses are cheap repeat polls.</p>
+    <p class="muted">A 429 pauses calls to that API for its Retry-After (60 s if not given) and is logged under Events on <a href="{% url 'console:errors' %}">Errors &amp; warnings</a>. Not-modified responses are cheap repeat polls.</p>
   </section>
   <section class="panel wide" id="rate-limits">
     <h2>Rate limits hit</h2>

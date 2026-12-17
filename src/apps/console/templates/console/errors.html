@@ -1,0 +1,11 @@
+{% extends "console/page.html" %}
+{% block page_title %}Errors &amp; warnings{% endblock %}
+{% block page %}
+<div class="console-grid">
+  <section class="panel wide" id="errors">
+    <h2>Errors &amp; warnings</h2>
+    <p class="muted">Warnings and errors logged by the web, admin, worker, beat and NWWS-OI services (including Gunicorn's own messages, such as a worker timing out), newest first, with secrets masked. A message that repeats is counted on one row. Events are listed below. Pages not found and other visitor mistakes aren't listed. The APRS monitor's state is under <a href="{% url 'console:status' %}">Status → Overview</a>.</p>
+    {% include "console/_errorlog.html" %}
+  </section>
+</div>
+{% endblock %}

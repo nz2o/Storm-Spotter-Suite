@@ -76,6 +76,8 @@ def icon_colors(topic):
         return list(NOTE_COLORS.values())
     if topic == "repeaters":
         return [REPEATER_COLOR]
+    if topic in ("organizations", "districts", "counties"):
+        return ["#E5E7EB"]  # no icons; the file still names a sheet
     return None
 
 
@@ -425,7 +427,110 @@ def places(icon_url, zone, user, list_id=None):
     return "\n".join(lines) + "\n"
 
 
-BUILDERS = {"reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes}
+# --- organizations, districts and counties (FR-76 to FR-79) --------------------------------
+
+
+def _orgs(org_id=None):
+    from apps.nets.districts import organizations_with_districts
+
+    rows = organizations_with_districts()
+    return rows.filter(pk=org_id) if org_id else rows
+
+
+def _rgb_text(hex_colour):
+    return " ".join(str(int(hex_colour[i : i + 2], 16)) for i in (1, 3, 5))
+
+
+def _outline(geom, hover, width=3, tolerance=0.003):
+    lines = []
+    shape = geom.simplify(tolerance, preserve_topology=True)
+    for poly in shape if shape.geom_type == "MultiPolygon" else [shape]:
+        lines.append(f"Line: {width}, 0, {_q(hover)}")
+        lines += [f"  {lat:.5f}, {lon:.5f}" for lon, lat in poly.exterior_ring.coords]
+        lines.append("End:")
+    return lines
+
+
+def _who(rows, prefix=""):
+    """Hover lines for coordinators or roles: "Title: Name", vacant ones with their contact."""
+    return [f"{prefix}{c.title}: {c.display_name}" for c in rows]
+
+
+def _label(point, text, hover, threshold):
+    return [f"Threshold: {threshold}", f"Text: {_ll(point)}, 1, {_q(text)}, {_q(hover)}",
+            "Threshold: 999"]  # fmt: skip
+
+
+def organizations(icon_url, zone, org_id=None):
+    """Each organization's area (all its districts), labelled with its short name; its
+    organization-level roles (custom titles) in the hover text. Names only."""
+    from django.contrib.gis.db.models import Union
+
+    lines = _header("organizations", icon_url, config.get())
+    for org in _orgs(org_id):
+        area = org.districts.filter(is_active=True, geom__isnull=False).aggregate(u=Union("geom"))[
+            "u"
+        ]
+        if area is None:
+            continue
+        hover = _hover(org.name, *_who(org.roles.select_related("user")))
+        lines += ["Color: 255 255 255", *_outline(area, hover, width=4, tolerance=0.005)]
+        lines += _label(area.point_on_surface, str(org), hover, 400)
+    return "\n".join(lines) + "\n"
+
+
+def districts(icon_url, zone, org_id=None):
+    """Each organization's district outlines in the district's colour, labelled while zoomed
+    in; the district's own coordinators in the hover text (no phone numbers or emails: the
+    plain link may be open)."""
+    from apps.nets.districts import coordinators_in_order
+
+    lines = _header("districts", icon_url, config.get())
+    for org in _orgs(org_id):
+        lines.append(f"; {org}")
+        for d in org.districts.filter(is_active=True, geom__isnull=False):
+            own = [c for c in coordinators_in_order(d) if not c.county_id]
+            hover = _hover(f"{d.name}" + (f" ({d.code})" if d.code else ""), str(org), *_who(own))
+            lines.append(f"Color: {_rgb_text(d.color)}")
+            lines += _outline(d.geom, hover)
+            lines += _label(d.geom.point_on_surface, d.code or d.name, hover, 150)
+    lines.append("Color: 255 255 255")
+    return "\n".join(lines) + "\n"
+
+
+def counties(icon_url, zone, org_id=None):
+    """Each district county's outline and name, in its district's colour; its county
+    coordinators in the hover text, else the district's (better for zoomed-in maps)."""
+    from apps.nets.districts import coordinators_in_order
+
+    lines = _header("counties", icon_url, config.get())
+    for org in _orgs(org_id):
+        lines.append(f"; {org}")
+        for d in org.districts.filter(is_active=True):
+            everyone = coordinators_in_order(d)
+            district_level = [c for c in everyone if not c.county_id]
+            lines.append(f"Color: {_rgb_text(d.color)}")
+            for link in d.counties.select_related("county").order_by("county__name"):
+                z = link.county
+                if z.geom is None:
+                    continue
+                here = [c for c in everyone if c.county_id == z.ugc]
+                who = (
+                    _who(here)
+                    if here
+                    else ["No county coordinator"] + _who(district_level, "District ")
+                )
+                hover = _hover(f"{z.name} County, {z.state}", f"{d.name}, {org}", *who)
+                lines += _outline(z.geom, hover, width=2, tolerance=0.002)
+                lines += _label(z.geom.point_on_surface, z.name or z.ugc, hover, 80)
+    lines.append("Color: 255 255 255")
+    return "\n".join(lines) + "\n"
+
+
+BUILDERS = {
+    "reports": reports, "repeaters": repeaters, "stations": stations, "notes": notes,
+    "organizations": organizations, "districts": districts, "counties": counties,
+}  # fmt: skip
 
 
 def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None):
@@ -434,4 +539,6 @@ def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None):
         return reports(icon_url, zone, hours)
     if topic == "places":
         return places(icon_url, zone, user, list_id)
+    if topic in ("organizations", "districts", "counties"):
+        return BUILDERS[topic](icon_url, zone, org_id=list_id)
     return BUILDERS[topic](icon_url, zone)

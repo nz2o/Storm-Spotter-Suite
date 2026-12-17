@@ -90,3 +90,12 @@ def notify_schedule(schedule_id, at_iso, event):
     from . import notify
 
     return notify.send_schedule(schedule_id, at_iso, event)
+
+
+@shared_task(autoretry_for=(Exception,), retry_backoff=True, max_retries=3)
+def district_shape(district_id):
+    """A district's outline after its counties changed (FR-76)."""
+    from .districts import refresh_shape
+
+    refresh_shape(district_id)
+    return district_id

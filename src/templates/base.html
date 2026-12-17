@@ -14,9 +14,15 @@
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
     {% if service_role == "admin" and request.user.is_staff %}
-    {% url "console:status" as status_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}{% url "console:aprs" as aprs_u %}{% url "console:place-lists" as plists_u %}{% url "console:distress" as distress_u %}
+    {% url "console:status" as status_u %}{% url "console:errors" as errors_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}{% url "console:aprs" as aprs_u %}{% url "console:place-lists" as plists_u %}{% url "console:distress" as distress_u %}{% url "console:districts" as districts_u %}
     <nav class="tabs console-nav" aria-label="Config">
-      <a href="{{ status_u }}" {% if request.path == status_u %}class="on"{% endif %}>Status</a>
+      <details class="navgroup{% if request.path == status_u or request.path == errors_u %} on{% endif %}">
+        <summary>Status</summary>
+        <div class="menu">
+          <a href="{{ status_u }}" {% if request.path == status_u %}class="on"{% endif %}>Overview</a>
+          <a href="{{ errors_u }}" {% if request.path == errors_u %}class="on"{% endif %}>Errors &amp; warnings</a>
+        </div>
+      </details>
       <details class="navgroup{% if request.path == streams_u or request.path == cwas_u or request.path == polling_u %} on{% endif %}">
         <summary>Alerts</summary>
         <div class="menu">
@@ -42,6 +48,7 @@
         </div>
       </details>
       <a href="{{ nets_u }}" {% if request.path == nets_u %}class="on"{% endif %}>Nets</a>
+      <a href="{{ districts_u }}" {% if districts_u in request.path %}class="on"{% endif %}>Organizations</a>
       <details class="navgroup{% if request.path == map_u or request.path == gr_u or request.path == aprs_u or plists_u in request.path %} on{% endif %}">
         <summary>Map{% if place_lists_waiting %} <span class="count-badge">{{ place_lists_waiting }}</span>{% endif %}</summary>
         <div class="menu">
