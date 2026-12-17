@@ -48,6 +48,7 @@ urlpatterns = [
     path("photos/check/", views.photos_check, name="photos-check"),
     path("nets/", views.nets_page, name="nets"),
     path("districts/", district_console.page, name="districts"),
+    path("districts/organizations/", district_console.organizations, name="organizations"),
     path("districts/<int:pk>/", district_console.edit, name="district"),
     path("map/", views.map_page, name="map"),
     path("map/location/", views.location_settings, name="location-settings"),

@@ -42,7 +42,7 @@
         </div>
       </details>
       <a href="{{ nets_u }}" {% if request.path == nets_u %}class="on"{% endif %}>Nets</a>
-      <a href="{{ districts_u }}" {% if districts_u in request.path %}class="on"{% endif %}>Districts</a>
+      <a href="{{ districts_u }}" {% if districts_u in request.path %}class="on"{% endif %}>Organizations</a>
       <details class="navgroup{% if request.path == map_u or request.path == gr_u or request.path == aprs_u or plists_u in request.path %} on{% endif %}">
         <summary>Map{% if place_lists_waiting %} <span class="count-badge">{{ place_lists_waiting }}</span>{% endif %}</summary>
         <div class="menu">

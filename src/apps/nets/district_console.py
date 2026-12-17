@@ -21,8 +21,54 @@ def _int(value, default=0):
 
 
 @staff_member_required
+@require_http_methods(["POST"])
+def organizations(request):
+    """Add, change, hide or remove a sponsoring organization (clubs, ARES groups, county EMA
+    nets…), used by nets, repeaters, schedules and districts."""
+    from django.db.models.deletion import ProtectedError
+
+    action = request.POST.get("action", "save")
+    org = Organization.objects.filter(pk=_int(request.POST.get("org"))).first()
+    name = " ".join(request.POST.get("name", "").split())[:150]
+    short = " ".join(request.POST.get("short_name", "").split())[:30]
+    if action == "delete" and org is not None:
+        try:
+            label = org.name
+            org.delete()
+            messages.success(request, f"Removed {label} (and its districts).")
+        except ProtectedError:
+            messages.error(
+                request, f"{org.name} is used by nets, schedules or repeaters: hide it instead."
+            )
+        return redirect(reverse("console:districts") + "#organizations")
+    if not name:
+        messages.error(request, "Give the organization a name.")
+        return redirect(reverse("console:districts") + "#organizations")
+    clash = Organization.objects.filter(name__iexact=name)
+    if org is not None:
+        clash = clash.exclude(pk=org.pk)
+    if clash.exists():
+        messages.error(request, f"There's already an organization called “{name}”.")
+        return redirect(reverse("console:districts") + "#organizations")
+    if org is None:
+        org = Organization(created_by=request.user)
+    org.name, org.short_name = name, short
+    org.notes = request.POST.get("notes", "").strip()[:2000]
+    org.is_active = action == "add" or bool(request.POST.get("is_active"))
+    org.modified_by = request.user
+    org.save()
+    messages.success(request, f"Saved {org.name}.")
+    return redirect(reverse("console:districts") + f"?org={org.pk}#organizations")
+
+
+@staff_member_required
 @require_http_methods(["GET", "POST"])
 def page(request):
+    from django.db.models import Count as _Count
+
+    all_orgs = Organization.objects.annotate(
+        n_districts=_Count("districts", distinct=True), n_nets=_Count("nets", distinct=True)
+    ).order_by("-is_active", "name")
     orgs = Organization.objects.filter(is_active=True).order_by("name")
     org = (
         orgs.filter(pk=_int(request.GET.get("org") or request.POST.get("org"))).first()
@@ -47,6 +93,7 @@ def page(request):
     total = districts.site_counties().count()
     covered = DistrictCounty.objects.filter(organization=org).count() if org else 0
     return render(request, "console/districts.html", {
+        "all_orgs": all_orgs,
         "orgs": orgs, "org": org, "rows": rows, "colors": districts.COLORS,
         "total": total, "covered": covered,
     })  # fmt: skip

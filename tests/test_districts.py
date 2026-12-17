@@ -128,3 +128,44 @@ def test_config_pages(admin_client, area):
     assert "(North)" in page  # Jefferson and Shelby shown as taken
     admin_client.post(r.url, {"action": "delete"})
     assert not District.objects.filter(pk=d.pk).exists()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_organizations_in_config(admin_client, area):
+    ares, club = area
+    page = admin_client.get("/config/districts/").content.decode()
+    assert 'id="organizations"' in page and "Shelby Radio Club" in page
+    admin_client.post("/config/districts/organizations/",
+                      {"action": "add", "name": "Jefferson EMA", "short_name": "JEMA"})  # fmt: skip
+    org = Organization.objects.get(name="Jefferson EMA")
+    assert org.is_active and org.short_name == "JEMA"
+    admin_client.post("/config/districts/organizations/",
+                      {"action": "add", "name": "jefferson ema"})  # fmt: skip
+    assert Organization.objects.filter(name__iexact="jefferson ema").count() == 1  # no duplicate
+    admin_client.post("/config/districts/organizations/", {
+        "action": "save", "org": org.pk, "name": "Jefferson County EMA", "short_name": "JEMA",
+        "notes": "County EMA net",
+    })  # fmt: skip
+    org.refresh_from_db()
+    assert org.name == "Jefferson County EMA" and not org.is_active  # unticked: hidden
+    admin_client.post("/config/districts/organizations/", {"action": "delete", "org": org.pk})
+    assert not Organization.objects.filter(pk=org.pk).exists()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_administrator_role_can_use_data_admin(client):
+    """An administrator who isn't a superuser (e.g. signed in with Slack) gets every
+    model permission, so Data admin works (owner report 2026-12-16)."""
+    from apps.accounts import approval
+
+    boss = person("boss", "K4BOS")
+    approval.set_site_role(boss, None, "administrator")
+    boss.refresh_from_db()
+    assert boss.is_staff and not boss.is_superuser
+    client.force_login(boss)
+    assert client.get("/").status_code == 200
+    assert client.get("/nets/organization/").status_code == 200
+    assert client.get("/nets/organization/add/").status_code == 200
+    assert boss.has_perm("nets.delete_organization")
+    plain = person("sam", "KD4SAM")
+    assert not plain.has_perm("nets.view_organization")

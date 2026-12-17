@@ -1,9 +1,31 @@
 {% extends "console/page.html" %}
-{% block page_title %}Districts{% endblock %}
+{% block page_title %}Organizations &amp; districts{% endblock %}
 {% block page %}
-<p class="muted">Coordination districts: each organization divides the counties of your CWAs into its own districts, and two organizations can divide the same counties differently. Within one organization a county is in one district at most. Each district has coordinators: an account here, or a contact (name, phone, email) for someone without one. They show on the map's <b>Districts</b> layer, on the <b>Districts</b> page (signed-in people), and as a GR2Analyst placefile. Organizations themselves are in <a href="/nets/organization/">Data admin → Organizations</a>.</p>
+<p class="muted">Coordination districts: each organization divides the counties of your CWAs into its own districts, and two organizations can divide the same counties differently. Within one organization a county is in one district at most. Each district has coordinators: an account here, or a contact (name, phone, email) for someone without one. They show on the map's <b>Districts</b> layer, on the <b>Districts</b> page (signed-in people), and as a GR2Analyst placefile.</p>
+
+<details class="panel fold" id="organizations"{% if not orgs %} open{% endif %}>
+  <summary><h2>Organizations</h2> <span class="muted">{{ all_orgs|length }}</span></summary>
+  <p class="muted small">Sponsoring organizations: clubs, ARES groups, county EMA nets… They're chosen for nets, net schedules and repeaters, and each has its own districts. Hide one that's no longer active; one that's never been used can be removed.</p>
+  {% for o in all_orgs %}
+  <form method="post" action="{% url 'console:organizations' %}" class="row wrap org-row">{% csrf_token %}
+    <input type="hidden" name="org" value="{{ o.pk }}">
+    <input type="text" name="name" value="{{ o.name }}" maxlength="150" required aria-label="Name">
+    <input type="text" name="short_name" value="{{ o.short_name }}" maxlength="30" placeholder="Short name" aria-label="Short name" style="width:9em">
+    <input type="text" name="notes" value="{{ o.notes }}" maxlength="2000" placeholder="Notes" aria-label="Notes">
+    <label class="check small"><input type="checkbox" name="is_active"{% if o.is_active %} checked{% endif %}> Active</label>
+    <span class="muted small">{{ o.n_districts }} district{{ o.n_districts|pluralize }} · {{ o.n_nets }} net{{ o.n_nets|pluralize }}</span>
+    <button class="btn small" type="submit" name="action" value="save">Save</button>
+    <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Remove {{ o.name|escapejs }}{% if o.n_districts %} and its {{ o.n_districts }} district{{ o.n_districts|pluralize }}{% endif %}?')">Remove</button>
+  </form>
+  {% empty %}<p class="muted small">None yet.</p>{% endfor %}
+  <form method="post" action="{% url 'console:organizations' %}" class="row wrap">{% csrf_token %}
+    <input type="text" name="name" maxlength="150" required placeholder="New organization, e.g. Shelby County ARES" aria-label="New organization">
+    <input type="text" name="short_name" maxlength="30" placeholder="Short name" aria-label="Short name" style="width:9em">
+    <button class="btn small primary" type="submit" name="action" value="add">Add organization</button>
+  </form>
+</details>
 {% if not orgs %}
-<p class="result warn">No organizations yet: add one in <a href="/nets/organization/add/">Data admin → Organizations</a> first.</p>
+<p class="result warn">Add an active organization above first.</p>
 {% else %}
 <form method="get" class="row">
   <label>Organization <select name="org" onchange="this.form.submit()">{% for o in orgs %}<option value="{{ o.pk }}"{% if o == org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>

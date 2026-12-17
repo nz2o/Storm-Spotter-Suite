@@ -88,6 +88,8 @@ INSTALLED_APPS = [
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
     "allauth.account.auth_backends.AuthenticationBackend",
+    # Administrators (the role) get every model permission, like superusers.
+    "apps.accounts.backends.AdministratorRoleBackend",
 ]
 
 MIDDLEWARE = [
