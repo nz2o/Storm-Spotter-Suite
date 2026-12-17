@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from apps.alerts import palettes as radar_palettes
 from apps.alerts.models import Office
 from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
 from apps.aprs.views import map_config as aprs_map_config
@@ -80,6 +81,7 @@ def home(request):
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
         "radarSources": [[key, label] for key, label in MAP_SOURCES.items()],
+        "radarPalettes": radar_palettes.map_config(),
         "alertDetailUrl": reverse("alert-detail", args=[0]),
         "layerOrder": layer_order.get(),
         "basemaps": basemaps.for_map(),
@@ -194,6 +196,7 @@ def map_radar(request):
         request.GET.get("product", "mosaic"),
         request.GET.get("site"),
         source=request.GET.get("source", "auto"),
+        palette=request.GET.get("palette") or None,
     )
     response = JsonResponse(
         info, status=400 if "error" in info and "Unknown" in info["error"] else 200
@@ -230,7 +233,10 @@ def map_radar_l2_tile(request, site, stamp, moment, z, x, y):
         or not (0 <= x < 2**z and 0 <= y < 2**z)
     ):
         raise Http404
-    png = radar.l2_tile(site, stamp, moment, z, x, y)
+    from apps.alerts import palettes
+
+    palette = palettes.get(moment, request.GET.get("p") or None)
+    png = radar.l2_tile(site, stamp, moment, z, x, y, palette)
     if png is None:
         raise Http404  # sweep no longer cached; the map asks /map/radar/ again
     response = HttpResponse(png, content_type="image/png")
@@ -243,12 +249,13 @@ def map_radar_image(request, key):
     """A Level III scan drawn as a map image (correlation coefficient)."""
     import httpx
 
-    from apps.alerts import level3, radar
+    from apps.alerts import level3, palettes, radar
 
     if not LEVEL3_KEY_RE.match(key):
         raise Http404
+    palette = palettes.get("ZDR" if "_N0X_" in key else "RHO", request.GET.get("p") or None)
     try:
-        png, _meta = radar.level3_png(key)
+        png, _meta = radar.level3_png(key, palette)
     except (httpx.HTTPError, level3.Level3Error, ValueError) as exc:
         logger.warning("Level III image %s unavailable: %s", key, exc)
         raise Http404 from exc

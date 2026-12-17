@@ -102,7 +102,7 @@ def test_map_radar_tiles(sites, settings):
     assert srv["url"].startswith("https://tiles.example/ridge::BMX-N0S-0/{z}/{x}/{y}.png")
     # No request zone here: UTC and the site's local time.
     assert srv["caption"] == "KBMX storm-relative velocity 01:36Z (19:36 CST)"
-    assert srv["sourceLabel"] == "Level III · Iowa Environmental Mesonet"
+    assert srv["sourceLabel"] == "Level III · Iowa Environmental Mesonet · its own colours"
     assert srv["scan"] == "2026-12-01T01:36:00Z"  # the map shows its age
     assert radar.map_radar("N0S", None) == {"error": "Pick a radar site."}
     assert radar.map_radar("N0S", "ZZZ") == {"error": "Pick a radar site."}  # not a NEXRAD
@@ -154,7 +154,7 @@ def test_endpoints(client, sites, monkeypatch):
     assert client.get("/map/radar/sites/").json()["sites"][0]["id"] == "BMX"
     assert client.get("/map/radar/image/..%2Fetc.png").status_code == 404
     assert client.get("/map/radar/image/BMX_N0C_bad.png").status_code == 404
-    monkeypatch.setattr(radar, "level3_png", lambda key: (b"\x89PNG", {}))
+    monkeypatch.setattr(radar, "level3_png", lambda key, palette=None: (b"\x89PNG", {}))
     response = client.get("/map/radar/image/BMX_N0C_2026_12_01_01_34_49.png")
     assert response.status_code == 200 and response["Content-Type"] == "image/png"
 

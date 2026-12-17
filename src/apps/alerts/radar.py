@@ -478,17 +478,18 @@ def latest_level3_key(site, product, now=None):
     return cached_json(f"radar:l3key:{site}:{product}", 90, produce)
 
 
-def level3_png(key):
-    """(png bytes, meta) for an archive file, drawn once and cached by file name."""
-    from . import level3
+def level3_png(key, palette=None):
+    """(png bytes, meta) for an archive file, drawn once per palette and cached by file name."""
+    from . import level3, palettes
 
-    meta_key, png_key = f"radar:l3meta:{key}", f"radar:l3png:{key}"
+    palette = palette or palettes.get("ZDR" if "_N0X_" in key else "RHO")
+    look = f"{palette.id}{palette.version}"
+    meta_key, png_key = f"radar:l3meta:{key}", f"radar:l3png:{key}:{look}"
     meta = cached_json(meta_key, 3600, lambda: None)
     png = cached_bytes(png_key, 3600, lambda: None)
     if meta is None or png is None:
         product = level3.parse(_archive_get(f"{settings.LEVEL3_ARCHIVE_BASE}/{key}").content)
-        colormap = level3.zdr_colormap if "_N0X_" in key else level3.cc_colormap
-        png = level3.render(product, colormap)
+        png = level3.render(product, palette.colormap)
         south, west, north, east = level3.bounds(product)
         meta = {
             "bounds": [[south, west], [north, east]],
@@ -742,9 +743,10 @@ def _l2_archive_latest(site, moment, now, max_age=RADAR_USABLE):
 L2_COLORMAPS = {"REF": "ref", "VEL": "vel", "RHO": "cc", "ZDR": "zdr"}
 
 
-def l2_tile(site, stamp, moment, z, x, y):
-    """PNG of one map tile of a cached Level II sweep; None if the sweep isn't cached."""
-    from . import level3
+def l2_tile(site, stamp, moment, z, x, y, palette=None):
+    """PNG of one map tile of a cached Level II sweep; None if the sweep isn't cached.
+    palette: apps.alerts.palettes.Palette (default: the site default for the moment)."""
+    from . import level3, palettes
 
     sweep = l2_cached_sweep(site, stamp, moment)
     if sweep is None:
@@ -753,8 +755,8 @@ def l2_tile(site, stamp, moment, z, x, y):
     s_south, s_west, s_north, s_east = level3.bounds(sweep)
     if south > s_north or north < s_south or west > s_east or east < s_west:
         return EMPTY_TILE
-    colormap = getattr(level3, f"{L2_COLORMAPS[moment]}_colormap")
-    return level3.render(sweep, colormap, size=256, box=(south, west, north, east))
+    palette = palette or palettes.get(moment)
+    return level3.render(sweep, palette.colormap, size=256, box=(south, west, north, east))
 
 
 def _empty_tile():
@@ -773,10 +775,10 @@ EMPTY_TILE = _empty_tile()
 # --- choosing a source ----------------------------------------------------------------
 
 
-def _from_l2(product, site, moment, now, max_age):
+def _from_l2(product, site, moment, now, max_age, palette_id=None):
     from django.urls import reverse
 
-    from . import level3
+    from . import palettes
 
     try:
         found = l2_latest(site, moment, now, max_age)
@@ -792,7 +794,8 @@ def _from_l2(product, site, moment, now, max_age):
     if product == "N0S":
         name += " (storm-relative not available)"
     url = reverse("map-radar-l2-tile", args=[site, stamp, moment, 0, 0, 0])
-    url = url.rsplit("/0/0/0.png", 1)[0] + "/{z}/{x}/{y}.png"
+    palette = palettes.get(moment, palette_id)
+    url = url.rsplit("/0/0/0.png", 1)[0] + "/{z}/{x}/{y}.png" + palettes.url_param(palette)
     return {
         "kind": "tiles",
         "url": url,
@@ -802,7 +805,8 @@ def _from_l2(product, site, moment, now, max_age):
         "sourceLabel": "Level II · NOAA "
         + ("real-time feed" if feed == "real-time" else "volume file (real-time feed down)"),
         "attribution": "Radar: NOAA NEXRAD Level II (Unidata / AWS)",
-        "scale": getattr(level3, f"{L2_COLORMAPS[moment]}_scale")(),
+        "scale": palette.scale(),
+        "palette": palette.id,
         "site": site,
         "source": "l2",
         "scan": sweep.scan_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -873,17 +877,18 @@ def _from_noaa_wms(product, site, now, max_age):
     }
 
 
-def _from_level3_archive(product, site, now, max_age):
+def _from_level3_archive(product, site, now, max_age, palette_id=None):
     from django.urls import reverse
 
-    from . import level3
+    from . import level3, palettes
 
     name = MAP_PRODUCTS[product]["label"].lower()
     try:
         key = latest_level3_key(site, product, now)
         if key is None:
             return None
-        _png, meta = level3_png(key)
+        palette = palettes.get(palettes.PRODUCT_MOMENTS[product], palette_id)
+        _png, meta = level3_png(key, palette)
     except (httpx.HTTPError, ValueError, level3.Level3Error) as exc:
         logger.warning("Level III %s %s unavailable: %s", site, product, exc)
         return None
@@ -891,12 +896,13 @@ def _from_level3_archive(product, site, now, max_age):
         return None
     return {
         "kind": "image",
-        "url": reverse("map-radar-image", args=[key]),
+        "url": reverse("map-radar-image", args=[key]) + palettes.url_param(palette),
         "bounds": meta["bounds"],
         "caption": f"{icao(site)} {name} {_hhmmz(meta['scan'])}",
         "sourceLabel": "Level III · NOAA archive file",
         "attribution": "Radar: NOAA NEXRAD Level III (Unidata archive)",
-        "scale": level3.zdr_scale() if product == "N0X" else level3.cc_scale(),
+        "scale": palette.scale(),
+        "palette": palette.id,
         "site": site,
         "source": "noaa",
         "scan": meta["scan"],
@@ -911,11 +917,12 @@ def _age_minutes(iso, now):
     return int((now - when).total_seconds() // 60)
 
 
-def map_radar(product, site=None, now=None, source="auto"):
+def map_radar(product, site=None, now=None, source="auto", palette=None):
     """What the live map should draw for a radar product: {kind, url, ...} or {error}.
     kind: "tiles" (XYZ url template), "wms" (url + layers + time) or "image" (url +
     bounds). The caption names the data's level and source, and says when the chosen
-    source had nothing current."""
+    source had nothing current. palette: a colour table id (apps.alerts.palettes) for the
+    radar this site draws itself; tiles from other sources keep their own colours."""
     now = now or datetime.now(UTC)
     info = MAP_PRODUCTS.get(product)
     if info is None:
@@ -936,16 +943,18 @@ def map_radar(product, site=None, now=None, source="auto"):
     for max_age in (RADAR_FRESH, RADAR_USABLE):
         for name, method in order:
             if name == "l2":
-                result = _from_l2(product, site, method, now, max_age)
+                result = _from_l2(product, site, method, now, max_age, palette)
             elif method == "iem":
                 result = _from_iem(product, site, now, max_age)
             elif method == "wms":
                 result = _from_noaa_wms(product, site, now, max_age)
             else:
-                result = _from_level3_archive(product, site, now, max_age)
+                result = _from_level3_archive(product, site, now, max_age, palette)
             if result is None:
                 continue
             result["nextScan"], result["mode"] = next_scan(result, site, now)
+            if product != "mosaic" and "palette" not in result:
+                result["sourceLabel"] += " · its own colours"
             if source != "auto" and result["source"] != source:
                 result["caption"] += f" — {MAP_SOURCES[source]} has nothing current"
             if max_age is RADAR_USABLE:

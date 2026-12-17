@@ -41,6 +41,21 @@
   if (!productInfo(prefs.radarProduct)) prefs.radarProduct = cfg.radarProducts[0].id;
   var radarSources = cfg.radarSources || [["auto", "Best available"]];
   if (!radarSources.some(function (s) { return s[0] === prefs.radarSource; })) prefs.radarSource = "auto";
+  // Radar colour tables (FR-89): per moment, the person's pick, else the site default.
+  var radarPal = cfg.radarPalettes || null;
+  function paletteMoment(productId) {
+    return radarPal ? radarPal.moments[productId || prefs.radarProduct] || "" : "";
+  }
+  function paletteChoice(moment) {
+    if (!moment) return null;
+    var choices = radarPal.choices[moment] || [], want = (prefs.radarPalettes || {})[moment];
+    var found = choices.filter(function (c) { return c[0] === want; })[0];
+    return found || choices.filter(function (c) { return c[0] === radarPal.defaults[moment]; })[0] || choices[0] || null;
+  }
+  function paletteQuery(moment) {
+    var c = paletteChoice(moment);
+    return c ? "?p=" + encodeURIComponent(c[0]) + (c[2] ? "&v=" + encodeURIComponent(c[2]) : "") : "";
+  }
   // Radar opacity, 10–100 % (the slider under Radar); the site default until changed.
   function radarOpacity() {
     var v = Number(prefs.radarOpacity);
@@ -258,6 +273,8 @@
     var url = cfg.radarInfoUrl + "?product=" + encodeURIComponent(product.id) +
       (product.site ? "&site=" + encodeURIComponent(prefs.radarSite) : "") +
       "&source=" + encodeURIComponent(prefs.radarSource);
+    var pal = paletteChoice(paletteMoment(product.id));
+    if (pal) url += "&palette=" + encodeURIComponent(pal[0]);
     fetch(url, { headers: { Accept: "application/json" } })
       .then(function (r) { return r.json(); })
       .then(function (info) {
@@ -1404,6 +1421,7 @@
       '<div class="radar-opts">' +
         '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
         '<label class="radar-source">Source ' + choose("radarSource", radarSources) + "</label>" +
+        (radarPal ? '<label class="radar-source" data-radar-colours>Colours <select data-radar-palette aria-label="Radar colours"></select></label>' : "") +
         '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
           '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
         '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
@@ -1447,6 +1465,12 @@
         savePrefs(); applyDistricts(); return;
       }
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
+      if (ev.target.hasAttribute("data-radar-palette")) {
+        var moment = paletteMoment();
+        prefs.radarPalettes = Object.assign({}, prefs.radarPalettes || {});
+        prefs.radarPalettes[moment] = ev.target.value;
+        savePrefs(); radarSig = ""; loadRadar(); return;
+      }
       var key = ev.target.getAttribute("data-pref");
       if (!key) return;
       if (ev.target.type === "checkbox") {
@@ -2011,6 +2035,18 @@
     if (pctLabel) pctLabel.textContent = pct + "%";
     var pick = root.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
+    var colours = root.querySelector("[data-radar-colours]");
+    if (colours) {
+      // Only for radar drawn here (single-site products); the mosaic comes coloured.
+      var moment = paletteMoment(), sel = colours.querySelector("select");
+      colours.hidden = !moment;
+      if (moment && document.activeElement !== sel) {
+        var current = paletteChoice(moment);
+        sel.innerHTML = (radarPal.choices[moment] || []).map(function (c) {
+          return '<option value="' + esc(c[0]) + '"' + (current && c[0] === current[0] ? " selected" : "") + ">" + esc(c[1]) + "</option>";
+        }).join("");
+      }
+    }
   }
 
   // --- Coordination districts (FR-76 to FR-78) ---------------------------------------------
@@ -2270,7 +2306,9 @@
     if (pb.tiles[i]) return pb.tiles[i];
     var f = frames[i];
     var make = function () {
-      var layer = L.tileLayer(f.url, Object.assign({ pane: "radarPane", opacity: 0, maxZoom: 18, attribution: pb.data.radar.attribution },
+      // Past Level II volumes are drawn here, in the person's colours.
+      var url = f.prepare ? f.url + paletteQuery(paletteMoment()) : f.url;
+      var layer = L.tileLayer(url, Object.assign({ pane: "radarPane", opacity: 0, maxZoom: 18, attribution: pb.data.radar.attribution },
         f.maxNativeZoom ? { maxNativeZoom: f.maxNativeZoom } : {}));
       pb.tiles[i] = layer;
       pb.radar.addLayer(layer);
