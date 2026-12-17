@@ -466,8 +466,44 @@ def map_page(request):
             "location": _location_context(),
             "basemap_rows": _basemap_rows(),
             "obs": _obs_context(),
+            "playback": _playback_context(),
         },
     )
+
+
+def _playback_context():
+    from apps.core import playback
+
+    return {
+        "settings": playback.get(),
+        "max_hours": playback.MAX_HOURS_CHOICES,
+        "max_days": playback.MAX_DAYS_CHOICES,
+        "radar": playback.RADAR_CHOICES,
+        "steps": playback.STEP_CHOICES,
+    }
+
+
+@staff_member_required
+@require_POST
+def playback_settings(request):
+    """Config → Map → Playback (FR-98): window limits and where past radar comes from."""
+    from apps.core import playback
+
+    def _int(name):
+        try:
+            return int(request.POST.get(name, ""))
+        except ValueError:
+            return -1
+
+    playback.save(
+        by=request.user,
+        max_hours=_int("max_hours"),
+        max_days=_int("max_days"),
+        radar=request.POST.get("radar", ""),
+        step=_int("step"),
+    )
+    messages.success(request, "Playback settings saved.")
+    return _map_section("playback")
 
 
 def _obs_context():

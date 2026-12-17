@@ -134,7 +134,7 @@ def lsr_item(lsr):
     }
 
 
-def _spotter_reports(f, since):
+def _spotter_reports(f, since, until=None):
     from django.db.models import Exists, OuterRef
 
     from apps.nets.models import NetReport
@@ -143,7 +143,10 @@ def _spotter_reports(f, since):
         observed_at__gte=since,
         moderation_status__in=["published", "approved"],
         rejected_at__isnull=True,
-    ).annotate(
+    )
+    if until is not None:
+        qs = qs.filter(observed_at__lte=until)
+    qs = qs.annotate(
         relayed_nws=Exists(NetReport.objects.filter(report=OuterRef("pk"), disposition="relayed"))
     )
     if f.hazards is not None:
@@ -159,21 +162,25 @@ def _spotter_reports(f, since):
     )
 
 
-def _lsrs(f, since):
+def _lsrs(f, since, until=None):
     from apps.alerts.models import LocalStormReport
 
-    rows = LocalStormReport.objects.filter(event_at__gte=since).order_by("-event_at")[:MAX_ITEMS]
+    rows = LocalStormReport.objects.filter(event_at__gte=since)
+    if until is not None:
+        rows = rows.filter(event_at__lte=until)
+    rows = rows.order_by("-event_at")[:MAX_ITEMS]
     return [r for r in rows if f.wants(lsr_hazard(r.event_type))]
 
 
-def items(f=None, now=None, limit=MAX_ITEMS):
-    """Filtered reports, newest first."""
+def items(f=None, now=None, limit=MAX_ITEMS, since=None, until=None):
+    """Filtered reports, newest first. since/until: an explicit window (map playback)
+    instead of the filter's last-N-hours."""
     f = f or ReportFilter()
-    since = (now or timezone.now()) - timedelta(hours=f.hours)
+    since = since or (now or timezone.now()) - timedelta(hours=f.hours)
     out = []
     if "spotter" in f.sources:
-        out += [spotter_item(r) for r in _spotter_reports(f, since)]
+        out += [spotter_item(r) for r in _spotter_reports(f, since, until)]
     if "lsr" in f.sources:
-        out += [lsr_item(r) for r in _lsrs(f, since)]
+        out += [lsr_item(r) for r in _lsrs(f, since, until)]
     out.sort(key=lambda i: i["when"], reverse=True)
     return out[:limit]

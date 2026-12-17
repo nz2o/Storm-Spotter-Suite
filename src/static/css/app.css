@@ -1097,3 +1097,23 @@ img.pl-mini { object-fit: contain; }
 .basemap-pick { padding: 4px 8px; }
 .basemap-pick label { margin: 0; }
 .pl-find input[data-address] { flex: 1 1 100%; min-width: 0; }
+
+/* Map playback (FR-98): a bar along the bottom of the map. */
+.pb-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1000; display: grid; gap: 4px;
+  padding: 6px 8px; background: rgba(17, 23, 35, 0.94); border-top: 1px solid var(--accent); color: var(--text); font-size: 13px; }
+.pb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pb-row select, .pb-row input[type=datetime-local] { background: #0e1520; color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 2px 4px; }
+.pb-row input[type=range] { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
+.pb-title { color: var(--accent); }
+.pb-time { min-width: 7.5em; }
+.pb-live { margin-left: auto; }
+.pb-status.err { color: var(--danger); }
+.pb-banner { color: var(--warn); }
+.pb-note { color: var(--warn); }
+.pb-on .leaflet-bottom { bottom: 92px; }
+.pb-button { margin-left: auto; }
+@media (max-width: 800px) {
+  .pb-on .leaflet-bottom { bottom: 132px; }
+  .pb-row label.small:not(.check) { display: none; }
+}
+.pb-row label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; margin: 0; }
