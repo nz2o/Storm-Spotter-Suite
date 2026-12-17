@@ -28,7 +28,7 @@ x-aprs: &aprs
 
 services:
   db:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:18-3.6
     restart: unless-stopped
     environment:
       POSTGRES_DB: aprs
@@ -47,12 +47,31 @@ services:
       - -c
       - synchronous_commit=off
     volumes:
-      - aprsdata:/var/lib/postgresql/data
+      # PostgreSQL 18 keeps its data in a versioned folder under here (18/docker).
+      - pgsql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aprs -d aprs"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # PostgreSQL 17 data from before the move to 18, read once by docker/pg-upgrade.sh and
+  # otherwise never started (profile pg-upgrade). Drop this service, and the aprsdata volume,
+  # once every stack has moved.
+  db-old:
+    image: postgis/postgis:17-3.5
+    profiles: ["pg-upgrade"]
+    environment:
+      POSTGRES_DB: aprs
+      POSTGRES_USER: aprs
+      POSTGRES_PASSWORD: ${APRS_DB_PASSWORD:?set APRS_DB_PASSWORD in .env}
+    volumes:
+      - aprsdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
   aprs-migrate:
     <<: *aprs
@@ -85,4 +104,5 @@ services:
     depends_on: *after
 
 volumes:
+  pgsql:
   aprsdata:

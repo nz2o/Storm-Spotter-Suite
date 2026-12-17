@@ -28,7 +28,26 @@ x-after-migrate: &after-migrate
 
 services:
   db:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-spotter}
+      POSTGRES_USER: ${POSTGRES_USER:-spotter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # PostgreSQL 18 keeps its data in a versioned folder under here (18/docker).
+      - pgsql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # PostgreSQL 17 data from before the move to 18, read once by docker/pg-upgrade.sh and
+  # otherwise never started (profile pg-upgrade). Drop this service, and the pgdata volume,
+  # once every stack has moved.
+  db-old:
     image: postgis/postgis:17-3.5
+    profiles: ["pg-upgrade"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
@@ -37,9 +56,9 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 20
+      retries: 60
 
   redis:
     image: redis:7-alpine
@@ -114,5 +133,6 @@ services:
     depends_on: *aprs-deps
 
 volumes:
+  pgsql:
   pgdata:
   media:
