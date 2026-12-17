@@ -26,6 +26,13 @@
   // Types hidden from the legend ("a:Tornado Warning", "r:hail", "l:Hail"), kept like the
   // other layer choices.
   if (!prefs.hidden || typeof prefs.hidden !== "object") prefs.hidden = {};
+  // Layer filters (FR-12): alert kinds switched off ("W", "A", "Y", "S"); APRS stations
+  // heard within N minutes (0 = all) and RF only.
+  if (!prefs.alertSigOff || typeof prefs.alertSigOff !== "object") prefs.alertSigOff = {};
+  var ALERT_SIGS = [["W", "Warnings"], ["A", "Watches"], ["Y", "Advisories"], ["S", "Statements & other"]];
+  var APRS_AGES = [[0, "any time shown"], [15, "15 min"], [30, "30 min"], [60, "1 hour"], [120, "2 hours"]];
+  if (!APRS_AGES.some(function (a) { return a[0] === prefs.aprsAge; })) prefs.aprsAge = 0;
+  function sigShown(f) { return !f.properties.sig || !prefs.alertSigOff[f.properties.sig]; }
   if (prefs.theme !== "light") prefs.theme = "dark";
   // Base maps (FR-93): Roads, and Satellite / Topographic where the site offers them.
   var basemaps = cfg.basemaps || [];
@@ -728,9 +735,16 @@
   map.on("zoomend", aprsLabels);
   aprsLabels();
   // Kinds hidden from the legend ("aprs:<kind>") come off the map; the markers are kept.
+  function aprsPasses(m) {
+    // Emergencies always show; otherwise the age and RF filters (FR-12).
+    if (m.aprsAlarm) return true;
+    if (prefs.aprsRfOnly && !m.aprsRf) return false;
+    return !prefs.aprsAge || !m.aprsHeard || Date.now() - m.aprsHeard <= prefs.aprsAge * 60e3;
+  }
   function applyAprsHidden() {
     Object.keys(aprsMarkers).forEach(function (call) {
-      var m = aprsMarkers[call], hide = !!prefs.hidden["aprs:" + m.aprsKind] && !m.isPopupOpen();
+      var m = aprsMarkers[call];
+      var hide = (!!prefs.hidden["aprs:" + m.aprsKind] || !aprsPasses(m)) && !m.isPopupOpen();
       if (hide && aprsLayer.hasLayer(m)) aprsLayer.removeLayer(m);
       else if (!hide && !aprsLayer.hasLayer(m)) aprsLayer.addLayer(m);
     });
@@ -768,6 +782,8 @@
           m.setTooltipContent(esc(s.call) + (s.symbol ? " · " + esc(s.symbol) : ""));
           m.aprsKind = s.kind;
           m.aprsAlarm = !!s.emergency;
+          m.aprsRf = !!s.rf;
+          m.aprsHeard = s.heard ? Date.parse(s.heard) : 0;
         });
         Object.keys(aprsMarkers).forEach(function (call) {
           if (!seen[call] && !aprsMarkers[call].isPopupOpen()) {
@@ -1402,13 +1418,21 @@
         '<span class="layers-icon" aria-hidden="true">☰</span> Layers</summary><div class="layers-body">') +
       '<label>Map ' + choose("theme", [["dark", "Dark"], ["light", "Light"]]) + "</label>" +
       (basemaps.length > 1 ? '<label>Base ' + choose("basemap", basemaps.map(function (b) { return [b.key, b.label]; })) + "</label>" : "") +
-      check("alerts", "Alerts") + check("reports", netMode ? "All storm reports" : "Storm reports") +
+      check("alerts", "Alerts") +
+      '<div class="layer-filter" data-alert-sigs>' + ALERT_SIGS.map(function (s) {
+        return '<label><input type="checkbox" data-alert-sig="' + s[0] + '"' + (prefs.alertSigOff[s[0]] ? "" : " checked") + "> " + s[1] + "</label>";
+      }).join("") + "</div>" +
+      check("reports", netMode ? "All storm reports" : "Storm reports") +
       check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
       (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
       (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
       (cfg.obsUrl ? check("obs", "Surface observations") : "") +
       (cfg.nwrUrl ? check("nwr", "NOAA Weather Radio coverage") : "") +
-      (cfg.aprsUrl ? check("aprs", "APRS stations") : "") +
+      (cfg.aprsUrl ? check("aprs", "APRS stations") +
+        '<div class="layer-filter" data-aprs-filters><label>Heard within <select data-aprs-age>' + APRS_AGES.map(function (a) {
+          return '<option value="' + a[0] + '"' + (prefs.aprsAge === a[0] ? " selected" : "") + ">" + a[1] + "</option>";
+        }).join("") + '</select></label><label><input type="checkbox" data-aprs-rf' + (prefs.aprsRfOnly ? " checked" : "") +
+        "> Heard on RF only</label></div>" : "") +
       (cfg.aprsWxUrl ? check("aprsWx", "APRS weather (CWOP)") : "") +
       (cfg.aprsPowerUrl ? check("aprsPower", "APRS power and coverage (possible outages)") : "") +
       (hasPlaces ? check("myPlaces", "My places (Home / Work)") :
@@ -1465,6 +1489,18 @@
         savePrefs(); applyDistricts(); return;
       }
       if (ev.target.hasAttribute("data-radar-opacity")) { savePrefs(); return; }
+      if (ev.target.hasAttribute("data-alert-sig")) {
+        prefs.alertSigOff = Object.assign({}, prefs.alertSigOff);
+        var sig = ev.target.getAttribute("data-alert-sig");
+        if (ev.target.checked) delete prefs.alertSigOff[sig]; else prefs.alertSigOff[sig] = 1;
+        savePrefs(); if (lastData) render(lastData); return;
+      }
+      if (ev.target.hasAttribute("data-aprs-age") || ev.target.hasAttribute("data-aprs-rf")) {
+        var box = ev.target.closest("[data-aprs-filters]");
+        prefs.aprsAge = parseInt(box.querySelector("[data-aprs-age]").value, 10) || 0;
+        prefs.aprsRfOnly = box.querySelector("[data-aprs-rf]").checked;
+        savePrefs(); applyAprsHidden(); if (lastData) legend.update(lastData); return;
+      }
       if (ev.target.hasAttribute("data-radar-palette")) {
         var moment = paletteMoment();
         prefs.radarPalettes = Object.assign({}, prefs.radarPalettes || {});
@@ -1740,7 +1776,7 @@
   }
   legend.update = function (data) {
     var seen = {}, rows = [];
-    allAlerts(data).filter(inView).forEach(function (f) {
+    allAlerts(data).filter(inView).filter(sigShown).forEach(function (f) {
       var p = f.properties, key = keyOf(f);
       if (seen[key]) return;
       seen[key] = 1;
@@ -1795,7 +1831,7 @@
       var aprsSeenKinds = {}, aprsAlarm = false;
       Object.keys(aprsMarkers).forEach(function (call) {
         var l = aprsMarkers[call];
-        if (l.aprsKind && map.getBounds().contains(l.getLatLng())) {
+        if (l.aprsKind && aprsPasses(l) && map.getBounds().contains(l.getLatLng())) {
           aprsSeenKinds[l.aprsKind] = APRS_GLYPHS[l.aprsKind] || "•";
           if (l.aprsAlarm) aprsAlarm = true;
         }
@@ -1869,7 +1905,7 @@
     alertLayers = {}; reportLayers = {};
     alerts.clearLayers(); reports.clearLayers(); cwas.clearLayers(); repeaters.clearLayers();
     // Highest priority last, so it draws on top. Types hidden in the legend are left out.
-    var af = allAlerts(data).filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; });
+    var af = allAlerts(data).filter(shown).filter(sigShown).sort(function (a, b) { return b.properties.priority - a.properties.priority; });
     alerts.addData({ type: "FeatureCollection", features: af });
     reports.addData({ type: "FeatureCollection", features: data.reports.features.filter(shown) });
     cwas.addData(data.cwas);
@@ -2035,6 +2071,16 @@
     if (pctLabel) pctLabel.textContent = pct + "%";
     var pick = root.querySelector("[data-action=pick-site]");
     if (pick) pick.textContent = picker ? "Cancel" : "Pick on map";
+    root.querySelectorAll("[data-alert-sig]").forEach(function (c) { c.checked = !prefs.alertSigOff[c.getAttribute("data-alert-sig")]; });
+    var aprsAge = root.querySelector("[data-aprs-age]");
+    if (aprsAge) aprsAge.value = String(prefs.aprsAge || 0);
+    var aprsRf = root.querySelector("[data-aprs-rf]");
+    if (aprsRf) aprsRf.checked = !!prefs.aprsRfOnly;
+    // Filters show under their layer while it's on.
+    var sigBox = root.querySelector("[data-alert-sigs]");
+    if (sigBox) sigBox.hidden = !prefs.alerts;
+    var aprsBox = root.querySelector("[data-aprs-filters]");
+    if (aprsBox) aprsBox.hidden = !prefs.aprs;
     var colours = root.querySelector("[data-radar-colours]");
     if (colours) {
       // Only for radar drawn here (single-site products); the mosaic comes coloured.
@@ -2359,7 +2405,7 @@
       }
       if (!iv || !geoms[iv.g]) return;
       af.push({ type: "Feature", geometry: geoms[iv.g], properties: {
-        id: a.id, event: a.event, emoji: a.emoji, priority: a.priority, kind: a.kind, color: a.color,
+        id: a.id, event: a.event, sig: a.sig, emoji: a.emoji, priority: a.priority, kind: a.kind, color: a.color,
         fillOpacity: a.fillOpacity, weight: a.weight, dashed: a.dashed, headline: iv.headline,
         area: a.area, office: a.office, expires: iv.expires, past: pbIso(t),
       } });
@@ -2375,7 +2421,7 @@
     redrawing = true;
     alertLayers = {}; reportLayers = {};
     alerts.clearLayers(); reports.clearLayers();
-    alerts.addData({ type: "FeatureCollection", features: af.filter(shown).sort(function (a, b) { return b.properties.priority - a.properties.priority; }) });
+    alerts.addData({ type: "FeatureCollection", features: af.filter(shown).filter(sigShown).sort(function (a, b) { return b.properties.priority - a.properties.priority; }) });
     reports.addData({ type: "FeatureCollection", features: rf.filter(shown) });
     redrawing = false;
     reopen();
