@@ -1,0 +1,25 @@
+{# The net's key points (FR-17): ICS posts, staging areas and other sites, set by net control. #}
+<div id="net-keypoints" {% if oob %}hx-swap-oob="true"{% endif %}>
+  <details class="net-keypoints"{% if key_points or operate %} open{% endif %}>
+    <summary class="small"><b>Key points</b> <span class="muted">{{ key_points|length }} on the net map</span></summary>
+    {% if key_points %}
+    <ul class="net-key-list">
+      {% for p in key_points %}
+      <li>
+        <button type="button" class="linkish" data-kp-focus data-lat="{% if p.is_area %}{{ p.geom.point_on_surface.y|stringformat:'.6f' }}{% else %}{{ p.geom.y|stringformat:'.6f' }}{% endif %}" data-lon="{% if p.is_area %}{{ p.geom.point_on_surface.x|stringformat:'.6f' }}{% else %}{{ p.geom.x|stringformat:'.6f' }}{% endif %}" title="Show on the net map"><b>{{ p.name }}</b></button>
+        <span class="muted small">{{ p.kind_label }}{% if p.is_area %} · area{% endif %}{% if p.address %} · {{ p.address }}{% endif %} · set {{ p.set_at|local:"H:i" }}</span>
+        {% if p.notes %}<div class="small">{{ p.notes }}</div>{% endif %}
+        {% if operate and net.is_open %}
+        <span class="net-key-actions">
+          <button type="button" class="btn small" data-kp-edit="{{ p.pk }}" data-kind="{{ p.kind }}" data-name="{{ p.name }}" data-notes="{{ p.notes }}" data-address="{{ p.address }}">Move / change</button>
+          <button type="button" class="btn small danger" hx-post="{% url 'net-act' net.pk 'key_point_remove' %}" hx-vals='{"point": "{{ p.pk }}"}' hx-swap="none" hx-confirm="Remove {{ p.name }} from the net map?">Remove</button>
+        </span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">None yet.</p>
+    {% endif %}
+  </details>
+</div>

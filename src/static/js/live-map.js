@@ -15,7 +15,7 @@
 
   var defaults = {
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn,
-    netReports: true, stations: true, netNotes: true, myPlaces: true,
+    netReports: true, stations: true, netNotes: true, netKeyPoints: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
   };
@@ -143,7 +143,7 @@
 
   // One pane per layer; their z-index comes from the drawing order (applyOrder below).
   var LAYER_PANES = {
-    myPlaces: "myPlacePane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
+    myPlaces: "myPlacePane", netKeyPoints: "keyPointPane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
     spc: "spcPane", nwr: "nwrPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
   };
@@ -348,6 +348,60 @@
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && pointPick) stopPoint(true); });
+
+  // Net control draws an area (a key point, FR-17): click the corners, then Finish (or
+  // double-click); Undo takes the last corner back; Esc cancels. cb gets GeoJSON Polygon.
+  var drawing = null;
+  function stopDraw(cancelled) {
+    if (!drawing) return;
+    var d = drawing; drawing = null;
+    map.off("click", d.onClick); map.off("dblclick", d.onDbl);
+    map.doubleClickZoom.enable();
+    map.removeLayer(d.layer);
+    el.classList.remove("picking", "pinning");
+    if (d.hint) d.hint.remove();
+    if (cancelled && d.cancel) d.cancel();
+  }
+  function drawArea(message, cb, cancel) {
+    stopPoint(true); stopDraw(true);
+    var corners = [], layer = L.layerGroup().addTo(map);
+    var hint = L.DomUtil.create("div", "map-pick-hint map-draw-hint", el);
+    L.DomEvent.disableClickPropagation(hint);
+    var redraw = function () {
+      layer.clearLayers();
+      if (corners.length > 1) {
+        layer.addLayer((corners.length > 2 ? L.polygon : L.polyline)(corners,
+          { pane: "pickPane", color: "#fde047", weight: 2, dashArray: "4 4", fillOpacity: 0.12 }));
+      }
+      corners.forEach(function (c) { layer.addLayer(L.circleMarker(c, { pane: "pickPane", radius: 4, color: "#fde047", fillOpacity: 1 })); });
+      hint.innerHTML = esc(message || "Click the corners") + " · " + corners.length + " corner" + (corners.length === 1 ? "" : "s") +
+        ' <button type="button" class="btn small" data-draw-undo>Undo</button>' +
+        ' <button type="button" class="btn small primary" data-draw-done>Finish</button>' +
+        ' <button type="button" class="btn small" data-draw-cancel>Cancel</button>';
+    };
+    var finish = function () {
+      if (corners.length < 3) { hint.querySelector("[data-draw-done]").textContent = "Finish (3+ corners)"; return; }
+      var ring = corners.map(function (c) { return [Math.round(c[1] * 1e6) / 1e6, Math.round(c[0] * 1e6) / 1e6]; });
+      ring.push(ring[0]);
+      stopDraw(false);
+      cb({ type: "Polygon", coordinates: [ring] });
+    };
+    hint.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-draw-undo]")) { corners.pop(); redraw(); }
+      if (ev.target.closest("[data-draw-done]")) finish();
+      if (ev.target.closest("[data-draw-cancel]")) stopDraw(true);
+    });
+    var onClick = function (ev) { corners.push([ev.latlng.lat, ev.latlng.lng]); redraw(); };
+    var onDbl = function () { finish(); };
+    drawing = { onClick: onClick, onDbl: onDbl, layer: layer, hint: hint, cancel: cancel };
+    map.doubleClickZoom.disable();
+    map.on("click", onClick); map.on("dblclick", onDbl);
+    map.closePopup();
+    el.classList.add("picking", "pinning");
+    redraw();
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && drawing) stopDraw(true); });
 
   var cwas = L.geoJSON(null, {
     pane: "cwaPane", interactive: false,
@@ -1087,6 +1141,40 @@
 
   // Net log notes net control put on the map (owner request 2026-12-10).
   var noteLayers = {};
+  // Net control page only: the net's key points (FR-17): ICS posts, staging areas and other
+  // sites, a badge in the type's colour (an area: its outline, with the badge in the middle).
+  var KP_PANE = "keyPointPane";
+  var keyPoints = L.geoJSON(null, {
+    pane: KP_PANE,
+    style: function (f) {
+      return { color: f.properties.color, weight: 2.5, dashArray: "6 4", fillColor: f.properties.color, fillOpacity: 0.12 };
+    },
+    pointToLayer: function (f, latlng) { return kpBadge(f, latlng); },
+    onEachFeature: function (f, layer) {
+      var p = f.properties;
+      layer.bindTooltip(esc(p.kindLabel) + ": " + esc(p.name), { direction: "top" });
+      layer.bindPopup('<div class="map-popup"><b>' + esc(p.name) + '</b><div class="small">' + esc(p.kindLabel) + "</div>" +
+        (p.address ? '<div class="small">' + esc(p.address) + "</div>" : "") +
+        (p.notes ? "<div>" + esc(p.notes) + "</div>" : "") +
+        '<div class="small mono">Set ' + esc(dayHhmmz(p.set)) + "</div></div>", { maxWidth: 280 });
+      if (f.geometry.type === "Polygon") {
+        layer.once("add", function () {
+          var badge = kpBadge(f, layer.getBounds().getCenter());
+          badge.bindPopup(layer.getPopup());
+          keyPoints.addLayer(badge);
+        });
+      }
+    },
+  });
+  function kpBadge(f, latlng) {
+    var p = f.properties;
+    return L.marker(latlng, {
+      pane: KP_PANE, keyboard: false, title: p.name,
+      icon: L.divIcon({ className: "kp-icon", iconSize: [34, 22], iconAnchor: [17, 11],
+        html: '<span style="background:' + esc(p.color) + '">' + esc(p.badge) + "</span>" }),
+    });
+  }
+
   var netNotes = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
       return L.marker(latlng, {
@@ -1117,7 +1205,7 @@
     if (cfg.aprsUrl) pairs.push([aprsLayer, prefs.aprs]);
     if (cfg.aprsWxUrl) pairs.push([aprsWxLayer, prefs.aprsWx]);
     if (cfg.aprsPowerUrl) pairs.push([aprsPowerLayer, prefs.aprsPower]);
-    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes]);
+    if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes], [keyPoints, prefs.netKeyPoints]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
       if (pair[1] && !map.hasLayer(pair[0])) {
@@ -1145,18 +1233,18 @@
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.
   var ORDER_LABELS = {
-    myPlaces: "My places", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", netReports: "The net's reports",
+    myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
   };
-  var DEFAULT_ORDER = ["myPlaces", "pl:*", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
     "alerts", "mds", "spc", "nwr", "radar", "cwas"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
     if (k.indexOf("pl:") === 0) return plCatalog.some(function (p) { return "pl:" + p.id === k; });
     if (k === "myPlaces") return hasPlaces;
-    if (k === "stations" || k === "netReports" || k === "netNotes") return netMode;
+    if (k === "stations" || k === "netReports" || k === "netNotes" || k === "netKeyPoints") return netMode;
     if (k === "spc" || k === "mds") return !!cfg.spcUrl;
     if (k === "nwr") return !!cfg.nwrUrl;
     if (k === "aprs") return !!cfg.aprsUrl;
@@ -1814,6 +1902,8 @@
   function renderNet(data) {
     redrawing = true;
     netReports.clearLayers(); stations.clearLayers(); netNotes.clearLayers(); noteLayers = {};
+    keyPoints.clearLayers();
+    if (data.keyPoints) keyPoints.addData(data.keyPoints);
     netReports.addData(data.reports);
     stations.addData(data.stations);
     if (data.notes) netNotes.addData(data.notes);
@@ -2215,6 +2305,7 @@
     window.sssNetMap = {
       refresh: refreshNet,
       pick: pickPoint,
+      draw: drawArea,
       // Show a spot (a log note's pin): turn notes on, centre there, open its popup.
       focus: function (lat, lon) {
         if (!prefs.netNotes) { prefs.netNotes = true; savePrefs(); syncControls(); applyLayers(); }
@@ -2226,7 +2317,7 @@
         });
       },
       layer: function (name, on) {
-        var key = { warnings: "alerts", reports: "netReports", stations: "stations", notes: "netNotes" }[name];
+        var key = { warnings: "alerts", reports: "netReports", stations: "stations", notes: "netNotes", keypoints: "netKeyPoints" }[name];
         if (on === undefined) return !!prefs[key];
         prefs[key] = !!on; savePrefs(); syncControls(); applyLayers();
         return prefs[key];

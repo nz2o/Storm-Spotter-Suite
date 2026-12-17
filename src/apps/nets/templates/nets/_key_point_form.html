@@ -1,0 +1,17 @@
+{# Net control: set (or move) a key point. Not swapped by the poll, so typing isn't lost. #}
+<form class="net-key-form stack small" data-reset data-key-form hx-post="{% url 'net-act' net.pk 'key_point' %}" hx-swap="none" autocomplete="off">
+  <div class="row wrap">
+    <b data-kp-title>Set a key point</b>
+    <select name="kp_kind" aria-label="Kind of place">{% for code, label in key_point_kinds %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
+    <input type="text" name="name" maxlength="80" placeholder="Name (e.g. Staging A)" aria-label="Name">
+  </div>
+  <div class="row wrap">
+    <input type="text" name="address" maxlength="200" placeholder="Address or place" aria-label="Address or place">
+    <button type="button" class="btn small" data-kp-pin title="Click the spot on the net map">📍 Pin</button>
+    <button type="button" class="btn small" data-kp-draw title="Click the area's corners on the net map">⬠ Draw area</button>
+  </div>
+  <input type="text" name="notes" maxlength="500" placeholder="Notes (optional): who's there, access, channel…" aria-label="Notes">
+  <input type="hidden" name="lat"><input type="hidden" name="lon"><input type="hidden" name="area"><input type="hidden" name="point">
+  <p class="net-pin-note small" data-kp-where hidden></p>
+  <div class="row"><button class="btn small primary" type="submit" data-kp-save>Set</button> <button type="button" class="btn small" data-kp-cancel hidden>Cancel moving</button></div>
+</form>

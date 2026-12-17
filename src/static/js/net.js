@@ -161,6 +161,73 @@
     });
   });
 
+  // Key points (FR-17): set one from an address, a pin or an area drawn on the net map;
+  // "Move / change" fills the form for that one (a new spot moves it, none keeps it).
+  var kpForm = document.querySelector("form[data-key-form]");
+  function kpWhere(text) {
+    var w = kpForm.querySelector("[data-kp-where]");
+    w.innerHTML = text ? text + ' <button type="button" class="linkish" data-kp-clear>clear</button>' : "";
+    w.hidden = !text;
+  }
+  function kpClear(all) {
+    ["lat", "lon", "area"].forEach(function (n) { kpForm.querySelector("input[name=" + n + "]").value = ""; });
+    kpWhere("");
+    if (all) {
+      kpForm.querySelector("input[name=point]").value = "";
+      kpForm.querySelector("[data-kp-title]").textContent = "Set a key point";
+      kpForm.querySelector("[data-kp-save]").textContent = "Set";
+      kpForm.querySelector("[data-kp-cancel]").hidden = true;
+    }
+  }
+  if (kpForm) {
+    kpForm.addEventListener("click", function (ev) {
+      if (ev.target.closest("[data-kp-clear]")) { kpClear(false); return; }
+      if (ev.target.closest("[data-kp-cancel]")) { kpForm.reset(); kpClear(true); return; }
+      if (!window.sssNetMap) return;
+      if (ev.target.closest("[data-kp-pin]")) {
+        window.sssNetMap.pick("Click where it is", function (lat, lon) {
+          kpClear(false);
+          kpForm.querySelector("input[name=lat]").value = lat;
+          kpForm.querySelector("input[name=lon]").value = lon;
+          kpWhere('📍 Pinned <span class="mono">' + lat.toFixed(4) + ", " + lon.toFixed(4) + "</span>");
+        });
+      }
+      if (ev.target.closest("[data-kp-draw]") && window.sssNetMap.draw) {
+        window.sssNetMap.draw("Click the area's corners", function (area) {
+          kpClear(false);
+          kpForm.querySelector("input[name=area]").value = JSON.stringify(area);
+          kpWhere("⬠ Area with " + (area.coordinates[0].length - 1) + " corners");
+        });
+      }
+    });
+    document.body.addEventListener("htmx:afterRequest", function (ev) {
+      if (ev.detail.elt === kpForm && ev.detail.xhr && ev.detail.xhr.getResponseHeader("X-Net-Result") === "ok") kpClear(true);
+    });
+  }
+  document.body.addEventListener("click", function (ev) {
+    var edit = ev.target.closest && ev.target.closest("[data-kp-edit]");
+    if (edit && kpForm) {
+      kpForm.reset(); kpClear(true);
+      kpForm.querySelector("input[name=point]").value = edit.getAttribute("data-kp-edit");
+      kpForm.querySelector("select[name=kp_kind]").value = edit.getAttribute("data-kind");
+      kpForm.querySelector("input[name=name]").value = edit.getAttribute("data-name");
+      kpForm.querySelector("input[name=notes]").value = edit.getAttribute("data-notes");
+      kpForm.querySelector("input[name=address]").value = "";
+      kpForm.querySelector("input[name=address]").placeholder = "New address (or pin / draw; leave empty to keep the spot)";
+      kpForm.querySelector("[data-kp-title]").textContent = "Move / change " + edit.getAttribute("data-name");
+      kpForm.querySelector("[data-kp-save]").textContent = "Save";
+      kpForm.querySelector("[data-kp-cancel]").hidden = false;
+      kpForm.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      kpForm.querySelector("input[name=name]").focus();
+      return;
+    }
+    var focus = ev.target.closest && ev.target.closest("[data-kp-focus]");
+    if (focus && window.sssNetMap && window.sssNetMap.focus) {
+      if (!window.sssNetMap.layer("keypoints")) window.sssNetMap.layer("keypoints", true);
+      window.sssNetMap.focus(parseFloat(focus.getAttribute("data-lat")), parseFloat(focus.getAttribute("data-lon")));
+    }
+  });
+
   // Map tabs: Warnings / Reports / Stations.
   function wireTabs() {
     document.querySelectorAll("[data-net-layer]").forEach(function (btn) {

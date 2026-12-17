@@ -300,7 +300,12 @@ def _panels(request, net):
         )
         row.photos = sum(1 for p in row.report.photos.all() if p.hidden_at is None)
     tasks = list(net.tasks.all())
+    from .keypoints import active as active_key_points
+    from .models import KEY_POINT_KINDS
+
     return {
+        "key_points": list(active_key_points(net)),
+        "key_point_kinds": [(k, label) for k, label, _, _ in KEY_POINT_KINDS],
         "net": net,
         "shift": shift,
         "operate": operate,
@@ -585,6 +590,31 @@ def _note_locate(request, net):
     )
 
 
+@action("key_point")
+def _key_point(request, net):
+    from . import keypoints
+
+    keypoints.save(
+        net,
+        request.user,
+        request.POST.get("kp_kind", ""),
+        name=request.POST.get("name", ""),
+        notes=request.POST.get("notes", ""),
+        address=request.POST.get("address", ""),
+        lat=request.POST.get("lat"),
+        lon=request.POST.get("lon"),
+        area=request.POST.get("area") or None,
+        point_id=int(request.POST["point"]) if request.POST.get("point", "").isdigit() else None,
+    )
+
+
+@action("key_point_remove")
+def _key_point_remove(request, net):
+    from . import keypoints
+
+    keypoints.remove(net, request.user, _int(request, "point"))
+
+
 @action("task")
 def _task(request, net):
     service.set_task(net, request.user, _int(request, "task"), request.POST.get("done") == "1")
@@ -690,6 +720,8 @@ def net_map(request, pk):
     net = get_object_or_404(Net, pk=pk)
     from apps.core.mapdata import report_feature
 
+    from . import keypoints
+
     rows = (
         NetReport.objects.filter(net=net, report__location__isnull=False)
         .exclude(disposition="rejected")
@@ -767,6 +799,7 @@ def net_map(request, pk):
             "reports": {"type": "FeatureCollection", "features": reports},
             "stations": {"type": "FeatureCollection", "features": stations},
             "notes": {"type": "FeatureCollection", "features": notes},
+            "keyPoints": keypoints.features(net),
         }
     )
 
