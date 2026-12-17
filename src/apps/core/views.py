@@ -85,6 +85,9 @@ def home(request):
         "placefiles": placefile_catalog(request.user),
         "placeLists": place_list_catalog(request.user),
         **playback_config(request.user),
+        "distressUrl": reverse("map-distress")
+        if getattr(request.user, "is_authenticated", False)
+        else "",
         "placeListsUrl": reverse("place-lists")
         if getattr(request.user, "is_authenticated", False)
         else "",

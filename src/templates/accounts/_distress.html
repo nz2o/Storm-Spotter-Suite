@@ -1,0 +1,44 @@
+{# Top bar: raise a distress call, or the one that's open (FR-163 to FR-166). #}
+{% if distress_on %}
+{% if distress_open %}
+<button type="button" class="btn small distress-open distress-{{ distress_open.kind }}" onclick="document.getElementById('distress-dialog').showModal()" title="Your distress call is open: send an update or close it">🆘 {{ distress_open.get_kind_display }} open</button>
+{% else %}
+<button type="button" class="btn small distress-btn" onclick="document.getElementById('distress-dialog').showModal()" title="Raise a distress call: PAN-PAN or MAYDAY">🆘</button>
+{% endif %}
+<dialog id="distress-dialog" class="distress-dialog">
+  <form method="dialog" class="distress-close-x"><button class="btn small" aria-label="Close">✕</button></form>
+  {% if distress_open %}
+  <h2>🆘 Your {{ distress_open.get_kind_display }} is open</h2>
+  <p class="small">Raised {{ distress_open.raised_at|date:"M j, H:i" }}{% if distress_open.reason %}: “{{ distress_open.reason }}”{% endif %}. You're on the map for the people who can help{% if distress_open.location_source == "live" or distress_open.location_source == "aprs" %}, following your live position{% endif %}.</p>
+  <p class="result warn"><b>If life is at risk, call 911.</b> This app is not a life-safety system.</p>
+  <form method="post" action="{% url 'distress-update' %}" class="stack">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label>Send an update <input type="text" name="text" maxlength="500" required placeholder="e.g. Water rising, moved to the roof"></label>
+    <div class="row"><button class="btn small" type="submit">Send update</button></div>
+  </form>
+  {% if distress_open.kind == "pan" %}
+  <form method="post" action="{% url 'distress-raise' %}" class="row">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="distress_kind" value="mayday">
+    <button class="btn small danger" type="submit">Upgrade to MAYDAY</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'distress-cancel' %}" class="stack distress-cancel">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label>I'm no longer in distress, because… <input type="text" name="reason" maxlength="500" required placeholder="e.g. Help arrived, vehicle freed, continuing"></label>
+    <div class="row"><button class="btn primary" type="submit">Close my distress call</button></div>
+  </form>
+  {% else %}
+  <h2>🆘 Raise a distress call</h2>
+  <p class="result warn"><b>If life is at risk, call 911 first.</b> This app is not a life-safety system: a distress call here only tells the people using it.</p>
+  <p class="small">It puts you on the map (your live position, else your Home place or ZIP code) for the people who can help, with a marker above everything else, and posts it for them, until you close it. Choose what fits:</p>
+  <form method="post" action="{% url 'distress-raise' %}" class="stack">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label class="distress-choice"><input type="radio" name="distress_kind" value="pan" required> <span><b>PAN-PAN</b>: {{ distress_texts.pan|cut:"PAN-PAN: " }}</span></label>
+    <label class="distress-choice mayday"><input type="radio" name="distress_kind" value="mayday" required> <span><b>MAYDAY</b>: {{ distress_texts.mayday|cut:"MAYDAY: " }}</span></label>
+    <label>What's wrong (optional) <input type="text" name="reason" maxlength="500" placeholder="e.g. Stuck in high water on Hwy 31 at the creek"></label>
+    <p class="muted small">Turn on live tracking (your status menu) so they can follow where you are.</p>
+    <div class="row"><button class="btn danger" type="submit">Raise distress call</button> <button class="btn" type="submit" formmethod="dialog" formnovalidate>Cancel</button></div>
+  </form>
+  {% endif %}
+</dialog>
+{% endif %}

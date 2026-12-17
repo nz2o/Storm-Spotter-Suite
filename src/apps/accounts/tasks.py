@@ -23,3 +23,11 @@ def refresh_signin_photo(user_id, provider, force=False):
     from .avatars import refresh_signin
 
     return refresh_signin(user_id, provider, force=force)
+
+
+@shared_task(autoretry_for=(Exception,), retry_backoff=True, max_retries=3)
+def distress_slack(call_id, event, text=""):
+    """A distress call's Slack message (FR-165)."""
+    from .distress import post
+
+    return post(call_id, event, text)

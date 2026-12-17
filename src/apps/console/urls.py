@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.accounts import distress_console
 from apps.aprs import console as aprs_console
 from apps.placefiles import console as placefile_console
 from apps.placefiles import list_console, list_views
@@ -37,6 +38,9 @@ urlpatterns = [
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("polling/<str:key>/run/", views.polling_run, name="polling-run"),
     path("accounts/", views.accounts_page, name="accounts"),
+    path("distress/", distress_console.page, name="distress"),
+    path("distress/settings/", distress_console.settings_save, name="distress-settings"),
+    path("distress/<int:pk>/close/", distress_console.close, name="distress-close"),
     path("reports/", views.reports_page, name="reports"),
     path("reports/zip-centres/", views.zip_load, name="zip-load"),
     path("photos/", views.photos_page, name="photos"),

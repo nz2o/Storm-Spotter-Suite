@@ -566,6 +566,12 @@ All in the monitor's own database (no change to the app's). UNLOGGED like the re
 | New **`placefiles_place_item`**: `id`, `list_id` → `placefiles_place_list` (cascade), `name` varchar(100), `comments` text (≤ 2,000 in code), `geom` geometry(4326), `emoji` varchar(16), `icon_id` → `placefiles_place_icon` (PROTECT, nullable), `sort`, `modified_at`; index (`list_id`, `sort`) | FR-90, FR-91, FR-182: a point or polygon, checked in code (type, corners limit, valid ring). Always read by list, so no spatial index. CHECK: an emoji or an icon, not both. PROTECT keeps an icon that's in use |
 | New **`placefiles_place_icon`**: `id`, `owner_id` → `accounts_user` (cascade, nullable), `is_public`, `name` varchar(100), `data` bytea (PNG, re-encoded), `width`, `height` smallint (CHECK ≤ 64), `sha256` varchar(64), `created_at` | FR-182: small, so kept in the database like placefile assets (no file storage). CHECK: an icon with no owner (site library) is public. Partial indexes on `owner_id` (owned) and `name` (public), the two ways the picker reads them |
 
+## 48. Round 43: distress calls (2026-12-16, MVP3)
+
+| Change | Why |
+|---|---|
+| New **`accounts_distress_call`** (`accounts/0022`): `id`, `user_id` → `accounts_user` (cascade), `kind` varchar(6) (CHECK `pan` / `mayday`), `reason` varchar(500), `raised_at`, `location` point (nullable), `location_source` varchar(10), `located_at`, `updates` jsonb, `cancelled_at`, `cancel_reason` varchar(500), `cancelled_by_id` → `accounts_user` (set null), `slack_channel`, `slack_ts` varchar(32), `slack_posted_at` | FR-163 to FR-166: each call and its closing, kept as a record. **Partial unique** index on `user_id` where open (one open call per person); index (`user_id`, `raised_at` desc) for a person's calls (the FK has no plain index); **partial** index on `raised_at` where open, for the map and Config. CHECK: a closed call has a reason. Tiny table: no spatial index |
+
 ## Regenerating the DDL
 
 ```
