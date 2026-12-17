@@ -130,7 +130,7 @@ def alert_intervals(start, end):
     "geometries": {g: geojson}} for alerts in effect at any time in [start, end]."""
     from apps.alerts.models import Alert, AlertVersion
 
-    from .mapdata import _geometry, alert_style
+    from .mapdata import _geometry, alert_sig, alert_style
 
     candidates = (
         Alert.objects.filter(first_sent_at__lte=end)
@@ -195,6 +195,7 @@ def alert_intervals(start, end):
         out.append({
             "id": alert.pk,
             "event": event.name,
+            "sig": alert_sig(alert),
             "emoji": event.emoji,
             "priority": event.priority if event.priority is not None else 999,
             "office": alert.office_id or "",

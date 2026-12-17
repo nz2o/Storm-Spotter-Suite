@@ -1178,3 +1178,8 @@ img.pl-mini { object-fit: contain; }
 .palette-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; flex-wrap: wrap; }
 .palette-name { min-width: 150px; }
 .palette-bar { display: inline-block; width: 180px; height: 12px; border-radius: 3px; border: 1px solid var(--panel-border); }
+
+/* Layer filters (FR-12): under their layer's checkbox in the Layers panel */
+.map-control .layer-filter { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px 22px; font-size: 12px; }
+.map-control .layer-filter label { display: flex; flex-direction: row; align-items: center; gap: 4px; }
+.map-control .layer-filter select { font-size: 12px; }

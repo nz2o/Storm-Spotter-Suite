@@ -86,6 +86,23 @@ def alert_style(alert):
     }
 
 
+ALERT_SIGS = {"W": "W", "A": "A", "Y": "Y"}  # warning, watch, advisory; the rest are "S"
+
+
+def alert_sig(alert):
+    """W (warning), A (watch), Y (advisory) or S (statements and everything else), for the
+    map's filter by kind: VTEC first, then the event type, then the event's name."""
+    event = alert.event_type
+    for code in (alert.vtec_significance, event.significance):
+        if code:
+            return ALERT_SIGS.get(code.upper(), "S")
+    name = event.name.lower()
+    for suffix, code in (("warning", "W"), ("watch", "A"), ("advisory", "Y")):
+        if name.endswith(suffix):
+            return code
+    return "S"
+
+
 def alert_feature(alert):
     event = alert.event_type
     return {
@@ -94,6 +111,7 @@ def alert_feature(alert):
         "properties": {
             "id": alert.pk,
             "event": event.name,
+            "sig": alert_sig(alert),
             "emoji": event.emoji,
             "priority": event.priority if event.priority is not None else 999,
             **alert_style(alert),
