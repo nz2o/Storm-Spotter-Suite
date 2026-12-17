@@ -1,13 +1,17 @@
-"""Statistics pages (FR-69, FR-70, FR-75): user activity for administrators, and net
-statistics for administrators and Net Managers. Each exports CSV."""
+"""Statistics pages (FR-69 to FR-75): user activity, alert relay and spotter training for
+administrators; net statistics for administrators and Net Managers; moderation for
+administrators and moderators. Each exports CSV."""
 
+from django.contrib import messages
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from apps.nets import access as net_access
 from apps.reports.config import user_time_zone
 
-from . import activity, nets
+from . import activity, moderation, nets, relay, training
 from .period import Period
 
 
@@ -19,8 +23,37 @@ def can_see_nets(user):
     return net_access.can_view(user) and (net_access.is_admin(user) or net_access.is_manager(user))
 
 
+def can_see_moderation(user):
+    from apps.reports.moderation import can_moderate
+
+    return can_see_activity(user) or (net_access.can_view(user) and can_moderate(user))
+
+
 def can_see_any(user):
-    return can_see_nets(user)  # administrators see both; Net Managers the net statistics
+    # Administrators see everything; Net Managers the nets; moderators moderation.
+    return can_see_nets(user) or can_see_moderation(user)
+
+
+def _tabs(user):
+    """The tabs this person can open, in order: (key, label, url name)."""
+    admin = can_see_activity(user)
+    tabs = [
+        ("activity", "User activity", "stats-activity", admin),
+        ("nets", "Nets", "stats-nets", can_see_nets(user)),
+        ("relay", "Alert relay", "stats-relay", admin),
+        ("moderation", "Moderation", "stats-moderation", can_see_moderation(user)),
+        ("training", "Spotter training", "stats-training", admin),
+    ]
+    return [(key, label, name) for key, label, name, ok in tabs if ok]
+
+
+def _context(request, tab, **extra):
+    return {
+        "tab": tab,
+        "tabs": _tabs(request.user),
+        "csv_url": reverse(f"stats-{tab}-csv"),
+        **extra,
+    }
 
 
 def _period(request):
@@ -39,7 +72,9 @@ def index(request):
         return redirect("stats-activity")
     if can_see_nets(request.user):
         return redirect("stats-nets")
-    return HttpResponseForbidden("Statistics are for administrators and Net Managers.")
+    if can_see_moderation(request.user):
+        return redirect("stats-moderation")
+    return HttpResponseForbidden("Statistics are for administrators, Net Managers and moderators.")
 
 
 def activity_page(request):
@@ -50,9 +85,8 @@ def activity_page(request):
     return render(
         request,
         "stats/activity.html",
-        {"period": period, "rows": rows, "totals": activity.totals(rows), "tab": "activity",
-         "show_nets": can_see_nets(request.user)},
-    )  # fmt: skip
+        _context(request, "activity", period=period, rows=rows, totals=activity.totals(rows)),
+    )
 
 
 def activity_csv(request):
@@ -70,9 +104,8 @@ def nets_page(request):
     return render(
         request,
         "stats/nets.html",
-        {"period": period, "rows": rows, "summary": nets.summary(rows, period), "tab": "nets",
-         "show_activity": can_see_activity(request.user)},
-    )  # fmt: skip
+        _context(request, "nets", period=period, rows=rows, summary=nets.summary(rows, period)),
+    )
 
 
 def nets_csv(request):
@@ -80,3 +113,88 @@ def nets_csv(request):
         return HttpResponseForbidden("Net statistics are for administrators and Net Managers.")
     period = _period(request)
     return _csv(nets.to_csv(nets.rows(period), period), period.filename("nets"))
+
+
+def relay_page(request):
+    if not can_see_activity(request.user):
+        return HttpResponseForbidden("The alert relay report is for administrators.")
+    period = _period(request)
+    rows = relay.posts(period)
+    return render(
+        request,
+        "stats/relay.html",
+        _context(request, "relay", period=period, summary=relay.summary(rows),
+                 actions=relay.ACTIONS),
+    )  # fmt: skip
+
+
+def relay_csv(request):
+    if not can_see_activity(request.user):
+        return HttpResponseForbidden("The alert relay report is for administrators.")
+    period = _period(request)
+    return _csv(relay.to_csv(relay.posts(period), period), period.filename("alert-relay"))
+
+
+def moderation_page(request):
+    if not can_see_moderation(request.user):
+        return HttpResponseForbidden("The moderation report is for administrators and moderators.")
+    period = _period(request)
+    rows = moderation.rows(period)
+    return render(
+        request,
+        "stats/moderation.html",
+        _context(request, "moderation", period=period, queue=moderation.queue(),
+                 summary=moderation.summary(rows, period)),
+    )  # fmt: skip
+
+
+def moderation_csv(request):
+    if not can_see_moderation(request.user):
+        return HttpResponseForbidden("The moderation report is for administrators and moderators.")
+    period = _period(request)
+    return _csv(moderation.to_csv(moderation.rows(period), period), period.filename("moderation"))
+
+
+def _training_status(request):
+    wanted = request.GET.get("status", "")
+    return wanted if wanted in dict(training.STATUSES) else ""
+
+
+def training_page(request):
+    if not can_see_activity(request.user):
+        return HttpResponseForbidden("The spotter training report is for administrators.")
+    cfg = training.get()
+    status = _training_status(request)
+    every = training.rows(cfg)
+    rows = [r for r in every if r["status"] == status] if status else every
+    return render(
+        request,
+        "stats/training.html",
+        _context(request, "training", rows=rows, counts=training.counts(every), cfg=cfg,
+                 status=status, statuses=training.STATUSES, years=training.YEAR_CHOICES,
+                 soon=training.SOON_CHOICES, zone=user_time_zone(request.user)),
+    )  # fmt: skip
+
+
+def training_csv(request):
+    if not can_see_activity(request.user):
+        return HttpResponseForbidden("The spotter training report is for administrators.")
+    rows = training.rows(status=_training_status(request))
+    response = _csv(training.to_csv(rows, user_time_zone(request.user)), "spotter-training.csv")
+    return response
+
+
+@require_POST
+def training_settings(request):
+    if not can_see_activity(request.user):
+        return HttpResponseForbidden("Only administrators change this.")
+
+    def _int(name):
+        try:
+            return int(request.POST.get(name, ""))
+        except ValueError:
+            return -1
+
+    training.save(by=request.user, valid_years=_int("valid_years"), soon_days=_int("soon_days"))
+    messages.success(request, "Spotter training settings saved.")
+    return redirect("stats-training")

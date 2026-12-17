@@ -1,0 +1,41 @@
+{% extends "allauth/layouts/base.html" %}
+{% load sss_time %}
+{% block head_title %}Spotter training{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Statistics</h1>
+  {% include "stats/_head.html" %}
+  <p class="muted small">Approved accounts with spotter training recorded, marked trained by an administrator, or that sent a storm report in the last year. Training dates are what each person entered on their profile. Training counts as current for <b>{{ cfg.valid_years }} year{{ cfg.valid_years|pluralize }}</b> after the latest course, and <b>due soon</b> means within {{ cfg.soon_days }} days. Administrators only: treat as confidential.</p>
+  <form method="post" action="{% url 'stats-training-settings' %}" class="row wrap report-log-filter">{% csrf_token %}
+    <label><span>Training is current for</span><select name="valid_years">{% for y in years %}<option value="{{ y }}"{% if y == cfg.valid_years %} selected{% endif %}>{{ y }} year{{ y|pluralize }}</option>{% endfor %}</select></label>
+    <label><span>Due soon within</span><select name="soon_days">{% for d in soon %}<option value="{{ d }}"{% if d == cfg.soon_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select></label>
+    <button class="btn small" type="submit">Save</button>
+  </form>
+  <form method="get" class="row wrap report-log-filter">
+    <label><span>Show</span><select name="status" onchange="this.form.submit()"><option value="">Everyone listed</option>{% for key, label in statuses %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <noscript><button class="btn small" type="submit">Show</button></noscript>
+    <a class="btn small" href="{{ csv_url }}{% if status %}?status={{ status }}{% endif %}" download>Export CSV</a>
+  </form>
+  <p class="stats-totals">{% for key, label, n in counts %}<span><a href="?status={{ key }}"><b>{{ n }}</b> {{ label|lower }}</a></span>{% endfor %}</p>
+  {% if rows %}
+  <div class="table-scroll">
+  <table class="data stats-table">
+    <tr><th>Name</th><th>Status</th><th>Latest training</th><th>Due</th><th>First training</th><th>Marked trained</th><th>Last storm report</th><th>Last sign-in</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.name }}{% if r.callsign %} <span class="mono small">{{ r.callsign }}</span>{% endif %}</td>
+      <td>{% if r.status == "overdue" %}<span class="err">Overdue</span>{% elif r.status == "soon" %}<span class="warn-text">Due soon</span>{% elif r.status == "none" %}<span class="muted">Not recorded</span>{% else %}<span class="ok">Current</span>{% endif %}</td>
+      <td class="mono small">{{ r.latest|date:"Y-m-d"|default:"—" }}</td>
+      <td class="mono small">{% if r.due %}{{ r.due|date:"Y-m-d" }} <span class="muted">({{ r.due_text }})</span>{% else %}—{% endif %}</td>
+      <td class="mono small">{{ r.first|date:"Y-m-d"|default:"—" }}</td>
+      <td class="mono small">{% if r.marked %}{{ r.marked|local:"Y-m-d" }}{% else %}—{% endif %}</td>
+      <td class="mono small">{% if r.last_report %}{{ r.last_report|local:"Y-m-d" }}{% else %}—{% endif %}</td>
+      <td class="mono small">{% if r.last_login %}{{ r.last_login|local:"Y-m-d" }}{% else %}never{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}<p class="muted">Nobody to list{% if status %} with that status{% endif %}.</p>{% endif %}
+</section>
+{% endblock %}

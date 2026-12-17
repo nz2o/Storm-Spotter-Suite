@@ -390,7 +390,21 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 **Net report.** The net header's **📄 Report** (and *Report* beside each past net on the Nets page) opens the after-action report: the net's facts, a summary, NCS shifts, stations, storm reports and what became of them, traffic, the checklist and the full log, in your time zone. **Print / Save as PDF** prints it cleanly; **Download text** gives a plain-text copy for e-mail and **Download log (CSV)** the log for a spreadsheet. Anyone who can see nets can open it; injuries / fatalities show only to those allowed to see them.
 
-**Statistics** (top bar, for administrators and Net Managers): **Nets** lists the nets in a date range with hours, NCS, check-ins, unique stations, repeaters and storm reports, totals, and each repeater's use; **User activity** (administrators only) lists, per person, reports sent and what became of them, nets checked into, NCS hours, sign-ins, days active, and last sign-in / last seen. Both export CSV, with times in your time zone. Signed-in time counts only sessions people signed out of, since a session that simply expires leaves no sign-out.
+**Statistics** (top bar, for administrators, Net Managers and moderators). Each tab covers a date range, except Spotter training, and exports CSV with times in your time zone.
+- **Nets** (administrators and Net Managers): the nets in a date range, with hours, NCS, check-ins, unique stations, repeaters and storm reports, totals, and each repeater's use.
+- **User activity** (administrators): per person, the reports they sent and what became of them, nets checked into, NCS hours, sign-ins, days active, and last sign-in and last seen. Signed-in time counts only sessions people signed out of, since a session that simply expires leaves no sign-out.
+- **Alert relay** (administrators, FR-74): from the Slack post log, test messages left out.
+  - Posts by action (new, updated, cancelled, expired, manual) and how many failed.
+  - The delay from NWS or SPC issuance to the Slack post: median, 90th percentile and worst. Only automatic posts that went through count, since manual re-posts are late on purpose.
+  - Breakdowns by stream and by alert type, the 20 slowest posts, and recent failures with their errors.
+- **Moderation** (administrators and moderators, FR-73):
+  - What's waiting now: reports sent without an account, and Code of Conduct flags, each with the age of the oldest.
+  - For the range: how many were approved or rejected, and how long moderation took.
+  - Rejected reports by reason (the reason net control or a moderator chose), and flags by reason with how many were hidden, dismissed or are still open.
+- **Spotter training** (administrators, FR-72):
+  - Who's listed: approved accounts with training recorded, marked trained, or that sent a storm report in the last year.
+  - Each is shown as overdue, due soon, not recorded or current, from the latest training date on their profile.
+  - How long training stays current (1 to 5 years, default 2) and what counts as "due soon" (30 to 180 days, default 90) are set on the page.
 
 **Secure net** checks everyone out and ends it; the net log stays readable from the Net page, and reports can still be dispositioned by role holders and anyone who was NCS on it. When an account is removed, its name is taken off net rosters; callsigns stay in net logs as the record of what went out on the air.
 

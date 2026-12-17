@@ -1,0 +1,39 @@
+{% extends "allauth/layouts/base.html" %}
+{% load sss_time %}
+{% block head_title %}Moderation{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Statistics</h1>
+  {% include "stats/_head.html" %}
+  <h2>Waiting now</h2>
+  <p class="stats-totals">
+    <span><b>{{ queue.pending }}</b> report{{ queue.pending|pluralize }} waiting for moderation{% if queue.pending_hours is not None %}, oldest {{ queue.pending_hours }} h{% endif %}</span>
+    <span><b>{{ queue.flags }}</b> flagged report{{ queue.flags|pluralize }} waiting for a moderator{% if queue.flags_hours is not None %}, oldest {{ queue.flags_hours }} h{% endif %}</span>
+  </p>
+  <p class="muted small">From {{ period.start_date }} to {{ period.end_date }}. <b>Moderation</b>: reports sent without an account wait for a moderator to approve or reject them. <b>Rejected</b>: net control or a moderator rejected a report with a reason, which hides it. <b>Flags</b>: someone reported a report as breaking the Code of Conduct. Times to decide are from when the report was sent or flagged. Test reports are left out of rejections.</p>
+  <h2>Moderation</h2>
+  <p class="stats-totals">
+    <span><b>{{ summary.submitted }}</b> sent without an account</span>
+    <span><b>{{ summary.approved }}</b> approved</span>
+    <span><b>{{ summary.mod_rejected }}</b> rejected</span>
+    <span>time to decide: median <b>{{ summary.mod_timing.median_text }}</b>, 90 % within {{ summary.mod_timing.p90_text }}, longest {{ summary.mod_timing.max_text }}</span>
+  </p>
+  <h2>Rejected reports by reason</h2>
+  {% if summary.rejection_categories %}
+  <p class="muted small">{{ summary.rejections }} rejected; time to reject: median {{ summary.rejection_timing.median_text }}, 90 % within {{ summary.rejection_timing.p90_text }}.</p>
+  <table class="data stats-table">
+    <tr><th>Reason</th><th>Reports</th></tr>
+    {% for reason, n in summary.rejection_categories %}<tr><td>{{ reason }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">No reports rejected in this range.</p>{% endif %}
+  <h2>Code of Conduct flags by reason</h2>
+  {% if summary.flag_reasons %}
+  <p class="muted small">{{ summary.flags }} flag{{ summary.flags|pluralize }}; time to decide: median {{ summary.flag_timing.median_text }}, 90 % within {{ summary.flag_timing.p90_text }}.</p>
+  <table class="data stats-table">
+    <tr><th>Reason</th><th>Flags</th><th>Report hidden</th><th>Dismissed</th><th>Still open</th></tr>
+    {% for reason, n, hidden, dismissed, open in summary.flag_reasons %}<tr><td>{{ reason }}</td><td class="num">{{ n }}</td><td class="num">{{ hidden }}</td><td class="num">{{ dismissed }}</td><td class="num">{% if open %}<b>{{ open }}</b>{% else %}0{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">No flags in this range.</p>{% endif %}
+</section>
+{% endblock %}
