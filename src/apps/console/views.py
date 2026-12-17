@@ -64,13 +64,13 @@ def index(request):
 @staff_member_required
 def status_page(request):
     try:
-        feeds, events = status.feeds(), status.events()
-    except Exception as exc:  # Redis down: show the page anyway
-        feeds, events = {}, [{"at": "", "message": f"Status store unavailable: {exc}"}]
+        feeds = status.feeds()
+    except Exception:  # Redis down: show the page anyway
+        feeds = {}
     # Shown in the viewer's time zone, not as stored (UTC ISO text).
     from django.utils.dateparse import parse_datetime
 
-    for item in [*feeds.values(), *events]:
+    for item in feeds.values():
         item["at"] = parse_datetime(item.get("at") or "") if item.get("at") else None
     active = Alert.objects.filter(status=Alert.Status.ACTIVE).select_related("event_type")
     posted = {
@@ -102,7 +102,6 @@ def status_page(request):
         "limit_hits": limits.summary(),
         "spc_rows": spc_rows,
         "feeds": feeds,
-        "events": events,
         "active": [(a, posted.get(a.id)) for a in active.order_by("-last_sent_at")[:100]],
         "posts": SlackPost.objects.select_related("stream").order_by("-posted_at")[:50],
         "selected_offices": Office.objects.filter(is_selected=True).order_by("-is_primary", "code"),
@@ -705,7 +704,7 @@ def alerts_refire(request):
     refire_alerts_task.delay(ids)
     detail = (
         f"Queued: re-posting {what} as new Slack messages. Later updates will edit every copy "
-        "and reply on the newest. Results appear under Events."
+        "and reply on the newest. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -771,7 +770,7 @@ def alert_history_repost(request):
     repost_history_task.delay(ids)
     detail = (
         f"Queued: posting {len(ids)} alert(s) from the history to Slack, each marked as not in "
-        "effect. Results appear under Events."
+        "effect. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -794,7 +793,8 @@ def spc_refire(request):
     refire_spc_task.delay(ids)
     detail = (
         f"Queued: re-posting {what} as new Slack messages (only those over your CWAs). Later "
-        "SPC reissues will edit every copy and reply on the newest. Results appear under Events."
+        "SPC reissues will edit every copy and reply on the newest. Results appear under "
+        "Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -805,7 +805,7 @@ def refire_everything(request):
     refire_everything_task.delay()
     detail = (
         "Queued: re-posting every active NWS alert and every current SPC outlook/discussion over "
-        "your CWAs as new Slack messages. Results appear under Status → Events."
+        "your CWAs as new Slack messages. Results appear under Status → Errors & warnings → Events."
     )
     return render(request, "console/_result.html", {"ok": True, "detail": detail})
 
@@ -1536,7 +1536,10 @@ def account_notify_test(request):
     detail = (
         "Test notice sent."
         if ok
-        else "Nothing sent: set a channel (bot) or webhook URL first, or check Status → Events."
+        else (
+            "Nothing sent: set a channel (bot) or webhook URL first, or check "
+            "Status → Errors & warnings → Events."
+        )
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
 

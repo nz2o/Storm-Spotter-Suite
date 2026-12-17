@@ -36,7 +36,7 @@
   </div>
   {% if errorlog_total > errorlog_rows|length %}<p class="muted small">Showing the newest {{ errorlog_rows|length }} of {{ errorlog_total }}.</p>{% endif %}
   <h3>Events</h3>
-  <p class="muted small">Notable things the services recorded, such as ingest paused or streams re-baselined after downtime. The same list as on Status → Overview.</p>
+  <p class="muted small">Notable things the services recorded, such as ingest paused or streams re-baselined after downtime.</p>
   <div class="events-log">
   {% for e in events %}<p><span class="mono muted">{{ e.at|local:"Y-m-d H:i:s" }}</span> {{ e.message }}</p>{% empty %}<p class="muted">None.</p>{% endfor %}
   </div>

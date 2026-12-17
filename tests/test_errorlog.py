@@ -150,6 +150,7 @@ def test_errors_page_under_status_menu(fake, admin_client, settings, monkeypatch
     _log(logging.ERROR, "feed failed")
     status = admin_client.get("/config/status/").content.decode()
     assert 'href="/config/status/errors/"' in status and 'id="errorlog"' not in status
+    assert "<h2>Events</h2>" not in status
     monkeypatch.setattr(
         "apps.core.status.events",
         lambda: [{"at": "2026-12-17T15:00:00+00:00", "message": "Ingest paused"}],

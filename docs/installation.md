@@ -409,7 +409,7 @@ Everything here is configured in the admin panel's **Config** pages (`/config/` 
    - In bot mode, later updates, reissues, cancellations and expiries edit **every** copy, and the threaded reply goes on the newest.
    - If a closing edit (EXPIRED/CANCELLED) fails, the minute-by-minute sweep retries it, at most every 10 minutes, for up to 6 hours.
    - **From the history:** Status → **Alert history** lists alerts that have ended, for your selected CWAs (search by date, type, area or event ID). Tick some and press **Re-post selected from history**. Each goes out once, headed "📜 From the alert history … not in effect" with when it ended. It carries the alert's last full text and a map of its area without radar (which would be today's). Nothing later edits it.
-6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and the Status page records it.
+6. **Turning a stream on baselines it:** alerts that are already active are *not* posted, only changes from then on. To post the current ones anyway, use **Post all active now**. If alert polling is down for longer than `RELAY_DOWNTIME_MINUTES`, enabled streams are re-baselined in the same way, and it is recorded under Events on *Status → Errors & warnings*.
 
 **NWWS-OI (faster warnings):** api.weather.gov usually shows a warning a minute or more after the office issues it (one to three minutes measured on QA, 2026-12-06). NWWS-OI, the NWS's real-time wire, pushes it within seconds. In **Config → Polling**, open the **NWWS-OI** section, tick *Use NWWS-OI*, enter your NWWS-OI username and password (stored encrypted, like the Slack token) and save. The `nwws` service picks the change up within a minute; the same page shows whether it's connected and, for recent warnings, how much sooner they came than the API's copy.
 - **What comes from NWWS-OI:** tornado, severe thunderstorm, flash flood, extreme wind, snow squall, dust storm and special marine warnings from your CWAs, and the statements that update or cancel them. Everything else (watches, advisories, winter, heat…) stays on the API.
@@ -444,7 +444,7 @@ Test alert posts carry the *📝 Report what you see* link too (unless it's turn
 **Rate limiting / upstream health:**
 - **Status → Upstream APIs** shows, per API (NWS, SPC, IEM radar, Slack, the geocoders, and any other API called in the last hour), the last hour's calls, OK and not-modified responses, **429 rate limits**, server errors, other errors and timeouts.
 - A 429 pauses calls to that API for its `Retry-After` (60 s if none is given, at most 15 minutes), and the scheduler skips the feeds that use it until the pause ends.
-- Each pause is written to Status → Events and the worker log.
+- Each pause is written to Events on *Status → Errors & warnings* and to the worker log.
 - **Status → Rate limits hit** keeps count for about a year: for the last 24 hours, 7 days and 30 days, how many times each outside API answered 429 (including the geocoders, placefile servers and photo links), and how many times this site turned a person away over one of its own limits. Those limits are each person's report-form location look-ups and My places look-ups per minute, and reports sent per hour, set in **Config → Reports** (defaults 30, 30 and 30). Each row shows when the last hit was and its detail: the API call, or the user name of the person turned away. A site limit that's never been hit still shows, with 0.
 - The expiry check calls no outside API.
 
@@ -502,7 +502,7 @@ docker compose ps                       # web and admin show (healthy)
 
 **Config → Status → Errors & warnings** (a page of its own, next to *Overview*) lists the warnings and errors the web, admin, worker, beat and NWWS-OI services have logged, newest first, including Gunicorn's own messages such as a worker timing out or being killed, so you don't need shell access to the host to see what went wrong.
 - **Live:** with *Live* ticked, it refreshes every 5 seconds. It pauses while you have a row open to read its traceback.
-- **Events:** below the list, the same Events as on *Status → Overview* (ingest paused, streams re-baselined after downtime and so on), also refreshed live.
+- **Events:** below the list, the Events list (ingest paused, streams re-baselined after downtime and so on), also refreshed live. It used to be on *Status → Overview*.
 - **Filters:** errors only, or one service.
 - **Repeats:** a message that repeats is counted on one row ("×12 since 14:02") rather than filling the list.
 - **What's left out:** pages not found and other visitor mistakes (4xx). The APRS monitor runs without Redis, so its state shows under Feeds on *Status → Overview* instead.
