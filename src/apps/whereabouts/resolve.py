@@ -8,7 +8,8 @@ Who:
 - Spotter Network spotters (apps.whereabouts.spotternet), matched to a member by callsign,
   then email, then phone, then name (only when exactly one member has it);
 - every FCC licensee, at their licence address, as the last resort (added by the map and
-  placefile near where they look: there are over a million).
+  placefile near where they look: there are over a million); those whose address isn't
+  located (states not geocoded, not reached yet, or not found) at their ZIP code centre.
 
 Which position, by what's shown:
 - "licensed" (amateur and GMRS) and "amateur": the newest of APRS, Spotter Network and the
@@ -40,6 +41,7 @@ SOURCES = {
     "home": "Home (their saved place)",
     "zip": "Home (their ZIP code centre)",
     "uls": "FCC licence address",
+    "ulszip": "FCC licence ZIP code centre (address not located)",
 }
 CURRENT = ("aprs", "sn", "app")
 APRS_KINDS = "moving,fixed,other"
@@ -265,24 +267,48 @@ def placed(show, now=None):
 def fcc_fallback(show, box, covered, limit, members=None):
     """Licensees in the box (west, south, east, north) at their FCC address, for those not
     placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more.
-    A household's two licences (amateur and GMRS, same name and address) show once."""
+    Licences with no location (their state isn't geocoded, or not yet, or the address wasn't
+    found) come at their ZIP code centre ("ulszip") when that centre is in the box. Those
+    an administrator left off the map stay off. A household's two licences (amateur and
+    GMRS, same name and address) show once."""
     from django.contrib.gis.geos import Polygon
+    from django.db.models.functions import Substr
 
+    from apps.core.models import ZipCentroid
     from apps.uls import config as uls_config
     from apps.uls.models import License, Precision
 
     services = [s for s in services_for(show) if s in uls_config.services()]
     if not services:
         return [], False
-    rows = list(
+    area = Polygon.from_bbox(box)
+    fields = ("callsign", "service", "name", "raw_key", "location", "zip_code")
+    want = limit + len(covered) + 1
+    located = list(
         License.objects.filter(
-            location__within=Polygon.from_bbox(box), service__in=services,
+            location__within=area, service__in=services,
             precision__in=[Precision.ADDRESS, Precision.PINNED, Precision.ZIP],
-        ).only("callsign", "service", "name", "raw_key", "location")[: limit + len(covered) + 1]
+        ).only(*fields)[:want]
     )  # fmt: skip
+    rows = [(lic, "uls", lic.location.y, lic.location.x) for lic in located]
+    if len(located) < want:
+        centres = {
+            z: (pt.y, pt.x)
+            for z, pt in ZipCentroid.objects.filter(location__within=area).values_list(
+                "zip_code", "location"
+            )
+        }
+        if centres:
+            unlocated = (
+                License.objects.annotate(zip5=Substr("zip_code", 1, 5))
+                .filter(location__isnull=True, zip5__in=list(centres), service__in=services)
+                .exclude(precision=Precision.HIDDEN)
+                .only(*fields)[: want - len(located)]
+            )
+            rows += [(lic, "ulszip", *centres[lic.zip5]) for lic in unlocated]
     members = members if members is not None else {}
     out, seen = [], set()
-    for lic in rows:
+    for lic, source, lat, lon in rows:
         if lic.callsign in covered:
             continue
         twin = (lic.raw_key, (lic.name or "").upper())
@@ -292,7 +318,7 @@ def fcc_fallback(show, box, covered, limit, members=None):
         p = members.get(lic.callsign) or Person(key=f"c{lic.callsign}", name=lic.name or "")
         if not p.calls:
             setattr(p, lic.service, lic.callsign)
-        out.append((p, "uls", None, lic.location.y, lic.location.x))
+        out.append((p, source, None, lat, lon))
         if len(out) > limit:
             break
     return out[:limit], len(out) > limit

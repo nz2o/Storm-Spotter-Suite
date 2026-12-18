@@ -4,7 +4,7 @@
 {% block page %}
 <p class="muted">A map layer and GR placefile of where people probably are: one position per person, some of it guesswork. Off by default; administrators only unless you widen it below.</p>
 <ul class="muted small">
-  <li><b>Licensed</b> (amateur and GMRS) and <b>Amateur radio</b>: the newest of APRS, Spotter Network and the app (live tracking) within the time below; else Home; else their FCC licence address.</li>
+  <li><b>Licensed</b> (amateur and GMRS) and <b>Amateur radio</b>: the newest of APRS, Spotter Network and the app (live tracking) within the time below; else Home; else their FCC licence address (its ZIP code centre if the address isn't located).</li>
   <li><b>GMRS</b> and <b>Storm spotters with no licence</b>: the same without APRS.</li>
   <li><b>Home</b> is a member's saved Home place (else their profile ZIP code centre), and only for members who allow it in Places → Home &amp; Work.</li>
   <li><b>Spotter Network</b> spotters are matched to members by callsign, then email, then phone, then name (only when exactly one member has it). It's read from the site's own copy of the Spotter Network placefile, never fetched here; using the layer keeps that copy refreshed at its own refresh time.</li>
@@ -48,7 +48,7 @@
     {% for label, n in by_source %}<dt>{{ label }}</dt><dd>{{ n|floatformat:"0g" }} {{ n|pluralize:"person,people" }}</dd>{% endfor %}
     <dt>Home allowed</dt><dd>{{ opted_in }} member{{ opted_in|pluralize }}</dd>
   </dl>
-  <p class="muted small">Everyone else licensed is at their FCC licence address (the FCC ULS data's geocoded states).</p>
+  <p class="muted small">Everyone else licensed is at their FCC licence address, or, where that isn't located (states not geocoded, not reached yet, or not found), their ZIP code centre. The ZIP code centres need loading once (Config → Reports).</p>
 </details>
 {% endif %}
 {% endblock %}

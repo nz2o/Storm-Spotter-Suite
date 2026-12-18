@@ -174,6 +174,25 @@ def test_map_adds_fcc_addresses_when_zoomed_in(client, admin_user):
     assert gmrs == []
 
 
+def test_unlocated_licences_at_their_zip_code_centre(client, admin_user):
+    from apps.core.models import ZipCentroid
+    from apps.uls.models import Precision
+
+    uls_on()
+    load_bytes(base_file())
+    ZipCentroid.objects.create(zip_code="37201", location=Point(-86.78, 36.16, srid=4326))
+    License.objects.filter(callsign="K4AAA").update(location=None, precision=Precision.PENDING,
+                                                    zip_code="37201-1234")  # fmt: skip
+    config.save(enabled=True)
+    client.force_login(admin_user)
+    box = "?bbox=-87.5,35.5,-86,36.5"
+    [p] = [p for p in client.get("/map/people/" + box).json()["people"] if p["amateur"] == "K4AAA"]
+    assert (p["source"], p["lat"]) == ("ulszip", 36.16)
+    License.objects.filter(callsign="K4AAA").update(precision=Precision.HIDDEN)
+    people = client.get("/map/people/" + box).json()["people"]
+    assert not [p for p in people if p["amateur"] == "K4AAA"]  # left off by an administrator
+
+
 def test_people_placefile(client, admin_user, members):
     config.save(enabled=True)
     sn_placefile((35.0, -86.0, f"Reported By: Frank Free\n{stamp(2)}\nHam: KF4FRK"))

@@ -1041,7 +1041,8 @@
   // Spotter Network or app position, else Home (if they allow it), else their FCC address.
   var peopleLayer = L.layerGroup(), peopleSeq = 0;
   var peopleCanvas = L.canvas({ pane: "peoplePane", padding: 0.2 });
-  var PEOPLE_COLORS = { aprs: "#60a5fa", sn: "#c084fc", app: "#4ade80", home: "#e5e7eb", zip: "#9ca3af", uls: "#f59e0b" };
+  var PEOPLE_COLORS = { aprs: "#60a5fa", sn: "#c084fc", app: "#4ade80", home: "#e5e7eb", zip: "#9ca3af", uls: "#f59e0b", ulszip: "#b45309" };
+  var PEOPLE_FALLBACK = { home: 1, zip: 1, uls: 1, ulszip: 1 }, PEOPLE_LIST_MAX = 60;
   function peopleShow() {
     var v = prefs.peopleShow || "licensed";
     return (cfg.peopleShows || []).some(function (x) { return x[0] === v; }) ? v : "licensed";
@@ -1052,15 +1053,24 @@
       el.hidden = !prefs.people || !text;
     });
   }
-  function peoplePopup(p) {
+  function peopleLine(p) {
     var calls = [p.amateur, p.gmrs].filter(Boolean);
     var src = (cfg.peopleSources || {})[p.source] || p.source;
-    return '<div class="aprs-pop uls-pop"><div><b>' + esc(p.name || calls[0] || "Unknown") + "</b>" +
-      (calls.length ? ' <span class="mono">' + calls.map(esc).join(" · ") + "</span>" : "") + "</div>" +
+    var who = p.url ? '<a href="' + esc(p.url) + '">' + esc(p.name || calls[0] || "Unknown") + "</a>" : esc(p.name || calls[0] || "Unknown");
+    return "<div><b>" + who + "</b>" + (calls.length ? ' <span class="mono">' + calls.map(esc).join(" · ") + "</span>" : "") + "</div>" +
       '<div class="small"><span class="age-dot" style="background:' + (PEOPLE_COLORS[p.source] || "#e5e7eb") + '"></span> ' + esc(src) +
-      (p.at ? ", " + esc(dayHhmmz(p.at)) : "") + "</div>" +
-      '<div class="small muted">Where they probably are: some of this is guesswork.</div>' +
-      (p.url ? '<div class="small"><a href="' + esc(p.url) + '">Their profile</a></div>' : "") + "</div>";
+      (p.at ? ", " + esc(dayHhmmz(p.at)) : "") + "</div>";
+  }
+  function peoplePopup(group) {
+    // Everyone at one spot (a household, or many licensees at one ZIP code centre).
+    var shown = group.slice(0, PEOPLE_LIST_MAX);
+    var head = group.length > 1 ? '<div><b>' + group.length.toLocaleString() + " people here</b></div>" : "";
+    return '<div class="aprs-pop uls-pop">' + head +
+      (group.length > 1 ? '<div class="people-list" style="max-height:16rem;overflow:auto">' : "") +
+      shown.map(peopleLine).join(group.length > 1 ? '<hr style="border:0;border-top:1px solid rgba(128,128,128,.3);margin:.3rem 0">' : "") +
+      (group.length > 1 ? "</div>" : "") +
+      (group.length > shown.length ? '<div class="small muted">and ' + (group.length - shown.length).toLocaleString() + " more</div>" : "") +
+      '<div class="small muted">Where they probably are: some of this is guesswork.</div></div>';
   }
   function loadPeople() {
     if (!cfg.peopleUrl || !prefs.people) { showPeopleNote(""); return; }
@@ -1076,20 +1086,35 @@
         if (seq !== peopleSeq) return;
         peopleLayer.clearLayers();
         var people = data.people || [];
-        people.sort(function (a, b) { return (a.source === "uls") - (b.source === "uls"); }).reverse();
+        // One marker per spot; current positions first in each list, and drawn on top.
+        var spots = {}, order = [];
         people.forEach(function (p) {
-          var fallback = p.source === "uls" || p.source === "home" || p.source === "zip";
+          var k = p.lat + "," + p.lon;
+          if (!spots[k]) { spots[k] = []; order.push(k); }
+          spots[k].push(p);
+        });
+        var groups = order.map(function (k) {
+          var g = spots[k];
+          g.sort(function (a, b) { return (PEOPLE_FALLBACK[a.source] ? 1 : 0) - (PEOPLE_FALLBACK[b.source] ? 1 : 0); });
+          return g;
+        });
+        groups.sort(function (a, b) { return (PEOPLE_FALLBACK[b[0].source] ? 1 : 0) - (PEOPLE_FALLBACK[a[0].source] ? 1 : 0); });
+        groups.forEach(function (g) {
+          var p = g[0], fallback = !!PEOPLE_FALLBACK[p.source];
+          var many = g.length > 1;
           L.circleMarker([p.lat, p.lon], {
-            pane: "peoplePane", renderer: peopleCanvas, radius: fallback ? 4 : 6, weight: fallback ? 1 : 2,
+            pane: "peoplePane", renderer: peopleCanvas,
+            radius: (fallback ? 4 : 6) + (many ? Math.min(6, Math.round(Math.log(g.length) * 1.5)) : 0),
+            weight: fallback ? 1 : 2,
             color: fallback ? "#111827" : "#0b0f17", fillColor: PEOPLE_COLORS[p.source] || "#e5e7eb",
-            fillOpacity: p.source === "uls" ? 0.55 : 0.9,
-          }).bindPopup(peoplePopup(p), { maxWidth: 300 })
-            .bindTooltip(esc(p.amateur || p.gmrs || p.name || "?"), { direction: "top", offset: [0, -4] })
+            fillOpacity: p.source === "uls" || p.source === "ulszip" ? 0.55 : 0.9,
+          }).bindPopup(function () { return peoplePopup(g); }, { maxWidth: 320 })
+            .bindTooltip(many ? esc(g.length.toLocaleString() + " people") : esc(p.amateur || p.gmrs || p.name || "?"), { direction: "top", offset: [0, -4] })
             .addTo(peopleLayer);
         });
         var current = people.filter(function (p) { return p.source === "aprs" || p.source === "sn" || p.source === "app"; }).length;
-        showPeopleNote(current.toLocaleString() + " with a current position (last " + (cfg.peopleWindow || 120) + " min)" +
-          (data.note ? " · " + data.note : ""));
+        showPeopleNote(current.toLocaleString() + " with a current position (last " + (cfg.peopleWindow || 120) + " min) · " +
+          people.length.toLocaleString() + " shown" + (data.note ? " · " + data.note : ""));
       })
       .catch(function () { /* next move tries again */ });
   }

@@ -612,6 +612,7 @@ The People positions layer and placefile (owner request 2026-12-18) are worked o
 |---|---|
 | `accounts_user.home_in_positions` boolean NOT NULL, default false (`accounts/0023`) | A member's Home place (else their ZIP code centre) is private (Places → Home & Work). It's used as their probable position on the layer only if they opt in (owner decision 2026-12-18) |
 | `core_site_setting` key `whereabouts.settings` | The layer's settings: off by default, administrators only by default (owner decision 2026-12-18), the "current" window (2 h), the Spotter Network placefile, and the placefile's Home/FCC radius and cap |
+| Index `uls_license_unlocated_zip` on `substring(zip_code, 1, 5)` WHERE `location IS NULL` (`uls/0007`) | Licensees whose address isn't located (states not geocoded, not yet, or not found) are placed at their ZIP code centre (`core_zip_centroid`). The layer looks them up by the ZIP codes in view, so a partial index on just those rows keeps that from scanning every licence |
 
 ## Regenerating the DDL
 

@@ -40,7 +40,9 @@ def summary(cfg):
         "sn": len(sn),
         "sn_detail": sum(1 for s in sn if s["email"] or s["phone"] or s["callsign"]),
         "sn_matched": matched,
-        "by_source": [(resolve.SOURCES[k], n) for k, n in counts.items() if k != "uls"],
+        "by_source": [
+            (resolve.SOURCES[k], n) for k, n in counts.items() if k not in ("uls", "ulszip")
+        ],
         "opted_in": _opted_in(),
     }
 

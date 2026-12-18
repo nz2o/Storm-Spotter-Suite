@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET
 from . import config, resolve
 
 MAX_SPAN = 3.0  # degrees: wider, FCC addresses are left out (too many)
-MAX_FCC = 3000
+MAX_FCC = 25000  # as the ULS layer's administrator points view (drawn on a canvas)
 
 
 def map_config(user=None):
@@ -87,7 +87,7 @@ def map_people(request):
 
 COLORS = {
     "aprs": "#60a5fa", "sn": "#c084fc", "app": "#4ade80", "home": "#e5e7eb", "zip": "#9ca3af",
-    "uls": "#f59e0b",
+    "uls": "#f59e0b", "ulszip": "#b45309",
 }  # fmt: skip
 ICON_ORDER = list(COLORS)
 

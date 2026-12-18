@@ -16,6 +16,7 @@ from django.conf import settings
 from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Substr
 
 
 class Precision(models.TextChoices):
@@ -87,6 +88,13 @@ class License(models.Model):
                 fields=["geocode_due"],
                 name="uls_license_due",
                 condition=Q(geocode_due__isnull=False),
+            ),
+            # Licences with no location, by ZIP code: People positions puts them at their ZIP
+            # code centre (apps.whereabouts.resolve.fcc_fallback).
+            models.Index(
+                Substr("zip_code", 1, 5),
+                name="uls_license_unlocated_zip",
+                condition=Q(location__isnull=True),
             ),
         ]
         constraints = [
