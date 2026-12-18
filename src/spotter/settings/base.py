@@ -351,8 +351,8 @@ CELERY_BEAT_SCHEDULE.update(
             "task": "apps.aprs.tasks.purge_messages",
             "schedule": crontab(hour=4, minute=17),
         },
-        # FCC ULS (FR-24 to FR-26): does nothing until turned on in Config → Map → Amateur
-        # operators; then the full file weekly, daily changes and geocoding.
+        # FCC ULS (FR-24 to FR-26): does nothing until turned on in Config → Map → FCC ULS
+        # Data; then the full file weekly, daily changes and geocoding.
         "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",

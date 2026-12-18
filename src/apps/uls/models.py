@@ -97,6 +97,17 @@ class License(models.Model):
     def address_text(self):
         return format_address(self.street, self.po_box, self.city, self.state, self.zip_code)
 
+    @property
+    def maps_url(self):
+        return maps_url(self.address_text)
+
+
+def maps_url(address):
+    """A Google Maps search for an address (owner request 2026-12-17): a plain link, no key."""
+    from urllib.parse import quote
+
+    return f"https://www.google.com/maps/search/?api=1&query={quote(address)}" if address else ""
+
 
 def format_address(street, po_box, city, state, zip_code):
     first = street or (f"PO Box {po_box}" if po_box else "")

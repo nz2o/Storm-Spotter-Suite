@@ -1,4 +1,4 @@
-"""Config → Map → Amateur operators (FR-24 to FR-26, FR-10): turning the FCC ULS sync on,
+"""Config → Map → FCC ULS Data (FR-24 to FR-26, FR-10): turning the FCC ULS sync on,
 which states to geocode and how, the map layer, job monitoring, and fixing addresses."""
 
 import csv
@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 from apps.core.models import ZipCentroid
 
 from . import config, geocode, jobs, problems
-from .models import AddressOverride, Geocode, License, Precision, Run, format_address
+from .models import AddressOverride, Geocode, License, Precision, Run, format_address, maps_url
 from .normalize import zip5
 from .views import CLASSES
 
@@ -105,6 +105,7 @@ def page(request):
             "full_choices": list(config.FULL_EVERY.items()),
             "retry_choices": list(config.RETRY_DAYS.items()),
             "audience_choices": list(config.AUDIENCES.items()),
+            "zoom_choices": list(config.MIN_ZOOM.items()),
             "nominatim_per_run": config.NOMINATIM_PER_RUN,
         },
     )
@@ -147,6 +148,7 @@ def save(request):
         full_every=pick("full_every", config.FULL_EVERY, int),
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         audience=pick("audience", config.AUDIENCES),
+        min_zoom=pick("min_zoom", config.MIN_ZOOM, int),
         layer_default_on=post.get("layer_default_on") == "on",
         show_approximate=post.get("show_approximate") == "on",
     )
@@ -278,6 +280,7 @@ def _address_context(raw_key):
         "licences": licences,
         "fix": fix,
         "filed": filed,
+        "maps": maps_url(filed),
         "first": first,
         "zip_centre": centre,
         "map": {
@@ -465,7 +468,12 @@ def _pin_page(request, texts):
         "console/uls_pin.html",
         {
             "chosen": [
-                {"raw_key": k, "address": x.address_text, "callsign": x.callsign}
+                {
+                    "raw_key": k,
+                    "address": x.address_text,
+                    "callsign": x.callsign,
+                    "maps": x.maps_url,
+                }
                 for k, x in sorted(chosen.items(), key=lambda kv: kv[1].address_text)
             ],
             "next": request.POST.get("next", ""),

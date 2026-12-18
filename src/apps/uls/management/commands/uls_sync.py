@@ -35,7 +35,7 @@ class Command(BaseCommand):
             elif opts["full"] or opts["daily"] or opts["geocode"]:
                 kind = "full" if opts["full"] else "daily" if opts["daily"] else "geocode"
                 jobs.run_now(kind)
-                self.stdout.write(f"{kind}: done (see Config → Map → Amateur operators).")
+                self.stdout.write(f"{kind}: done (see Config → Map → FCC ULS Data).")
             else:
                 jobs.tick()
                 self.stdout.write("Tick done.")

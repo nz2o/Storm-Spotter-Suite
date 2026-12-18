@@ -55,7 +55,7 @@
           <a href="{{ map_u }}" {% if request.path == map_u %}class="on"{% endif %}>Map</a>
           <a href="{{ gr_u }}" {% if request.path == gr_u %}class="on"{% endif %}>GR Placefile Streams</a>
           <a href="{{ aprs_u }}" {% if request.path == aprs_u %}class="on"{% endif %}>APRS</a>
-          <a href="{{ uls_u }}" {% if request.path == uls_u %}class="on"{% endif %}>Amateur operators (FCC)</a>
+          <a href="{{ uls_u }}" {% if request.path == uls_u %}class="on"{% endif %}>FCC ULS Data</a>
           <a href="{{ ulsp_u }}" {% if ulsp_u in request.path or "/config/uls/address/" in request.path %}class="on"{% endif %}>Address problems{% if uls_problems %} <span class="count-badge">{{ uls_problems }}</span>{% endif %}</a>
           <a href="{{ plists_u }}" {% if plists_u in request.path %}class="on"{% endif %}>Place lists{% if place_lists_waiting %} <span class="count-badge">{{ place_lists_waiting }}</span>{% endif %}</a>
         </div>

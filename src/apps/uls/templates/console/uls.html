@@ -1,5 +1,5 @@
 {% extends "console/page.html" %}
-{% block page_title %}Amateur operators (FCC){% endblock %}
+{% block page_title %}FCC ULS Data{% endblock %}
 {% block page %}
 <p class="muted">Amateur radio and GMRS licences from the FCC's Universal Licensing System (ULS): callsign, licensee, operator class (amateur), expiry and mailing address, for every active licence in the country. They're public FCC records. Licensees in the states you choose are placed on the map at their mailing address, as the <b>Radio operators (FCC)</b> layer. Nothing is downloaded until you turn it on.</p>
 
@@ -63,9 +63,12 @@
     <label>Who sees the Radio operators layer
       <select name="audience">{% for v, label in audience_choices %}<option value="{{ v }}"{% if v == cfg.audience %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
+    <label>Show operators from zoom level
+      <select name="min_zoom">{% for v, label in zoom_choices %}<option value="{{ v }}"{% if v == cfg.min_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
     <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>On by default (people can still turn it off in Layers)</span></label>
     <label class="check"><input type="checkbox" name="show_approximate"{% if cfg.show_approximate %} checked{% endif %}> <span>Also show operators placed at their ZIP code centre (marked approximate)</span></label>
-    <p class="muted small">The layer shows once zoomed in to about county level; operators at the same address share one marker. With GMRS kept, the layer has Amateur and GMRS filters.</p>
+    <p class="muted small">Operators at the same address share one marker. Where a view is wider than about 3° or holds more than 3,000 operators, they're grouped into count bubbles (click one to zoom in), so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
   </div>
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>

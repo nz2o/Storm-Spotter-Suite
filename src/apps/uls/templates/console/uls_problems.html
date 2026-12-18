@@ -46,7 +46,7 @@
     {% for r in rows %}
       <tr>
         <td><input type="checkbox" name="keys" value="{{ r.raw_key }}" form="bulk" aria-label="Tick {{ r.address }}"></td>
-        <td>{{ r.address }}{% if r.spellings > 1 %} <span class="muted small">and {{ r.spellings|add:"-1" }} other spelling{{ r.spellings|add:"-1"|pluralize }}</span>{% endif %}</td>
+        <td>{{ r.address }} <a class="small" href="{{ r.maps }}" target="_blank" rel="noopener">Google Maps</a>{% if r.spellings > 1 %} <span class="muted small">and {{ r.spellings|add:"-1" }} other spelling{{ r.spellings|add:"-1"|pluralize }}</span>{% endif %}</td>
         <td>{{ r.reason_label }}</td>
         <td class="mono">{{ r.calls|slice:":6"|join:" " }}{% if r.n > 6 %} <span class="muted">+{{ r.n|add:"-6" }}</span>{% endif %}</td>
         <td class="row">

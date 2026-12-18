@@ -9,7 +9,7 @@ from django.db.models import Count, Max, Min, Q
 from django.db.models.functions import Coalesce
 
 from . import config
-from .models import AddressOverride, License, Precision, format_address
+from .models import AddressOverride, License, Precision, format_address, maps_url
 
 COUNT_CACHE = "uls:problems:count"
 COUNT_SECONDS = 600
@@ -102,9 +102,10 @@ def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sor
         r["spellings"] = len(r["raws"])
         r["reason"] = _reason(r)
         r["reason_label"] = REASONS[r["reason"]]
-        r["address"] = format_address(
+        r["address"] = address = format_address(
             r["street"], r["po_box"], r["city"], r["state"], r["zip_code"]
         )
+        r["maps"] = maps_url(address)
         out.append(r)
     return out, total
 

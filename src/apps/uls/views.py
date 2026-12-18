@@ -2,6 +2,8 @@
 addresses, for the area in view. Public FCC data; who sees the layer is Config's choice
 (default: signed-in users)."""
 
+import math
+
 from django.conf import settings
 from django.contrib.gis.geos import Polygon
 from django.http import JsonResponse
@@ -10,7 +12,7 @@ from django.views.decorators.http import require_GET
 from apps.accounts.suspension import is_admin
 
 from . import config
-from .models import License, Precision
+from .models import License, Precision, maps_url
 
 CLASSES = {
     "E": "Amateur Extra",
@@ -20,9 +22,21 @@ CLASSES = {
     "N": "Novice",
     "P": "Technician Plus",
 }
-MAX_SPAN = 3.0  # degrees: wider than this, the layer asks to zoom in
+# Wider than this, or with more operators than MAX_ROWS in view, they're grouped into count
+# bubbles on a grid of about GRID cells across the view (owner request 2026-12-17: any zoom,
+# with the national data set).
+MAX_SPAN = 3.0  # degrees
 MAX_ROWS = 3000
-MIN_ZOOM = 9
+GRID = 32
+CLUSTER_CACHE = 600
+CLUSTER_SQL = """
+SELECT count(*), avg(ST_Y(location)), avg(ST_X(location)),
+       bool_and(service = 'gmrs'), bool_and(precision = 'zip')
+FROM uls_license
+WHERE location && ST_MakeEnvelope(%(w)s, %(s)s, %(e)s, %(n)s, 4326)
+  AND precision = ANY(%(shown)s) AND service = ANY(%(services)s)
+GROUP BY floor(ST_X(location) / %(g)s), floor(ST_Y(location) / %(g)s)
+"""
 
 
 def visible_to(user, cfg=None):
@@ -47,7 +61,7 @@ def map_config(user=None):
     return {
         "ulsUrl": reverse("map-operators"),
         "ulsDefaultOn": cfg["layer_default_on"],
-        "ulsMinZoom": MIN_ZOOM,
+        "ulsMinZoom": cfg["min_zoom"],
         "ulsServices": [[s, config.SERVICE_LABELS[s]] for s in kept],
         "ulsLabel": "Amateur operators (FCC)"
         if kept == ["amateur"]
@@ -76,6 +90,8 @@ def operator_json(lic):
         "club": lic.applicant_type == "B",
         "trustee": lic.trustee_callsign,
         "city": lic.city.title() if lic.city.isupper() else lic.city,
+        "address": lic.address_text,
+        "maps": maps_url(lic.address_text),
         "state": lic.state,
         "expires": lic.expires.isoformat() if lic.expires else "",
         "usi": lic.usi,
@@ -92,19 +108,26 @@ def map_operators(request):
     if box is None:
         return JsonResponse({"error": "bbox=west,south,east,north"}, status=400)
     west, south, east, north = box
-    if east - west > MAX_SPAN or north - south > MAX_SPAN:
-        return JsonResponse({"groups": [], "zoomIn": True})
     shown = [Precision.ADDRESS, Precision.PINNED]
     if cfg["show_approximate"]:
         shown.append(Precision.ZIP)
+    services = config.services(cfg)
+    asked = [x for x in request.GET.get("svc", "").split(",") if x]
+    if asked:  # the Amateur / GMRS filters
+        services = [x for x in services if x in asked]
+    # Below Config's zoom the map doesn't ask at all; a view too wide or too busy for single
+    # markers gets count bubbles instead.
+    wide = east - west > MAX_SPAN or north - south > MAX_SPAN
+    query = License.objects.filter(
+        location__within=Polygon.from_bbox(box), precision__in=shown, service__in=services
+    )
+    if wide or query[MAX_ROWS : MAX_ROWS + 1].exists():
+        return _clusters(box, shown, services)
     rows = list(
-        License.objects.filter(
-            location__within=Polygon.from_bbox(box),
-            precision__in=shown,
-            service__in=config.services(cfg),
-        ).only(
+        query.only(
             "usi", "service", "callsign", "name", "operator_class", "applicant_type",
-            "trustee_callsign", "city", "state", "expires", "location", "precision", "raw_key",
+            "trustee_callsign", "street", "po_box", "city", "state", "zip_code", "expires",
+            "location", "precision", "raw_key",
         ).order_by("callsign")[: MAX_ROWS + 1]
     )  # fmt: skip
     fix = ""
@@ -125,5 +148,40 @@ def map_operators(request):
         )
         g["ops"].append(operator_json(lic))
     response = JsonResponse({"groups": list(groups.values()), "truncated": len(rows) > MAX_ROWS})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _clusters(box, shown, services):
+    """Operators in a wide view as count bubbles: a grid of about GRID cells across, each
+    bubble at its operators' average position. The grid is aligned to whole cells, so views
+    that pan a little share a cached answer."""
+    from django.core.cache import cache
+    from django.db import connection
+
+    west, south, east, north = box
+    size = max(east - west, north - south) / GRID
+    g = 2 ** round(math.log2(size))  # a power of two, so nearby zooms reuse cells
+    w, s_, e, n = (
+        math.floor(west / g) * g, math.floor(south / g) * g,
+        math.ceil(east / g) * g, math.ceil(north / g) * g,
+    )  # fmt: skip
+    key = f"uls:clusters:{g}:{w}:{s_}:{e}:{n}:{','.join(shown)}:{','.join(services)}"
+    data = cache.get(key)
+    if data is None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                CLUSTER_SQL,
+                {"w": w, "s": s_, "e": e, "n": n, "g": g, "shown": list(shown),
+                 "services": list(services)},
+            )  # fmt: skip
+            clusters = [
+                {"n": count, "lat": round(lat, 5), "lon": round(lon, 5), "gmrs": gmrs,
+                 "approx": approx}
+                for count, lat, lon, gmrs, approx in cursor.fetchall()
+            ]  # fmt: skip
+        data = {"groups": [], "clusters": clusters, "total": sum(c["n"] for c in clusters)}
+        cache.set(key, data, CLUSTER_CACHE)
+    response = JsonResponse(data)
     response["Cache-Control"] = "no-store"
     return response

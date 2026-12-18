@@ -1,4 +1,4 @@
-"""FCC ULS settings (FR-24 to FR-26, FR-10), set in Config → Map → Amateur operators and
+"""FCC ULS settings (FR-24 to FR-26, FR-10), set in Config → Map → FCC ULS Data and
 stored in core_site_setting "uls.settings". Off by default (owner decision 2026-12-14): an
 administrator turns it on.
 
@@ -45,6 +45,17 @@ RETRY_DAYS = {
     365: "After a year",
     0: "Never",
 }
+MIN_ZOOM = {
+    0: "Any zoom (grouped into counts when zoomed out)",
+    5: "5 (several states)",
+    6: "6 (a large state)",
+    7: "7 (a state)",
+    8: "8 (a region)",
+    9: "9 (a few counties, recommended)",
+    10: "10 (a county)",
+    11: "11 (a town)",
+    12: "12 (part of a town)",
+}
 AUDIENCES = {
     "registered": "Signed-in users (recommended)",
     "everyone": "Everyone, signed in or not",
@@ -65,6 +76,9 @@ DEFAULTS = {
     "audience": "registered",
     "layer_default_on": False,
     "show_approximate": False,
+    # The zoom from which the layer shows (owner request 2026-12-17); 0: any zoom, with
+    # operators grouped into count bubbles in wide views.
+    "min_zoom": 9,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -91,6 +105,8 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
+    if value["min_zoom"] not in MIN_ZOOM:
+        value["min_zoom"] = DEFAULTS["min_zoom"]
     if value["audience"] not in AUDIENCES:
         value["audience"] = DEFAULTS["audience"]
     value["states_chosen"] = value["states"] is not None

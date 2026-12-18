@@ -336,9 +336,9 @@ The monitor keeps at most 72 hours. History is kept in hourly partitions dropped
 
 The APRS tables are **unlogged** (no write-ahead log, so they don't add WAL churn to a shared Postgres): after a crash, though not a normal restart, they come back empty and refill within minutes. Everything can be rebuilt by listening again, so **leave the `aprs` database (or the separate server's volume) out of backups**; back up only the app's database.
 
-## Amateur operators (FCC ULS)
+## FCC ULS data (amateur and GMRS)
 
-Amateur radio licences, and GMRS licences if you choose, come from the FCC's Universal Licensing System (FR-24 to FR-26, FR-10): callsign, licensee, operator class (amateur), expiry and mailing address. They're public FCC records. It's **off by default**; turn it on in **Config → Map → Amateur operators (FCC)**, then tick amateur, GMRS or both.
+Amateur radio licences, and GMRS licences if you choose, come from the FCC's Universal Licensing System (FR-24 to FR-26, FR-10): callsign, licensee, operator class (amateur), expiry and mailing address. They're public FCC records. It's **off by default**; turn it on in **Config → Map → FCC ULS Data**, then tick amateur, GMRS or both.
 
 **What it downloads.** The FCC only publishes national files:
 - **The full file** (`l_amat.zip`, about 190 MB) is loaded weekly by default, and only when the FCC has a newer one.
@@ -371,7 +371,7 @@ A typical state takes a few minutes the first time.
 
 A fix is kept by the address as filed with the FCC, so it comes back on every refresh until the licensee corrects it there. The list sorts by any column. You can tick rows to **ignore** them (off the list, nothing else changes; *Show ignored* brings them back) or to **pin them all to one place**, such as a post office, found by typing its address or clicking the map. To fix an address that was found but put in the wrong place, open the licence by callsign there, or use *Correct location* in the map popup (administrators, when `ADMIN_BASE_URL` is set).
 
-**The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from about county zoom in. Config sets:
+**The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from the zoom level Config sets (5 to 12, default 9, or any zoom). Zoomed out, or where a view holds more than 3,000 operators, they're grouped into count bubbles; click one to zoom in. That works even with every state geocoded. Popups show the mailing address with a Google Maps link. Config also sets:
 - who sees it (signed-in users by default, everyone, or administrators only);
 - whether it's on by default;
 - whether ZIP-centre-only operators show.

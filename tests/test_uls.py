@@ -551,7 +551,7 @@ def test_layer_for_signed_in_users_by_default(client, django_user_model, placed)
     assert len(data["groups"]) == 1  # one spot, two licences; the ZIP one hidden
     assert {o["call"] for o in data["groups"][0]["ops"]} == {"K4AAA", "W4CLB"}
     assert data["groups"][0]["fix"] == ""
-    assert client.get("/map/operators/?bbox=-95,30,-80,40").json()["zoomIn"] is True
+    assert "clusters" in client.get("/map/operators/?bbox=-95,30,-80,40").json()
 
 
 def test_layer_options(client, placed, admin_user):
@@ -896,3 +896,66 @@ def test_pin_several_addresses_to_one_place(admin_client, zips):
         admin_client.post("/config/uls/problems/bulk/", {"do": "pin", "keys": []}).status_code
         == 302
     )  # nothing ticked
+
+
+# --- zoom setting and count bubbles (owner request 2026-12-17) -----------------------------
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_zoom_setting(admin_client):
+    admin_client.post("/config/uls/save/", {
+        "enabled": "on", "amateur": "on", "states": ["TN"], "geocoders": "census",
+        "full_every": "7", "retry_days": "90", "audience": "registered", "min_zoom": "0",
+    })  # fmt: skip
+    assert config.get()["min_zoom"] == 0
+    admin_client.post("/config/uls/save/", {"enabled": "on", "amateur": "on", "min_zoom": "99"})
+    assert config.get()["min_zoom"] == 0  # not a choice: unchanged
+
+
+def test_map_gets_the_zoom_setting(django_user_model):
+    from apps.uls.views import map_config
+
+    on(min_zoom=7)
+    user = django_user_model.objects.create_user("viewer", password="x")
+    assert map_config(user)["ulsMinZoom"] == 7
+
+
+def test_wide_views_come_as_count_bubbles(client, django_user_model, placed, monkeypatch):
+    from apps.uls import views
+
+    config.save(min_zoom=0, gmrs=True)
+    load.load(fcc.open_zip(io.BytesIO(gmrs_file())), full=True, service="gmrs")
+    License.objects.filter(callsign="WRAB123").update(
+        location=Point(-86.78, 36.16, srid=4326), precision="address"
+    )
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    wide = client.get("/map/operators/?bbox=-100,25,-70,45").json()
+    assert wide["groups"] == [] and wide["total"] == 3
+    assert sum(c["n"] for c in wide["clusters"]) == 3
+    only_gmrs = client.get("/map/operators/?bbox=-100,25,-70,45&svc=gmrs").json()
+    assert only_gmrs["total"] == 1 and only_gmrs["clusters"][0]["gmrs"] is True
+    # A small view that's still too busy for single markers: bubbles too.
+    monkeypatch.setattr(views, "MAX_ROWS", 1)
+    busy = client.get("/map/operators/" + BOX).json()
+    assert "clusters" in busy and busy["total"] == 3
+    monkeypatch.setattr(views, "MAX_ROWS", 3000)
+    assert "clusters" not in client.get("/map/operators/" + BOX).json()
+
+
+def test_google_maps_links(client, django_user_model, placed):
+    from apps.uls import problems
+    from apps.uls.models import maps_url
+
+    assert maps_url("9 Elm Rd, Memphis, TN 38103") == (
+        "https://www.google.com/maps/search/?api=1&query=9%20Elm%20Rd%2C%20Memphis%2C%20TN%2038103"
+    )
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    op = client.get("/map/operators/" + BOX).json()["groups"][0]["ops"][0]
+    assert op["address"].endswith("TN 37201") and op["maps"].startswith(
+        "https://www.google.com/maps/"
+    )
+    License.objects.filter(callsign="K4BBB").update(precision="zip", geocode_source="not_found")
+    row = problems.rows(search="Elm")[0][0]
+    assert "9%20Elm%20Rd" in row["maps"]

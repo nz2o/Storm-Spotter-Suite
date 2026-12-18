@@ -925,6 +925,8 @@
       var what = o.club ? "Club station" + (o.trustee ? ", trustee " + esc(o.trustee) : "") : esc(o.class || (o.service === "gmrs" ? "GMRS" : "Amateur"));
       return '<div class="uls-op"><div><b class="mono">' + esc(o.call) + "</b> · " + what + "</div>" +
         (o.name ? "<div>" + esc(o.name) + "</div>" : "") +
+        (o.address ? '<div class="small">' + esc(o.address) +
+          (o.maps ? ' · <a href="' + esc(o.maps) + '" target="_blank" rel="noopener">Google Maps</a>' : "") + "</div>" : "") +
         '<div class="small muted">' + esc([o.city, o.state].filter(Boolean).join(", ")) +
         (o.expires ? " · expires " + esc(o.expires) : "") +
         ' · <a href="https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=' + encodeURIComponent(o.usi) +
@@ -945,23 +947,37 @@
   function loadUls() {
     if (!cfg.ulsUrl || !prefs.uls) { showUlsNote(""); return; }
     var seq = ++ulsSeq;
-    if (map.getZoom() < (cfg.ulsMinZoom || 9)) {
+    // Config's zoom (0: any zoom; zoomed out, operators come grouped into count bubbles).
+    if (cfg.ulsMinZoom && map.getZoom() < cfg.ulsMinZoom) {
       ulsLayer.clearLayers();
       showUlsNote("Zoom in to see them");
       return;
     }
+    var hide = prefs.ulsHide || {};
+    var wanted = (cfg.ulsServices || []).map(function (x) { return x[0]; }).filter(function (k) { return !hide[k]; });
+    if (cfg.ulsServices && cfg.ulsServices.length && !wanted.length) { ulsLayer.clearLayers(); showUlsNote(""); return; }
     var v = map.getBounds().pad(0.2);
     var box = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].map(function (n, i) {
       var lim = i % 2 ? 90 : 180;
       return Math.max(-lim, Math.min(lim, n)).toFixed(3);
     }).join(",");
-    fetch(cfg.ulsUrl + "?bbox=" + box, { headers: { Accept: "application/json" } })
+    fetch(cfg.ulsUrl + "?bbox=" + box + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : ""),
+      { headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== ulsSeq) return;
         ulsLayer.clearLayers();
-        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.truncated ? "Showing the first 3,000: zoom in for all" : "");
-        var hide = prefs.ulsHide || {};
+        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" : "");
+        (data.clusters || []).forEach(function (c) {
+          var size = c.n >= 10000 ? 46 : c.n >= 1000 ? 40 : c.n >= 100 ? 34 : 28;
+          var label = c.n >= 10000 ? Math.round(c.n / 1000) + "k" : c.n >= 1000 ? (c.n / 1000).toFixed(1) + "k" : String(c.n);
+          L.marker([c.lat, c.lon], {
+            pane: "ulsPane", keyboard: false,
+            icon: L.divIcon({ className: "uls-cluster" + (c.gmrs ? " uls-cluster-gmrs" : ""), iconSize: [size, size], html: "<span>" + label + "</span>" }),
+          }).bindTooltip(c.n.toLocaleString() + " operator" + (c.n === 1 ? "" : "s") + " · click to zoom in", { direction: "top" })
+            .on("click", function () { map.setView([c.lat, c.lon], Math.min(map.getZoom() + 2, 18)); })
+            .addTo(ulsLayer);
+        });
         (data.groups || []).forEach(function (all) {
           // The Amateur / GMRS filters under the layer (when both are kept).
           var g = Object.assign({}, all, { ops: all.ops.filter(function (o) { return !hide[o.service]; }) });

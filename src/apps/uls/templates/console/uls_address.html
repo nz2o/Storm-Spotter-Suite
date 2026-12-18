@@ -8,7 +8,7 @@
 <section class="panel">
   <h2>{{ filed|default:"(no address)" }}</h2>
   <dl class="facts">
-    <dt>As filed</dt><dd>{{ filed }}{% if first and not first.street %} <span class="muted">· PO box only</span>{% endif %}</dd>
+    <dt>As filed</dt><dd>{{ filed }}{% if first and not first.street %} <span class="muted">· PO box only</span>{% endif %}{% if maps %} · <a href="{{ maps }}" target="_blank" rel="noopener">Google Maps</a>{% endif %}</dd>
     <dt>Now</dt><dd>{% if first %}{{ first.get_precision_display }}{% if first.geocode_source %} <span class="muted small">· {{ first.geocode_source }}</span>{% endif %}{% else %}No licence is filed at this address any more{% endif %}</dd>
     {% if fix %}<dt>Fix</dt><dd>{{ fix.get_action_display }}{% if fix.corrected %}: {{ fix.corrected }}{% endif %}{% if fix.note %} · {{ fix.note }}{% endif %} <span class="muted small">· {{ fix.created_by.username|default:"—" }}, {{ fix.updated_at|local:"M j Y H:i" }}</span></dd>{% endif %}
     <dt>Licences here</dt><dd>
