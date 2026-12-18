@@ -10,8 +10,8 @@ from django.views.decorators.http import require_GET
 
 from . import config, resolve
 
-MAX_SPAN = 3.0  # degrees: wider, FCC addresses are left out (too many)
-MAX_FCC = 25000  # as the ULS layer's administrator points view (drawn on a canvas)
+MAX_SPAN = 3.0  # degrees: wider, FCC addresses are left out (too many), except for Everyone
+UNLIMITED = (-180.0, -90.0, 180.0, 90.0)
 
 
 def map_config(user=None):
@@ -23,6 +23,7 @@ def map_config(user=None):
         "peopleShows": list(resolve.SHOWS.items()),
         "peopleSources": resolve.SOURCES,
         "peopleWindow": cfg["window"],
+        "peopleRecent": resolve.RECENT_MINUTES,
     }
 
 
@@ -70,14 +71,16 @@ def map_people(request):
         if west <= row[4] <= east and south <= row[3] <= north
     ]  # fmt: skip
     note, more = "", False
-    if show != "spotters":
-        if east - west > MAX_SPAN or north - south > MAX_SPAN:
+    if show not in ("spotters", "recent"):
+        # Everyone: at any zoom (owner request 2026-12-18), up to Config's limit.
+        limit = config.get()["map_max"] or None
+        if show != "everyone" and (east - west > MAX_SPAN or north - south > MAX_SPAN):
             note = "Zoom in to add those placed at their FCC licence address"
         else:
-            rows, more = resolve.fcc_fallback(show, box, covered, MAX_FCC, resolve.member_calls())
+            rows, more = resolve.fcc_fallback(show, box, covered, limit, resolve.member_calls())
             people += [feature(*row) for row in rows]
             if more:
-                note = f"Showing the first {MAX_FCC:,} FCC addresses here: zoom in for the rest"
+                note = f"Showing the first {limit:,} FCC addresses here: zoom in for the rest"
     response = JsonResponse({"people": people, "note": note, "truncated": more})
     response["Cache-Control"] = "no-store"
     return response
@@ -87,7 +90,7 @@ def map_people(request):
 
 COLORS = {
     "aprs": "#60a5fa", "sn": "#c084fc", "app": "#4ade80", "home": "#e5e7eb", "zip": "#9ca3af",
-    "uls": "#f59e0b", "ulszip": "#b45309",
+    "uls": "#f59e0b", "ulszip": "#b45309", "place": "#86efac",
 }  # fmt: skip
 ICON_ORDER = list(COLORS)
 
@@ -110,7 +113,9 @@ def feed_lines(user, show, lat=None, lon=None, zone=None):
     cfg = config.get()
     placed, covered = resolve.placed(show)
     near = None
-    if lat is not None and lon is not None:
+    if show == "everyone" or not cfg["feed_radius"]:
+        near = UNLIMITED  # Everyone: unlimited draw distance (owner request 2026-12-18)
+    elif lat is not None and lon is not None:
         near = _miles_box(lat, lon, cfg["feed_radius"])
     rows = []
     for row in placed:
@@ -124,11 +129,13 @@ def feed_lines(user, show, lat=None, lon=None, zone=None):
             and (near[1] <= row[3] <= near[3])
         ):
             rows.append(row)
-    if cfg["feed_fallbacks"] and near and show != "spotters":
-        room = max(0, cfg["feed_max"] - len(rows))
+    cap = cfg["feed_max"] or None  # 0: no limit
+    if cfg["feed_fallbacks"] and near and show not in ("spotters", "recent"):
+        room = None if cap is None else max(0, cap - len(rows))
         extra, _ = resolve.fcc_fallback(show, near, covered, room, resolve.member_calls())
         rows += extra
-    rows = rows[: cfg["feed_max"]]
+    if cap is not None:
+        rows = rows[:cap]
     lines = []
     for person, source, at, plat, plon in rows:
         hover = _hover(

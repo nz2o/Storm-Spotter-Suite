@@ -1041,7 +1041,7 @@
   // Spotter Network or app position, else Home (if they allow it), else their FCC address.
   var peopleLayer = L.layerGroup(), peopleSeq = 0;
   var peopleCanvas = L.canvas({ pane: "peoplePane", padding: 0.2 });
-  var PEOPLE_COLORS = { aprs: "#60a5fa", sn: "#c084fc", app: "#4ade80", home: "#e5e7eb", zip: "#9ca3af", uls: "#f59e0b", ulszip: "#b45309" };
+  var PEOPLE_COLORS = { aprs: "#60a5fa", sn: "#c084fc", app: "#4ade80", home: "#e5e7eb", zip: "#9ca3af", uls: "#f59e0b", ulszip: "#b45309", place: "#86efac" };
   var PEOPLE_FALLBACK = { home: 1, zip: 1, uls: 1, ulszip: 1 }, PEOPLE_LIST_MAX = 60;
   function peopleShow() {
     var v = prefs.peopleShow || "everyone";
@@ -1112,8 +1112,10 @@
             .bindTooltip(many ? esc(g.length.toLocaleString() + " people") : esc(p.amateur || p.gmrs || p.name || "?"), { direction: "top", offset: [0, -4] })
             .addTo(peopleLayer);
         });
-        var current = people.filter(function (p) { return p.source === "aprs" || p.source === "sn" || p.source === "app"; }).length;
-        showPeopleNote(current.toLocaleString() + " with a current position (last " + (cfg.peopleWindow || 120) + " min) · " +
+        var current = people.filter(function (p) { return !PEOPLE_FALLBACK[p.source]; }).length;
+        var minutes = peopleShow() === "recent" ? (cfg.peopleRecent || 1440) : (cfg.peopleWindow || 120);
+        var span = minutes >= 120 && minutes % 60 === 0 ? minutes / 60 + " h" : minutes + " min";
+        showPeopleNote(current.toLocaleString() + " with a current position (last " + span + ") · " +
           people.length.toLocaleString() + " shown" + (data.note ? " · " + data.note : ""));
       })
       .catch(function () { /* next move tries again */ });

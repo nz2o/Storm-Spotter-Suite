@@ -14,6 +14,9 @@ Who:
 Which position, by what's shown:
 - "everyone" (owner request 2026-12-18): the newest of Spotter Network, APRS and the app
   within the window, whoever they are; else Home; else the FCC address for their callsign.
+- "recent": everyone with any of those in the last 24 hours, at the newest; nobody else.
+A member whose app status is Home or Work (their saved place, shared on arriving there)
+counts as there as of when the app last saw them (owner request 2026-12-18).
 - "licensed" (amateur and GMRS) and "amateur": the newest of APRS, Spotter Network and the
   app (live tracking) within the window; else Home; else the FCC licence address.
 - "gmrs" and "spotters" (no licence): the same without APRS.
@@ -32,6 +35,7 @@ from . import config, spotternet
 
 SHOWS = {
     "everyone": "Everyone",
+    "recent": "Everyone heard from in the last 24 hours",
     "licensed": "Licensed (amateur and GMRS)",
     "amateur": "Amateur radio",
     "gmrs": "GMRS",
@@ -41,12 +45,14 @@ SOURCES = {
     "aprs": "APRS",
     "sn": "Spotter Network",
     "app": "The app (live tracking)",
+    "place": "The app: at their Home or Work (as of when the app last saw them)",
     "home": "Home (their saved place)",
     "zip": "Home (their ZIP code centre)",
     "uls": "FCC licence address",
     "ulszip": "FCC licence ZIP code centre (address not located)",
 }
-CURRENT = ("aprs", "sn", "app")
+CURRENT = ("aprs", "sn", "app", "place")
+RECENT_MINUTES = 24 * 60  # the "recent" show's window
 APRS_KINDS = "moving,fixed,other"
 CACHE_SECONDS = 60
 GMRS_FORM = re.compile(r"[A-Z]{4}\d{3}|[A-Z]{3}\d{4}")
@@ -120,6 +126,22 @@ def _members():
     )
 
 
+def _app_position(user, presence):
+    """(at, source, lat, lon) from the app, or None. A Home or Work status at the saved place
+    is current as of when the app last saw them; otherwise the last recorded position."""
+    from apps.accounts.presence import STATIC, static_place
+
+    if presence is None or not presence.location or not presence.located_at:
+        return None
+    lat, lon = presence.location.y, presence.location.x
+    if presence.status in STATIC and presence.source != "aprs":
+        place = static_place(user, presence.status)
+        if place is not None and presence.location.equals_exact(place, 1e-6):
+            at = max(presence.located_at, user.last_seen_at or presence.located_at)
+            return at, "place", lat, lon
+    return presence.located_at, "aprs" if presence.source == "aprs" else "app", lat, lon
+
+
 def _home_places(user_ids):
     from apps.accounts.models import SavedPlace
 
@@ -133,11 +155,14 @@ def _name_key(name):
     return " ".join((name or "").lower().split())
 
 
-def gather(now=None):
+def gather(now=None, window=None):
     """Everyone with a known position of any kind except the FCC address: {key: Person}.
-    Cached for a minute (the whole area, every show)."""
+    window: minutes a position stays current (Config's, unless given). Cached for a minute
+    (the whole area, every show)."""
     now = now or timezone.now()
-    cfg = config.get()
+    cfg = dict(config.get())
+    if window:
+        cfg["window"] = window
     key = f"whereabouts:gather:{cfg['window']}:{cfg.get('sn_placefile')}"
     found = cache.get(key)
     if found is not None:
@@ -163,12 +188,9 @@ def gather(now=None):
         name = _name_key(u.get_full_name())
         if name:
             by_name.setdefault(name, []).append(p)
-        presence = getattr(u, "presence", None)
-        if presence is not None and presence.location and presence.located_at:
-            if presence.located_at >= since:
-                source = "aprs" if presence.source == "aprs" else "app"
-                p.positions.append((presence.located_at, source, presence.location.y,
-                                    presence.location.x))  # fmt: skip
+        app = _app_position(u, getattr(u, "presence", None))
+        if app is not None and app[0] >= since:
+            p.positions.append(app)
         if u.home_in_positions:
             if u.pk in homes:
                 p.positions.append((None, "home", homes[u.pk].y, homes[u.pk].x))
@@ -223,7 +245,7 @@ def gather(now=None):
 
 
 def in_show(person, show):
-    if show == "everyone":
+    if show in ("everyone", "recent"):
         return True
     if show == "amateur":
         return bool(person.amateur)
@@ -237,11 +259,14 @@ def in_show(person, show):
 def best(person, show):
     """(source, at, lat, lon) by the rules for this show, or None (then the FCC address,
     if any, is used by the caller)."""
-    allowed = CURRENT if show in ("everyone", "licensed", "amateur") else ("sn", "app")
+    everyone = ("everyone", "recent", "licensed", "amateur")
+    allowed = CURRENT if show in everyone else ("sn", "app", "place")
     current = [x for x in person.positions if x[1] in allowed and x[0] is not None]
     if current:
         at, source, lat, lon = max(current, key=lambda x: x[0])
         return source, at, lat, lon
+    if show == "recent":
+        return None  # only those heard from
     for wanted in ("home", "zip"):
         for _at, source, lat, lon in person.positions:
             if source == wanted:
@@ -258,7 +283,8 @@ def placed(show, now=None):
     (not counting FCC addresses), and the callsigns they cover (left out of the FCC
     fallback, which the caller adds)."""
     out, covered = [], set()
-    for person in gather(now).values():
+    window = RECENT_MINUTES if show == "recent" else None
+    for person in gather(now, window).values():
         if not in_show(person, show):
             continue
         found = best(person, show)
@@ -271,11 +297,11 @@ def placed(show, now=None):
 
 def fcc_fallback(show, box, covered, limit, members=None):
     """Licensees in the box (west, south, east, north) at their FCC address, for those not
-    placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more.
-    Licences with no location (their state isn't geocoded, or not yet, or the address wasn't
-    found) come at their ZIP code centre ("ulszip") when that centre is in the box. Those
-    an administrator left off the map stay off. A household's two licences (amateur and
-    GMRS, same name and address) show once."""
+    placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more
+    (limit None: no limit). Licences with no location (their state isn't geocoded, or not
+    yet, or the address wasn't found) come at their ZIP code centre ("ulszip") when that
+    centre is in the box. Those an administrator left off the map stay off. A household's
+    two licences (amateur and GMRS, same name and address) show once."""
     from django.contrib.gis.geos import Polygon
     from django.db.models.functions import Substr
 
@@ -284,19 +310,17 @@ def fcc_fallback(show, box, covered, limit, members=None):
     from apps.uls.models import License, Precision
 
     services = [s for s in services_for(show) if s in uls_config.services()]
-    if not services:
+    if not services or show == "recent":
         return [], False
     area = Polygon.from_bbox(box)
-    fields = ("callsign", "service", "name", "raw_key", "location", "zip_code")
-    want = limit + len(covered) + 1
-    located = list(
-        License.objects.filter(
-            location__within=area, service__in=services,
-            precision__in=[Precision.ADDRESS, Precision.PINNED, Precision.ZIP],
-        ).only(*fields)[:want]
-    )  # fmt: skip
-    rows = [(lic, "uls", lic.location.y, lic.location.x) for lic in located]
-    if len(located) < want:
+    fields = ("callsign", "service", "name", "raw_key")
+    want = None if limit is None else limit + len(covered) + 1
+    query = License.objects.filter(
+        location__within=area, service__in=services,
+        precision__in=[Precision.ADDRESS, Precision.PINNED, Precision.ZIP],
+    ).values_list(*fields, "location")  # fmt: skip
+    rows = [(*r[:4], "uls", r[4].y, r[4].x) for r in (query if want is None else query[:want])]
+    if want is None or len(rows) < want:
         centres = {
             z: (pt.y, pt.x)
             for z, pt in ZipCentroid.objects.filter(location__within=area).values_list(
@@ -308,24 +332,28 @@ def fcc_fallback(show, box, covered, limit, members=None):
                 License.objects.annotate(zip5=Substr("zip_code", 1, 5))
                 .filter(location__isnull=True, zip5__in=list(centres), service__in=services)
                 .exclude(precision=Precision.HIDDEN)
-                .only(*fields)[: want - len(located)]
+                .values_list(*fields, "zip5")
             )
-            rows += [(lic, "ulszip", *centres[lic.zip5]) for lic in unlocated]
+            if want is not None:
+                unlocated = unlocated[: want - len(rows)]
+            rows += [(*r[:4], "ulszip", *centres[r[4]]) for r in unlocated]
     members = members if members is not None else {}
     out, seen = [], set()
-    for lic, source, lat, lon in rows:
-        if lic.callsign in covered:
+    for callsign, service, name, raw_key, source, lat, lon in rows:
+        if callsign in covered:
             continue
-        twin = (lic.raw_key, (lic.name or "").upper())
+        twin = (raw_key, (name or "").upper())
         if twin in seen:
             continue
         seen.add(twin)
-        p = members.get(lic.callsign) or Person(key=f"c{lic.callsign}", name=lic.name or "")
+        p = members.get(callsign) or Person(key=f"c{callsign}", name=name or "")
         if not p.calls:
-            setattr(p, lic.service, lic.callsign)
+            setattr(p, service, callsign)
         out.append((p, source, None, lat, lon))
-        if len(out) > limit:
+        if limit is not None and len(out) > limit:
             break
+    if limit is None:
+        return out, False
     return out[:limit], len(out) > limit
 
 

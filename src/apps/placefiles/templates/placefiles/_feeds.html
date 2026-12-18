@@ -32,7 +32,7 @@
   {% if people_links %}
   <details class="small">
     <summary>People positions, by who ({{ people_links|length }})</summary>
-    <p class="muted">Where people probably are: their newest APRS, Spotter Network or app position from the last {{ people_window }} minutes; else Home (members who allow it); else their FCC licence address. GR2Analyst sends where it's looking, and Home and FCC addresses are included only near there. Colours: blue APRS, purple Spotter Network, green the app, white/grey Home, amber FCC address.</p>
+    <p class="muted">Where people probably are: their newest APRS, Spotter Network or app position from the last {{ people_window }} minutes; else Home (members who allow it); else their FCC licence address. GR2Analyst sends where it's looking, and Home and FCC addresses are included only near there. Colours: blue APRS, purple Spotter Network, green the app (light green: at their Home or Work), white/grey Home, amber FCC address (dark amber: its ZIP code centre). The Everyone link has no distance limit; the last-24-hours link has only those heard from in the last day.</p>
     <table class="data gr-feed-links">
       {% for link in people_links %}
       <tr>

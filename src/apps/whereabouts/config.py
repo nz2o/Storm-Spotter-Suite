@@ -12,8 +12,13 @@ AUDIENCES = {
     "signed_in": "Everyone signed in",
 }
 WINDOWS = {60: "1 hour", 90: "1½ hours", 120: "2 hours (recommended)", 180: "3 hours"}
-RADII = {25: "25 miles", 50: "50 miles (recommended)", 100: "100 miles", 200: "200 miles"}
-FEED_MAX = {1000: "1,000", 2500: "2,500", 5000: "5,000 (recommended)", 10000: "10,000"}
+# 0: no limit (owner request 2026-12-18: unlimited draw distance, as a choice).
+RADII = {25: "25 miles", 50: "50 miles (recommended)", 100: "100 miles", 200: "200 miles",
+         0: "No limit"}  # fmt: skip
+FEED_MAX = {1000: "1,000", 2500: "2,500", 5000: "5,000 (recommended)", 10000: "10,000",
+            0: "No limit"}  # fmt: skip
+MAP_MAX = {25000: "25,000", 50000: "50,000", 100000: "100,000 (recommended)",
+           250000: "250,000", 0: "No limit (over a million licences: slow)"}  # fmt: skip
 
 DEFAULTS = {
     "enabled": False,
@@ -23,8 +28,11 @@ DEFAULTS = {
     "feed_fallbacks": True,  # the placefile also has Home and FCC addresses, near GR's spot
     "feed_radius": 50,
     "feed_max": 5000,
+    # The map's FCC addresses per view (0: no limit).
+    "map_max": 100000,
 }
-_CHOICES = {"audience": AUDIENCES, "window": WINDOWS, "feed_radius": RADII, "feed_max": FEED_MAX}
+_CHOICES = {"audience": AUDIENCES, "window": WINDOWS, "feed_radius": RADII, "feed_max": FEED_MAX,
+            "map_max": MAP_MAX}  # fmt: skip
 
 
 def get():

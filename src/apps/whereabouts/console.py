@@ -68,16 +68,18 @@ def page(request):
             feed_fallbacks=bool(p.get("feed_fallbacks")),
             feed_radius=_int(p.get("feed_radius"), config.RADII, cfg["feed_radius"]),
             feed_max=_int(p.get("feed_max"), config.FEED_MAX, cfg["feed_max"]),
+            map_max=_int(p.get("map_max"), config.MAP_MAX, cfg["map_max"]),
         )  # fmt: skip
         from django.core.cache import cache
 
         cache.delete_many([f"whereabouts:gather:{w}:{cfg.get('sn_placefile')}"
-                           for w in config.WINDOWS])  # fmt: skip
+                           for w in [*config.WINDOWS, resolve.RECENT_MINUTES]])  # fmt: skip
         messages.success(request, "People positions settings saved.")
         return redirect("console:people")
     return render(request, "console/people.html", {
         "cfg": cfg, "audiences": config.AUDIENCES.items(), "windows": config.WINDOWS.items(),
         "radii": config.RADII.items(), "feed_maxes": config.FEED_MAX.items(),
+        "map_maxes": config.MAP_MAX.items(),
         "shows": resolve.SHOWS.items(), "sources": resolve.SOURCES.items(),
         **(summary(cfg) if cfg["enabled"] else {"placefile": spotternet.placefile(cfg)}),
     })  # fmt: skip

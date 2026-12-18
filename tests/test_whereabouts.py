@@ -156,7 +156,7 @@ def test_layer_for_administrators_by_default(client, members, admin_user):
     config.save(enabled=True)
     assert client.get("/map/people/" + BOX).status_code == 404  # administrators only
     client.force_login(admin_user)
-    data = client.get("/map/people/" + BOX).json()
+    data = client.get("/map/people/" + BOX + "&show=licensed").json()
     assert data["people"] == [] and "FCC" in data["note"]  # 6° wide: no FCC addresses
     config.save(audience="signed_in")
     client.force_login(viewer)
@@ -175,6 +175,48 @@ def test_map_adds_fcc_addresses_when_zoomed_in(client, admin_user):
     assert calls == {"K4AAA"}  # GMRS isn't kept unless the ULS settings keep it
     gmrs = client.get("/map/people/" + box + "&show=gmrs").json()["people"]
     assert gmrs == []
+
+
+def test_everyone_at_any_zoom_and_the_last_24_hours(client, admin_user, members, monkeypatch):
+    uls_on()
+    load_bytes(base_file())
+    License.objects.filter(callsign="K4AAA").update(location=Point(-86.78, 36.16, srid=4326),
+                                                    precision="address")  # fmt: skip
+    config.save(enabled=True)
+    client.force_login(admin_user)
+    wide = "?bbox=-120,25,-70,49"
+    calls = {p["amateur"] for p in client.get("/map/people/" + wide).json()["people"]}
+    assert "K4AAA" in calls  # Everyone: FCC addresses however far out
+    assert client.get("/map/people/" + wide + "&show=amateur").json()["people"] == []
+    # The last 24 hours: only those heard from (a 5-hour-old APRS position counts).
+    old = [("KF4OLD", NOW - timedelta(hours=5), 36.0, -86.0)]
+    monkeypatch.setattr(resolve, "_aprs", lambda m: old if m >= 1440 else [])
+    cache.clear()
+    recent = client.get("/map/people/" + wide + "&show=recent").json()["people"]
+    assert [(p["amateur"], p["source"]) for p in recent] == [("KF4OLD", "aprs")]
+    assert "KF4OLD" not in {
+        p["amateur"] for p in client.get("/map/people/" + wide).json()["people"]
+    }
+
+
+def test_home_or_work_status_is_current_as_of_last_seen(members):
+    from apps.accounts.presence import update
+
+    home = Point(-87.0, 36.3, srid=4326)
+    pat = members("pat", callsign="KD4PAT")
+    SavedPlace.objects.create(user=pat, kind="home", location=home)
+    update(pat, status="home", tracking=True, now=NOW - timedelta(hours=10))
+    pres = UserPresence.objects.get(user=pat)
+    if pres.location is None:  # this site doesn't record at Home: as if it did
+        then = NOW - timedelta(hours=10)
+        UserPresence.objects.filter(user=pat).update(location=home, located_at=then)
+    type(pat).objects.filter(pk=pat.pk).update(last_seen_at=NOW - timedelta(minutes=10))
+    [(person, source, at, lat, _)] = resolve.placed("everyone")[0]
+    assert (source, lat) == ("place", 36.3) and at > NOW - timedelta(minutes=11)
+    type(pat).objects.filter(pk=pat.pk).update(last_seen_at=NOW - timedelta(hours=5))
+    cache.clear()
+    assert resolve.placed("everyone")[0] == []  # 5 h ago: not current (no Home opt-in)
+    assert resolve.placed("recent")[0][0][1] == "place"  # but heard from today
 
 
 def test_unlocated_licences_at_their_zip_code_centre(client, admin_user):
