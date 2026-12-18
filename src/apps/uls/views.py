@@ -28,6 +28,10 @@ CLASSES = {
 # with the national data set).
 MAX_SPAN = 3.0  # degrees
 MAX_ROWS = 3000
+# An administrator's "Show as" (owner request 2026-12-18): counties, ZIP codes or single
+# operators at any zoom. Single operators then come up to this many (drawn on a canvas).
+ADMIN_MAX_ROWS = 25000
+VIEWS = ("county", "zip", "points")
 GRID = 32
 CLUSTER_CACHE = 600
 CLUSTER_SQL = """
@@ -65,6 +69,7 @@ def map_config(user=None):
         "ulsMinZoom": cfg["min_zoom"],
         "ulsMarkerZoom": cfg["marker_zoom"] if cfg["grouping"] == "areas" else 0,
         "ulsServices": [[s, config.SERVICE_LABELS[s]] for s in kept],
+        "ulsAdmin": is_admin(user),
         "ulsLabel": "Amateur operators (FCC)"
         if kept == ["amateur"]
         else "GMRS licensees (FCC)"
@@ -134,16 +139,27 @@ def map_operators(request):
         zoom = 0
     from . import boundaries
 
-    if mode == "areas" and boundaries.ready():
+    # An administrator's "Show as": counties, ZIP codes or single operators, whatever the zoom.
+    view = request.GET.get("view", "")
+    if view not in VIEWS or not is_admin(request.user):
+        view = ""
+    if view in ("county", "zip"):
+        if not boundaries.loaded()[view]:
+            return _no_store({"groups": [], "noAreas": True})
+        coarse = zoom < 7 if view == "county" else zoom < 10
+        areas, top = boundaries.shapes(view, box, coarse, shown, services, zoom=zoom)
+        return _no_store({"groups": [], "areas": areas, "level": view, "max": top, "forced": True})
+    limit = ADMIN_MAX_ROWS if view == "points" else MAX_ROWS
+    if view == "points":
+        pass  # single operators, whatever the zoom or how many
+    elif mode == "areas" and boundaries.ready():
         # Counties, then ZIP codes, shaded by count; single markers from Config's zoom (and
         # only while a view holds no more than MAX_ROWS).
         if zoom < cfg["marker_zoom"] or wide or query[MAX_ROWS : MAX_ROWS + 1].exists():
             kind = "zip" if zoom >= cfg["zip_zoom"] else "county"
             coarse = zoom < 7 if kind == "county" else zoom < 10
-            areas, top = boundaries.shapes(kind, box, coarse, shown, services)
-            response = JsonResponse({"groups": [], "areas": areas, "level": kind, "max": top})
-            response["Cache-Control"] = "no-store"
-            return response
+            areas, top = boundaries.shapes(kind, box, coarse, shown, services, zoom=zoom)
+            return _no_store({"groups": [], "areas": areas, "level": kind, "max": top})
     elif mode != "off" and (wide or query[MAX_ROWS : MAX_ROWS + 1].exists()):
         # Count bubbles (also "areas" before the boundaries are loaded).
         return _clusters(box, shown, services)
@@ -153,13 +169,13 @@ def map_operators(request):
             "trustee_callsign", "street", "po_box", "po_box_address", "city", "state", "zip_code",
             "expires",
             "location", "precision", "raw_key",
-        )[: MAX_ROWS + 1]  # unordered: the database can stop at the limit
+        )[: limit + 1]  # unordered: the database can stop at the limit
     )  # fmt: skip
     fix = ""
     if is_admin(request.user) and settings.ADMIN_BASE_URL:
         fix = f"{settings.ADMIN_BASE_URL}/config/uls/address/"
     groups = {}
-    for lic in rows[:MAX_ROWS]:
+    for lic in rows[:limit]:
         spot = (round(lic.location.y, 5), round(lic.location.x, 5))
         g = groups.setdefault(
             spot,
@@ -174,7 +190,13 @@ def map_operators(request):
         g["ops"].append(operator_json(lic))
     for g in groups.values():
         g["ops"].sort(key=lambda o: o["call"])
-    response = JsonResponse({"groups": list(groups.values()), "truncated": len(rows) > MAX_ROWS})
+    return _no_store({
+        "groups": list(groups.values()), "truncated": len(rows) > limit, "limit": limit,
+    })  # fmt: skip
+
+
+def _no_store(data):
+    response = JsonResponse(data)
     response["Cache-Control"] = "no-store"
     return response
 

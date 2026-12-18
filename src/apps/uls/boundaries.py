@@ -217,13 +217,22 @@ def counts(kind, shown, services):
 
 
 SHAPES = """
-SELECT code, name, ST_AsGeoJSON({column}, 4)
+SELECT code, name, ST_AsGeoJSON({shape}, 4)
 FROM uls_area
 WHERE kind = %(kind)s AND geom && ST_MakeEnvelope(%(w)s, %(s)s, %(e)s, %(n)s, 4326)
 """
 
 
-def shapes(kind, box, coarse, shown, services):
+def _tolerance(kind, zoom):
+    """Extra simplifying for a zoomed-out view (an administrator's "Show as" can ask for every
+    ZIP code in the country): about half a screen pixel, past what the stored copy has."""
+    if zoom is None:
+        return 0
+    pixel = 360 / (256 * 2 ** max(zoom, 0))
+    return round(pixel / 2, 5) if pixel / 2 > COARSE[kind] else 0
+
+
+def shapes(kind, box, coarse, shown, services, zoom=None):
     """[{code, name, n, geometry}] for the areas of one kind in the box that have operators,
     and the largest count (for shading)."""
     have = counts(kind, shown, services)
@@ -232,14 +241,24 @@ def shapes(kind, box, coarse, shown, services):
         f"uls:areashapes:{version()}:{kind}:{int(coarse)}:{round(west, 1)}:{round(south, 1)}:"
         f"{round(east, 1)}:{round(north, 1)}:{','.join(shown)}:{','.join(services)}"
     )
+    tolerance = _tolerance(kind, zoom) if coarse else 0
+    key += f":{tolerance}"
     found = cache.get(key)
     if found is not None:
         return found
     out = []
     with connection.cursor() as cursor:
         cursor.execute(
-            SHAPES.format(column="geom_coarse" if coarse else "geom"),
-            {"kind": kind, "w": west, "s": south, "e": east, "n": north},
+            SHAPES.format(
+                shape=(
+                    "ST_SimplifyPreserveTopology(geom_coarse, %(tol)s)"
+                    if tolerance
+                    else "geom_coarse"
+                    if coarse
+                    else "geom"
+                ),
+            ),
+            {"kind": kind, "w": west, "s": south, "e": east, "n": north, "tol": tolerance},
         )
         for code, name, geometry in cursor.fetchall():
             n = have.get(code, 0)

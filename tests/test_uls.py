@@ -1401,7 +1401,7 @@ def test_layer_shows_counties_then_zip_codes_then_markers(client, django_user_mo
     county = get(6)
     assert county["level"] == "county" and county["max"] == 3
     assert [(a["name"], a["n"]) for a in county["areas"]] == [("Davidson County, TN", 3)]
-    assert county["areas"][0]["geometry"]["type"] == "MultiPolygon"
+    assert county["areas"][0]["geometry"]["type"] in ("Polygon", "MultiPolygon")
     zipped = get(9)
     assert zipped["level"] == "zip" and zipped["areas"][0]["name"] == "ZIP 37201"
     near = get(11, box="-87.5,35.5,-86,36.5")
@@ -1416,6 +1416,46 @@ def test_layer_shows_counties_then_zip_codes_then_markers(client, django_user_mo
     geocode.relocate(lic.raw_key)
     names = {a["name"]: a["n"] for a in get(6)["areas"]}
     assert names == {"Davidson County, TN": 2, "Shelby County, TN": 1}
+
+
+def test_admin_show_as_whatever_the_zoom(client, django_user_model, admin_user, areas, placed,
+                                         monkeypatch):  # fmt: skip
+    """An administrator can ask for counties, ZIP codes or single operators at any zoom
+    (owner request 2026-12-18); anyone else gets Config's rules."""
+    from apps.uls import views
+
+    config.save(grouping="areas", zip_zoom=8, marker_zoom=10, show_approximate=True)
+    areas.assign()
+
+    def get(view, z, box="-100,25,-70,45"):
+        return client.get(f"/map/operators/?bbox={box}&z={z}&view={view}").json()
+
+    viewer = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(viewer)
+    assert get("points", 4)["level"] == "county"  # not an administrator: ignored
+    assert views.map_config(viewer)["ulsAdmin"] is False
+
+    client.force_login(admin_user)
+    assert views.map_config(admin_user)["ulsAdmin"] is True
+    zipped = get("zip", 3)  # ZIP codes zoomed right out
+    assert zipped["forced"] and zipped["level"] == "zip"
+    assert [a["name"] for a in zipped["areas"]] == ["ZIP 37201"]
+    county = get("county", 14, box="-87.5,35.5,-86,36.5")  # counties zoomed right in
+    assert county["level"] == "county" and county["areas"][0]["n"] == 3
+    monkeypatch.setattr(views, "MAX_ROWS", 1)  # single operators past the usual limit
+    points = get("points", 3)
+    assert "areas" not in points and "clusters" not in points
+    assert sum(len(g["ops"]) for g in points["groups"]) == 3 and not points["truncated"]
+    assert get("", 3)["level"] == "county"  # Automatic: Config's rules
+    from apps.uls.models import Area
+
+    Area.objects.filter(kind="zip").delete()
+    assert get("zip", 9)["noAreas"] is True
+
+
+def test_zoomed_out_shapes_are_simplified_more(areas):
+    assert areas._tolerance("zip", 12) == 0  # the stored copy is fine-grained enough
+    assert areas._tolerance("zip", 3) > areas._tolerance("zip", 6) > 0
 
 
 def test_areas_fall_back_to_bubbles_until_loaded(client, django_user_model, placed):

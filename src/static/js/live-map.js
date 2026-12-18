@@ -919,6 +919,15 @@
   }
   // --- Amateur operators (FR-10): FCC licensees' mailing addresses (ULS), zoomed in only --------
   var ulsLayer = L.layerGroup(), ulsSeq = 0, ulsNote = "";
+  // Single operators on a canvas: an administrator's "Show as" can bring tens of thousands.
+  var ulsCanvas = L.canvas({ pane: "ulsPane", padding: 0.2 });
+  // An administrator's "Show as" (owner request 2026-12-18): counties, ZIP codes or single
+  // operators whatever the zoom; "" is Config's zoom rules.
+  var ULS_VIEWS = [["", "Automatic (by zoom)"], ["county", "Counties"], ["zip", "ZIP codes"], ["points", "Single operators"]];
+  function ulsView() {
+    var v = cfg.ulsAdmin ? prefs.ulsView || "" : "";
+    return ULS_VIEWS.some(function (x) { return x[0] === v; }) ? v : "";
+  }
   var ULS_SHOWN = 20;
   function ulsPopup(g) {
     var ops = g.ops.slice(0, ULS_SHOWN).map(function (o) {
@@ -968,7 +977,8 @@
     if (!cfg.ulsUrl || !prefs.uls) { showUlsNote(""); return; }
     var seq = ++ulsSeq;
     // Config's zoom (0: any zoom; zoomed out, operators come grouped into count bubbles).
-    if (cfg.ulsMinZoom && map.getZoom() < cfg.ulsMinZoom) {
+    var view = ulsView();
+    if (!view && cfg.ulsMinZoom && map.getZoom() < cfg.ulsMinZoom) {
       ulsLayer.clearLayers();
       showUlsNote("Zoom in to see them");
       return;
@@ -981,13 +991,19 @@
       var lim = i % 2 ? 90 : 180;
       return Math.max(-lim, Math.min(lim, n)).toFixed(3);
     }).join(",");
-    fetch(cfg.ulsUrl + "?bbox=" + box + "&z=" + map.getZoom() + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : ""),
+    fetch(cfg.ulsUrl + "?bbox=" + box + "&z=" + map.getZoom() + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : "") +
+      (view ? "&view=" + view : ""),
       { headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== ulsSeq) return;
         ulsLayer.clearLayers();
-        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" :
+        var count = (data.groups || []).reduce(function (n, g) { return n + g.ops.length; }, 0);
+        showUlsNote(data.noAreas ? "The county and ZIP code boundaries aren't loaded (Config → FCC ULS Data)" :
+          data.forced ? (data.level === "county" ? "Counties" : "ZIP codes") + " shaded by operators, at every zoom (Show as)" :
+          view === "points" ? (data.truncated ? "Showing the first " + data.limit.toLocaleString() + " here: zoom in for the rest" :
+            count.toLocaleString() + " operator" + (count === 1 ? "" : "s") + " here") :
+          data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" :
           data.areas ? (data.level === "county" ? "Counties shaded by operators: zoom in (or click one) for ZIP codes" :
             "ZIP codes shaded by operators: zoom in (or click one) for single operators") :
           data.truncated ? "Showing the first 3,000 here: zoom in for the rest" : "");
@@ -1009,7 +1025,7 @@
           var gmrs = g.ops.every(function (o) { return o.service === "gmrs"; });
           var many = g.ops.length > 1;
           L.circleMarker([g.lat, g.lon], {
-            pane: "ulsPane", radius: many ? 7 : 5, weight: many ? 2 : 1.5,
+            pane: "ulsPane", renderer: ulsCanvas, radius: many ? 7 : 5, weight: many ? 2 : 1.5,
             color: gmrs ? "#14b8a6" : "#f59e0b", fillColor: g.approx ? (gmrs ? "#134e4a" : "#78350f") : (gmrs ? "#5eead4" : "#fbbf24"),
             fillOpacity: g.approx ? 0.35 : 0.8,
             dashArray: g.approx ? "3 3" : null,
@@ -1536,6 +1552,9 @@
         ((cfg.ulsServices || []).length > 1 ? '<div class="layer-filter" data-uls-filters>' + cfg.ulsServices.map(function (s) {
           return '<label><input type="checkbox" data-uls-service="' + esc(s[0]) + '"' + ((prefs.ulsHide || {})[s[0]] ? "" : " checked") + "> " + esc(s[1]) + "</label>";
         }).join("") + "</div>" : "") +
+        (cfg.ulsAdmin ? '<div class="layer-filter" data-uls-view-box><label>Show as <select data-uls-view>' + ULS_VIEWS.map(function (v) {
+          return '<option value="' + v[0] + '"' + (v[0] === ulsView() ? " selected" : "") + ">" + v[1] + "</option>";
+        }).join("") + '</select></label> <span class="small muted">(admin)</span></div>' : "") +
         '<div class="layer-filter small muted" data-uls-note></div>' : "") +
       (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
       (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
@@ -1607,6 +1626,10 @@
         var sig = ev.target.getAttribute("data-alert-sig");
         if (ev.target.checked) delete prefs.alertSigOff[sig]; else prefs.alertSigOff[sig] = 1;
         savePrefs(); if (lastData) render(lastData); return;
+      }
+      if (ev.target.hasAttribute("data-uls-view")) {
+        prefs.ulsView = ev.target.value;
+        savePrefs(); loadUls(); return;
       }
       if (ev.target.hasAttribute("data-uls-service")) {
         prefs.ulsHide = Object.assign({}, prefs.ulsHide);
@@ -2205,6 +2228,11 @@
     root.querySelectorAll("[data-uls-service]").forEach(function (c) { c.checked = !prefs.ulsHide[c.getAttribute("data-uls-service")]; });
     var ulsBox = root.querySelector("[data-uls-filters]");
     if (ulsBox) ulsBox.hidden = !prefs.uls;
+    var viewBox = root.querySelector("[data-uls-view-box]");
+    if (viewBox) {
+      viewBox.hidden = !prefs.uls;
+      viewBox.querySelector("[data-uls-view]").value = ulsView();
+    }
     var colours = root.querySelector("[data-radar-colours]");
     if (colours) {
       // Only for radar drawn here (single-site products); the mosaic comes coloured.
