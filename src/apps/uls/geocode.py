@@ -37,8 +37,10 @@ from .normalize import is_po_box, key, normalized, street_line, zip5
 
 logger = logging.getLogger(__name__)
 
-CHUNK = 5000
-CENSUS_TIMEOUT = httpx.Timeout(30, read=600)
+# Smaller chunks: progress shows sooner and Stop takes effect sooner (it's checked between
+# chunks); a Census batch of 2,000 takes about a minute.
+CHUNK = 2000
+CENSUS_TIMEOUT = httpx.Timeout(30, read=300)
 FIELDS = [
     "location", "precision", "geocode_source", "geocoded_at", "geocode_due", "norm_key",
     "area_county", "area_zip",
@@ -128,7 +130,9 @@ def lookup_one(text):
 class Pass:
     """One geocoding run's state and counts."""
 
-    def __init__(self, cfg, now, budget):
+    def __init__(self, cfg, now, budget, should_stop=None):
+        self.should_stop = should_stop
+        self.stopped = False
         self.cfg = cfg
         self.now = now
         self.deadline = time.monotonic() + budget
@@ -145,6 +149,10 @@ class Pass:
         self.errors = []
 
     def out_of_time(self):
+        """Time's up, or an administrator pressed Stop."""
+        if self.should_stop is not None and self.should_stop():
+            self.stopped = True
+            return True
         return time.monotonic() >= self.deadline
 
     def _set(self, lic, location, precision, source, due=None):
@@ -368,13 +376,13 @@ def fixes_due(cfg, now):
     return due(cfg, now).filter(raw_key__in=_fixed())
 
 
-def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None):
+def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None, should_stop=None):
     """Geocode what's due, in chunks, for up to budget_seconds. Fixed addresses go first and
     only have their fix applied. progress(counts), if given, is called after each chunk.
     Returns (counts, errors)."""
     cfg = cfg or config.get()
     now = now or timezone.now()
-    work = Pass(cfg, now, budget_seconds)
+    work = Pass(cfg, now, budget_seconds, should_stop)
     if not cfg["geocode_all"] and not cfg["states"] and raw_keys is None:
         return {**work.counts, "remaining": 0}, []
     if raw_keys is not None:
@@ -396,7 +404,10 @@ def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None):
         if work.census_down:
             break
     remaining = scope(cfg, now).count() if raw_keys is None else 0
-    return {**work.counts, "remaining": remaining}, work.errors
+    out = {**work.counts, "remaining": remaining}
+    if work.stopped:
+        out["stopped"] = True
+    return out, work.errors
 
 
 def relocate(*raw_keys):

@@ -75,8 +75,17 @@ def _status(cfg):
             "full_modified": full,
             "daily_modified": daily if daily and full and daily > full else None,
         })  # fmt: skip
+    from django.db.models import Q as _Q
+
+    placed = License.objects.exclude(location=None)
+    last_areas = Run.objects.filter(kind=Run.Kind.AREAS).order_by("-started_at").first()
     return {
         "running": jobs.running(),
+        "stopping": bool(jobs.stop_requested()),
+        "areas_running": jobs.running(jobs.AREAS_LOCK),
+        "areas_last": last_areas,
+        "placed": placed.count(),
+        "placed_areas": placed.filter(_Q(area_county__isnull=False) & ~_Q(area_county="")).count(),
         "licences": sum(held.values()),
         "services": [x for x in services if x["on"] or x["held"]],
         "loaded": any(x["full_loaded_at"] for x in services if x["on"]),
@@ -108,7 +117,9 @@ def page(request):
             "zoom_choices": list(config.MIN_ZOOM.items()),
             "grouping_choices": list(config.GROUPING.items()),
             "area_zoom_choices": list(config.AREA_ZOOMS.items()),
+            "minutes_choices": list(config.GEOCODE_MINUTES.items()),
             "boundaries": boundaries.loaded(),
+            "zip_centres": ZipCentroid.objects.count(),
             "nominatim_per_run": config.NOMINATIM_PER_RUN,
         },
     )
@@ -152,6 +163,7 @@ def save(request):
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         audience=pick("audience", config.AUDIENCES),
         min_zoom=pick("min_zoom", config.MIN_ZOOM, int),
+        geocode_minutes=pick("geocode_minutes", config.GEOCODE_MINUTES, int),
         layer_default_on=post.get("layer_default_on") == "on",
         grouping=pick("grouping", config.GROUPING),
         zip_zoom=pick("zip_zoom", config.AREA_ZOOMS, int),
@@ -188,7 +200,9 @@ def run(request):
     kind = request.POST.get("kind", "")
     if kind not in {"full", "daily", "geocode", "areas"}:
         raise Http404
-    if jobs.running():
+    if kind == "areas" and jobs.running(jobs.AREAS_LOCK):
+        messages.error(request, "The boundaries are loading already.")
+    elif kind != "areas" and jobs.running():
         messages.error(request, "A ULS job is already running; try again when it's finished.")
     else:
         if kind == "areas":
@@ -202,6 +216,21 @@ def run(request):
             "areas": "Loading the county and ZIP code boundaries",
         }  # fmt: skip
         messages.success(request, f"{labels[kind]} started in the background.")
+    return redirect(reverse("console:uls") + "#jobs")
+
+
+@staff_member_required
+@require_POST
+def stop(request):
+    """Stop the running job after the batch it's on (owner request 2026-12-17)."""
+    if request.POST.get("release"):
+        jobs.release(request.user)
+        messages.success(request, "Released: the job's lock is freed and its run marked stopped.")
+    else:
+        jobs.request_stop(request.user)
+        messages.success(
+            request, "Stopping: the job ends after the batch it's on (usually within a minute)."
+        )
     return redirect(reverse("console:uls") + "#jobs")
 
 

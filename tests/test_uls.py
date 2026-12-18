@@ -1442,3 +1442,122 @@ def test_load_boundaries_button(admin_client, monkeypatch):
     admin_client.post("/config/uls/run/", {"kind": "areas"})
     assert len(sent) == 1
     assert "Load the boundaries" in admin_client.get("/config/uls/").content.decode()
+
+
+# --- stopping runs, the boundaries lock, ZIP centres (owner requests 2026-12-17) -----------
+
+
+def test_stop_ends_geocoding_after_the_batch(zips, monkeypatch):
+    on()
+    load_bytes(base_file())
+    monkeypatch.setattr(geocode, "CHUNK", 1)
+    asked = []
+
+    def stop():
+        asked.append(1)
+        return len(asked) > 3  # let a chunk through, then stop
+
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        counts, _ = geocode.run(should_stop=stop)
+    assert counts["stopped"] is True and counts["done"] >= 1 and counts["remaining"] > 0
+
+
+def test_stop_and_release_from_config(admin_user, zips):
+    import redis
+    from django.conf import settings
+
+    on()
+    load_bytes(base_file())
+    jobs.request_stop(admin_user)
+    jobs.geocode_due()  # nothing done: stopped at once
+    run = Run.objects.get(kind="geocode")
+    assert run.status == "ok" and "Stopped by admin" in run.error
+    assert License.objects.filter(geocode_due__isnull=False).exists()
+    # A stuck run whose worker is gone: Release frees the lock and marks it stopped.
+    client = redis.Redis.from_url(settings.REDIS_URL)
+    client.set(jobs.LOCK, "1", ex=600)
+    stuck = Run.objects.create(kind="geocode", started_at=timezone.now())
+    jobs.release(admin_user)
+    stuck.refresh_from_db()
+    assert not jobs.running() and stuck.status == "failed" and "Released by admin" in stuck.error
+    # The next run starts fresh (an old Stop doesn't stop it).
+    with jobs._Lock():
+        assert not jobs.stop_requested()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_stop_buttons(admin_client):
+    import redis
+    from django.conf import settings
+
+    on()
+    redis.Redis.from_url(settings.REDIS_URL).set(jobs.LOCK, "1", ex=600)
+    page = admin_client.get("/config/uls/").content.decode()
+    assert ">Stop<" in page and "Release a stuck job" in page
+    admin_client.post("/config/uls/stop/")
+    assert jobs.stop_requested()
+    assert "Stopping after the current batch" in admin_client.get("/config/uls/").content.decode()
+    admin_client.post("/config/uls/stop/", {"release": "1"})
+    assert not jobs.running()
+
+
+def test_boundaries_load_while_geocoding_runs(tmp_path, monkeypatch):
+    from apps.uls import boundaries
+
+    def fake(kind):
+        return 1
+
+    monkeypatch.setattr(boundaries, "download_and_load", fake)
+    with jobs._Lock():  # a geocoding run is going
+        assert jobs.load_areas()["county"] == 1
+    assert Run.objects.get(kind="areas").status == "ok"
+
+
+def test_geocode_time_setting_and_any_zoom_default():
+    assert config.get()["min_zoom"] == 0 and config.get()["geocode_minutes"] == 20
+    config.save(geocode_minutes=5)
+    assert config.get()["geocode_minutes"] == 5
+    config.save(geocode_minutes=7)
+    assert config.get()["geocode_minutes"] == 20
+
+
+def test_the_census_job_loads_missing_zip_centres(monkeypatch):
+    from apps.core import tasks, zipcodes
+
+    calls = []
+    monkeypatch.setattr(zipcodes, "load", lambda *a, **k: calls.append(1) or 33791)
+    assert tasks.census_check() == 33791
+    ZipCentroid.objects.create(zip_code="37902", location=Point(-83.92, 35.96, srid=4326))
+    assert tasks.census_check() == 0 and calls == [1]  # there now: nothing to do
+
+
+def test_uls_notices_new_zip_centres_and_requeues_unplaced():
+    from apps.core import zipcodes
+
+    on()
+    load_bytes(base_file())
+    License.objects.update(precision="none", geocode_source="po_box", geocode_due=None)
+    assert jobs.notice_zip_centres() == 0  # never loaded: nothing to notice
+    zipcodes.load(data=_gazetteer())
+    assert jobs.notice_zip_centres() == 4
+    assert not License.objects.filter(geocode_due=None).exists()
+    License.objects.update(geocode_due=None)
+    assert jobs.notice_zip_centres() == 0  # already seen
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        License.objects.update(geocode_due=timezone.now())
+        geocode.run()
+    assert License.objects.get(callsign="KK4BOX").precision == Precision.ZIP
+
+
+def _gazetteer():
+    import zipfile as zf
+
+    lines = ["GEOID\tALAND\tAWATER\tINTPTLAT\tINTPTLONG"]
+    lines += [f"{30000 + i:05d}\t0\t0\t35.0\t-85.0" for i in range(1200)]
+    lines += ["37902\t0\t0\t35.96\t-83.92", "37201\t0\t0\t36.16\t-86.78"]
+    buf = io.BytesIO()
+    with zf.ZipFile(buf, "w") as z:
+        z.writestr("gaz.txt", "\n".join(lines))
+    return buf.getvalue()

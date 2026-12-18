@@ -123,25 +123,34 @@ def _simplified(geom, tolerance):
 
 
 def load(kind, path, minimum=None):
-    """Replace one kind of boundary from a file. Returns how many."""
-    rows = list(features(path, kind))
+    """Replace one kind of boundary from a file, a batch at a time (the ZIP file's shapes
+    together would need far more memory than a small worker has). Simplified before they're
+    stored, so each row is written once. All or nothing: a short or broken file changes
+    nothing. Returns how many."""
     least = MINIMUM[kind] if minimum is None else minimum
-    if len(rows) < least:
-        raise BoundaryError(f"Only {len(rows)} {kind} boundaries in the file; not replacing.")
-    areas = []
-    for code, name, state, geom in rows:
-        fine, coarse = _simplified(geom, SIMPLIFY[kind]), _simplified(geom, COARSE[kind])
-        if fine is not None:
-            areas.append(Area(kind=kind, code=code, name=name, state=state, geom=fine,
-                              geom_coarse=coarse))  # fmt: skip
-    # Simplified before they're stored, so each row is written once (no rewrite, no bloat).
+    count = 0
     with transaction.atomic():
         Area.objects.filter(kind=kind).delete()
-        Area.objects.bulk_create(areas, batch_size=500)
+        batch = []
+        for code, name, state, geom in features(path, kind):
+            fine = _simplified(geom, SIMPLIFY[kind])
+            if fine is None:
+                continue
+            batch.append(Area(kind=kind, code=code, name=name, state=state, geom=fine,
+                              geom_coarse=_simplified(geom, COARSE[kind])))  # fmt: skip
+            count += 1
+            if len(batch) >= 500:
+                Area.objects.bulk_create(batch)
+                batch = []
+        if batch:
+            Area.objects.bulk_create(batch)
+        if count < least:
+            raise BoundaryError(f"Only {count} {kind} boundaries in the file; not replacing.")
         # Every licence's area of this kind is worked out again.
         column = "area_county" if kind == "county" else "area_zip"
         License.objects.exclude(**{column: None}).update(**{column: None})
-    return len(rows)
+    bump()
+    return count
 
 
 def download_and_load(kind):

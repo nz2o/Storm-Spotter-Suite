@@ -354,6 +354,9 @@ CELERY_BEAT_SCHEDULE.update(
         # FCC ULS (FR-24 to FR-26): does nothing until turned on in Config → Map → FCC ULS
         # Data; then the full file weekly, daily changes and geocoding.
         "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
+        # Census data: loads the ZIP code centres if they're missing (they're the fallback
+        # location for reports, people and FCC licences).
+        "census-check": {"task": "apps.core.tasks.census_check", "schedule": crontab(minute=11)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",
             "schedule": 60,
