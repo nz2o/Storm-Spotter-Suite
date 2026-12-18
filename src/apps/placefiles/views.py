@@ -376,8 +376,8 @@ def _people_params(request):
     """?show= (which people), and GR's own ?lat=&lon= (where the program is looking)."""
     from apps.whereabouts import resolve
 
-    show = request.GET.get("show", "licensed")
-    out = {"show": show if show in resolve.SHOWS else "licensed"}
+    show = request.GET.get("show", "everyone")
+    out = {"show": show if show in resolve.SHOWS else "everyone"}
     try:
         lat, lon = float(request.GET["lat"]), float(request.GET["lon"])
     except (KeyError, ValueError):

@@ -6,6 +6,7 @@
 <ul class="muted small">
   <li><b>Licensed</b> (amateur and GMRS) and <b>Amateur radio</b>: the newest of APRS, Spotter Network and the app (live tracking) within the time below; else Home; else their FCC licence address (its ZIP code centre if the address isn't located).</li>
   <li><b>GMRS</b> and <b>Storm spotters with no licence</b>: the same without APRS.</li>
+  <li><b>Everyone</b> (the default): everyone together, not split: the newest of Spotter Network, APRS and the app; else Home; else the FCC licence address for their callsign.</li>
   <li><b>Home</b> is a member's saved Home place (else their profile ZIP code centre), and only for members who allow it in Places → Home &amp; Work.</li>
   <li><b>Spotter Network</b> spotters are matched to members by callsign, then email, then phone, then name (only when exactly one member has it). It's read from the site's own copy of the Spotter Network placefile, never fetched here; using the layer keeps that copy refreshed at its own refresh time.</li>
 </ul>
@@ -34,7 +35,7 @@
         <select name="feed_max">{% for v, label in feed_maxes %}<option value="{{ v }}"{% if v == cfg.feed_max %} selected{% endif %}>{{ label }}</option>{% endfor %}</select> people
       </label>
     </div>
-    <p class="muted small">Each person's placefile links are in Places → Placefiles (one per group: licensed, amateur, GMRS, no licence), shown only to those who can see the layer. On the map: the People positions layer in Layers.</p>
+    <p class="muted small">Each person's placefile links are in Places → Placefiles (everyone, then one per group: licensed, amateur, GMRS, no licence), shown only to those who can see the layer. On the map: the People positions layer in Layers.</p>
   </div>
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>

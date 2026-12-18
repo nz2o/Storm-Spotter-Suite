@@ -50,8 +50,8 @@ def feature(person, source, at, lat, lon):
 
 
 def _show(request):
-    show = request.GET.get("show", "licensed")
-    return show if show in resolve.SHOWS else "licensed"
+    show = request.GET.get("show", "everyone")
+    return show if show in resolve.SHOWS else "everyone"
 
 
 @require_GET

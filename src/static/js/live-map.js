@@ -1044,8 +1044,8 @@
   var PEOPLE_COLORS = { aprs: "#60a5fa", sn: "#c084fc", app: "#4ade80", home: "#e5e7eb", zip: "#9ca3af", uls: "#f59e0b", ulszip: "#b45309" };
   var PEOPLE_FALLBACK = { home: 1, zip: 1, uls: 1, ulszip: 1 }, PEOPLE_LIST_MAX = 60;
   function peopleShow() {
-    var v = prefs.peopleShow || "licensed";
-    return (cfg.peopleShows || []).some(function (x) { return x[0] === v; }) ? v : "licensed";
+    var v = prefs.peopleShow || "everyone";
+    return (cfg.peopleShows || []).some(function (x) { return x[0] === v; }) ? v : "everyone";
   }
   function showPeopleNote(text) {
     document.querySelectorAll("[data-people-note]").forEach(function (el) {

@@ -12,6 +12,8 @@ Who:
   located (states not geocoded, not reached yet, or not found) at their ZIP code centre.
 
 Which position, by what's shown:
+- "everyone" (owner request 2026-12-18): the newest of Spotter Network, APRS and the app
+  within the window, whoever they are; else Home; else the FCC address for their callsign.
 - "licensed" (amateur and GMRS) and "amateur": the newest of APRS, Spotter Network and the
   app (live tracking) within the window; else Home; else the FCC licence address.
 - "gmrs" and "spotters" (no licence): the same without APRS.
@@ -29,6 +31,7 @@ from django.utils import timezone
 from . import config, spotternet
 
 SHOWS = {
+    "everyone": "Everyone",
     "licensed": "Licensed (amateur and GMRS)",
     "amateur": "Amateur radio",
     "gmrs": "GMRS",
@@ -220,6 +223,8 @@ def gather(now=None):
 
 
 def in_show(person, show):
+    if show == "everyone":
+        return True
     if show == "amateur":
         return bool(person.amateur)
     if show == "gmrs":
@@ -232,7 +237,7 @@ def in_show(person, show):
 def best(person, show):
     """(source, at, lat, lon) by the rules for this show, or None (then the FCC address,
     if any, is used by the caller)."""
-    allowed = CURRENT if show in ("licensed", "amateur") else ("sn", "app")
+    allowed = CURRENT if show in ("everyone", "licensed", "amateur") else ("sn", "app")
     current = [x for x in person.positions if x[1] in allowed and x[0] is not None]
     if current:
         at, source, lat, lon = max(current, key=lambda x: x[0])

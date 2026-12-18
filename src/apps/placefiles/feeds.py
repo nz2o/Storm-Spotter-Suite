@@ -537,7 +537,7 @@ BUILDERS = {
 }  # fmt: skip
 
 
-def people(icon_url, zone, user, show="licensed", lat=None, lon=None):
+def people(icon_url, zone, user, show="everyone", lat=None, lon=None):
     """People positions (owner request 2026-12-18): apps.whereabouts."""
     from apps.whereabouts import resolve
     from apps.whereabouts.views import feed_lines

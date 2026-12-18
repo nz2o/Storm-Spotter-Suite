@@ -31,7 +31,7 @@ def summary(cfg):
     for p in people:
         if p.user_id and any(x[1] == "sn" for x in p.positions):
             matched += 1
-        found = resolve.best(p, "licensed" if p.calls else "spotters")
+        found = resolve.best(p, "everyone")
         if found:
             counts[found[0]] += 1
     return {

@@ -101,6 +101,7 @@ def test_newest_current_position_wins_then_home_then_fcc(members, monkeypatch):
     assert (person.name, source, lat) == ("Alice Able", "aprs", 36.5) and "K4AAA" in covered
     # GMRS and no-licence views never use APRS; Alice isn't GMRS, so isn't shown there.
     assert resolve.best(person, "gmrs")[0] == "app"
+    assert resolve.best(person, "everyone")[0] == "aprs"  # Everyone: the newest of the three
     # Nothing current: Home only if she allows it, else her FCC address (added by the map).
     cache.clear()
     monkeypatch.setattr(resolve, "_aprs", lambda m: [])
@@ -138,6 +139,8 @@ def test_spotter_network_matching_order(members):
     shows = {s: {p.name or p.amateur for p, *_ in resolve.placed(s)[0]} for s in resolve.SHOWS}
     assert "Erin Twin" in shows["spotters"] and "Frank Free" in shows["amateur"]
     assert "Erin Twin" not in shows["licensed"] and "Carol C" not in shows["licensed"]
+    # Everyone: all of them together (not split).
+    assert shows["everyone"] == shows["licensed"] | shows["spotters"]
 
 
 # --- who sees it ----------------------------------------------------------------------------

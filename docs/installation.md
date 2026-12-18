@@ -392,11 +392,11 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 
 ## People positions
 
-Config → Map → **People positions** turns on a map layer and GR placefile of where people probably are (FR-183): each person's newest APRS, Spotter Network or app position from the last 2 hours (1–3 in Config), else their Home (members who allow it in Places → Home & Work), else their FCC licence address. It's off by default, and for administrators only unless you widen it.
+Config → Map → **People positions** turns on a map layer and GR placefile of where people probably are (FR-183): each person's newest APRS, Spotter Network or app position from the last 2 hours (1–3 in Config), else their Home (members who allow it in Places → Home & Work), else their FCC licence address. The layer's Show choice defaults to *Everyone* (licensed or not: the newest of Spotter Network, APRS and the app, else Home, else their callsign's FCC address), or one group: licensed, amateur, GMRS or no licence. It's off by default, and for administrators only unless you widen it.
 
 - **Spotter Network:** add Spotter Network's GR placefile as a live URL placefile (Config → Placefiles), with your Spotter Network application ID if you have one: that feed includes spotters' email, phone and callsign when they share them, which is how they're matched to members (callsign, then email, phone, name). The layer only reads the site's stored copy; it's refreshed at the placefile's own refresh time while anyone uses it.
 - **APRS** needs the APRS monitor (above); **FCC addresses** need the FCC ULS data; licensees whose address isn't located (states not geocoded, or not yet) are placed at their ZIP code centre, which needs the ZIP code centres loaded (Config → Reports).
-- **Placefile links** are in each allowed person's Places → Placefiles for GR2Analyst, one per group (licensed, amateur, GMRS, no licence). Home and FCC addresses are included only near where GR2Analyst is looking (50 miles by default, at most 5,000 people).
+- **Placefile links** are in each allowed person's Places → Placefiles for GR2Analyst, one for everyone and one per group (licensed, amateur, GMRS, no licence). Home and FCC addresses are included only near where GR2Analyst is looking (50 miles by default, at most 5,000 people).
 
 ## Net control
 
