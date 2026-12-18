@@ -62,3 +62,18 @@ def test_healthz_reports_missing_partitions(client):
     response = client.get("/healthz")
     assert response.status_code == 503
     assert f"slack_post_p{month}" in response.json()["partitions"]
+
+
+def test_tornado_favicon(client):
+    """The favicon is linked on every page, and /favicon.ico (asked for by browsers on their
+    own) points at it, on both services."""
+    page = client.get("/").content.decode()
+    assert "img/favicon.svg" in page and "apple-touch-icon" in page and "site.webmanifest" in page
+    response = client.get("/favicon.ico")
+    assert response.status_code == 302 and response["Location"].endswith("favicon.ico")
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_admin_favicon(admin_client):
+    assert admin_client.get("/favicon.ico").status_code == 302
+    assert "img/favicon.svg" in admin_client.get("/").content.decode()

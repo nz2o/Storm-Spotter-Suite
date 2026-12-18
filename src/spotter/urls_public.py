@@ -41,6 +41,7 @@ urlpatterns = [
     path("alerts/active/", views.alerts_panel, name="alerts-active"),
     path("alerts/<int:pk>/", views.alert_detail, name="alert-detail"),
     path("healthz", views.healthz, name="healthz"),
+    path("favicon.ico", views.favicon),
     path("relay-maps/<str:name>", views.relay_map, name="relay-map"),
     path("", include("apps.placefiles.urls")),
     path("", include("apps.accounts.urls")),
