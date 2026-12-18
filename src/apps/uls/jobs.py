@@ -67,9 +67,13 @@ def _when(text):
         return None
 
 
-def _record(kind, source="", by=None, service=""):
+def _record(kind, source="", by=None, service="", started=None):
     return Run.objects.create(
-        kind=kind, service=service, started_at=timezone.now(), source=source, started_by=by
+        kind=kind,
+        service=service,
+        started_at=started or timezone.now(),
+        source=source,
+        started_by=by,
     )
 
 
@@ -83,18 +87,28 @@ def _finish(run, status, counts=None, error=""):
     Run.objects.filter(pk__in=list(stale)).delete()
 
 
-def _apply(url, full, kind, by, service):
-    run = _record(kind, url.rsplit("/", 1)[-1], by, service)
+def _apply(url, full, kind, by, service, newer_than=None):
+    """Download and load one file. With newer_than, a file that isn't newer (not published
+    yet) is dropped unread and leaves no run record: returns (None, None)."""
+    name = url.rsplit("/", 1)[-1]
+    started = timezone.now()
     try:
         fileobj, modified = fcc.download(url)
-        with fileobj:
+    except fcc.FccError as exc:
+        _finish(_record(kind, name, by, service, started), Run.Status.FAILED, error=str(exc))
+        raise
+    with fileobj:
+        if newer_than is not None and modified is not None and modified <= newer_than:
+            return None, None
+        run = _record(kind, name, by, service, started)
+        try:
             counts = load.load(fcc.open_zip(fileobj, full=full), full=full, service=service)
-    except (fcc.FccError, load.LoadError) as exc:
-        _finish(run, Run.Status.FAILED, error=str(exc))
-        raise
-    except Exception as exc:
-        _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
-        raise
+        except (fcc.FccError, load.LoadError) as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
     if modified:
         counts["file_modified"] = modified.isoformat()
     _finish(run, Run.Status.OK, counts)
@@ -115,22 +129,54 @@ def load_full(service="amateur", by=None, modified=None):
     return modified
 
 
-def apply_daily(service="amateur", by=None):
-    """Apply one service's daily change files published since the last file applied, oldest
-    first. Returns how many were applied."""
+# The FCC names each daily file after the weekday it covers and posts it the next morning
+# (l_am_mon on Tuesday). A week on, the name is reused, so more than this many days behind
+# means files were missed: the full file is loaded instead.
+MAX_DAILY_GAP = 6
+
+
+def daily_files(since, now=None):
+    """The daily files posted after `since` (the last file applied), oldest first, by
+    weekday name: worked out from the dates, so nothing is asked of the FCC to find them.
+    None if it's too far behind for daily files."""
+    now = now or timezone.now()
+    first = since.astimezone(UTC).date() + timedelta(days=1)
+    last = now.astimezone(UTC).date()
+    if (last - first).days + 1 > MAX_DAILY_GAP:
+        return None
+    out = []
+    day = first
+    while day <= last:
+        out.append(fcc.DAYS[(day - timedelta(days=1)).weekday()])
+        day += timedelta(days=1)
+    return out
+
+
+def apply_daily(service="amateur", by=None, catch_up=True):
+    """Apply one service's daily change files posted since the last file applied, oldest
+    first: one download per new file, no separate checks (owner, 2026-12-17: one request a
+    day per file). A file not posted yet is dropped unread and the rest wait for tomorrow.
+    Too far behind, the full file is loaded instead. Returns how many were applied."""
     st = config.service_state(service)
     since = _when(st.get("daily_modified")) or _when(st.get("full_modified"))
     if since is None:
         return 0
-    fresh = []
-    for day in fcc.DAYS:
-        modified = fcc.last_modified(fcc.daily_url(day, service))
-        if modified and modified > since:
-            fresh.append((modified, day))
+    days = daily_files(since)
+    if days is None:
+        if not catch_up:
+            return 0
+        load_full(service, by=by, modified=None)
+        return apply_daily(service, by=by, catch_up=False)
     applied = 0
-    for modified, day in sorted(fresh):
-        _apply(fcc.daily_url(day, service), False, Run.Kind.DAILY, by, service)
-        config.set_service_state(service, daily_modified=modified.isoformat())
+    for day in days:
+        modified, counts = _apply(
+            fcc.daily_url(day, service), False, Run.Kind.DAILY, by, service, newer_than=since
+        )
+        if counts is None:
+            break  # not posted yet: later ones can't be either
+        if modified is not None:
+            since = modified
+            config.set_service_state(service, daily_modified=modified.isoformat())
         applied += 1
     return applied
 

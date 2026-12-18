@@ -174,6 +174,8 @@ class Pass:
         waiting = {}  # norm_key -> [licences]
         for lic in licences:
             fix = overrides.get(lic.raw_key)
+            if fix is not None and fix.action == AddressOverride.Action.IGNORE:
+                fix = None  # only off the problems list: located as usual
             if fix is not None:
                 self.counts["overrides"] += 1
                 if fix.action == AddressOverride.Action.HIDE:

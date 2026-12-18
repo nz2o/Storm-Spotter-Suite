@@ -205,7 +205,23 @@ def problems_page(request):
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="uls-address-problems.csv"'
         return response
-    found, total = problems.rows(cfg, state, reason, search)
+    ignored = request.GET.get("ignored") == "1"
+    sort = request.GET.get("sort", "address")
+    if sort.lstrip("-") not in problems.SORTS:
+        sort = "address"
+    found, total = problems.rows(cfg, state, reason, search, ignored=ignored, sort=sort)
+    base_query = request.GET.copy()
+    base_query.pop("sort", None)
+    columns = []
+    for key, label in (("address", "Address as filed"), ("why", "Why"),
+                       ("licences", "Licences"), ("zip", "ZIP"), ("city", "City"),
+                       ("callsign", "Callsign")):  # fmt: skip
+        current = sort.lstrip("-") == key
+        flip = "" if current and sort.startswith("-") else "-" if current else ""
+        q = base_query.copy()
+        q["sort"] = flip + key
+        arrow = (" ▼" if sort.startswith("-") else " ▲") if current else ""
+        columns.append({"key": key, "label": label, "url": "?" + q.urlencode(), "arrow": arrow})
     return render(
         request,
         "console/uls_problems.html",
@@ -217,6 +233,11 @@ def problems_page(request):
             "reason": reason,
             "q": search,
             "reasons": list(problems.REASONS.items()),
+            "ignored": ignored,
+            "sort": sort,
+            "columns": {c["key"]: c for c in columns},
+            "ignored_count": problems.count(cfg, ignored=True),
+            "here": request.get_full_path(),
             "state_options": [
                 (code, name)
                 for code, name in config.US_STATES
@@ -346,6 +367,11 @@ def _fix(request, raw_key):
             raise Http404
         save_all(action="pin", corrected="", location=Point(lon, lat, srid=4326))
         messages.success(request, "Pinned.")
+    elif action == "ignore":
+        save_all(action="ignore", corrected="", location=None)
+        problems.forget_count()
+        messages.success(request, "Ignored: off the problems list, left as it is.")
+        return redirect(reverse("console:uls-problems"))
     elif action in ("zip", "hide"):
         save_all(action=action, corrected="", location=None)
         messages.success(
@@ -361,6 +387,140 @@ def _fix(request, raw_key):
     if request.POST.get("next") == "problems":
         return redirect(reverse("console:uls-problems"))
     return back
+
+
+@staff_member_required
+@require_POST
+def problems_bulk(request):
+    """Ignore (or stop ignoring) the ticked addresses (owner request 2026-12-17). Ignoring
+    only takes them off the problems list; their location and geocoding don't change."""
+    do = request.POST.get("do", "")
+    if do not in ("ignore", "unignore", "pin"):
+        raise Http404
+    if do == "pin":
+        return _pin_page(request, request.POST.getlist("keys")[:500])
+    keys = set()
+    for text in request.POST.getlist("keys")[:500]:
+        try:
+            keys.update(spellings(uuid.UUID(text)))
+        except ValueError:
+            continue
+    keys.discard(None)
+    done = 0
+    if do == "ignore":
+        filed = {}
+        for key in keys:
+            lic = License.objects.filter(raw_key=key).first()
+            filed[key] = lic.address_text if lic else ""
+        for key in keys:
+            fix = AddressOverride.objects.filter(raw_key=key).first()
+            if fix is not None and fix.action != AddressOverride.Action.IGNORE:
+                continue  # a real fix stays
+            AddressOverride.objects.update_or_create(
+                raw_key=key,
+                defaults={"address": filed[key][:250], "action": "ignore", "corrected": "",
+                          "location": None, "created_by": request.user},
+            )  # fmt: skip
+            done += 1
+    else:
+        done, _ = AddressOverride.objects.filter(
+            raw_key__in=keys, action=AddressOverride.Action.IGNORE
+        ).delete()
+    problems.forget_count()
+    if not keys:
+        messages.error(request, "Tick the addresses first.")
+    elif do == "ignore":
+        messages.success(request, f"Ignored {done} address spelling{'s' if done != 1 else ''}.")
+    else:
+        messages.success(
+            request, f"{done} address spelling{'s' if done != 1 else ''} back on the list."
+        )
+    back = request.POST.get("next", "")
+    if not back.startswith("/config/uls/problems/"):
+        back = reverse("console:uls-problems")
+    return redirect(back)
+
+
+def _pin_page(request, texts):
+    """Pin several addresses to one place (owner request 2026-12-17: e.g. the PO boxes at one
+    post office): the chosen addresses, a map to click, and an address lookup."""
+    from apps.core import basemaps
+
+    chosen = {}
+    for text in texts:
+        try:
+            raw = uuid.UUID(text)
+        except ValueError:
+            continue
+        lic = License.objects.filter(raw_key=raw).first()
+        if lic is not None:
+            chosen[raw] = lic
+    if not chosen:
+        messages.error(request, "Tick the addresses to pin first.")
+        return redirect(request.POST.get("next") or reverse("console:uls-problems"))
+    zips = {zip5(x.zip_code) for x in chosen.values()}
+    centre = ZipCentroid.objects.filter(zip_code__in=zips).first()
+    return render(
+        request,
+        "console/uls_pin.html",
+        {
+            "chosen": [
+                {"raw_key": k, "address": x.address_text, "callsign": x.callsign}
+                for k, x in sorted(chosen.items(), key=lambda kv: kv[1].address_text)
+            ],
+            "next": request.POST.get("next", ""),
+            "map": {
+                "point": [centre.location.y, centre.location.x] if centre else None,
+                "precision": "zip",
+                "pointLabel": "A ZIP code centre of these addresses",
+                "lookupUrl": reverse("console:uls-lookup"),
+                "lookupPins": True,
+                "tileUrl": settings.MAP_TILE_URL,
+                "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+                "tileUrlDark": settings.MAP_TILE_URL_DARK,
+                "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK
+                or settings.MAP_TILE_ATTRIBUTION,
+                "basemaps": basemaps.for_map(),
+            },
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def problems_pin(request):
+    """Save one pin for every chosen address (and every spelling of each)."""
+    try:
+        lat, lon = float(request.POST["lat"]), float(request.POST["lon"])
+    except (KeyError, ValueError):
+        messages.error(request, "Click the map (or look up an address) to place the pin first.")
+        return _pin_page(request, request.POST.getlist("keys")[:500])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise Http404
+    note = request.POST.get("note", "")[:200]
+    keys = {}
+    for text in request.POST.getlist("keys")[:500]:
+        try:
+            keys.update(spellings(uuid.UUID(text)))
+        except ValueError:
+            continue
+    keys.pop(None, None)
+    point = Point(lon, lat, srid=4326)
+    for key, filed in keys.items():
+        AddressOverride.objects.update_or_create(
+            raw_key=key,
+            defaults={"address": filed[:250], "action": "pin", "corrected": "",
+                      "location": point, "note": note, "created_by": request.user},
+        )  # fmt: skip
+    if keys:
+        geocode.relocate(*keys)
+    problems.forget_count()
+    n = len(keys)
+    messages.success(request, f"Pinned {n} address spelling{'s' if n != 1 else ''} to one place.")
+    back = request.POST.get("next", "")
+    if not back.startswith("/config/uls/problems/"):
+        back = reverse("console:uls-problems")
+    return redirect(back)
 
 
 @staff_member_required

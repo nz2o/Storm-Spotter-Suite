@@ -3,7 +3,7 @@ Amateur operators map layer (FR-10). Synthetic FCC files; the FCC and geocoders 
 
 import io
 import zipfile
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import httpx
 import pytest
@@ -362,38 +362,24 @@ def test_tick_does_nothing_while_off():
     assert not Run.objects.exists()
 
 
-@respx.mock
-def test_tick_loads_the_full_file_then_only_newer_daily_files(zips):
-    on()
-    when = "Mon, 14 Dec 2026 13:00:00 GMT"
-    respx.head(f"{ULS}/complete/l_amat.zip").respond(headers={"last-modified": when})
-    respx.get(f"{ULS}/complete/l_amat.zip").respond(
-        content=base_file(), headers={"last-modified": when}
+def http_date(dt):
+    from email.utils import format_datetime
+
+    return format_datetime(dt.astimezone(UTC), usegmt=True)
+
+
+def posted_on(day):
+    """The daily file the FCC posts on this date (it covers the day before)."""
+    return fcc.DAYS[(day - timedelta(days=1)).weekday()]
+
+
+def mock_full(name="l_amat.zip", body=None, when=None):
+    when = http_date(when or timezone.now())
+    head = respx.head(f"{ULS}/complete/{name}").respond(headers={"last-modified": when})
+    get = respx.get(f"{ULS}/complete/{name}").respond(
+        content=body if body is not None else base_file(), headers={"last-modified": when}
     )
-    respx.post(CENSUS).mock(side_effect=census_reply)
-    for day in fcc.DAYS:  # nothing newer than the full file yet
-        respx.head(f"{ULS}/daily/l_am_{day}.zip").respond(headers={"last-modified": when})
-    jobs.tick()
-    runs = list(Run.objects.order_by("started_at"))
-    assert [r.kind for r in runs] == ["full", "geocode"]
-    assert runs[0].status == "ok" and runs[0].counts["added"] == 4
-    assert License.objects.get(callsign="K4AAA").precision == Precision.ADDRESS
-    # The next day: the full file isn't due; one daily file is newer than it, the rest older.
-    yesterday()
-    daily = make_zip([hd(2, "K4BBB", status="C")], [], [])
-    respx.routes.clear()
-    respx.post(CENSUS).mock(side_effect=census_reply)
-    for day in fcc.DAYS:
-        stamp = "Tue, 15 Dec 2026 13:00:00 GMT" if day == "tue" else "Sun, 13 Dec 2026 13:00:00 GMT"
-        respx.head(f"{ULS}/daily/l_am_{day}.zip").respond(headers={"last-modified": stamp})
-    got = respx.get(f"{ULS}/daily/l_am_tue.zip").respond(content=daily)
-    jobs.tick()
-    assert got.call_count == 1
-    assert not License.objects.filter(callsign="K4BBB").exists()
-    assert Run.objects.filter(kind="daily", status="ok").count() == 1
-    yesterday()
-    jobs.tick()  # nothing new: no new runs
-    assert got.call_count == 1 and Run.objects.count() == 3
+    return head, get
 
 
 def yesterday(service="amateur"):
@@ -404,24 +390,83 @@ def yesterday(service="amateur"):
 
 
 @respx.mock
-def test_the_fcc_is_asked_once_a_day(zips):
+def test_tick_loads_the_full_file_then_only_newer_daily_files(zips):
     on()
-    when = "Sun, 13 Dec 2026 14:10:00 GMT"
-    head = respx.head(url__regex=rf"{ULS}/.*").respond(headers={"last-modified": when})
-    respx.get(f"{ULS}/complete/l_amat.zip").respond(
-        content=base_file(), headers={"last-modified": when}
-    )
+    now = timezone.now()
+    head, get = mock_full()
+    daily_any = respx.get(url__regex=rf"{ULS}/daily/.*").respond(500)
     respx.post(CENSUS).mock(side_effect=census_reply)
     jobs.tick()
-    asked = head.call_count
-    assert asked == 8  # the full file, then the seven daily files
-    jobs.tick()  # an hour later: the FCC isn't asked again today
-    assert head.call_count == asked
+    runs = list(Run.objects.order_by("started_at"))
+    assert [r.kind for r in runs] == ["full", "geocode"]
+    assert runs[0].status == "ok" and runs[0].counts["added"] == 4
+    assert License.objects.get(callsign="K4AAA").precision == Precision.ADDRESS
+    assert daily_any.call_count == 0  # nothing posted since the full file
+    # As if the full file were two days old: the two daily files posted since are fetched
+    # by name, no checks first; the newer one is applied, one not posted yet is dropped.
+    config.set_service_state(
+        "amateur", full_modified=(now - timedelta(days=2)).isoformat(), daily_modified=None
+    )
     yesterday()
-    jobs.tick()  # a new day: asked again (full file not due: just the daily files)
-    assert head.call_count == asked + 7
+    respx.routes.clear()
+    respx.post(CENSUS).mock(side_effect=census_reply)
+    first = posted_on((now - timedelta(days=1)).astimezone(UTC).date())
+    second = posted_on(now.astimezone(UTC).date())
+    new = respx.get(f"{ULS}/daily/l_am_{first}.zip").respond(
+        content=make_zip([hd(2, "K4BBB", status="C")], [], []),
+        headers={"last-modified": http_date(now - timedelta(days=1))},
+    )
+    old = respx.get(f"{ULS}/daily/l_am_{second}.zip").respond(
+        content=make_zip([hd(1, "K4AAA", status="C")], [], []),
+        headers={"last-modified": http_date(now - timedelta(days=8))},
+    )
+    jobs.tick()
+    assert new.call_count == 1 and old.call_count == 1
+    assert not License.objects.filter(callsign="K4BBB").exists()
+    assert License.objects.filter(callsign="K4AAA").exists()  # the stale file wasn't read
+    assert Run.objects.filter(kind="daily", status="ok").count() == 1
+    count = Run.objects.count()
+    yesterday()
+    jobs.tick()  # the next check: just today's file, still not posted: no new runs
+    assert old.call_count == 2 and new.call_count == 1 and Run.objects.count() == count
+
+
+@respx.mock
+def test_the_fcc_is_asked_once_a_day(zips):
+    on()
+    now = timezone.now()
+    head, get = mock_full()
+    respx.post(CENSUS).mock(side_effect=census_reply)
+    jobs.tick()
+    assert (head.call_count, get.call_count) == (1, 1)
+    jobs.tick()  # an hour later: the FCC isn't asked again today
+    assert (head.call_count, get.call_count) == (1, 1)
+    # The next day: one request, for the one new daily file (the full file isn't due).
+    a_day_ago = (now - timedelta(days=1)).isoformat()
+    config.set_service_state("amateur", full_modified=a_day_ago, daily_modified=a_day_ago)
+    yesterday()
+    daily = respx.get(url__regex=rf"{ULS}/daily/l_am_.*").respond(
+        content=make_zip([], [], []), headers={"last-modified": http_date(now)}
+    )
+    jobs.tick()
+    assert daily.call_count == 1 and head.call_count == 1
     jobs.run_now("daily")  # "Run now" always asks
-    assert head.call_count == asked + 14
+    assert daily.call_count <= 2
+
+
+@respx.mock
+def test_far_behind_loads_the_full_file_instead_of_daily_files(zips):
+    on()
+    now = timezone.now()
+    head, get = mock_full()
+    respx.post(CENSUS).mock(side_effect=census_reply)
+    jobs.tick()
+    config.set_service_state("amateur", daily_modified=(now - timedelta(days=10)).isoformat())
+    daily = respx.get(url__regex=rf"{ULS}/daily/.*").respond(500)
+    jobs.run_now("daily")
+    assert get.call_count == 2 and daily.call_count == 0
+    assert jobs.daily_files(now - timedelta(days=3), now) is not None
+    assert jobs.daily_files(now - timedelta(days=10), now) is None
 
 
 @respx.mock
@@ -452,16 +497,12 @@ def test_last_publish_is_the_most_recent_check_hour():
 @respx.mock
 def test_a_full_load_is_brought_up_to_date_with_newer_daily_files_at_once(zips):
     on()
-    when = "Sun, 13 Dec 2026 14:10:00 GMT"
-    respx.head(f"{ULS}/complete/l_amat.zip").respond(headers={"last-modified": when})
-    respx.get(f"{ULS}/complete/l_amat.zip").respond(
-        content=base_file(), headers={"last-modified": when}
-    )
-    for day in fcc.DAYS:
-        stamp = "Tue, 15 Dec 2026 13:00:00 GMT" if day == "tue" else when
-        respx.head(f"{ULS}/daily/l_am_{day}.zip").respond(headers={"last-modified": stamp})
-    respx.get(f"{ULS}/daily/l_am_tue.zip").respond(
-        content=make_zip([hd(2, "K4BBB", status="C")], [], [])
+    now = timezone.now()
+    mock_full(when=now - timedelta(days=1))
+    name = posted_on(now.astimezone(UTC).date())
+    respx.get(f"{ULS}/daily/l_am_{name}.zip").respond(
+        content=make_zip([hd(2, "K4BBB", status="C")], [], []),
+        headers={"last-modified": http_date(now)},
     )
     respx.post(CENSUS).mock(side_effect=census_reply)
     jobs.run_now("full")
@@ -669,13 +710,8 @@ def test_gmrs_and_amateur_loads_leave_each_other_alone():
 @respx.mock
 def test_tick_loads_gmrs_when_chosen_and_removes_it_when_not(zips):
     on(gmrs=True)
-    when = "Sun, 13 Dec 2026 15:00:00 GMT"
-    for name, body in (("l_amat.zip", base_file()), ("l_gmrs.zip", gmrs_file())):
-        respx.head(f"{ULS}/complete/{name}").respond(headers={"last-modified": when})
-        respx.get(f"{ULS}/complete/{name}").respond(content=body, headers={"last-modified": when})
-    for prefix in ("l_am", "l_gm"):
-        for day in fcc.DAYS:
-            respx.head(f"{ULS}/daily/{prefix}_{day}.zip").respond(headers={"last-modified": when})
+    mock_full()
+    mock_full("l_gmrs.zip", gmrs_file())
     respx.post(CENSUS).mock(side_effect=census_reply)
     jobs.tick()
     assert sorted(Run.objects.filter(kind="full").values_list("service", flat=True)) == [
@@ -720,3 +756,143 @@ def test_config_needs_a_service(admin_client):
     cfg = config.get()
     assert cfg["enabled"] and cfg["gmrs"] and not cfg["amateur"]
     assert config.services(cfg) == ["gmrs"]
+
+
+# --- ignoring addresses (owner request 2026-12-17) -----------------------------------------
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_ignoring_addresses_takes_them_off_the_list_only(admin_client, zips):
+    from apps.uls import problems
+
+    on()
+    load_bytes(make_zip(
+        [hd(1, "K4AAA"), hd(2, "K4BBB"), hd(3, "K4CCC"), hd(4, "K4DDD")],
+        [en(1, "K4AAA", "A", "1 Nowhere Rd", "Nashville", "TN", "37201"),
+         en(2, "K4BBB", "B", "2 Nowhere Rd", "Nashville", "TN", "37201"),
+         en(3, "K4CCC", "C", "3 Nowhere Road", "Nashville", "TN", "37201"),
+         en(4, "K4DDD", "D", "3 Nowhere Rd", "NASHVILLE", "TN", "37201")],
+        [],
+    ))  # fmt: skip
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        geocode.run()
+    found, total = problems.rows()
+    assert total == 3
+    a, c = License.objects.get(callsign="K4AAA"), License.objects.get(callsign="K4CCC")
+    before = (a.precision, a.location)
+    # Tick two (one of them spelled two ways) and ignore them.
+    admin_client.post("/config/uls/problems/bulk/", {
+        "do": "ignore", "keys": [str(a.raw_key), str(c.raw_key)],
+        "next": "/config/uls/problems/?state=TN",
+    })  # fmt: skip
+    assert problems.count() == 1 and problems.count(ignored=True) == 2
+    assert AddressOverride.objects.filter(action="ignore").count() == 3  # every spelling
+    a.refresh_from_db()
+    assert (a.precision, a.location) == before  # nothing else changes
+    page = admin_client.get("/config/uls/problems/").content.decode()
+    assert "1 Nowhere Rd" not in page and "Show ignored (2)" in page
+    assert "1 Nowhere Rd" in admin_client.get("/config/uls/problems/?ignored=1").content.decode()
+    # Geocoding carries on as usual for an ignored address.
+    License.objects.filter(raw_key=a.raw_key).update(geocode_due=timezone.now())
+    Geocode.objects.all().delete()  # (so it has to be looked up again)
+    with respx.mock:
+        route = respx.post(CENSUS).mock(side_effect=census_reply)
+        geocode.run()
+    assert "1 NOWHERE RD" in route.calls[0].request.content.decode()
+    a.refresh_from_db()
+    assert a.geocode_source != "override" and a.precision == Precision.ZIP
+    # Back on the list.
+    admin_client.post("/config/uls/problems/bulk/", {"do": "unignore", "keys": [str(a.raw_key)]})
+    assert problems.count() == 2
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_ignore_from_the_fix_page_and_real_fixes_are_kept(admin_client, zips):
+    from apps.uls import problems
+
+    on()
+    load_bytes(base_file())
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        geocode.run()
+    b = License.objects.get(callsign="K4BBB")
+    admin_client.post(f"/config/uls/address/{b.raw_key}/", {"action": "ignore"})
+    assert problems.count() == 0
+    assert AddressOverride.objects.get(raw_key=b.raw_key).action == "ignore"
+    # Ignored ones aren't listed with the real fixes.
+    assert problems.overrides() == []
+    # A real fix isn't replaced by a bulk ignore.
+    AddressOverride.objects.filter(raw_key=b.raw_key).update(action="hide")
+    admin_client.post("/config/uls/problems/bulk/", {"do": "ignore", "keys": [str(b.raw_key)]})
+    assert AddressOverride.objects.get(raw_key=b.raw_key).action == "hide"
+
+
+# --- sorting and pinning several at once (owner request 2026-12-17) -------------------------
+
+
+def three_problems():
+    on()
+    load_bytes(make_zip(
+        [hd(1, "W4ZZZ"), hd(2, "K4AAA"), hd(3, "N4MMM"), hd(4, "KB4QQQ")],
+        [en(1, "W4ZZZ", "A", "1 Nowhere Rd", "Athens", "TN", "37303"),
+         en(2, "K4AAA", "B", "2 Nowhere Rd", "Memphis", "TN", "38103"),
+         en(3, "N4MMM", "C", "3 Nowhere Rd", "Bristol", "TN", "37620"),
+         en(4, "KB4QQQ", "D", "3 Nowhere Rd", "Bristol", "TN", "37620")],
+        [],
+    ))  # fmt: skip
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        geocode.run()
+
+
+def test_problems_can_be_sorted(zips):
+    from apps.uls import problems
+
+    three_problems()
+
+    def order(sort):
+        return [r["city"] for r in problems.rows(sort=sort)[0]]
+
+    assert order("city") == ["Athens", "Bristol", "Memphis"]
+    assert order("-city") == ["Memphis", "Bristol", "Athens"]
+    assert order("zip") == ["Athens", "Bristol", "Memphis"]
+    assert order("-licences")[0] == "Bristol"  # two licences there
+    assert order("callsign") == ["Memphis", "Bristol", "Athens"]  # K4AAA, KB4QQQ, W4ZZZ
+    assert order("bogus") == order("address")
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_sort_links_on_the_page(admin_client, zips):
+    three_problems()
+    page = admin_client.get("/config/uls/problems/?sort=-licences").content.decode()
+    assert page.index("3 Nowhere Rd") < page.index("1 Nowhere Rd")
+    assert "sort=licences" in page  # the active column's link flips the direction
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_pin_several_addresses_to_one_place(admin_client, zips):
+    from apps.uls import problems
+
+    three_problems()
+    a, b = License.objects.get(callsign="W4ZZZ"), License.objects.get(callsign="K4AAA")
+    keys = [str(a.raw_key), str(b.raw_key)]
+    page = admin_client.post("/config/uls/problems/bulk/", {"do": "pin", "keys": keys})
+    text = page.content.decode()
+    assert page.status_code == 200 and "Pin 2 addresses here" in text and "1 Nowhere Rd" in text
+    # No pin placed yet: asked again, nothing saved.
+    again = admin_client.post("/config/uls/problems/pin/", {"keys": keys})
+    assert again.status_code == 200 and not AddressOverride.objects.exists()
+    admin_client.post("/config/uls/problems/pin/", {
+        "keys": keys, "lat": "36.10", "lon": "-86.70", "note": "post office",
+        "next": "/config/uls/problems/?sort=city",
+    })  # fmt: skip
+    assert AddressOverride.objects.filter(action="pin", note="post office").count() == 2
+    for lic in (a, b):
+        lic.refresh_from_db()
+        assert lic.precision == Precision.PINNED and lic.location.y == pytest.approx(36.10)
+    assert problems.count() == 1
+    assert (
+        admin_client.post("/config/uls/problems/bulk/", {"do": "pin", "keys": []}).status_code
+        == 302
+    )  # nothing ticked

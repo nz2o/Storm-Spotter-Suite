@@ -136,6 +136,9 @@ class AddressOverride(models.Model):
         PIN = "pin", "Pinned on the map"
         ZIP = "zip", "ZIP code centre accepted"
         HIDE = "hide", "Left off the map"
+        # Owner request 2026-12-17: dismissed from Address problems, nothing else changes:
+        # geocoding carries on as if there were no fix.
+        IGNORE = "ignore", "Ignored (left as it is)"
 
     raw_key = models.UUIDField(unique=True)
     address = models.CharField(max_length=250, help_text="As filed with the FCC")
@@ -153,7 +156,7 @@ class AddressOverride(models.Model):
         db_table = "uls_address_override"
         constraints = [
             models.CheckConstraint(
-                condition=Q(action__in=["correct", "pin", "zip", "hide"]),
+                condition=Q(action__in=["correct", "pin", "zip", "hide", "ignore"]),
                 name="uls_address_override_action",
             ),
             models.CheckConstraint(

@@ -41,9 +41,10 @@
     <form method="post" class="panel row wrap">{% csrf_token %}
       <button class="btn small" type="submit" name="action" value="zip"{% if not zip_centre %} disabled title="No ZIP code centre for this ZIP"{% endif %}>Accept the ZIP centre</button>
       <button class="btn small" type="submit" name="action" value="hide">Leave off the map</button>
+      {% if not fix or fix.action != "ignore" %}<button class="btn small" type="submit" name="action" value="ignore">Ignore</button>{% endif %}
       {% if fix %}<button class="btn small danger" type="submit" name="action" value="remove">Remove the fix</button>{% endif %}
       <input type="hidden" name="next" value="problems">
-      <span class="muted small">Accepting the ZIP centre marks it approximate and takes it off the problems list.</span>
+      <span class="muted small">Accepting the ZIP centre marks it approximate and takes it off the problems list. Ignore takes it off the list and changes nothing else.</span>
     </form>
   </div>
   <div id="uls-map" class="uls-map" role="application" aria-label="Map: click to pin"></div>

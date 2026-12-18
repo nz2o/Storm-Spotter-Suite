@@ -348,7 +348,7 @@ Every active licence in the country is kept: about 820,000 rows, roughly 300 MB 
 
 **GMRS** works the same way, with its own files (`l_gmrs.zip`, about 57 MB, and daily `l_gm_<day>.zip`). That's about 490,000 more licences, roughly 175 MB more. Turning a service off removes its licences at the next hourly run. Changing which states are mapped never needs another download. A full load takes under a minute.
 
-The FCC publishes once a day and rate-limits its file server, so the job asks it **once a day**: it runs hourly (Celery beat), but asks the FCC only at the first run after 16:00 UTC, when that day's files are out. Then it loads the full file when due and any new daily files. Every run does up to 20 minutes of geocoding.
+The FCC publishes once a day and rate-limits its file server, so the job asks it **once a day**: it runs hourly (Celery beat), but asks the FCC only at the first run after 16:00 UTC, when that day's files are out. Each check is one request per new file. The day's new daily file is worked out from the date and downloaded directly. The full file's date is checked only when it's due (weekly). That's one request a day per service, plus two a week for the full file. More than 6 days behind, it loads the full file instead. Every run does up to 20 minutes of geocoding.
 
 Requests to the FCC are spaced a second apart. If the FCC answers "too many requests", nothing more is asked until its cooldown ends; Config → Status shows it under *FCC ULS files*. *Run now* always asks, unless a cooldown is running. `manage.py uls_sync` runs the same by hand (`--full`, `--daily`, `--geocode`, or `--file l_amat.zip` for a file you've downloaded). `ULS_BASE_URL` points at the FCC's files.
 
@@ -369,7 +369,7 @@ A typical state takes a few minutes the first time.
 - accept the ZIP centre;
 - leave it off the map.
 
-A fix is kept by the address as filed with the FCC, so it comes back on every refresh until the licensee corrects it there. To fix an address that was found but put in the wrong place, open the licence by callsign there, or use *Correct location* in the map popup (administrators, when `ADMIN_BASE_URL` is set).
+A fix is kept by the address as filed with the FCC, so it comes back on every refresh until the licensee corrects it there. The list sorts by any column. You can tick rows to **ignore** them (off the list, nothing else changes; *Show ignored* brings them back) or to **pin them all to one place**, such as a post office, found by typing its address or clicking the map. To fix an address that was found but put in the wrong place, open the licence by callsign there, or use *Correct location* in the map popup (administrators, when `ADMIN_BASE_URL` is set).
 
 **The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from about county zoom in. Config sets:
 - who sees it (signed-in users by default, everyone, or administrators only);

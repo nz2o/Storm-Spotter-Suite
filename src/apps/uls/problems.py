@@ -5,7 +5,7 @@ override) and those deliberately left at the ZIP centre or off the map aren't li
 
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.core.cache import cache
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Min, Q
 from django.db.models.functions import Coalesce
 
 from . import config
@@ -20,7 +20,8 @@ REASONS = {
 }
 
 
-def base(cfg=None):
+def base(cfg=None, ignored=False):
+    """The problem licences; with ignored=True, the ones an administrator ignored instead."""
     cfg = cfg or config.get()
     # A PO box at its ZIP centre is as intended, not a problem; one whose ZIP has no centre is.
     query = (
@@ -30,7 +31,8 @@ def base(cfg=None):
     )
     if not cfg["geocode_all"]:
         query = query.filter(state__in=cfg["states"])
-    return query
+    ignore = AddressOverride.objects.filter(action=AddressOverride.Action.IGNORE).values("raw_key")
+    return query.filter(raw_key__in=ignore) if ignored else query.exclude(raw_key__in=ignore)
 
 
 def _reason(row):
@@ -41,9 +43,21 @@ def _reason(row):
     return "not_found"
 
 
-def rows(cfg=None, state="", reason="", search="", limit=200):
-    """(rows, total addresses): each row an address with its licences' callsigns."""
-    query = base(cfg)
+# Sorting the list (owner request 2026-12-17): column -> ordering; "-" in the request reverses.
+SORTS = {
+    "address": ["st", "city", "street"],
+    "city": ["city", "st", "street"],
+    "zip": ["zip_code", "street"],
+    "why": ["source", "precision", "st", "city"],
+    "licences": ["n", "st", "city"],
+    "callsign": ["first_call"],
+}
+
+
+def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sort="address"):
+    """(rows, total addresses): each row an address with its licences' callsigns. sort is a
+    SORTS key, "-" first for descending."""
+    query = base(cfg, ignored)
     if state:
         query = query.filter(state=state)
     if reason == "po_box":
@@ -76,8 +90,9 @@ def rows(cfg=None, state="", reason="", search="", limit=200):
             zip_code=Max("zip_code"),
             precision=Max("precision"),
             source=Max("geocode_source"),
+            first_call=Min("callsign"),
         )
-        .order_by("st", "city", "street")
+        .order_by(*_ordering(sort))
     )
     total = grouped.count()
     out = []
@@ -94,9 +109,21 @@ def rows(cfg=None, state="", reason="", search="", limit=200):
     return out, total
 
 
-def count(cfg=None):
+def _ordering(sort):
+    desc = sort.startswith("-")
+    fields = SORTS.get(sort.lstrip("-"), SORTS["address"])
+    if desc:
+        fields = [f"-{fields[0]}", *fields[1:]]
+    return [*fields, "group"]
+
+
+def count(cfg=None, ignored=False):
     return (
-        base(cfg).annotate(group=Coalesce("norm_key", "raw_key")).values("group").distinct().count()
+        base(cfg, ignored)
+        .annotate(group=Coalesce("norm_key", "raw_key"))
+        .values("group")
+        .distinct()
+        .count()
     )
 
 
@@ -115,14 +142,16 @@ def forget_count():
 
 
 def overrides():
-    """Every fix, with how many licences it applies to now (0: the FCC record changed)."""
+    """Every fix (not the ignored ones: they have their own view), with how many licences it
+    applies to now (0: the FCC record changed)."""
     used = dict(
         License.objects.filter(raw_key__in=AddressOverride.objects.values("raw_key"))
         .values_list("raw_key")
         .annotate(n=Count("usi"))
     )
     out = []
-    for o in AddressOverride.objects.select_related("created_by").order_by("-updated_at"):
+    fixes = AddressOverride.objects.exclude(action=AddressOverride.Action.IGNORE)
+    for o in fixes.select_related("created_by").order_by("-updated_at"):
         o.used = used.get(o.raw_key, 0)
         out.append(o)
     return out

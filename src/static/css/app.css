@@ -1192,3 +1192,4 @@ img.pl-mini { object-fit: contain; }
 .uls-pop .uls-op + .uls-op { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--panel-border); }
 .uls-table td.num, .uls-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .uls-indent { margin-left: 1.6rem; }
+.uls-pin-list { max-height: 16rem; overflow: auto; margin: 0; padding-left: 1.1rem; }
