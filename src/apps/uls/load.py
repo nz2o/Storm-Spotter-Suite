@@ -67,6 +67,8 @@ WITH src AS (
         po_box_address = EXCLUDED.po_box_address,
         norm_key = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.norm_key END,
         location = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.location END,
+        area_county = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.area_county END,
+        area_zip = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.area_zip END,
         precision = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.precision ELSE '' END,
         geocode_source = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.geocode_source ELSE '' END,
         geocoded_at = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.geocoded_at END,

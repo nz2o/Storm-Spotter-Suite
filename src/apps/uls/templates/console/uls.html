@@ -1,5 +1,6 @@
 {% extends "console/page.html" %}
-{% block page_title %}FCC ULS Data{% endblock %}
+{% block page_title %}FCC ULS Data<form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
+{% endblock %}
 {% block page %}
 <p class="muted">Amateur radio and GMRS licences from the FCC's Universal Licensing System (ULS): callsign, licensee, operator class (amateur), expiry and mailing address, for every active licence in the country. They're public FCC records. Licensees in the states you choose are placed on the map at their mailing address, as the <b>Radio operators (FCC)</b> layer. Nothing is downloaded until you turn it on.</p>
 
@@ -66,9 +67,24 @@
     <label>Show operators from zoom level
       <select name="min_zoom">{% for v, label in zoom_choices %}<option value="{{ v }}"{% if v == cfg.min_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
+    <label>Zoomed out, group operators as
+      <select name="grouping">{% for v, label in grouping_choices %}<option value="{{ v }}"{% if v == cfg.grouping %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <div class="row wrap">
+      <label>ZIP codes from
+        <select name="zip_zoom">{% for v, label in area_zoom_choices %}<option value="{{ v }}"{% if v == cfg.zip_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <label>single operators from
+        <select name="marker_zoom">{% for v, label in area_zoom_choices %}<option value="{{ v }}"{% if v == cfg.marker_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    <p class="muted small">With shaded areas: counties below the ZIP code zoom, ZIP codes up to the single-operator zoom, then single markers (or ZIP codes still, where a view holds more than 3,000). Each area is shaded by how many operators it holds; hover for the count, click to zoom in. Boundaries:
+      {% if boundaries.county and boundaries.zip %}{{ boundaries.county|floatformat:"0g" }} counties and {{ boundaries.zip|floatformat:"0g" }} ZIP codes loaded{% else %}<b>not loaded yet</b> (until they are, count bubbles are used){% endif %}.
+      <button class="btn small" type="submit" form="load-areas">{% if boundaries.county %}Reload{% else %}Load{% endif %} the boundaries</button>
+      <span class="muted">(Census Bureau files, about 80 MB, a few minutes in the background)</span></p>
     <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>On by default (people can still turn it off in Layers)</span></label>
     <label class="check"><input type="checkbox" name="show_approximate"{% if cfg.show_approximate %} checked{% endif %}> <span>Also show operators placed at their ZIP code centre (marked approximate)</span></label>
-    <p class="muted small">Operators at the same address share one marker. Where a view is wider than about 3° or holds more than 3,000 operators, they're grouped into count bubbles (click one to zoom in), so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
+    <p class="muted small">Operators at the same address share one marker. With grouping on, a view wider than about 3° or with more than 3,000 operators shows count bubbles, so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
   </div>
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>

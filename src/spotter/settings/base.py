@@ -370,6 +370,16 @@ ZIP_CENTROIDS_URL = env(
 
 # FCC ULS public access files (FR-24): complete/l_amat.zip and daily/l_am_<day>.zip.
 ULS_BASE_URL = env("ULS_BASE_URL", "https://data.fcc.gov/download/pub/uls").rstrip("/")
+# County and ZIP code boundaries for the operators layer's shaded areas (Census Bureau
+# generalized files; ZIP code areas are published for census years only).
+ULS_COUNTY_URL = env(
+    "ULS_COUNTY_URL",
+    "https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip",
+)
+ULS_ZCTA_URL = env(
+    "ULS_ZCTA_URL",
+    "https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_zcta520_500k.zip",
+)
 
 # APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
 # (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.

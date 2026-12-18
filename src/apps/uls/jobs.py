@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 # asks hourly. "Run now" always asks.
 CHECK_HOUR_UTC = 16
 LOCK = "sss:uls:lock"
-LOCK_SECONDS = 6 * 3600
+# The job lock lasts this long and is renewed as work goes on, so a worker stopped mid-run
+# (a restart or deploy) holds things up for at most this long, not hours.
+LOCK_SECONDS = 30 * 60
 GEOCODE_BUDGET = 20 * 60
 KEEP_RUNS = 300
 
@@ -39,18 +41,51 @@ class Busy(Exception):
     pass
 
 
+_current = None  # the lock this process holds, so long work can renew it
+
+
 class _Lock:
     def __enter__(self):
+        global _current
         self.client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=5)
         if not self.client.set(LOCK, "1", nx=True, ex=LOCK_SECONDS):
             raise Busy("A ULS job is already running.")
+        _current = self
+        reap_interrupted()
         return self
 
+    def renew(self):
+        try:
+            self.client.expire(LOCK, LOCK_SECONDS)
+        except redis.RedisError:
+            pass
+
     def __exit__(self, *exc):
+        global _current
+        _current = None
         try:
             self.client.delete(LOCK)
         except redis.RedisError:
             pass
+
+
+def _renew():
+    if _current is not None:
+        _current.renew()
+
+
+def reap_interrupted():
+    """Runs still marked running when nothing holds the lock were cut off (the worker was
+    stopped mid-run, by a restart or a deploy): say so, rather than "running" for ever.
+    Called with the lock just taken, so no other run is going."""
+    for run in Run.objects.filter(status=Run.Status.RUNNING):
+        run.status = Run.Status.FAILED
+        run.finished_at = run.finished_at or timezone.now()
+        run.error = (
+            "Interrupted: the worker stopped before this run finished (a restart or deploy). "
+            "What it did is kept; the next run carries on."
+        )
+        run.save(update_fields=["status", "finished_at", "error"])
 
 
 def running():
@@ -112,6 +147,7 @@ def _apply(url, full, kind, by, service, newer_than=None):
     if modified:
         counts["file_modified"] = modified.isoformat()
     _finish(run, Run.Status.OK, counts)
+    _renew()
     return modified, counts
 
 
@@ -250,18 +286,49 @@ def geocode_due(cfg=None, by=None, budget=GEOCODE_BUDGET):
     cfg = cfg or config.get()
     if not cfg["geocode_all"] and not cfg["states"]:
         return None
-    if not geocode.scope(cfg, timezone.now()).exists():
+    now = timezone.now()
+    if not (geocode.scope(cfg, now).exists() or geocode.fixes_due(cfg, now).exists()):
         return None
     run = _record(
         Run.Kind.GEOCODE, ", ".join(cfg["states"]) if not cfg["geocode_all"] else "All states", by
     )
+
+    def progress(counts):
+        # Visible on the Jobs panel while it runs (a slow Census batch isn't a stuck job),
+        # and the lock is renewed.
+        Run.objects.filter(pk=run.pk).update(counts=counts)
+        _renew()
+
     try:
-        counts, errors = geocode.run(budget_seconds=budget, cfg=cfg)
+        counts, errors = geocode.run(budget_seconds=budget, cfg=cfg, progress=progress)
     except Exception as exc:
         _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
         raise
+    from . import boundaries
+
+    counts["areas"] = boundaries.assign()  # the moved ones' counties and ZIP areas
     _finish(run, Run.Status.OK, counts, error="; ".join(dict.fromkeys(errors)))
     return counts
+
+
+def load_areas(by=None):
+    """Download and load the county and ZIP boundaries, then place every licence in them."""
+    from . import boundaries
+
+    with _Lock():
+        run = _record(Run.Kind.AREAS, "Census counties and ZIP codes", by)
+        try:
+            counts = {k: boundaries.download_and_load(k) for k in ("county", "zip")}
+            _renew()
+            counts["assigned"] = boundaries.assign()
+        except boundaries.BoundaryError as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+        _finish(run, Run.Status.OK, counts)
+        return counts
 
 
 def tick():

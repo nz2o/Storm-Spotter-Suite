@@ -7,6 +7,7 @@ import math
 from django.conf import settings
 from django.contrib.gis.geos import Polygon
 from django.http import JsonResponse
+from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET
 
 from apps.accounts.suspension import is_admin
@@ -62,6 +63,7 @@ def map_config(user=None):
         "ulsUrl": reverse("map-operators"),
         "ulsDefaultOn": cfg["layer_default_on"],
         "ulsMinZoom": cfg["min_zoom"],
+        "ulsMarkerZoom": cfg["marker_zoom"] if cfg["grouping"] == "areas" else 0,
         "ulsServices": [[s, config.SERVICE_LABELS[s]] for s in kept],
         "ulsLabel": "Amateur operators (FCC)"
         if kept == ["amateur"]
@@ -100,6 +102,7 @@ def operator_json(lic):
     }
 
 
+@gzip_page  # shaded areas are shapes, which compress several times over
 @require_GET
 def map_operators(request):
     """Operators in the box, grouped by spot (one marker for a household or club)."""
@@ -117,13 +120,32 @@ def map_operators(request):
     asked = [x for x in request.GET.get("svc", "").split(",") if x]
     if asked:  # the Amateur / GMRS filters
         services = [x for x in services if x in asked]
-    # Below Config's zoom the map doesn't ask at all; a view too wide or too busy for single
-    # markers gets count bubbles instead.
+    # Below Config's zoom the map doesn't ask at all. Zoomed out or busy, operators come
+    # grouped as Config says: shaded counties / ZIP codes, count bubbles, or not at all (then
+    # the first MAX_ROWS, and "truncated").
     wide = east - west > MAX_SPAN or north - south > MAX_SPAN
     query = License.objects.filter(
         location__within=Polygon.from_bbox(box), precision__in=shown, service__in=services
     )
-    if wide or query[MAX_ROWS : MAX_ROWS + 1].exists():
+    mode = cfg["grouping"]
+    try:
+        zoom = int(request.GET.get("z", "0"))
+    except ValueError:
+        zoom = 0
+    from . import boundaries
+
+    if mode == "areas" and boundaries.ready():
+        # Counties, then ZIP codes, shaded by count; single markers from Config's zoom (and
+        # only while a view holds no more than MAX_ROWS).
+        if zoom < cfg["marker_zoom"] or wide or query[MAX_ROWS : MAX_ROWS + 1].exists():
+            kind = "zip" if zoom >= cfg["zip_zoom"] else "county"
+            coarse = zoom < 7 if kind == "county" else zoom < 10
+            areas, top = boundaries.shapes(kind, box, coarse, shown, services)
+            response = JsonResponse({"groups": [], "areas": areas, "level": kind, "max": top})
+            response["Cache-Control"] = "no-store"
+            return response
+    elif mode != "off" and (wide or query[MAX_ROWS : MAX_ROWS + 1].exists()):
+        # Count bubbles (also "areas" before the boundaries are loaded).
         return _clusters(box, shown, services)
     rows = list(
         query.only(
@@ -131,7 +153,7 @@ def map_operators(request):
             "trustee_callsign", "street", "po_box", "po_box_address", "city", "state", "zip_code",
             "expires",
             "location", "precision", "raw_key",
-        ).order_by("callsign")[: MAX_ROWS + 1]
+        )[: MAX_ROWS + 1]  # unordered: the database can stop at the limit
     )  # fmt: skip
     fix = ""
     if is_admin(request.user) and settings.ADMIN_BASE_URL:
@@ -150,6 +172,8 @@ def map_operators(request):
             },
         )
         g["ops"].append(operator_json(lic))
+    for g in groups.values():
+        g["ops"].sort(key=lambda o: o["call"])
     response = JsonResponse({"groups": list(groups.values()), "truncated": len(rows) > MAX_ROWS})
     response["Cache-Control"] = "no-store"
     return response

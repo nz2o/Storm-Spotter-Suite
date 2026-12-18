@@ -945,6 +945,25 @@
       el.hidden = !prefs.uls || !ulsNote;
     });
   }
+  // Shaded counties / ZIP codes (owner request 2026-12-17): darker for more operators, on a
+  // log scale so a big city doesn't wash out the rest.
+  function drawUlsAreas(data, wanted) {
+    var gmrs = wanted.length === 1 && wanted[0] === "gmrs";
+    var colour = gmrs ? "#14b8a6" : "#f59e0b";
+    var top = Math.log(Math.max(2, data.max || 2));
+    data.areas.forEach(function (a) {
+      var share = Math.log(1 + a.n) / top;
+      L.geoJSON(a.geometry, {
+        pane: "ulsPane",
+        style: { color: colour, weight: 0.8, opacity: 0.7, fillColor: colour, fillOpacity: 0.1 + 0.55 * Math.min(1, share) },
+      }).bindTooltip(esc(a.name) + ": " + a.n.toLocaleString() + " operator" + (a.n === 1 ? "" : "s"), { sticky: true })
+        .on("click", function (ev) {
+          var b = ev.target.getBounds();
+          if (b.isValid()) map.fitBounds(b, { maxZoom: Math.max(map.getZoom() + 1, (cfg.ulsMarkerZoom || 10)) });
+        })
+        .addTo(ulsLayer);
+    });
+  }
   function loadUls() {
     if (!cfg.ulsUrl || !prefs.uls) { showUlsNote(""); return; }
     var seq = ++ulsSeq;
@@ -962,13 +981,17 @@
       var lim = i % 2 ? 90 : 180;
       return Math.max(-lim, Math.min(lim, n)).toFixed(3);
     }).join(",");
-    fetch(cfg.ulsUrl + "?bbox=" + box + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : ""),
+    fetch(cfg.ulsUrl + "?bbox=" + box + "&z=" + map.getZoom() + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : ""),
       { headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== ulsSeq) return;
         ulsLayer.clearLayers();
-        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" : "");
+        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" :
+          data.areas ? (data.level === "county" ? "Counties shaded by operators: zoom in (or click one) for ZIP codes" :
+            "ZIP codes shaded by operators: zoom in (or click one) for single operators") :
+          data.truncated ? "Showing the first 3,000 here: zoom in for the rest" : "");
+        if (data.areas) drawUlsAreas(data, wanted);
         (data.clusters || []).forEach(function (c) {
           var size = c.n >= 10000 ? 46 : c.n >= 1000 ? 40 : c.n >= 100 ? 34 : 28;
           var label = c.n >= 10000 ? Math.round(c.n / 1000) + "k" : c.n >= 1000 ? (c.n / 1000).toFixed(1) + "k" : String(c.n);

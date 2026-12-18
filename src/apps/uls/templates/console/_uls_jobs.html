@@ -30,6 +30,8 @@
           {% with c=r.counts %}
           {% if r.kind == "geocode" %}
             {{ c.done|default:0 }} located: {{ c.cache|default:0 }} from the cache, {{ c.census_found|default:0 }} of {{ c.census_sent|default:0 }} by Census{% if c.nominatim_sent %}, {{ c.nominatim_found }} of {{ c.nominatim_sent }} by Nominatim{% endif %}, {{ c.overrides|default:0 }} fixes, {{ c.zip|default:0 }} at ZIP centres{% if c.po_box %} ({{ c.po_box }} PO boxes){% endif %}, {{ c.not_found|default:0 }} not found{% if c.errors %} · <b>{{ c.errors }} error{{ c.errors|pluralize }}</b>{% endif %}{% if c.remaining %} · {{ c.remaining|floatformat:"0g" }} still waiting{% endif %}
+          {% elif r.kind == "areas" %}
+            {{ c.county|default:0|floatformat:"0g" }} counties and {{ c.zip|default:0|floatformat:"0g" }} ZIP codes loaded; {{ c.assigned|default:0|floatformat:"0g" }} licence places worked out
           {% elif c.records is not None %}
             {{ c.records|floatformat:"0g" }} records: {{ c.added|floatformat:"0g" }} added, {{ c.updated|floatformat:"0g" }} changed, {{ c.removed|floatformat:"0g" }} removed · {{ c.active|floatformat:"0g" }} held
           {% endif %}

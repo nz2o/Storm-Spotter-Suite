@@ -350,7 +350,7 @@ def test_overrides_pin_hide_zip_and_correct(zips, admin_user):
     )
     geocode.relocate(b.raw_key)
     b.refresh_from_db()
-    assert b.precision == Precision.ADDRESS and b.geocode_source == "cache"
+    assert b.precision == Precision.ADDRESS and b.geocode_source == "override"
 
 
 # --- jobs ----------------------------------------------------------------------------------
@@ -1187,3 +1187,258 @@ def test_po_boxes_link_to_their_post_office(admin_client, zips):
     assert row["maps_label"] == "Find the post office" and "Post%20Office" in row["maps"]
     page = admin_client.get(f"/config/uls/address/{box.raw_key}/").content.decode()
     assert "Find the post office" in page and "Knoxville%2C%20TN%2037902%20Post%20Office" in page
+
+
+# --- pasted coordinates (owner request 2026-12-17) -----------------------------------------
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("39.15804, -75.52317", (39.15804, -75.52317)),
+    ("39.15804 -75.52317", (39.15804, -75.52317)),
+    ("(39.15804, -75.52317)", (39.15804, -75.52317)),
+    ("39°09'28.9\"N 75°31'23.4\"W", (39.158028, -75.523167)),
+    ("33°45'S 151°12'E", (-33.75, 151.2)),
+    ("https://www.google.com/maps/place/X/@39.1580412,-75.5231768,17z", (39.1580412, -75.5231768)),
+    ("https://maps.google.com/?q=39.15,-75.52", (39.15, -75.52)),
+    ("hello", None), ("95, 10", None), ("", None), ("39.1", None),
+])  # fmt: skip
+def test_pasted_coordinates(text, expected):
+    from apps.uls import coords
+
+    got = coords.parse(text)
+    if expected is None:
+        assert got is None
+    else:
+        assert got == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_pin_from_pasted_coordinates(admin_client, zips):
+    on()
+    load_bytes(base_file())
+    b = License.objects.get(callsign="K4BBB")
+    admin_client.post(
+        f"/config/uls/address/{b.raw_key}/", {"action": "pin", "coords": "35.149, -90.049"}
+    )
+    b.refresh_from_db()
+    assert b.precision == Precision.PINNED and b.location.y == pytest.approx(35.149)
+    a = License.objects.get(callsign="K4AAA")
+    admin_client.post("/config/uls/problems/pin/", {
+        "keys": [str(a.raw_key)], "coords": "36°09'36\"N 86°46'48\"W",
+    })  # fmt: skip
+    a.refresh_from_db()
+    assert a.location.y == pytest.approx(36.16) and a.location.x == pytest.approx(-86.78)
+    page = admin_client.post(
+        f"/config/uls/address/{b.raw_key}/", {"action": "pin", "coords": "not here"}, follow=True
+    ).content.decode()
+    assert "paste coordinates to place the pin first" in page
+
+
+# --- fixed addresses skip geocoding; interrupted runs (owner request 2026-12-17) ------------
+
+
+@respx.mock
+def test_fixed_addresses_skip_the_geocoders(zips):
+    on()
+    load_bytes(base_file())
+    a, b = License.objects.get(callsign="K4AAA"), License.objects.get(callsign="K4BBB")
+    AddressOverride.objects.create(
+        raw_key=a.raw_key, address="x", action="pin", location=Point(-86.7, 36.1, srid=4326)
+    )
+    # A correction from another site, not cached here: one single lookup, not the batch.
+    AddressOverride.objects.create(
+        raw_key=b.raw_key, address="x", action="correct", corrected="9 Elm Road, Memphis, TN"
+    )
+    now = timezone.now()
+    cfg = config.get()
+    assert set(geocode.fixes_due(cfg, now).values_list("callsign", flat=True)) == {"K4AAA", "K4BBB"}
+    assert "K4AAA" not in set(geocode.scope(cfg, now).values_list("callsign", flat=True))
+    batch = respx.post(CENSUS).mock(side_effect=census_reply)
+    one = respx.get(
+        url__startswith="https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
+    ).respond(json={"result": {"addressMatches": [{"coordinates": {"x": -90.04, "y": 35.14}}]}})
+    seen = []
+    counts, _ = geocode.run(progress=seen.append)
+    sent = batch.calls[0].request.content.decode()
+    assert "RADIO" in sent and "MAIN" not in sent and "ELM" not in sent  # no fixed ones
+    assert one.call_count == 1 and seen  # progress reported per chunk
+    a.refresh_from_db(), b.refresh_from_db()
+    assert a.precision == Precision.PINNED and a.geocode_source == "override"
+    assert b.precision == Precision.ADDRESS and b.geocode_source == "override"
+    assert a.geocode_due is None and b.geocode_due is None
+    # Reloaded with the same address: still the fix, still no geocoder.
+    License.objects.filter(pk=b.pk).update(geocode_due=timezone.now())
+    geocode.run()
+    assert one.call_count == 1  # from the cache now
+    assert counts["remaining"] == 0
+
+
+def test_interrupted_runs_are_marked_and_the_lock_is_short():
+    import redis
+    from django.conf import settings
+
+    on()
+    stale = Run.objects.create(kind="geocode", started_at=timezone.now())
+    jobs.run_now("geocode")  # takes the lock: nothing else can be running
+    stale.refresh_from_db()
+    assert stale.status == "failed" and stale.error.startswith("Interrupted")
+    client = redis.Redis.from_url(settings.REDIS_URL)
+    with jobs._Lock() as lock:
+        assert 0 < client.ttl(jobs.LOCK) <= 30 * 60
+        client.expire(jobs.LOCK, 5)
+        lock.renew()
+        assert client.ttl(jobs.LOCK) > 60
+    assert not jobs.running()
+
+
+def test_grouping_can_be_turned_off(client, django_user_model, placed, monkeypatch):
+    from apps.uls import views
+
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    assert "clusters" in client.get("/map/operators/?bbox=-100,25,-70,45").json()
+    config.save(grouping=False)
+    wide = client.get("/map/operators/?bbox=-100,25,-70,45").json()
+    assert "clusters" not in wide and wide["truncated"] is False
+    assert sum(len(g["ops"]) for g in wide["groups"]) == 2
+    monkeypatch.setattr(views, "MAX_ROWS", 1)
+    busy = client.get("/map/operators/" + BOX).json()
+    assert "clusters" not in busy and busy["truncated"] is True
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_grouping_setting_on_the_page(admin_client):
+    page = admin_client.get("/config/uls/").content.decode()
+    assert "group operators as" in page and "ZIP codes from" in page
+    admin_client.post("/config/uls/save/", {
+        "enabled": "on", "amateur": "on", "states": ["TN"], "grouping": "bubbles",
+        "zip_zoom": "9", "marker_zoom": "12",
+    })  # fmt: skip
+    cfg = config.get()
+    assert (cfg["grouping"], cfg["zip_zoom"], cfg["marker_zoom"]) == ("bubbles", 9, 12)
+    admin_client.post("/config/uls/save/", {
+        "enabled": "on", "amateur": "on", "states": ["TN"], "grouping": "areas",
+        "zip_zoom": "11", "marker_zoom": "8",
+    })  # fmt: skip
+    cfg = config.get()
+    assert cfg["grouping"] == "areas" and cfg["marker_zoom"] == cfg["zip_zoom"] == 11
+    config.save(grouping=False)  # the earlier on/off setting still reads
+    assert config.get()["grouping"] == "off"
+
+
+# --- shaded counties and ZIP codes (owner request 2026-12-17) ------------------------------
+
+
+def square(west, south, size=0.5):
+    e, n = west + size, south + size
+    return {"type": "Polygon", "coordinates": [[[west, south], [e, south], [e, n], [west, n],
+                                                 [west, south]]]}  # fmt: skip
+
+
+def boundary_file(tmp_path, name, features):
+    import json
+
+    path = tmp_path / f"{name}.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": props, "geometry": geometry}
+        for props, geometry in features
+    ]}))  # fmt: skip
+    return str(path)
+
+
+@pytest.fixture
+def areas(tmp_path):
+    from apps.uls import boundaries
+
+    counties = boundary_file(tmp_path, "county", [
+        ({"GEOID": "47037", "NAMELSAD": "Davidson County", "STUSPS": "TN"}, square(-87.0, 36.0)),
+        ({"GEOID": "47157", "NAMELSAD": "Shelby County", "STUSPS": "TN"}, square(-90.3, 35.0)),
+    ])  # fmt: skip
+    zips = boundary_file(tmp_path, "zip", [
+        ({"ZCTA5CE20": "37201"}, square(-87.0, 36.0, 0.25)),
+        ({"ZCTA5CE20": "38103"}, square(-90.3, 35.0, 0.25)),
+    ])  # fmt: skip
+    assert boundaries.load("county", counties, minimum=0) == 2
+    assert boundaries.load("zip", zips, minimum=0) == 2
+    return boundaries
+
+
+def test_boundaries_load_and_place_licences(areas, placed):
+    from apps.uls.models import Area
+
+    assert areas.loaded() == {"county": 2, "zip": 2} and areas.ready()
+    assert Area.objects.get(code="47037").name == "Davidson County, TN"
+    assert Area.objects.filter(geom_coarse__isnull=False).count() == 4
+    License.objects.filter(callsign="K4BBB").update(
+        location=Point(-80.0, 30.0, srid=4326), precision="address"
+    )
+    assert areas.assign() > 0
+    places = dict(License.objects.exclude(location=None).values_list("callsign", "area_county"))
+    assert places == {"K4AAA": "47037", "W4CLB": "47037", "KK4BOX": "47037", "K4BBB": ""}
+    assert License.objects.get(callsign="K4AAA").area_zip == "37201"
+    assert areas.assign() == 0  # nothing moved since
+
+
+def test_layer_shows_counties_then_zip_codes_then_markers(client, django_user_model, areas, placed):
+    config.save(grouping="areas", zip_zoom=8, marker_zoom=10, show_approximate=True)
+    areas.assign()
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+
+    def get(z, box="-100,25,-70,45", svc=""):
+        return client.get(f"/map/operators/?bbox={box}&z={z}{svc}").json()
+
+    county = get(6)
+    assert county["level"] == "county" and county["max"] == 3
+    assert [(a["name"], a["n"]) for a in county["areas"]] == [("Davidson County, TN", 3)]
+    assert county["areas"][0]["geometry"]["type"] == "MultiPolygon"
+    zipped = get(9)
+    assert zipped["level"] == "zip" and zipped["areas"][0]["name"] == "ZIP 37201"
+    near = get(11, box="-87.5,35.5,-86,36.5")
+    assert "areas" not in near and sum(len(g["ops"]) for g in near["groups"]) == 3
+    assert get(11)["level"] == "zip"  # zoomed in but too wide for single markers
+    assert get(6, svc="&svc=gmrs")["areas"] == []
+    # A fix moves an operator: the counts follow (the cache is refreshed).
+    lic = License.objects.get(callsign="W4CLB")
+    AddressOverride.objects.create(
+        raw_key=lic.raw_key, address="x", action="pin", location=Point(-90.1, 35.1, srid=4326)
+    )
+    geocode.relocate(lic.raw_key)
+    names = {a["name"]: a["n"] for a in get(6)["areas"]}
+    assert names == {"Davidson County, TN": 2, "Shelby County, TN": 1}
+
+
+def test_areas_fall_back_to_bubbles_until_loaded(client, django_user_model, placed):
+    config.save(grouping="areas")
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    data = client.get("/map/operators/?bbox=-100,25,-70,45&z=6").json()
+    assert "clusters" in data and "areas" not in data
+
+
+def test_moving_address_clears_its_areas(areas, placed):
+    areas.assign()
+    load_bytes(base_file("10 Oak Rd"))  # K4BBB's filed address changes
+    b = License.objects.get(callsign="K4BBB")
+    assert b.location is None and b.area_county is None
+
+
+def test_boundary_files_must_look_complete(tmp_path):
+    from apps.uls import boundaries
+
+    one = boundary_file(tmp_path, "county", [
+        ({"GEOID": "47037", "NAMELSAD": "Davidson County", "STUSPS": "TN"}, square(-87, 36)),
+    ])  # fmt: skip
+    with pytest.raises(boundaries.BoundaryError):
+        boundaries.load("county", one)
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_load_boundaries_button(admin_client, monkeypatch):
+    from apps.uls import tasks
+
+    sent = []
+    monkeypatch.setattr(tasks.load_areas, "delay", lambda uid: sent.append(uid))
+    admin_client.post("/config/uls/run/", {"kind": "areas"})
+    assert len(sent) == 1
+    assert "Load the boundaries" in admin_client.get("/config/uls/").content.decode()

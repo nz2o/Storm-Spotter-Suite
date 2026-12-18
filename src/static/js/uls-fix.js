@@ -36,6 +36,45 @@
   }
   map.on("click", function (ev) { setPin(ev.latlng); });
 
+  // Coordinates pasted from Google Maps (owner request 2026-12-17): "39.15804, -75.52317",
+  // 39°09'28.9"N 75°31'23.4"W, or a link with "@lat,lon". The same rules as apps/uls/coords.py.
+  function ok(lat, lon) {
+    return isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+  }
+  function parseCoords(text) {
+    text = (text || "").trim();
+    if (!text) return null;
+    var dms = /(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′]\s*)?(?:(\d+(?:\.\d+)?)\s*["″]\s*)?([NSEW])/gi;
+    var parts = {}, m, count = 0;
+    while ((m = dms.exec(text)) !== null) {
+      count++;
+      var v = parseFloat(m[1]) + (parseFloat(m[2]) || 0) / 60 + (parseFloat(m[3]) || 0) / 3600;
+      var h = m[4].toUpperCase();
+      parts[h === "N" || h === "S" ? "lat" : "lon"] = h === "S" || h === "W" ? -v : v;
+    }
+    if (count === 2 && "lat" in parts && "lon" in parts) return ok(parts.lat, parts.lon);
+    var at = /[@=](-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/.exec(text);
+    if (at) return ok(parseFloat(at[1]), parseFloat(at[2]));
+    var pair = /^\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*\)?\s*$/.exec(text);
+    return pair ? ok(parseFloat(pair[1]), parseFloat(pair[2])) : null;
+  }
+  var coordsBox = document.querySelector("[data-coords]");
+  if (coordsBox) {
+    var place = function () {
+      var p = parseCoords(coordsBox.value);
+      if (!p) {
+        if (coordsBox.value.trim()) pinAt.textContent = "Those aren't coordinates I recognise (e.g. 39.15804, -75.52317).";
+        return;
+      }
+      setPin(L.latLng(p));
+      map.setView(p, Math.max(map.getZoom(), 16));
+    };
+    coordsBox.addEventListener("input", place);
+    coordsBox.addEventListener("change", place);
+    // Enter in the box shouldn't submit before the pin has moved.
+    coordsBox.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); place(); } });
+  }
+
   var box = document.querySelector("[data-corrected]"), out = document.querySelector("[data-lookup-result]");
   var button = document.querySelector("[data-lookup]");
   if (button) button.addEventListener("click", function () {

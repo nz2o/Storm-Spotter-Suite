@@ -21,6 +21,9 @@
       </ul>
       <p class="muted small">PO boxes pinned here still never count inside a warning area: the pin only places their marker. Every spelling of each address is pinned too. The pin is kept by the address as filed, so it comes back on every FCC refresh.</p>
       <input type="hidden" name="lat" data-lat><input type="hidden" name="lon" data-lon>
+      <label class="small">Or paste coordinates <span class="muted">(in Google Maps, right-click the spot and click the numbers at the top to copy them)</span>
+        <input type="text" name="coords" maxlength="120" placeholder="e.g. 39.15804, -75.52317" data-coords autocomplete="off">
+      </label>
       <input type="hidden" name="next" value="{{ next }}">
       <p class="small" data-pin-at>No pin yet.</p>
       <input type="text" name="note" maxlength="200" placeholder="Note (optional), e.g. Bear post office">
