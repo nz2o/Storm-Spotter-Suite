@@ -1,0 +1,34 @@
+{% extends "console/page.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block page_title %}Pin addresses to one place{% endblock %}
+{% block page %}
+<p><a href="{{ next|default:'/config/uls/problems/' }}">← Address problems</a></p>
+
+<div class="uls-fix">
+  <div class="stack">
+    <section class="panel stack">
+      <h3>Find the place</h3>
+      <p class="muted small">Type its address (for PO boxes, the post office's) and look it up, or click the map.</p>
+      <input type="text" maxlength="250" placeholder="e.g. 525 Royal Pkwy, Nashville, TN 37214" data-corrected>
+      <div class="row"><button class="btn small" type="button" data-lookup>Look up</button></div>
+      <p class="small" data-lookup-result role="status"></p>
+    </section>
+    <form method="post" action="{% url 'console:uls-problems-pin' %}" class="panel stack">{% csrf_token %}
+      <h3>Pin {{ chosen|length }} address{{ chosen|length|pluralize:"es" }} here</h3>
+      <ul class="small uls-pin-list">
+        {% for c in chosen %}<li>{{ c.address }} <span class="muted mono">{{ c.callsign }}</span> <a href="{{ c.maps.0 }}" target="_blank" rel="noopener">{{ c.maps.1 }}</a><input type="hidden" name="keys" value="{{ c.raw_key }}"></li>{% endfor %}
+      </ul>
+      <p class="muted small">PO boxes pinned here still never count inside a warning area: the pin only places their marker. Every spelling of each address is pinned too. The pin is kept by the address as filed, so it comes back on every FCC refresh.</p>
+      <input type="hidden" name="lat" data-lat><input type="hidden" name="lon" data-lon>
+      <input type="hidden" name="next" value="{{ next }}">
+      <p class="small" data-pin-at>No pin yet.</p>
+      <input type="text" name="note" maxlength="200" placeholder="Note (optional), e.g. Bear post office">
+      <button class="btn small primary" type="submit" data-pin-save disabled>Pin them all here</button>
+    </form>
+  </div>
+  <div id="uls-map" class="uls-map" role="application" aria-label="Map: click to place the pin"></div>
+</div>
+{{ map|json_script:"uls-map-config" }}
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/basemap-picker.js' %}"></script><script src="{% static 'js/uls-fix.js' %}"></script>{% endblock %}

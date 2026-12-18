@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.utils import timezone
 
 from apps.nets import config, notify, schedules, service
 from apps.nets.models import Net, NetSchedule, NetType
@@ -117,11 +118,16 @@ def test_cancel_occurrence_ahead(client, office, sent, notices_on):  # noqa: F81
     s = make_schedule(remind_minutes=15, remind_stream=RelayStream.objects.first())
     nc = person("nc", "K4NC", role=True)
     client.force_login(nc)
-    at = datetime(2026, 12, 15, 19, 30, tzinfo=CHI)
+    # The next Tuesday 19:30 Chicago time still ahead (a fixed date would fall behind: past
+    # cancellations are dropped after 2 days).
+    local = timezone.now().astimezone(CHI)
+    day = local.date() + timedelta(days=(1 - local.weekday()) % 7 or 7)
+    at = datetime(day.year, day.month, day.day, 19, 30, tzinfo=CHI)
     with notices_on(execute=True):
         client.post(f"/net/schedules/{s.pk}/cancel/", {"at": at.isoformat()})
     s.refresh_from_db()
-    assert s.cancelled_for == [at] and "on Tue Dec 15 19:30 CST is cancelled" in sent[-1][1]
+    label = f"on {at:%a %b} {at.day} 19:30 {at:%Z} is cancelled"
+    assert s.cancelled_for == [at] and label in sent[-1][1]
     count = len(sent)
     assert schedules.run(now=at - timedelta(minutes=15) + timedelta(seconds=5)) == []
     assert schedules.run(now=at + timedelta(seconds=5)) == []

@@ -1,0 +1,299 @@
+"""The ULS refresh and geocoding jobs (FR-24 to FR-26), with a record of each run.
+
+tick() runs every hour while the sync is on, for each service that's on (amateur, and GMRS
+if chosen; a service turned off has its licences removed):
+- the full file when none has been loaded yet, or the last one is older than Config's
+  period (weekly by default) and the FCC has a newer one;
+- then the daily change files published since the last file applied (after a full load,
+  those newer than it, so the data never steps back to the weekly file's date);
+- then geocoding of whatever is due, for up to 20 minutes (the next tick carries on).
+
+Only one runs at a time (a Redis lock). A run that does nothing leaves no record.
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+
+import redis
+from django.conf import settings
+from django.utils import timezone
+
+from . import config, fcc, geocode, load
+from .models import License, Run
+
+logger = logging.getLogger(__name__)
+
+# The FCC publishes its files once a day: daily change files about 13:00 UTC, the weekly full
+# files on Sundays about 14:00-15:00 UTC. So the scheduled job asks the FCC once a day, at the
+# first hourly run after CHECK_HOUR_UTC, not every hour (owner, 2026-12-17: it updates daily
+# and rate-limits). Until a service's first full file is in, and after a failed check, it
+# asks hourly. "Run now" always asks.
+CHECK_HOUR_UTC = 16
+LOCK = "sss:uls:lock"
+LOCK_SECONDS = 6 * 3600
+GEOCODE_BUDGET = 20 * 60
+KEEP_RUNS = 300
+
+
+class Busy(Exception):
+    pass
+
+
+class _Lock:
+    def __enter__(self):
+        self.client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=5)
+        if not self.client.set(LOCK, "1", nx=True, ex=LOCK_SECONDS):
+            raise Busy("A ULS job is already running.")
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            self.client.delete(LOCK)
+        except redis.RedisError:
+            pass
+
+
+def running():
+    try:
+        return bool(redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3).exists(LOCK))
+    except redis.RedisError:
+        return False
+
+
+def _when(text):
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def _record(kind, source="", by=None, service="", started=None):
+    return Run.objects.create(
+        kind=kind,
+        service=service,
+        started_at=started or timezone.now(),
+        source=source,
+        started_by=by,
+    )
+
+
+def _finish(run, status, counts=None, error=""):
+    run.status = status
+    run.finished_at = timezone.now()
+    run.counts = counts or {}
+    run.error = error[:2000]
+    run.save(update_fields=["status", "finished_at", "counts", "error"])
+    stale = Run.objects.order_by("-started_at").values_list("pk", flat=True)[KEEP_RUNS:]
+    Run.objects.filter(pk__in=list(stale)).delete()
+
+
+def _apply(url, full, kind, by, service, newer_than=None):
+    """Download and load one file. With newer_than, a file that isn't newer (not published
+    yet) is dropped unread and leaves no run record: returns (None, None)."""
+    name = url.rsplit("/", 1)[-1]
+    started = timezone.now()
+    try:
+        fileobj, modified = fcc.download(url)
+    except fcc.FccError as exc:
+        _finish(_record(kind, name, by, service, started), Run.Status.FAILED, error=str(exc))
+        raise
+    with fileobj:
+        if newer_than is not None and modified is not None and modified <= newer_than:
+            return None, None
+        run = _record(kind, name, by, service, started)
+        try:
+            counts = load.load(fcc.open_zip(fileobj, full=full), full=full, service=service)
+        except (fcc.FccError, load.LoadError) as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+    if modified:
+        counts["file_modified"] = modified.isoformat()
+    _finish(run, Run.Status.OK, counts)
+    return modified, counts
+
+
+def load_full(service="amateur", by=None, modified=None):
+    """Download and load one service's full file. Returns its Last-Modified."""
+    got, _counts = _apply(fcc.full_url(service), True, Run.Kind.FULL, by, service)
+    modified = got or modified
+    now = timezone.now()
+    config.set_service_state(
+        service,
+        full_modified=(modified or now).isoformat(),
+        full_loaded_at=now.isoformat(),
+        daily_modified=(modified or now).isoformat(),
+    )
+    return modified
+
+
+# The FCC names each daily file after the weekday it covers and posts it the next morning
+# (l_am_mon on Tuesday). A week on, the name is reused, so more than this many days behind
+# means files were missed: the full file is loaded instead.
+MAX_DAILY_GAP = 6
+
+
+def daily_files(since, now=None):
+    """The daily files posted after `since` (the last file applied), oldest first, by
+    weekday name: worked out from the dates, so nothing is asked of the FCC to find them.
+    None if it's too far behind for daily files."""
+    now = now or timezone.now()
+    first = since.astimezone(UTC).date() + timedelta(days=1)
+    last = now.astimezone(UTC).date()
+    if (last - first).days + 1 > MAX_DAILY_GAP:
+        return None
+    out = []
+    day = first
+    while day <= last:
+        out.append(fcc.DAYS[(day - timedelta(days=1)).weekday()])
+        day += timedelta(days=1)
+    return out
+
+
+def apply_daily(service="amateur", by=None, catch_up=True):
+    """Apply one service's daily change files posted since the last file applied, oldest
+    first: one download per new file, no separate checks (owner, 2026-12-17: one request a
+    day per file). A file not posted yet is dropped unread and the rest wait for tomorrow.
+    Too far behind, the full file is loaded instead. Returns how many were applied."""
+    st = config.service_state(service)
+    since = _when(st.get("daily_modified")) or _when(st.get("full_modified"))
+    if since is None:
+        return 0
+    days = daily_files(since)
+    if days is None:
+        if not catch_up:
+            return 0
+        load_full(service, by=by, modified=None)
+        return apply_daily(service, by=by, catch_up=False)
+    applied = 0
+    for day in days:
+        modified, counts = _apply(
+            fcc.daily_url(day, service), False, Run.Kind.DAILY, by, service, newer_than=since
+        )
+        if counts is None:
+            break  # not posted yet: later ones can't be either
+        if modified is not None:
+            since = modified
+            config.set_service_state(service, daily_modified=modified.isoformat())
+        applied += 1
+    return applied
+
+
+def last_publish(now=None):
+    """The most recent CHECK_HOUR_UTC: checks since then have seen today's files."""
+    now = now or timezone.now()
+    mark = now.astimezone(UTC).replace(hour=CHECK_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return mark if mark <= now else mark - timedelta(days=1)
+
+
+def check_due(service, now=None):
+    st = config.service_state(service)
+    if not st.get("full_loaded_at"):
+        return True
+    checked = _when(st.get("checked_at"))
+    return checked is None or checked < last_publish(now)
+
+
+def refresh_service(service, cfg, force_full=False, by=None, scheduled=False):
+    """One service's download: its full file if due (and newer), then newer daily files.
+    Scheduled, it asks the FCC only once a day (check_due)."""
+    if scheduled and not force_full and not check_due(service):
+        return
+    st = config.service_state(service)
+    loaded_at = _when(st.get("full_loaded_at"))
+    due = (
+        force_full
+        or loaded_at is None
+        or (timezone.now() - loaded_at >= timedelta(days=cfg["full_every"]))
+    )
+    if due:
+        modified = fcc.last_modified(fcc.full_url(service))
+        held = _when(st.get("full_modified"))
+        if force_full or held is None or modified is None or modified > held:
+            load_full(service, by=by, modified=modified)
+    if cfg["daily"]:
+        # Daily files newer than the full file just loaded come on top of it at once, so
+        # the data never goes back to the (older) weekly file's state, even for an hour.
+        apply_daily(service, by=by)
+    config.set_service_state(service, checked_at=timezone.now().isoformat())
+
+
+def purge(service):
+    """A service turned off: its licences go (its fixes and the geocode cache stay)."""
+    removed, _ = License.objects.filter(service=service).delete()
+    config.set_state(**{service: {}})
+    return removed
+
+
+def refresh(cfg=None, force_full=False, by=None, scheduled=False):
+    """The download part of a tick, for each service that's on; a service turned off has
+    its licences removed. One service failing doesn't stop the other."""
+    cfg = cfg or config.get()
+    failed = None
+    for service in fcc.SERVICES:
+        if service not in config.services(cfg):
+            if License.objects.filter(service=service).exists():
+                purge(service)
+            continue
+        try:
+            refresh_service(service, cfg, force_full=force_full, by=by, scheduled=scheduled)
+        except (fcc.FccError, load.LoadError) as exc:
+            failed = exc
+    if failed is not None:
+        raise failed
+
+
+def geocode_due(cfg=None, by=None, budget=GEOCODE_BUDGET):
+    """Geocode what's due; a run is recorded only if there was something to do."""
+    cfg = cfg or config.get()
+    if not cfg["geocode_all"] and not cfg["states"]:
+        return None
+    if not geocode.scope(cfg, timezone.now()).exists():
+        return None
+    run = _record(
+        Run.Kind.GEOCODE, ", ".join(cfg["states"]) if not cfg["geocode_all"] else "All states", by
+    )
+    try:
+        counts, errors = geocode.run(budget_seconds=budget, cfg=cfg)
+    except Exception as exc:
+        _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+        raise
+    _finish(run, Run.Status.OK, counts, error="; ".join(dict.fromkeys(errors)))
+    return counts
+
+
+def tick():
+    """Hourly (Celery beat): refresh, then geocode. Does nothing while the sync is off."""
+    cfg = config.get()
+    if not cfg["enabled"]:
+        return
+    try:
+        with _Lock():
+            try:
+                refresh(cfg, scheduled=True)
+            except (fcc.FccError, load.LoadError) as exc:
+                logger.warning("ULS refresh failed: %s", exc)
+            geocode_due(cfg)
+    except Busy:
+        logger.info("ULS tick skipped: a job is already running")
+
+
+def run_now(kind, by=None):
+    """An administrator's "Run now": full, daily or geocode, for every service that's on."""
+    cfg = config.get()
+    with _Lock():
+        if kind == "full":
+            refresh(cfg, force_full=True, by=by)
+        elif kind == "daily":
+            failed = None
+            for service in config.services(cfg):
+                try:
+                    apply_daily(service, by=by)
+                except (fcc.FccError, load.LoadError) as exc:
+                    failed = exc
+            if failed is not None:
+                raise failed
+        else:
+            geocode_due(by=by)

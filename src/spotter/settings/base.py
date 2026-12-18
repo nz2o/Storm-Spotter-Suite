@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "apps.placefiles",
     "apps.stats",
     "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
+    "apps.uls",  # FCC ULS amateur licences, their geocoding and the operators map layer
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
@@ -350,6 +351,9 @@ CELERY_BEAT_SCHEDULE.update(
             "task": "apps.aprs.tasks.purge_messages",
             "schedule": crontab(hour=4, minute=17),
         },
+        # FCC ULS (FR-24 to FR-26): does nothing until turned on in Config → Map → FCC ULS
+        # Data; then the full file weekly, daily changes and geocoding.
+        "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",
             "schedule": 60,
@@ -363,6 +367,9 @@ ZIP_CENTROIDS_URL = env(
     "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/"
     "2024_Gaz_zcta_national.zip",
 )
+
+# FCC ULS public access files (FR-24): complete/l_amat.zip and daily/l_am_<day>.zip.
+ULS_BASE_URL = env("ULS_BASE_URL", "https://data.fcc.gov/download/pub/uls").rstrip("/")
 
 # APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
 # (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.

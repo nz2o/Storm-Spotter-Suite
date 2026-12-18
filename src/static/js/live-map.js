@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn,
+    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn, uls: !!cfg.ulsDefaultOn,
     netReports: true, stations: true, netNotes: true, netKeyPoints: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
@@ -29,6 +29,7 @@
   // Layer filters (FR-12): alert kinds switched off ("W", "A", "Y", "S"); APRS stations
   // heard within N minutes (0 = all) and RF only.
   if (!prefs.alertSigOff || typeof prefs.alertSigOff !== "object") prefs.alertSigOff = {};
+  if (!prefs.ulsHide || typeof prefs.ulsHide !== "object") prefs.ulsHide = {};
   var ALERT_SIGS = [["W", "Warnings"], ["A", "Watches"], ["Y", "Advisories"], ["S", "Statements & other"]];
   var APRS_AGES = [[0, "any time shown"], [15, "15 min"], [30, "30 min"], [60, "1 hour"], [120, "2 hours"]];
   if (!APRS_AGES.some(function (a) { return a[0] === prefs.aprsAge; })) prefs.aprsAge = 0;
@@ -170,7 +171,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netKeyPoints: "keyPointPane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", uls: "ulsPane", radar: "radarPane", cwas: "cwaPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -916,6 +917,86 @@
       data.telemetry.map(function (t) { return esc(t.name) + " " + esc(t.value) + (t.unit ? " " + esc(t.unit) : ""); }).join(" · ");
     link.parentNode.parentNode.appendChild(div);
   }
+  // --- Amateur operators (FR-10): FCC licensees' mailing addresses (ULS), zoomed in only --------
+  var ulsLayer = L.layerGroup(), ulsSeq = 0, ulsNote = "";
+  var ULS_SHOWN = 20;
+  function ulsPopup(g) {
+    var ops = g.ops.slice(0, ULS_SHOWN).map(function (o) {
+      var what = o.club ? "Club station" + (o.trustee ? ", trustee " + esc(o.trustee) : "") : esc(o.class || (o.service === "gmrs" ? "GMRS" : "Amateur"));
+      return '<div class="uls-op"><div><b class="mono">' + esc(o.call) + "</b> · " + what + "</div>" +
+        (o.name ? "<div>" + esc(o.name) + "</div>" : "") +
+        (o.address ? '<div class="small">' + esc(o.address) +
+          (o.maps ? ' · <a href="' + esc(o.maps) + '" target="_blank" rel="noopener">' + esc(o.maps_label || "Google Maps") + "</a>" : "") + "</div>" : "") +
+        (o.po_box ? '<div class="small muted">PO box: never counted in warning areas</div>' : "") +
+        '<div class="small muted">' + esc([o.city, o.state].filter(Boolean).join(", ")) +
+        (o.expires ? " · expires " + esc(o.expires) : "") +
+        ' · <a href="https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=' + encodeURIComponent(o.usi) +
+        '" target="_blank" rel="noopener">FCC licence</a></div></div>';
+    }).join("");
+    var more = g.ops.length > ULS_SHOWN ? '<div class="small muted">and ' + (g.ops.length - ULS_SHOWN) + " more here</div>" : "";
+    return '<div class="aprs-pop uls-pop">' + (g.approx ? '<div class="small muted">Approximate: ZIP code centre</div>' : "") +
+      ops + more + '<div class="small muted">FCC mailing address' + (g.ops.length > 1 ? "es" : "") + " (public ULS data)" +
+      (g.fix ? ' · <a href="' + esc(g.fix) + '" target="_blank" rel="noopener">Correct location</a>' : "") + "</div></div>";
+  }
+  function showUlsNote(text) {
+    ulsNote = text || "";
+    document.querySelectorAll("[data-uls-note]").forEach(function (el) {
+      el.textContent = prefs.uls ? ulsNote : "";
+      el.hidden = !prefs.uls || !ulsNote;
+    });
+  }
+  function loadUls() {
+    if (!cfg.ulsUrl || !prefs.uls) { showUlsNote(""); return; }
+    var seq = ++ulsSeq;
+    // Config's zoom (0: any zoom; zoomed out, operators come grouped into count bubbles).
+    if (cfg.ulsMinZoom && map.getZoom() < cfg.ulsMinZoom) {
+      ulsLayer.clearLayers();
+      showUlsNote("Zoom in to see them");
+      return;
+    }
+    var hide = prefs.ulsHide || {};
+    var wanted = (cfg.ulsServices || []).map(function (x) { return x[0]; }).filter(function (k) { return !hide[k]; });
+    if (cfg.ulsServices && cfg.ulsServices.length && !wanted.length) { ulsLayer.clearLayers(); showUlsNote(""); return; }
+    var v = map.getBounds().pad(0.2);
+    var box = [v.getWest(), v.getSouth(), v.getEast(), v.getNorth()].map(function (n, i) {
+      var lim = i % 2 ? 90 : 180;
+      return Math.max(-lim, Math.min(lim, n)).toFixed(3);
+    }).join(",");
+    fetch(cfg.ulsUrl + "?bbox=" + box + (wanted.length ? "&svc=" + encodeURIComponent(wanted.join(",")) : ""),
+      { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (seq !== ulsSeq) return;
+        ulsLayer.clearLayers();
+        showUlsNote(data.zoomIn ? "Zoom in to see them" : data.clusters ? "Grouped into counts: zoom in (or click one) for single operators" : "");
+        (data.clusters || []).forEach(function (c) {
+          var size = c.n >= 10000 ? 46 : c.n >= 1000 ? 40 : c.n >= 100 ? 34 : 28;
+          var label = c.n >= 10000 ? Math.round(c.n / 1000) + "k" : c.n >= 1000 ? (c.n / 1000).toFixed(1) + "k" : String(c.n);
+          L.marker([c.lat, c.lon], {
+            pane: "ulsPane", keyboard: false,
+            icon: L.divIcon({ className: "uls-cluster" + (c.gmrs ? " uls-cluster-gmrs" : ""), iconSize: [size, size], html: "<span>" + label + "</span>" }),
+          }).bindTooltip(c.n.toLocaleString() + " operator" + (c.n === 1 ? "" : "s") + " · click to zoom in", { direction: "top" })
+            .on("click", function () { map.setView([c.lat, c.lon], Math.min(map.getZoom() + 2, 18)); })
+            .addTo(ulsLayer);
+        });
+        (data.groups || []).forEach(function (all) {
+          // The Amateur / GMRS filters under the layer (when both are kept).
+          var g = Object.assign({}, all, { ops: all.ops.filter(function (o) { return !hide[o.service]; }) });
+          if (!g.ops.length) return;
+          var gmrs = g.ops.every(function (o) { return o.service === "gmrs"; });
+          var many = g.ops.length > 1;
+          L.circleMarker([g.lat, g.lon], {
+            pane: "ulsPane", radius: many ? 7 : 5, weight: many ? 2 : 1.5,
+            color: gmrs ? "#14b8a6" : "#f59e0b", fillColor: g.approx ? (gmrs ? "#134e4a" : "#78350f") : (gmrs ? "#5eead4" : "#fbbf24"),
+            fillOpacity: g.approx ? 0.35 : 0.8,
+            dashArray: g.approx ? "3 3" : null,
+          }).bindPopup(ulsPopup(g), { maxWidth: 300 })
+            .bindTooltip(esc(g.ops[0].call) + (many ? " +" + (g.ops.length - 1) : ""), { direction: "top", offset: [0, -4] })
+            .addTo(ulsLayer);
+        });
+      })
+      .catch(function () { /* next move tries again */ });
+  }
   // --- APRS power and coverage (FR-179): possible outages, never confirmed ---------------------
   var aprsPowerLayer = L.layerGroup(), aprsPowerSeq = 0;
   var POWER_ICONS = { on_battery: "🔋", low_voltage: "🪫", silent: "⏸", igate_silent: "📡" };
@@ -1250,6 +1331,7 @@
     if (cfg.aprsUrl) pairs.push([aprsLayer, prefs.aprs]);
     if (cfg.aprsWxUrl) pairs.push([aprsWxLayer, prefs.aprsWx]);
     if (cfg.aprsPowerUrl) pairs.push([aprsPowerLayer, prefs.aprsPower]);
+    if (cfg.ulsUrl) pairs.push([ulsLayer, prefs.uls]);
     if (netMode) pairs.push([netReports, prefs.netReports], [stations, prefs.stations], [netNotes, prefs.netNotes], [keyPoints, prefs.netKeyPoints]);
     if (hasPlaces) pairs.push([myPlaces, prefs.myPlaces]);
     pairs.forEach(function (pair) {
@@ -1265,9 +1347,11 @@
         if (pair[0] === aprsLayer) loadAprs();
         if (pair[0] === aprsWxLayer) loadAprsWx();
         if (pair[0] === aprsPowerLayer) loadAprsPower();
+        if (pair[0] === ulsLayer) loadUls();
       }
       if (!pair[1] && map.hasLayer(pair[0])) map.removeLayer(pair[0]);
     });
+    if (cfg.ulsUrl && !prefs.uls) showUlsNote("");
     if (!prefs.radar) { radarSeq++; setCaption(""); }
     if (lastData) legend.update(lastData);
   }
@@ -1278,12 +1362,12 @@
   // layer it doesn't place goes where the site order has it. "pf:*" = every placefile not
   // placed on its own.
   var ORDER_LABELS = {
-    myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", netReports: "The net's reports",
+    myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", uls: "Radio operators (FCC)", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
     districts: "Coordination districts",
   };
-  var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "outlooks", "gauges", "obs", "pf:*",
+  var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "uls", "outlooks", "gauges", "obs", "pf:*",
     "alerts", "mds", "spc", "nwr", "radar", "cwas", "districts"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
@@ -1297,6 +1381,7 @@
     if (k === "aprs") return !!cfg.aprsUrl;
     if (k === "aprsWx") return !!cfg.aprsWxUrl;
     if (k === "aprsPower") return !!cfg.aprsPowerUrl;
+    if (k === "uls") return !!cfg.ulsUrl;
     return !!LAYER_PANES[k];
   }
   function siteOrder() {
@@ -1424,6 +1509,11 @@
       }).join("") + "</div>" +
       check("reports", netMode ? "All storm reports" : "Storm reports") +
       check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
+      (cfg.ulsUrl ? check("uls", cfg.ulsLabel || "Amateur operators (FCC)") +
+        ((cfg.ulsServices || []).length > 1 ? '<div class="layer-filter" data-uls-filters>' + cfg.ulsServices.map(function (s) {
+          return '<label><input type="checkbox" data-uls-service="' + esc(s[0]) + '"' + ((prefs.ulsHide || {})[s[0]] ? "" : " checked") + "> " + esc(s[1]) + "</label>";
+        }).join("") + "</div>" : "") +
+        '<div class="layer-filter small muted" data-uls-note></div>' : "") +
       (cfg.outlooksUrl ? check("outlooks", "Outlooks (HWO / flood AHD)") : "") +
       (cfg.gaugesUrl ? check("gauges", "River gauges") : "") +
       (cfg.obsUrl ? check("obs", "Surface observations") : "") +
@@ -1494,6 +1584,12 @@
         var sig = ev.target.getAttribute("data-alert-sig");
         if (ev.target.checked) delete prefs.alertSigOff[sig]; else prefs.alertSigOff[sig] = 1;
         savePrefs(); if (lastData) render(lastData); return;
+      }
+      if (ev.target.hasAttribute("data-uls-service")) {
+        prefs.ulsHide = Object.assign({}, prefs.ulsHide);
+        var svc = ev.target.getAttribute("data-uls-service");
+        if (ev.target.checked) delete prefs.ulsHide[svc]; else prefs.ulsHide[svc] = 1;
+        savePrefs(); loadUls(); return;
       }
       if (ev.target.hasAttribute("data-aprs-age") || ev.target.hasAttribute("data-aprs-rf")) {
         var box = ev.target.closest("[data-aprs-filters]");
@@ -1973,6 +2069,7 @@
     if (map.hasLayer(aprsLayer)) loadAprs();
     if (map.hasLayer(aprsWxLayer)) loadAprsWx();
     if (map.hasLayer(aprsPowerLayer)) loadAprsPower();
+    if (map.hasLayer(ulsLayer)) loadUls();
     var query = window.sssReportFilter ? window.sssReportFilter.query() : "";
     // Alerts beyond your CWAs (Config → CWAs "map reach") come only for the area in view.
     var v = map.getBounds().pad(0.5);
@@ -2024,6 +2121,7 @@
     moved = setTimeout(function () {
       if (map.hasLayer(aprsLayer)) loadAprs();
       if (map.hasLayer(aprsWxLayer)) loadAprsWx();
+      if (map.hasLayer(ulsLayer)) loadUls();
       if (!lastData) return;
       legend.update(lastData);
       if (lastData.alertReach && lastData.alertReach !== "cwas") refresh(true);
@@ -2081,6 +2179,9 @@
     if (sigBox) sigBox.hidden = !prefs.alerts;
     var aprsBox = root.querySelector("[data-aprs-filters]");
     if (aprsBox) aprsBox.hidden = !prefs.aprs;
+    root.querySelectorAll("[data-uls-service]").forEach(function (c) { c.checked = !prefs.ulsHide[c.getAttribute("data-uls-service")]; });
+    var ulsBox = root.querySelector("[data-uls-filters]");
+    if (ulsBox) ulsBox.hidden = !prefs.uls;
     var colours = root.querySelector("[data-radar-colours]");
     if (colours) {
       // Only for radar drawn here (single-site products); the mosaic comes coloured.

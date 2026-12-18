@@ -6,6 +6,7 @@ from apps.nets import district_console
 from apps.placefiles import console as placefile_console
 from apps.placefiles import list_console, list_views
 from apps.reports import icon_console
+from apps.uls import console as uls_console
 
 from . import views
 
@@ -67,6 +68,18 @@ urlpatterns = [
     path("placefiles/add/", placefile_console.placefile_add, name="placefile-add"),
     path("placefiles/settings/", placefile_console.placefile_settings, name="placefile-settings"),
     path("gr-streams/", placefile_console.gr_streams_page, name="gr-streams"),
+    path("uls/", uls_console.page, name="uls"),
+    path("uls/save/", uls_console.save, name="uls-save"),
+    path("uls/run/", uls_console.run, name="uls-run"),
+    path("uls/jobs/", uls_console.status_panel, name="uls-jobs"),
+    path("uls/problems/", uls_console.problems_page, name="uls-problems"),
+    path("uls/problems/bulk/", uls_console.problems_bulk, name="uls-problems-bulk"),
+    path("uls/problems/pin/", uls_console.problems_pin, name="uls-problems-pin"),
+    path("uls/fixes/export/", uls_console.fixes_export, name="uls-fixes-export"),
+    path("uls/fixes/import/", uls_console.fixes_import, name="uls-fixes-import"),
+    path("uls/lookup/", uls_console.lookup, name="uls-lookup"),
+    path("uls/callsign/", uls_console.callsign, name="uls-callsign"),
+    path("uls/address/<str:key>/", uls_console.address, name="uls-address"),
     path("place-lists/", list_console.page, name="place-lists"),
     path("place-lists/settings/", list_console.settings_save, name="place-list-settings"),
     path("place-lists/icons/", list_console.icons, name="place-icons"),

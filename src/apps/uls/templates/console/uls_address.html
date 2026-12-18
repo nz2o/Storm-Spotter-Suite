@@ -1,0 +1,55 @@
+{% extends "console/page.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
+{% block page_title %}Fix an address{% endblock %}
+{% block page %}
+<p><a href="{% url 'console:uls-problems' %}">← Address problems</a></p>
+
+<section class="panel">
+  <h2>{{ filed|default:"(no address)" }}</h2>
+  <dl class="facts">
+    <dt>As filed</dt><dd>{{ filed }}{% if first and not first.street %} <span class="muted">· PO box only</span>{% endif %}{% if maps and maps.0 %} · <a href="{{ maps.0 }}" target="_blank" rel="noopener">{{ maps.1 }}</a>{% endif %}</dd>
+    {% if first.po_box_address %}<dt>PO box</dt><dd>Yes: these licences are never counted inside a warning area, whatever fix is applied here. A fix only moves their marker on the map.</dd>{% endif %}
+    <dt>Now</dt><dd>{% if first %}{{ first.get_precision_display }}{% if first.geocode_source %} <span class="muted small">· {{ first.geocode_source }}</span>{% endif %}{% else %}No licence is filed at this address any more{% endif %}</dd>
+    {% if fix %}<dt>Fix</dt><dd>{{ fix.get_action_display }}{% if fix.corrected %}: {{ fix.corrected }}{% endif %}{% if fix.note %} · {{ fix.note }}{% endif %} <span class="muted small">· {{ fix.created_by.username|default:"—" }}, {{ fix.updated_at|local:"M j Y H:i" }}</span></dd>{% endif %}
+    <dt>Licences here</dt><dd>
+      {% for lic in licences %}<div><b class="mono">{{ lic.callsign }}</b> · {{ lic.name }}{% if lic.class_label %} · {{ lic.class_label }}{% endif %}{% if lic.applicant_type == "B" %} · club{% if lic.trustee_callsign %}, trustee <span class="mono">{{ lic.trustee_callsign }}</span>{% endif %}{% endif %}</div>{% empty %}<span class="muted">none</span>{% endfor %}
+    </dd>
+  </dl>
+</section>
+
+<div class="uls-fix">
+  <div class="stack">
+    <form method="post" class="panel stack" data-correct>{% csrf_token %}
+      <h3>Correct the address</h3>
+      <p class="muted small">Type it as it should be, with city, state and ZIP. It's looked up with this site's geocoders; check the spot on the map before saving.</p>
+      <input type="text" name="corrected" maxlength="250" value="{% if fix.corrected %}{{ fix.corrected }}{% else %}{{ filed }}{% endif %}" data-corrected>
+      <div class="row">
+        <button class="btn small" type="button" data-lookup>Look up</button>
+        <button class="btn small primary" type="submit" name="action" value="correct">Save corrected address</button>
+      </div>
+      <p class="small" data-lookup-result role="status"></p>
+      <input type="text" name="note" maxlength="200" placeholder="Note (optional)">
+    </form>
+    <form method="post" class="panel stack" data-pin>{% csrf_token %}
+      <h3>Pin it on the map</h3>
+      <p class="muted small">Click the map where they are: for rural routes, new streets, or anything a geocoder can't find.</p>
+      <input type="hidden" name="lat" data-lat><input type="hidden" name="lon" data-lon>
+      <p class="small" data-pin-at>No pin yet.</p>
+      <input type="text" name="note" maxlength="200" placeholder="Note (optional)">
+      <button class="btn small primary" type="submit" name="action" value="pin" data-pin-save disabled>Save pin</button>
+    </form>
+    <form method="post" class="panel row wrap">{% csrf_token %}
+      <button class="btn small" type="submit" name="action" value="zip"{% if not zip_centre %} disabled title="No ZIP code centre for this ZIP"{% endif %}>Accept the ZIP centre</button>
+      <button class="btn small" type="submit" name="action" value="hide">Leave off the map</button>
+      {% if not fix or fix.action != "ignore" %}<button class="btn small" type="submit" name="action" value="ignore">Ignore</button>{% endif %}
+      {% if fix %}<button class="btn small danger" type="submit" name="action" value="remove">Remove the fix</button>{% endif %}
+      <input type="hidden" name="next" value="problems">
+      <span class="muted small">Accepting the ZIP centre marks it approximate and takes it off the problems list. Ignore takes it off the list and changes nothing else.</span>
+    </form>
+  </div>
+  <div id="uls-map" class="uls-map" role="application" aria-label="Map: click to pin"></div>
+</div>
+{{ map|json_script:"uls-map-config" }}
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/basemap-picker.js' %}"></script><script src="{% static 'js/uls-fix.js' %}"></script>{% endblock %}

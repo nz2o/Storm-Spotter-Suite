@@ -25,6 +25,7 @@ HOSTS = {
     "www.spc.noaa.gov": "SPC",
     "mesonet.agron.iastate.edu": "IEM (radar)",
     "slack.com": "Slack",
+    "data.fcc.gov": "FCC ULS files",
 }
 DEFAULT_COOLDOWN = 60
 MAX_COOLDOWN = 900
