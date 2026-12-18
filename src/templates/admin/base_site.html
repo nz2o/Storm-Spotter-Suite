@@ -6,6 +6,8 @@
 
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
 
+{% block extrahead %}{{ block.super }}{% include "_icons.html" %}{% endblock %}
+
 {% block extrastyle %}{{ block.super }}
 <style>
   #console-links { display: flex; gap: 6px; align-items: center; margin-left: 24px; flex-wrap: wrap; }

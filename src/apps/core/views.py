@@ -385,6 +385,17 @@ def healthz(request):
     )
 
 
+@require_GET
+def favicon(request):
+    """/favicon.ico, which browsers ask for on their own: the tornado icon."""
+    from django.http import HttpResponseRedirect
+    from django.templatetags.static import static
+
+    response = HttpResponseRedirect(static("img/favicon.ico"))
+    response["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
 _MAP_NAME = re.compile(r"^[0-9a-f]{32}\.png$")
 
 

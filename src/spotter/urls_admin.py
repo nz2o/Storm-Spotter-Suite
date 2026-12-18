@@ -16,6 +16,7 @@ admin.site.login = admin_login
 urlpatterns = [
     # Before the admin include: the admin's catch-all would otherwise swallow it.
     path("healthz", views.healthz, name="healthz"),
+    path("favicon.ico", views.favicon),
     path("config/", include("apps.console.urls")),
     path("", include("apps.accounts.urls")),
     path("", admin.site.urls),
