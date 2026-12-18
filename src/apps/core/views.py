@@ -19,6 +19,7 @@ from apps.nets.districts import catalog as district_catalog
 from apps.placefiles.lists import catalog as place_list_catalog
 from apps.placefiles.views import catalog as placefile_catalog
 from apps.uls.views import map_config as uls_map_config
+from apps.whereabouts.views import map_config as people_map_config
 
 from . import basemaps, layer_order, mapdata
 from .partitions import missing_partitions
@@ -77,6 +78,7 @@ def home(request):
         "nwrUrl": reverse("map-nwr"),
         **aprs_map_config(request.user),
         **uls_map_config(request.user),
+        **people_map_config(request.user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

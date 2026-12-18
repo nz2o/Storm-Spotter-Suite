@@ -13,6 +13,9 @@ GMRS in separate columns.
   active licences.
 """
 
+import csv
+import io
+
 from django.db import connection
 
 from .models import Area, License
@@ -118,3 +121,23 @@ def coverage(state=""):
     held = query.count()
     placed = query.exclude(area_county="").exclude(area_county__isnull=True).count()
     return placed, held
+
+
+def to_csv(by, state="", organization=None):
+    out = io.StringIO()
+    writer = csv.writer(out)
+    if by == "county":
+        writer.writerow(["County", "State", "FIPS", "Amateur", "GMRS", "Total"])
+        for r in by_county(state):
+            writer.writerow([r["name"], r["state"], r["code"], r["amateur"], r["gmrs"],
+                             r["total"]])  # fmt: skip
+        return out.getvalue()
+    writer.writerow(["Organization", "District", "County", "UGC", "Amateur", "GMRS", "Total"])
+    for g in by_district(organization):
+        for d in g["districts"]:
+            org, name = g["organization"].name, d["district"].name
+            writer.writerow([org, name, "(all)", "", d["amateur"], d["gmrs"], d["total"]])
+            for c in d["counties"]:
+                writer.writerow([org, name, c["name"], c["ugc"], c["amateur"], c["gmrs"],
+                                 c["total"]])  # fmt: skip
+    return out.getvalue()

@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.stats",
     "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
     "apps.uls",  # FCC ULS amateur licences, their geocoding and the operators map layer
+    "apps.whereabouts",  # people positions: best-known position per person (no tables)
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]

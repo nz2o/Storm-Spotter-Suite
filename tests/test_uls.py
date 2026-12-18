@@ -1461,8 +1461,7 @@ def test_zoomed_out_shapes_are_simplified_more(areas):
 # --- licence counts by county and district (owner request 2026-12-18) -----------------------
 
 
-@pytest.mark.urls("spotter.urls_admin")
-def test_licence_counts_by_county_and_district(admin_client, areas, placed):
+def test_licence_counts_by_county_and_district(client, django_user_model, areas, placed):
     from apps.alerts.models import Zone
     from apps.nets.models import District, DistrictCounty, Organization
     from apps.uls import counts
@@ -1489,14 +1488,21 @@ def test_licence_counts_by_county_and_district(admin_client, areas, placed):
     assert western["total"] == 0 and western["unmatched"] == 1  # CT's zone has no county
     assert counts._zone_key("TNZ037") is None
 
-    page = admin_client.get("/config/uls/counts/").content.decode()
-    assert "Davidson County</td><td>TN" in page and "Licence counts" in page
-    page = admin_client.get("/config/uls/counts/?by=district").content.decode()
+    # On the public site, under Statistics: whoever sees the operators layer (signed in).
+    assert client.get("/stats/licences/").status_code == 403
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    page = client.get("/stats/licences/").content.decode()
+    assert "Davidson County</td><td>TN" in page and ">Licences</a>" in page
+    assert client.get("/stats/").url.endswith("/stats/licences/")
+    page = client.get("/stats/licences/?by=district").content.decode()
     assert "D5 · Middle" in page and "1 unmatched" in page
-    csv_text = admin_client.get("/config/uls/counts/?by=district&format=csv").content.decode()
+    csv_text = client.get("/stats/licences.csv?by=district").content.decode()
     assert "State ARES,Middle,(all),,2,1,3" in csv_text
-    csv_text = admin_client.get("/config/uls/counts/?state=TN&format=csv").content.decode()
+    csv_text = client.get("/stats/licences.csv?state=TN").content.decode()
     assert "Davidson County,TN,47037,2,1,3" in csv_text
+    config.save(audience="admins")
+    assert client.get("/stats/licences/").status_code == 403
 
 
 def test_areas_fall_back_to_bubbles_until_loaded(client, django_user_model, placed):

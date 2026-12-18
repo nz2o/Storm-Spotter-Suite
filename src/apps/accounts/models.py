@@ -66,6 +66,10 @@ class User(AbstractUser):
     # else the site's geocoders).
     zip_code = models.CharField(max_length=5, blank=True, default="")
     zip_location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
+    # People positions (owner request 2026-12-18): with no current position, the layer (for
+    # administrators) may show this person at their saved Home place (else their ZIP code
+    # centre), only if they opt in here. Off: their FCC licence address, if any.
+    home_in_positions = models.BooleanField(default=False)
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)

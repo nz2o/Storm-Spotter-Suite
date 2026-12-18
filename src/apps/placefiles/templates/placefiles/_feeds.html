@@ -29,6 +29,21 @@
     </table>
   </details>
   {% endif %}
+  {% if people_links %}
+  <details class="small">
+    <summary>People positions, by who ({{ people_links|length }})</summary>
+    <p class="muted">Where people probably are: their newest APRS, Spotter Network or app position from the last {{ people_window }} minutes; else Home (members who allow it); else their FCC licence address. GR2Analyst sends where it's looking, and Home and FCC addresses are included only near there. Colours: blue APRS, purple Spotter Network, green the app, white/grey Home, amber FCC address.</p>
+    <table class="data gr-feed-links">
+      {% for link in people_links %}
+      <tr>
+        <th>{{ link.name }}</th>
+        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" onfocus="this.select()"></td>
+        <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
   {% if place_links %}
   <details class="small">
     <summary>One place list at a time ({{ place_links|length }})</summary>

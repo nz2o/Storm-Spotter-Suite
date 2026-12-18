@@ -18,6 +18,7 @@ BUILTIN = [
     ("netKeyPoints", "Net key points: ICS posts, staging areas (net map)"),
     ("netNotes", "Net log notes (net map)"),
     ("stations", "Net stations (net map)"),
+    ("people", "People positions (best known, some guesswork)"),
     ("aprs", "APRS stations"),
     ("aprsWx", "APRS weather"),
     ("aprsPower", "APRS power and coverage"),

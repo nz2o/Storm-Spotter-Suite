@@ -378,7 +378,7 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 **The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from the zoom level Config sets (5 to 12, default 9, or any zoom). Zoomed out, or where a view holds more than 3,000 operators, they're grouped into count bubbles; click one to zoom in. That works even with every state geocoded. Popups show the mailing address with a Google Maps link. For a PO box, the link is *Find the post office*, a search for "City, ST ZIP Post Office"; it's on Address problems, the fix page and the pin-several page too. Zoomed out, operators are grouped as Config chooses:
 - **Shaded areas** (default): counties, then ZIP codes from a zoom you set, shaded by how many operators each holds, then single markers from another zoom you set. Click *Load the boundaries* once first. That's the Census county and ZIP code files, about 80 MB downloaded and about 115 MB stored; `ULS_COUNTY_URL` and `ULS_ZCTA_URL` point at them. Until they're loaded, count bubbles are used.
 - **Show as** (administrators only, on the map): under the layer in the map's Layers panel, administrators can override the zoom rules: *Counties*, *ZIP codes* or *Single operators* at any zoom (up to 25,000 a view). Each administrator's choice is kept in their browser.
-- **Licence counts** (Config → Map → Licence counts): active amateur and GMRS licences by county and by district, with a CSV download. It needs the county boundaries loaded, and counts only the geocoded states.
+- **Licence counts** (public site, Statistics → Licences; shown to whoever Config lets see the operators layer): active amateur and GMRS licences by county and by district, with a CSV download. It needs the county boundaries loaded, and counts only the geocoded states.
 - **Count bubbles.**
 - **Off:** single markers, at most 3,000 per view. Config also sets:
 - who sees it (signed-in users by default, everyone, or administrators only);
@@ -389,6 +389,14 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 - every run's duration, result and counts, including geocoding errors and what's still waiting;
 - a per-state table;
 - *Run now* buttons.
+
+## People positions
+
+Config → Map → **People positions** turns on a map layer and GR placefile of where people probably are (FR-183): each person's newest APRS, Spotter Network or app position from the last 2 hours (1–3 in Config), else their Home (members who allow it in Places → Home & Work), else their FCC licence address. It's off by default, and for administrators only unless you widen it.
+
+- **Spotter Network:** add Spotter Network's GR placefile as a live URL placefile (Config → Placefiles), with your Spotter Network application ID if you have one: that feed includes spotters' email, phone and callsign when they share them, which is how they're matched to members (callsign, then email, phone, name). The layer only reads the site's stored copy; it's refreshed at the placefile's own refresh time while anyone uses it.
+- **APRS** needs the APRS monitor (above); **FCC addresses** need the FCC ULS data with the states geocoded.
+- **Placefile links** are in each allowed person's Places → Placefiles for GR2Analyst, one per group (licensed, amateur, GMRS, no licence). Home and FCC addresses are included only near where GR2Analyst is looking (50 miles by default, at most 5,000 people).
 
 ## Net control
 

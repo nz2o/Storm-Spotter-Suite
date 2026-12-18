@@ -1,7 +1,7 @@
 {# Places → Home & Work (moved from the profile, owner request 2026-12-16). #}
 <section class="panel my-places" id="my-places">
   <h2>My places on the map</h2>
-  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept. For more places (family, shelters, areas you watch), make <a href="{% url 'place-lists' %}">place lists</a>.</p>
+  <p class="muted small">Put your Home and Work on your own map, as a layer you can turn on and off. <b>Only you see them</b>, except that when your status is Home or Work, net control sees that place as your position while you're checked in to their net, and, if you allow it below, the People positions layer uses your Home. They're never put in reports, exports or Slack, and they're deleted if your account is removed. Addresses you look up aren't kept. For more places (family, shelters, areas you watch), make <a href="{% url 'place-lists' %}">place lists</a>.</p>
   <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
     <div class="places-grid">
       <div class="stack">
@@ -20,6 +20,7 @@
         </fieldset>
         {% endfor %}
         <p class="muted small">Find an address, use your location, or tap the map for the place chosen above; drag the pin to fine-tune.</p>
+        <label class="check small"><input type="hidden" name="home_in_positions_shown" value="1"><input type="checkbox" name="home_in_positions" value="1"{% if user.home_in_positions %} checked{% endif %}> <span>Use my Home (else my ZIP code) as where I probably am on the <b>People positions</b> layer, when the app, APRS and Spotter Network haven't placed me recently. That layer is for administrators, or whoever they let see it.</span></label>
         <div class="row"><button class="btn primary" type="submit">Save places</button></div>
       </div>
       <div id="places-map" class="places-map" role="application" aria-label="Map for placing Home and Work"></div>

@@ -355,6 +355,7 @@ CREATE TABLE public.accounts_user (
     zip_code character varying(5) NOT NULL,
     zip_location public.geometry(Point,4326),
     avatar_choice character varying(10) NOT NULL,
+    home_in_positions boolean NOT NULL,
     CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_dmr_id_digits CHECK ((((dmr_id)::text = ''::text) OR ((dmr_id)::text ~ '^[0-9]{1,10}$'::text))),

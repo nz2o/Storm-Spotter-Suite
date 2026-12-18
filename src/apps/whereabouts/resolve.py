@@ -1,0 +1,303 @@
+"""Where people probably are (owner request 2026-12-18): one best-known position per person,
+some of it guesswork.
+
+Who:
+- members (approved, active accounts), with their amateur and GMRS callsigns;
+- APRS stations heard recently (a person's own stations: moving, fixed or other; not
+  objects, weather stations, digipeaters or iGates), by callsign without the SSID;
+- Spotter Network spotters (apps.whereabouts.spotternet), matched to a member by callsign,
+  then email, then phone, then name (only when exactly one member has it);
+- every FCC licensee, at their licence address, as the last resort (added by the map and
+  placefile near where they look: there are over a million).
+
+Which position, by what's shown:
+- "licensed" (amateur and GMRS) and "amateur": the newest of APRS, Spotter Network and the
+  app (live tracking) within the window; else Home; else the FCC licence address.
+- "gmrs" and "spotters" (no licence): the same without APRS.
+Home is the member's saved Home place (else their ZIP code centre), only if they opted in
+(Places → Home & Work).
+"""
+
+import re
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from django.core.cache import cache
+from django.utils import timezone
+
+from . import config, spotternet
+
+SHOWS = {
+    "licensed": "Licensed (amateur and GMRS)",
+    "amateur": "Amateur radio",
+    "gmrs": "GMRS",
+    "spotters": "Storm spotters with no licence",
+}
+SOURCES = {
+    "aprs": "APRS",
+    "sn": "Spotter Network",
+    "app": "The app (live tracking)",
+    "home": "Home (their saved place)",
+    "zip": "Home (their ZIP code centre)",
+    "uls": "FCC licence address",
+}
+CURRENT = ("aprs", "sn", "app")
+APRS_KINDS = "moving,fixed,other"
+CACHE_SECONDS = 60
+GMRS_FORM = re.compile(r"[A-Z]{4}\d{3}|[A-Z]{3}\d{4}")
+
+
+@dataclass
+class Person:
+    key: str
+    name: str = ""
+    amateur: str = ""  # callsigns
+    gmrs: str = ""
+    user_id: int | None = None
+    positions: list = field(default_factory=list)  # (at, source, lat, lon)
+
+    @property
+    def calls(self):
+        return [c for c in (self.amateur, self.gmrs) if c]
+
+
+def base_call(call):
+    return (call or "").upper().split("-", 1)[0].strip()
+
+
+def _aprs(since_minutes):
+    """[(base call, at, lat, lon)] heard in the window, newest first; [] if APRS is off or
+    unavailable."""
+    from apps.aprs import client
+    from apps.aprs.live import AMBIGUITY_M
+
+    if not client.configured():
+        return []
+    try:
+        data = client.get("/v1/stations", {"since": since_minutes, "kinds": APRS_KINDS}) or {}
+    except client.MonitorUnavailable:
+        return []
+    out = []
+    for s in data.get("stations", []):
+        if s.get("ambiguity", 0) not in AMBIGUITY_M:
+            continue  # made vague on purpose
+        when = _parse(s.get("last_heard"))
+        if when is not None:
+            out.append((base_call(s.get("callsign")), when, s["lat"], s["lon"]))
+    return out
+
+
+def _parse(text):
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def _licence_services(calls):
+    """{callsign: "amateur" / "gmrs"} for those the FCC data holds."""
+    from apps.uls.models import License
+
+    if not calls:
+        return {}
+    return dict(License.objects.filter(callsign__in=list(calls)).values_list("callsign", "service"))
+
+
+def _members():
+    from apps.accounts.models import User
+
+    return list(
+        User.objects.filter(is_active=True, approval_status=User.Approval.APPROVED)
+        .select_related("presence")
+        .prefetch_related("phones")
+    )
+
+
+def _home_places(user_ids):
+    from apps.accounts.models import SavedPlace
+
+    return {
+        p.user_id: p.location
+        for p in SavedPlace.objects.filter(user_id__in=user_ids, kind=SavedPlace.Kind.HOME)
+    }
+
+
+def _name_key(name):
+    return " ".join((name or "").lower().split())
+
+
+def gather(now=None):
+    """Everyone with a known position of any kind except the FCC address: {key: Person}.
+    Cached for a minute (the whole area, every show)."""
+    now = now or timezone.now()
+    cfg = config.get()
+    key = f"whereabouts:gather:{cfg['window']}:{cfg.get('sn_placefile')}"
+    found = cache.get(key)
+    if found is not None:
+        return found
+    since = now - timedelta(minutes=cfg["window"])
+    people, by_call, by_email, by_phone, by_name = {}, {}, {}, {}, {}
+    members = _members()
+    homes = _home_places([u.pk for u in members if u.home_in_positions])
+    for u in members:
+        p = Person(
+            key=f"u{u.pk}", name=u.get_full_name() or u.username,
+            amateur=(u.callsign or "").upper(), gmrs=(u.gmrs_callsign or "").upper(),
+            user_id=u.pk,
+        )  # fmt: skip
+        people[p.key] = p
+        for call in p.calls:
+            by_call[call] = p
+        if u.email:
+            by_email.setdefault(u.email.lower(), p)
+        for phone in u.phones.all():
+            if spotternet.digits(phone.number):
+                by_phone.setdefault(spotternet.digits(phone.number), p)
+        name = _name_key(u.get_full_name())
+        if name:
+            by_name.setdefault(name, []).append(p)
+        presence = getattr(u, "presence", None)
+        if presence is not None and presence.location and presence.located_at:
+            if presence.located_at >= since:
+                source = "aprs" if presence.source == "aprs" else "app"
+                p.positions.append((presence.located_at, source, presence.location.y,
+                                    presence.location.x))  # fmt: skip
+        if u.home_in_positions:
+            if u.pk in homes:
+                p.positions.append((None, "home", homes[u.pk].y, homes[u.pk].x))
+            elif u.zip_location:
+                p.positions.append((None, "zip", u.zip_location.y, u.zip_location.x))
+
+    def standalone(call, name=""):
+        p = people.get(f"c{call}")
+        if p is None:
+            p = people[f"c{call}"] = Person(key=f"c{call}", name=name)
+            by_call[call] = p
+            unknown.add(call)
+        return p
+
+    unknown = set()
+    for call, at, lat, lon in _aprs(cfg["window"]):
+        p = by_call.get(call) or standalone(call)
+        if p.user_id is None and not p.amateur and not p.gmrs:
+            p.amateur = call  # heard on APRS: an amateur station
+        p.positions.append((at, "aprs", lat, lon))
+    for s in spotternet.spotters(cfg, since):
+        call = s["callsign"]
+        p = by_call.get(call) if call else None
+        if p is None and s["email"]:
+            p = by_email.get(s["email"])
+        if p is None and s["phone"]:
+            p = by_phone.get(s["phone"])
+        if p is None and s["name"]:
+            same = by_name.get(_name_key(s["name"]), [])
+            p = same[0] if len(same) == 1 else None
+        if p is None and call:
+            p = standalone(call, s["name"])
+        if p is None:
+            name = _name_key(s["name"])
+            p = people.setdefault(f"s{name}", Person(key=f"s{name}", name=s["name"]))
+        if call and p.user_id is None and call not in (p.amateur, p.gmrs):
+            unknown.add(call)
+            p.amateur = p.amateur or call  # sorted out below
+        if s["name"] and not p.name:
+            p.name = s["name"]
+        p.positions.append((s["at"], "sn", s["lat"], s["lon"]))
+    # Not members: which service their callsign is (the FCC data), else by its form.
+    services = _licence_services(unknown)
+    for p in people.values():
+        if p.user_id is None and p.amateur and services.get(p.amateur) == "gmrs":
+            p.gmrs, p.amateur = p.amateur, ""
+        elif p.user_id is None and p.amateur and p.amateur not in services:
+            if GMRS_FORM.fullmatch(p.amateur) and not any(x[1] == "aprs" for x in p.positions):
+                p.gmrs, p.amateur = p.amateur, ""  # 4 letters and 3 digits: GMRS's form
+    cache.set(key, people, CACHE_SECONDS)
+    return people
+
+
+def in_show(person, show):
+    if show == "amateur":
+        return bool(person.amateur)
+    if show == "gmrs":
+        return bool(person.gmrs)
+    if show == "spotters":
+        return not person.calls
+    return bool(person.calls)
+
+
+def best(person, show):
+    """(source, at, lat, lon) by the rules for this show, or None (then the FCC address,
+    if any, is used by the caller)."""
+    allowed = CURRENT if show in ("licensed", "amateur") else ("sn", "app")
+    current = [x for x in person.positions if x[1] in allowed and x[0] is not None]
+    if current:
+        at, source, lat, lon = max(current, key=lambda x: x[0])
+        return source, at, lat, lon
+    for wanted in ("home", "zip"):
+        for _at, source, lat, lon in person.positions:
+            if source == wanted:
+                return source, None, lat, lon
+    return None
+
+
+def services_for(show):
+    return {"amateur": ["amateur"], "gmrs": ["gmrs"], "spotters": []}.get(show, ["amateur", "gmrs"])
+
+
+def placed(show, now=None):
+    """[(person, source, at, lat, lon)] for those in this show with a position by the rules
+    (not counting FCC addresses), and the callsigns they cover (left out of the FCC
+    fallback, which the caller adds)."""
+    out, covered = [], set()
+    for person in gather(now).values():
+        if not in_show(person, show):
+            continue
+        found = best(person, show)
+        if found is None:
+            continue
+        out.append((person, *found))
+        covered.update(person.calls)
+    return out, covered
+
+
+def fcc_fallback(show, box, covered, limit, members=None):
+    """Licensees in the box (west, south, east, north) at their FCC address, for those not
+    placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more.
+    A household's two licences (amateur and GMRS, same name and address) show once."""
+    from django.contrib.gis.geos import Polygon
+
+    from apps.uls import config as uls_config
+    from apps.uls.models import License, Precision
+
+    services = [s for s in services_for(show) if s in uls_config.services()]
+    if not services:
+        return [], False
+    rows = list(
+        License.objects.filter(
+            location__within=Polygon.from_bbox(box), service__in=services,
+            precision__in=[Precision.ADDRESS, Precision.PINNED, Precision.ZIP],
+        ).only("callsign", "service", "name", "raw_key", "location")[: limit + len(covered) + 1]
+    )  # fmt: skip
+    members = members if members is not None else {}
+    out, seen = [], set()
+    for lic in rows:
+        if lic.callsign in covered:
+            continue
+        twin = (lic.raw_key, (lic.name or "").upper())
+        if twin in seen:
+            continue
+        seen.add(twin)
+        p = members.get(lic.callsign) or Person(key=f"c{lic.callsign}", name=lic.name or "")
+        if not p.calls:
+            setattr(p, lic.service, lic.callsign)
+        out.append((p, "uls", None, lic.location.y, lic.location.x))
+        if len(out) > limit:
+            break
+    return out[:limit], len(out) > limit
+
+
+def member_calls():
+    """{callsign: Person} for members (so an FCC address shows their name and link)."""
+    return {c: p for p in gather().values() if p.user_id for c in p.calls}

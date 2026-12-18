@@ -604,6 +604,15 @@ All public FCC data (owner decision 2026-12-17): no masking or separation. The t
 | New **`uls_area`** (`uls/0006`): `id`, `kind` (CHECK: county / zip), `code` varchar(5), `name`, `state`, `geom` multipolygon (GiST), `geom_coarse` multipolygon (no index). UNIQUE (`kind`, `code`). `uls_license.area_county`, `area_zip` varchar(5), nullable; `uls_run.kind` gains `areas` | Shaded counties and ZIP codes on the operators layer (owner request 2026-12-17). Census generalized boundaries, simplified once on load (not rewritten), 115 MB. A licence's area codes are NULL until worked out after its location changes, '' if in none (so it isn't tried again). The spatial join runs in the database for NULL ones only, and counts are a GROUP BY on the codes |
 | Data migration `uls/0002` | Re-queues licences whose street line is a PO box ("P.O. Box …"): they now go to their ZIP centre instead of a geocoder |
 
+## 52. Round 47: people positions (2026-12-18, MVP3 backlog)
+
+The People positions layer and placefile (owner request 2026-12-18) are worked out from data the site already holds: members' live positions (`accounts_user_presence`), APRS stations (the monitor's API), the stored Spotter Network placefile copy (`placefiles_placefile.parsed`) and FCC licences (`uls_license`). Nothing new is stored about where people are; the result is cached for a minute.
+
+| Change | Why |
+|---|---|
+| `accounts_user.home_in_positions` boolean NOT NULL, default false (`accounts/0023`) | A member's Home place (else their ZIP code centre) is private (Places → Home & Work). It's used as their probable position on the layer only if they opt in (owner decision 2026-12-18) |
+| `core_site_setting` key `whereabouts.settings` | The layer's settings: off by default, administrators only by default (owner decision 2026-12-18), the "current" window (2 h), the Spotter Network placefile, and the placefile's Home/FCC radius and cap |
+
 ## Regenerating the DDL
 
 ```

@@ -78,6 +78,10 @@ def icon_colors(topic):
         return [REPEATER_COLOR]
     if topic in ("organizations", "districts", "counties"):
         return ["#E5E7EB"]  # no icons; the file still names a sheet
+    if topic == "people":
+        from apps.whereabouts.views import COLORS
+
+        return list(COLORS.values())
     return None
 
 
@@ -108,7 +112,7 @@ def _icon_sheet(topic, signature):
     pad, line = 4 * scale, 2 * scale
     for i, color in enumerate(colors):
         x0, y0, x1, y1 = i * big + pad, pad, (i + 1) * big - pad, big - pad
-        if topic == "reports":
+        if topic in ("reports", "people"):
             draw.ellipse((x0, y0, x1, y1), fill=color, outline="#000000", width=line)
         elif topic == "stations":
             draw.rectangle((x0, y0, x1, y1), fill=color, outline="#000000", width=line)
@@ -533,8 +537,21 @@ BUILDERS = {
 }  # fmt: skip
 
 
-def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None):
+def people(icon_url, zone, user, show="licensed", lat=None, lon=None):
+    """People positions (owner request 2026-12-18): apps.whereabouts."""
+    from apps.whereabouts import resolve
+    from apps.whereabouts.views import feed_lines
+
+    note = f"{resolve.SHOWS[show]}. Where people probably are: some of it is guesswork."
+    lines = _header("people", icon_url, config.get(), note=note)
+    lines += feed_lines(user, show, lat, lon, zone)
+    return "\n".join(lines) + "\n"
+
+
+def build(topic, icon_url, zone_name, hours=None, user=None, list_id=None, **extra):
     zone = ZoneInfo(zone_name)
+    if topic == "people":
+        return people(icon_url, zone, user, **extra)
     if topic == "reports":
         return reports(icon_url, zone, hours)
     if topic == "places":
