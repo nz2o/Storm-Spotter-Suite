@@ -17,9 +17,9 @@
     <form method="post" action="{% url 'console:uls-problems-pin' %}" class="panel stack">{% csrf_token %}
       <h3>Pin {{ chosen|length }} address{{ chosen|length|pluralize:"es" }} here</h3>
       <ul class="small uls-pin-list">
-        {% for c in chosen %}<li>{{ c.address }} <span class="muted mono">{{ c.callsign }}</span> <a href="{{ c.maps }}" target="_blank" rel="noopener">Google Maps</a><input type="hidden" name="keys" value="{{ c.raw_key }}"></li>{% endfor %}
+        {% for c in chosen %}<li>{{ c.address }} <span class="muted mono">{{ c.callsign }}</span> <a href="{{ c.maps.0 }}" target="_blank" rel="noopener">{{ c.maps.1 }}</a><input type="hidden" name="keys" value="{{ c.raw_key }}"></li>{% endfor %}
       </ul>
-      <p class="muted small">Every spelling of each address is pinned too. The pin is kept by the address as filed, so it comes back on every FCC refresh.</p>
+      <p class="muted small">PO boxes pinned here still never count inside a warning area: the pin only places their marker. Every spelling of each address is pinned too. The pin is kept by the address as filed, so it comes back on every FCC refresh.</p>
       <input type="hidden" name="lat" data-lat><input type="hidden" name="lon" data-lon>
       <input type="hidden" name="next" value="{{ next }}">
       <p class="small" data-pin-at>No pin yet.</p>

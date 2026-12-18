@@ -926,7 +926,8 @@
       return '<div class="uls-op"><div><b class="mono">' + esc(o.call) + "</b> · " + what + "</div>" +
         (o.name ? "<div>" + esc(o.name) + "</div>" : "") +
         (o.address ? '<div class="small">' + esc(o.address) +
-          (o.maps ? ' · <a href="' + esc(o.maps) + '" target="_blank" rel="noopener">Google Maps</a>' : "") + "</div>" : "") +
+          (o.maps ? ' · <a href="' + esc(o.maps) + '" target="_blank" rel="noopener">' + esc(o.maps_label || "Google Maps") + "</a>" : "") + "</div>" : "") +
+        (o.po_box ? '<div class="small muted">PO box: never counted in warning areas</div>' : "") +
         '<div class="small muted">' + esc([o.city, o.state].filter(Boolean).join(", ")) +
         (o.expires ? " · expires " + esc(o.expires) : "") +
         ' · <a href="https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=' + encodeURIComponent(o.usi) +

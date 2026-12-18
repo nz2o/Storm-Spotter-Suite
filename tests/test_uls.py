@@ -959,3 +959,231 @@ def test_google_maps_links(client, django_user_model, placed):
     License.objects.filter(callsign="K4BBB").update(precision="zip", geocode_source="not_found")
     row = problems.rows(search="Elm")[0][0]
     assert "9%20Elm%20Rd" in row["maps"]
+
+
+# --- moving fixes between sites (owner request 2026-12-17) ---------------------------------
+
+
+def fixes_csv(
+    *rows,
+    header="address_key,callsign,address_as_filed,fix,corrected_address,"
+    "latitude,longitude,note,by,updated",
+):
+    return ("\n".join([header, *rows]) + "\n").encode()
+
+
+def test_fixes_export_and_import_round_trip(zips, admin_user):
+    from apps.uls import transfer
+
+    load_bytes(base_file())
+    a, b = License.objects.get(callsign="K4AAA"), License.objects.get(callsign="K4BBB")
+    AddressOverride.objects.create(
+        raw_key=a.raw_key, address=a.address_text, action="pin",
+        location=Point(-86.123456, 36.5, srid=4326), note="=SUM(A1)",
+    )  # fmt: skip
+    AddressOverride.objects.create(
+        raw_key=b.raw_key, address=b.address_text, action="correct", corrected="9 Elm Road"
+    )
+    text = transfer.export_csv()
+    assert "'=SUM(A1)" in text and "-86.123456" in text and "K4BBB" in text
+    when = {o.raw_key: o.updated_at for o in AddressOverride.objects.all()}
+    AddressOverride.objects.all().delete()  # another site: none yet
+    report = transfer.import_file(text.encode(), "newer", admin_user)
+    assert (report["added"], report["errors"]) == (2, [])
+    pin = AddressOverride.objects.get(raw_key=a.raw_key)
+    assert pin.note == "=SUM(A1)" and pin.location.x == pytest.approx(-86.123456)
+    assert abs((pin.updated_at - when[a.raw_key]).total_seconds()) < 1  # time kept
+    assert License.objects.get(usi=a.usi).geocode_due is not None  # queued to re-place
+    again = transfer.import_file(text.encode(), "newer", admin_user)
+    assert again["unchanged"] == 2 and not again["keys"]
+
+
+def test_fixes_import_policies_and_errors(zips, admin_user):
+    from apps.uls import transfer
+
+    load_bytes(base_file())
+    b = License.objects.get(callsign="K4BBB")
+    AddressOverride.objects.create(raw_key=b.raw_key, address="x", action="hide")
+    older = fixes_csv(f"{b.raw_key},,,zip,,,,,,2020-01-01T00:00:00+00:00")
+    newer = fixes_csv(f"{b.raw_key},,,zip,,,,,,2099-01-01T00:00:00+00:00")
+    assert transfer.import_file(older, "newer")["skipped"] == 1
+    assert transfer.import_file(newer, "keep")["skipped"] == 1
+    assert AddressOverride.objects.get(raw_key=b.raw_key).action == "hide"
+    assert transfer.import_file(older, "file")["updated"] == 1
+    assert AddressOverride.objects.get(raw_key=b.raw_key).action == "zip"
+    # Hand-made rows by callsign, with mistakes reported by line.
+    report = transfer.import_file(fixes_csv(
+        ",k4aaa,,pin,,36.1,-86.7,post office,,",
+        ",W9NONE,,pin,,36.1,-86.7,,,",
+        ",K4AAA,,pin,,,,,,",
+        ",K4AAA,,teleport,,,,,,",
+        ",KK4BOX,,Ignored (left as it is),,,,,,",
+        ",W4CLB,,correct,,,,,,",
+    ))  # fmt: skip
+    assert report["added"] == 2  # K4AAA's pin, KK4BOX ignored
+    assert [n for n, _ in report["errors"]] == [3, 4, 5, 7]
+    assert "no active licence for W9NONE" in report["errors"][0][1]
+    assert (
+        AddressOverride.objects.get(raw_key=License.objects.get(callsign="KK4BOX").raw_key).action
+        == "ignore"
+    )
+    assert transfer.import_file(b"name,colour\nx,y\n")["errors"][0][0] == 1
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_fixes_export_and_import_pages(admin_client, zips, monkeypatch):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from apps.uls import tasks
+
+    queued = []
+    monkeypatch.setattr(tasks.apply_fixes, "delay", lambda keys: queued.append(keys))
+    load_bytes(base_file())
+    a = License.objects.get(callsign="K4AAA")
+    AddressOverride.objects.create(raw_key=a.raw_key, address="x", action="hide")
+    export = admin_client.get("/config/uls/fixes/export/")
+    assert export["Content-Type"] == "application/json"
+    assert str(a.raw_key) in export.content.decode()
+    csv_export = admin_client.get("/config/uls/fixes/export/?format=csv")
+    assert csv_export["Content-Type"].startswith("text/csv")
+    AddressOverride.objects.all().delete()
+    upload = SimpleUploadedFile("fixes.json", export.content, content_type="application/json")
+    admin_client.post("/config/uls/fixes/import/", {"file": upload, "policy": "newer"})
+    assert AddressOverride.objects.filter(raw_key=a.raw_key, action="hide").exists()
+    assert queued == [[str(a.raw_key)]]
+    assert "Import fixes" in admin_client.get("/config/uls/problems/").content.decode()
+
+
+def test_fixes_json_round_trip_and_checks(zips, admin_user):
+    import json
+
+    from apps.uls import transfer
+
+    load_bytes(base_file())
+    a = License.objects.get(callsign="K4AAA")
+    AddressOverride.objects.create(
+        raw_key=a.raw_key, address=a.address_text, action="pin",
+        location=Point(-86.123456, 36.5, srid=4326), note="=exactly as typed",
+    )  # fmt: skip
+    doc = json.loads(transfer.export_json())
+    assert doc["format"] == transfer.FORMAT and doc["version"] == 1
+    fix = doc["fixes"][0]
+    assert fix["latitude"] == 36.5 and fix["longitude"] == -86.123456 and fix["fix"] == "pin"
+    assert fix["note"] == "=exactly as typed"  # no spreadsheet guard in JSON
+    AddressOverride.objects.all().delete()
+    report = transfer.import_file(json.dumps(doc).encode(), "newer", admin_user)
+    assert report["added"] == 1 and not report["errors"]
+    assert AddressOverride.objects.get().note == "=exactly as typed"
+    # A bare list works too, and so do hand-made objects by callsign.
+    bare = transfer.import_file(json.dumps([
+        {"callsign": "K4BBB", "fix": "pin", "latitude": 35.1, "longitude": -90.0},
+        {"callsign": "K4BBB", "fix": "pin", "latitude": "north", "longitude": -90.0},
+        "nonsense",
+    ]).encode())  # fmt: skip
+    assert bare["added"] == 1 and [n for n, _ in bare["errors"]] == [2, 3]
+    assert transfer.import_file(b"{not json")["errors"][0][1].startswith("not valid JSON")
+    assert (
+        "isn't an address fixes export"
+        in transfer.import_file(json.dumps({"format": "something/else", "fixes": []}).encode())[
+            "errors"
+        ][0][1]
+    )
+    assert (
+        "newer version"
+        in transfer.import_file(
+            json.dumps({"format": transfer.FORMAT, "version": 99, "fixes": []}).encode()
+        )["errors"][0][1]
+    )
+
+
+# --- PO boxes never count inside a warning area (owner request 2026-12-17) ----------------
+
+STREETS = [
+    "PO Box 12", "P.O. Box 12", "P O Box 12", "P. O. Box 12", "p.o.box 12", "POBox 12",
+    "Post Office Box 12", "POB 12", "Box 12", "PO Box #12", "123 Box Elder Rd", "12 Boxwood Dr",
+    "RR 2 Box 10", "PMB 5, 100 Main St", "1 Post Rd", "9 Elm Rd", "",
+]  # fmt: skip
+
+
+def test_po_box_sql_agrees_with_python():
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        for street in STREETS:
+            cursor.execute(
+                f"SELECT {normalize.po_box_sql('t.')} FROM (SELECT %s AS street, '' AS po_box) t",
+                [street],
+            )
+            assert cursor.fetchone()[0] == normalize.is_po_box(street), street
+
+
+def test_po_boxes_never_count_in_a_warning_area(zips):
+    from django.contrib.gis.geos import Polygon
+
+    from apps.uls import areas
+
+    on()
+    load_bytes(make_zip(
+        [hd(1, "K4AAA"), hd(2, "K4BBB"), hd(3, "K4CCC"), hd(4, "K4DDD")],
+        [en(1, "K4AAA", "A", "P. O. Box 77", "Nashville", "TN", "37201"),
+         en(2, "K4BBB", "B", "", "Nashville", "TN", "37201", po="12"),
+         en(3, "K4CCC", "C", "123 Main St", "Nashville", "TN", "37201"),
+         en(4, "K4DDD", "D", "9 Nowhere Rd", "Nashville", "TN", "37201")],
+        [],
+    ))  # fmt: skip
+    flags = dict(License.objects.values_list("callsign", "po_box_address"))
+    assert flags == {"K4AAA": True, "K4BBB": True, "K4CCC": False, "K4DDD": False}
+    warning = Polygon.from_bbox((-87.0, 36.0, -86.5, 36.5))
+    inside = Point(-86.75, 36.2, srid=4326)
+    # Pin the PO boxes right inside the warning: the fix moves the marker, not the rule.
+    for call in ("K4AAA", "K4BBB"):
+        lic = License.objects.get(callsign=call)
+        AddressOverride.objects.create(
+            raw_key=lic.raw_key, address=lic.address_text, action="pin", location=inside
+        )
+        geocode.relocate(lic.raw_key)
+        lic.refresh_from_db()
+        assert lic.precision == Precision.PINNED and lic.po_box_address
+    License.objects.filter(callsign="K4CCC").update(location=inside, precision="address")
+    License.objects.filter(callsign="K4DDD").update(location=inside, precision="zip")
+    assert [x.callsign for x in areas.operators_in(warning)] == ["K4CCC"]
+    with_approx = areas.operators_in(warning, include_approximate=True)
+    assert sorted(x.callsign for x in with_approx) == ["K4CCC", "K4DDD"]
+    # A reload keeps the flag (it comes from the FCC record, not the fix).
+    load_bytes(make_zip(
+        [hd(1, "K4AAA")], [en(1, "K4AAA", "A", "P. O. Box 77", "Nashville", "TN", "37201")], []
+    ), full=False)  # fmt: skip
+    assert License.objects.get(callsign="K4AAA").po_box_address
+
+
+def test_map_popup_marks_po_boxes(client, django_user_model, placed):
+    License.objects.filter(callsign="K4AAA").update(po_box_address=True)
+    user = django_user_model.objects.create_user("viewer", password="x")
+    client.force_login(user)
+    ops = client.get("/map/operators/" + BOX).json()["groups"][0]["ops"]
+    assert {o["call"]: o["po_box"] for o in ops} == {"K4AAA": True, "W4CLB": False}
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_po_boxes_link_to_their_post_office(admin_client, zips):
+    from apps.uls import problems
+    from apps.uls.models import post_office_maps_url
+
+    assert post_office_maps_url("Bear", "DE", "197011234") == (
+        "https://www.google.com/maps/search/?api=1&query=Bear%2C%20DE%2019701%20Post%20Office"
+    )
+    on()
+    load_bytes(base_file())
+    box = License.objects.get(callsign="KK4BOX")
+    assert box.maps_link == (
+        "https://www.google.com/maps/search/?api=1&query=Knoxville%2C%20TN%2037902%20Post%20Office",
+        "Find the post office",
+    )
+    street = License.objects.get(callsign="K4AAA")
+    assert street.maps_link[1] == "Google Maps" and "Main" in street.maps_link[0]
+    # Address problems (a PO box whose ZIP has no centre is listed) and the fix page.
+    License.objects.filter(pk=box.pk).update(precision="none", geocode_source="po_box")
+    row = problems.rows(search="Knoxville")[0][0]
+    assert row["maps_label"] == "Find the post office" and "Post%20Office" in row["maps"]
+    page = admin_client.get(f"/config/uls/address/{box.raw_key}/").content.decode()
+    assert "Find the post office" in page and "Knoxville%2C%20TN%2037902%20Post%20Office" in page

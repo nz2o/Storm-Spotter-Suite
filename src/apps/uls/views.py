@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET
 from apps.accounts.suspension import is_admin
 
 from . import config
-from .models import License, Precision, maps_url
+from .models import License, Precision
 
 CLASSES = {
     "E": "Amateur Extra",
@@ -91,7 +91,9 @@ def operator_json(lic):
         "trustee": lic.trustee_callsign,
         "city": lic.city.title() if lic.city.isupper() else lic.city,
         "address": lic.address_text,
-        "maps": maps_url(lic.address_text),
+        "po_box": lic.po_box_address,
+        "maps": lic.maps_url,
+        "maps_label": lic.maps_link[1],
         "state": lic.state,
         "expires": lic.expires.isoformat() if lic.expires else "",
         "usi": lic.usi,
@@ -126,7 +128,8 @@ def map_operators(request):
     rows = list(
         query.only(
             "usi", "service", "callsign", "name", "operator_class", "applicant_type",
-            "trustee_callsign", "street", "po_box", "city", "state", "zip_code", "expires",
+            "trustee_callsign", "street", "po_box", "po_box_address", "city", "state", "zip_code",
+            "expires",
             "location", "precision", "raw_key",
         ).order_by("callsign")[: MAX_ROWS + 1]
     )  # fmt: skip

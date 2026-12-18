@@ -193,7 +193,7 @@ class Pass:
                 wanted.setdefault(lic.norm_key, (norm, fix.corrected, "", "", ""))
                 waiting.setdefault(lic.norm_key, []).append(lic)
                 continue
-            if not lic.street or is_po_box(lic.street):
+            if not lic.street or lic.po_box_address or is_po_box(lic.street):
                 # A PO box isn't where anyone is: the ZIP centre, no geocoder asked.
                 self._zip(lic, zips, "po_box")
                 self.counts["po_box"] += 1

@@ -2409,7 +2409,7 @@ CREATE TABLE public.uls_address_override (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     created_by_id bigint,
-    CONSTRAINT uls_address_override_action CHECK (((action)::text = ANY ((ARRAY['correct'::character varying, 'pin'::character varying, 'zip'::character varying, 'hide'::character varying])::text[]))),
+    CONSTRAINT uls_address_override_action CHECK (((action)::text = ANY ((ARRAY['correct'::character varying, 'pin'::character varying, 'zip'::character varying, 'hide'::character varying, 'ignore'::character varying])::text[]))),
     CONSTRAINT uls_address_override_corrected CHECK (((NOT ((action)::text = 'correct'::text)) OR (NOT ((corrected)::text = ''::text)))),
     CONSTRAINT uls_address_override_pin CHECK (((NOT ((action)::text = 'pin'::text)) OR (location IS NOT NULL)))
 );
@@ -2468,6 +2468,7 @@ CREATE TABLE public.uls_license (
     geocode_due timestamp with time zone,
     loaded_at timestamp with time zone NOT NULL,
     service character varying(8) NOT NULL,
+    po_box_address boolean NOT NULL,
     CONSTRAINT uls_license_precision CHECK ((("precision")::text = ANY ((ARRAY[''::character varying, 'address'::character varying, 'pinned'::character varying, 'zip'::character varying, 'none'::character varying, 'hidden'::character varying])::text[]))),
     CONSTRAINT uls_license_service CHECK (((service)::text = ANY ((ARRAY['amateur'::character varying, 'gmrs'::character varying])::text[])))
 );

@@ -3,13 +3,13 @@ didn't get a street-level location (not found, or only the ZIP centre), one row
 per address (every spelling of it), so one fix covers everyone filed there. Fixed ones (an
 override) and those deliberately left at the ZIP centre or off the map aren't listed."""
 
-from django.contrib.postgres.aggregates import ArrayAgg
+from django.contrib.postgres.aggregates import ArrayAgg, BoolOr
 from django.core.cache import cache
 from django.db.models import Count, Max, Min, Q
 from django.db.models.functions import Coalesce
 
 from . import config
-from .models import AddressOverride, License, Precision, format_address, maps_url
+from .models import AddressOverride, License, Precision, address_links, format_address
 
 COUNT_CACHE = "uls:problems:count"
 COUNT_SECONDS = 600
@@ -91,6 +91,7 @@ def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sor
             precision=Max("precision"),
             source=Max("geocode_source"),
             first_call=Min("callsign"),
+            is_po_box=BoolOr("po_box_address"),
         )
         .order_by(*_ordering(sort))
     )
@@ -102,10 +103,12 @@ def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sor
         r["spellings"] = len(r["raws"])
         r["reason"] = _reason(r)
         r["reason_label"] = REASONS[r["reason"]]
-        r["address"] = address = format_address(
+        r["address"] = format_address(
             r["street"], r["po_box"], r["city"], r["state"], r["zip_code"]
         )
-        r["maps"] = maps_url(address)
+        r["maps"], r["maps_label"] = address_links(
+            r["street"], r["po_box"], r["city"], r["state"], r["zip_code"], r["is_po_box"]
+        )
         out.append(r)
     return out, total
 

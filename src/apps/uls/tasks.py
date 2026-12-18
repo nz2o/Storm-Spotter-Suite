@@ -25,3 +25,17 @@ def run_now(kind, user_id=None):
         logger.info("ULS %s not started: a job is already running", kind)
     except (fcc.FccError, load.LoadError) as exc:
         logger.warning("ULS %s failed: %s", kind, exc)
+
+
+@shared_task
+def apply_fixes(raw_keys):
+    """Re-place the licences whose fixes were just imported (in the background: there can be
+    thousands)."""
+    import uuid
+
+    from . import geocode, problems
+
+    keys = [uuid.UUID(k) for k in raw_keys]
+    for start in range(0, len(keys), 5000):
+        geocode.run(budget_seconds=1200, raw_keys=keys[start : start + 5000])
+    problems.forget_count()

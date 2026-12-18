@@ -97,6 +97,30 @@ def is_po_box(street):
     return bool(_PO_BOX.search(street_line(street)))
 
 
+def _street_sql(p):
+    """street_line() in SQL, near enough for the PO box test: upper case, dots and commas
+    gone, other punctuation as spaces, "#" spaced, spaces collapsed."""
+    text = f"upper(coalesce({p}street, ''))"
+    text = f"regexp_replace({text}, '[.,]', '', 'g')"
+    text = f"regexp_replace({text}, '[^A-Z0-9#/ -]+', ' ', 'g')"
+    text = f"regexp_replace({text}, '#', ' # ', 'g')"
+    return f"btrim(regexp_replace({text}, '\\s+', ' ', 'g'))"
+
+
+# The licence's PO box flag (owner request 2026-12-17: PO boxes never count inside a warning
+# polygon, whatever fix is applied), from the FCC record alone: the PO box field with no
+# street, or a street line that is a PO box however it's written. Same answer as is_po_box().
+PO_BOX_SQL = (
+    "((btrim(coalesce({p}street, '')) = '' AND btrim(coalesce({p}po_box, '')) <> '') OR "
+    + "{s} ~ '(^| )(P ?O ?BOX|POB|POST OFFICE BOX)( |#|[0-9]|$)' OR "
+    + "{s} ~ '^BOX ?#? ?[0-9]')"
+)
+
+
+def po_box_sql(p=""):
+    return PO_BOX_SQL.format(p=p, s=_street_sql(p))
+
+
 def zip5(text):
     digits = re.sub(r"\D", "", text or "")
     return digits[:5] if len(digits) >= 5 else ""

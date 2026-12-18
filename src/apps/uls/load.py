@@ -16,7 +16,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from . import fcc
-from .normalize import RAW_KEY_SQL
+from .normalize import RAW_KEY_SQL, po_box_sql
 
 
 class LoadError(Exception):
@@ -53,9 +53,10 @@ WITH src AS (
     LEFT JOIN (SELECT DISTINCT ON (usi) * FROM uls_t_am ORDER BY usi) a USING (usi)
     WHERE {ACTIVE}
 ), up AS (
-    INSERT INTO uls_license AS l (usi, service, {", ".join(COLUMNS)}, raw_key, precision,
-        geocode_source, geocode_due, loaded_at)
-    SELECT usi, %(service)s, {", ".join(COLUMNS)}, {RAW_KEY_SQL.format(p="src.")}, '', '',
+    INSERT INTO uls_license AS l (usi, service, {", ".join(COLUMNS)}, raw_key, po_box_address,
+        precision, geocode_source, geocode_due, loaded_at)
+    SELECT usi, %(service)s, {", ".join(COLUMNS)}, {RAW_KEY_SQL.format(p="src.")},
+        {po_box_sql("src.")}, '', '',
         %(now)s, %(now)s
     FROM src
     ON CONFLICT (usi) DO UPDATE SET
@@ -63,6 +64,7 @@ WITH src AS (
         service = EXCLUDED.service,
         loaded_at = EXCLUDED.loaded_at,
         raw_key = EXCLUDED.raw_key,
+        po_box_address = EXCLUDED.po_box_address,
         norm_key = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.norm_key END,
         location = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.location END,
         precision = CASE WHEN l.raw_key = EXCLUDED.raw_key THEN l.precision ELSE '' END,

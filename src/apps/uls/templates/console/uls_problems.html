@@ -46,7 +46,7 @@
     {% for r in rows %}
       <tr>
         <td><input type="checkbox" name="keys" value="{{ r.raw_key }}" form="bulk" aria-label="Tick {{ r.address }}"></td>
-        <td>{{ r.address }} <a class="small" href="{{ r.maps }}" target="_blank" rel="noopener">Google Maps</a>{% if r.spellings > 1 %} <span class="muted small">and {{ r.spellings|add:"-1" }} other spelling{{ r.spellings|add:"-1"|pluralize }}</span>{% endif %}</td>
+        <td>{{ r.address }}{% if r.is_po_box %} <span class="badge" title="Never counted inside a warning area, whatever fix is applied">PO box</span>{% endif %} <a class="small" href="{{ r.maps }}" target="_blank" rel="noopener">{{ r.maps_label }}</a>{% if r.spellings > 1 %} <span class="muted small">and {{ r.spellings|add:"-1" }} other spelling{{ r.spellings|add:"-1"|pluralize }}</span>{% endif %}</td>
         <td>{{ r.reason_label }}</td>
         <td class="mono">{{ r.calls|slice:":6"|join:" " }}{% if r.n > 6 %} <span class="muted">+{{ r.n|add:"-6" }}</span>{% endif %}</td>
         <td class="row">
@@ -66,8 +66,20 @@
   {% endif %}
 </details>
 
-<details class="panel fold" id="fixes"{% if fixes %} open{% endif %}>
+<details class="panel fold" id="fixes" open>
   <summary><h2>Fixes</h2><span class="muted">{{ fixes|length }}</span></summary>
+  <div class="row wrap uls-transfer">
+    <a class="btn small" href="{% url 'console:uls-fixes-export' %}">Export all fixes{% if all_fixes %} ({{ all_fixes }}){% endif %}</a>
+    <a class="small" href="{% url 'console:uls-fixes-export' %}?format=csv">as CSV for a spreadsheet</a>
+    <form method="post" action="{% url 'console:uls-fixes-import' %}" enctype="multipart/form-data" class="row wrap">{% csrf_token %}
+      <label class="small">Import fixes <input type="file" name="file" accept=".json,application/json,.csv,text/csv" required></label>
+      <label class="small">When a fix exists here too
+        <select name="policy">{% for v, label in policies %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select>
+      </label>
+      <button class="btn small" type="submit">Import</button>
+    </form>
+  </div>
+  <p class="muted small">Exports are JSON (made for moving between sites); the CSV is for editing in a spreadsheet; the import takes either. Moves fixes between sites: they're matched by the address exactly as filed with the FCC, which every site sees the same, so a fix lands on the same licences anywhere. The export includes pins, corrections, ZIP centres, hidden and ignored addresses. Rows you write by hand can give a <code>callsign</code> instead of an <code>address_key</code>, with <code>fix</code> (correct, pin, zip, hide or ignore), and <code>corrected_address</code> or <code>latitude</code> and <code>longitude</code>.</p>
   {% if fixes %}
   <table class="data uls-table">
     <thead><tr><th>Address as filed</th><th>Fix</th><th>Licences now</th><th>By</th><th></th></tr></thead>

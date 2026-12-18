@@ -60,6 +60,11 @@ class License(models.Model):
     last_action = models.DateField(null=True, blank=True)
     raw_key = models.UUIDField(db_index=True)
     norm_key = models.UUIDField(null=True, blank=True)
+    po_box_address = models.BooleanField(
+        default=False,
+        help_text="The FCC address is a PO box: never counted inside a warning area, "
+        "whatever fix is applied (set from the FCC record on each load)",
+    )
     location = gis.PointField(srid=4326, null=True, blank=True)
     precision = models.CharField(
         max_length=8, choices=Precision.choices, blank=True, default=Precision.PENDING
@@ -98,8 +103,15 @@ class License(models.Model):
         return format_address(self.street, self.po_box, self.city, self.state, self.zip_code)
 
     @property
+    def maps_link(self):
+        """(url, label): the address on Google Maps, or for a PO box its post office."""
+        return address_links(
+            self.street, self.po_box, self.city, self.state, self.zip_code, self.po_box_address
+        )
+
+    @property
     def maps_url(self):
-        return maps_url(self.address_text)
+        return self.maps_link[0]
 
 
 def maps_url(address):
@@ -107,6 +119,21 @@ def maps_url(address):
     from urllib.parse import quote
 
     return f"https://www.google.com/maps/search/?api=1&query={quote(address)}" if address else ""
+
+
+def post_office_maps_url(city, state, zip_code):
+    """For a PO box (owner request 2026-12-17): a Google Maps search for the post office of
+    its city and ZIP, "Bear, DE 19701 Post Office", to help find where the box is."""
+    place = " ".join(p for p in (state, (zip_code or "")[:5]) if p)
+    words = ", ".join(p for p in (city.strip(), place) if p)
+    return maps_url(f"{words} Post Office") if words else ""
+
+
+def address_links(street, po_box, city, state, zip_code, is_po_box):
+    """(url, label) for an address's Google Maps link: the post office for a PO box."""
+    if is_po_box:
+        return post_office_maps_url(city, state, zip_code), "Find the post office"
+    return maps_url(format_address(street, po_box, city, state, zip_code)), "Google Maps"
 
 
 def format_address(street, po_box, city, state, zip_code):

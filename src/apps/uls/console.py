@@ -18,8 +18,8 @@ from django.views.decorators.http import require_POST
 
 from apps.core.models import ZipCentroid
 
-from . import config, geocode, jobs, problems
-from .models import AddressOverride, Geocode, License, Precision, Run, format_address, maps_url
+from . import config, geocode, jobs, problems, transfer
+from .models import AddressOverride, Geocode, License, Precision, Run, format_address
 from .normalize import zip5
 from .views import CLASSES
 
@@ -246,6 +246,8 @@ def problems_page(request):
                 if cfg["geocode_all"] or code in cfg["states"]
             ],
             "fixes": problems.overrides(),
+            "all_fixes": AddressOverride.objects.count(),
+            "policies": list(transfer.POLICIES.items()),
         },
     )
 
@@ -280,7 +282,7 @@ def _address_context(raw_key):
         "licences": licences,
         "fix": fix,
         "filed": filed,
-        "maps": maps_url(filed),
+        "maps": first.maps_link if first else None,
         "first": first,
         "zip_centre": centre,
         "map": {
@@ -472,7 +474,7 @@ def _pin_page(request, texts):
                     "raw_key": k,
                     "address": x.address_text,
                     "callsign": x.callsign,
-                    "maps": x.maps_url,
+                    "maps": x.maps_link,
                 }
                 for k, x in sorted(chosen.items(), key=lambda kv: kv[1].address_text)
             ],
@@ -529,6 +531,54 @@ def problems_pin(request):
     if not back.startswith("/config/uls/problems/"):
         back = reverse("console:uls-problems")
     return redirect(back)
+
+
+@staff_member_required
+def fixes_export(request):
+    """Every address fix, to import on another site (owner request 2026-12-17): JSON, or CSV
+    for a spreadsheet (?format=csv)."""
+    stamp = timezone.localtime().strftime("%Y-%m-%d")
+    if request.GET.get("format") == "csv":
+        response = HttpResponse(transfer.export_csv(), content_type="text/csv; charset=utf-8")
+        name = f"uls-address-fixes-{stamp}.csv"
+    else:
+        response = HttpResponse(transfer.export_json(), content_type="application/json")
+        name = f"uls-address-fixes-{stamp}.json"
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
+
+
+@staff_member_required
+@require_POST
+def fixes_import(request):
+    from . import tasks
+
+    upload = request.FILES.get("file")
+    if upload is None:
+        messages.error(request, "Choose a fixes file (JSON or CSV) to import.")
+        return redirect(reverse("console:uls-problems") + "#fixes")
+    report = transfer.import_file(
+        upload.read(transfer.MAX_BYTES + 1), request.POST.get("policy", "newer"), request.user
+    )
+    if report["keys"]:
+        tasks.apply_fixes.delay([str(k) for k in report["keys"]])
+    problems.forget_count()
+    summary = (
+        f"Imported: {report['added']} added, {report['updated']} updated, "
+        f"{report['unchanged']} unchanged, {report['skipped']} kept as they were here."
+    )
+    if report["keys"]:
+        summary += " The licences at those addresses are being placed again in the background."
+    (messages.success if not report["errors"] else messages.warning)(request, summary)
+    if report["errors"]:
+        shown = "; ".join((f"row {n}: {why}" if n else why) for n, why in report["errors"][:10])
+        more = len(report["errors"]) - 10
+        messages.error(
+            request,
+            f"{len(report['errors'])} row{'s' if len(report['errors']) != 1 else ''} not "
+            f"imported: {shown}{f'; and {more} more' if more > 0 else ''}.",
+        )
+    return redirect(reverse("console:uls-problems") + "#fixes")
 
 
 @staff_member_required
