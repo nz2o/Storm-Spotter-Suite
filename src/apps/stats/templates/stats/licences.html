@@ -1,11 +1,13 @@
 {% extends "allauth/layouts/base.html" %}
+{% load static %}
 {% block head_title %}Licence counts{% endblock %}
 {% block main_class %}auth manage{% endblock %}
+{% block extra_body %}<script src="{% static 'js/sortable-table.js' %}" defer></script>{% endblock %}
 {% block content %}
 <section class="panel">
   <h1>Statistics</h1>
   {% include "stats/_head.html" %}
-  <p class="muted small">Active FCC licences{% if amateur and gmrs %}, amateur and GMRS,{% elif gmrs %} (GMRS){% else %} (amateur){% endif %} counted by the county their mailing address is placed in. Only placed licences count: those in the geocoded states. PO boxes count in their ZIP code centre's county. Districts add up their counties.</p>
+  <p class="muted small">Active FCC licences{% if amateur and gmrs %}, amateur and GMRS,{% elif gmrs %} (GMRS){% else %} (amateur){% endif %} counted by the county their mailing address is placed in. Only placed licences count: those in the geocoded states. PO boxes count in their ZIP code centre's county. Districts add up their counties. Click a column heading to sort.</p>
 
   <form method="get" class="report-log-filter row">
     <label><span>By</span><select name="by" onchange="this.form.submit()">
@@ -34,12 +36,14 @@
   </p>
   {% if rows %}
   <div class="table-scroll">
-  <table class="data stats-table">
-    <tr><th>County</th><th>State</th>{% if amateur %}<th class="num">Amateur</th>{% endif %}{% if gmrs %}<th class="num">GMRS</th>{% endif %}<th class="num">Total</th></tr>
+  <table class="data stats-table sortable">
+    <thead><tr><th>County</th><th>State</th>{% if amateur %}<th class="num">Amateur</th>{% endif %}{% if gmrs %}<th class="num">GMRS</th>{% endif %}<th class="num">Total</th></tr></thead>
+    <tbody>
     {% for r in rows %}
-    <tr><td>{{ r.name }}</td><td>{{ r.state }}</td>{% if amateur %}<td class="num">{{ r.amateur|floatformat:"0g" }}</td>{% endif %}{% if gmrs %}<td class="num">{{ r.gmrs|floatformat:"0g" }}</td>{% endif %}<td class="num">{{ r.total|floatformat:"0g" }}</td></tr>
+    <tr><td>{{ r.name }}</td><td>{{ r.state }}</td>{% if amateur %}<td class="num" data-sort="{{ r.amateur }}">{{ r.amateur|floatformat:"0g" }}</td>{% endif %}{% if gmrs %}<td class="num" data-sort="{{ r.gmrs }}">{{ r.gmrs|floatformat:"0g" }}</td>{% endif %}<td class="num" data-sort="{{ r.total }}">{{ r.total|floatformat:"0g" }}</td></tr>
     {% endfor %}
-    <tr class="stats-total"><th colspan="2">Total</th>{% if amateur %}<th class="num">{{ totals.amateur|floatformat:"0g" }}</th>{% endif %}{% if gmrs %}<th class="num">{{ totals.gmrs|floatformat:"0g" }}</th>{% endif %}<th class="num">{{ totals.total|floatformat:"0g" }}</th></tr>
+    </tbody>
+    <tfoot><tr class="stats-total"><th colspan="2">Total</th>{% if amateur %}<th class="num">{{ totals.amateur|floatformat:"0g" }}</th>{% endif %}{% if gmrs %}<th class="num">{{ totals.gmrs|floatformat:"0g" }}</th>{% endif %}<th class="num">{{ totals.total|floatformat:"0g" }}</th></tr></tfoot>
   </table>
   </div>
   {% else %}<p class="muted">No licences placed in a county{% if state %} in {{ state }}{% endif %} yet.</p>{% endif %}
@@ -47,10 +51,11 @@
   {% for g in groups %}
   <h2>{{ g.organization.name }}</h2>
   <div class="table-scroll">
-  <table class="data stats-table">
-    <tr><th>District</th><th class="num">Counties</th>{% if amateur %}<th class="num">Amateur</th>{% endif %}{% if gmrs %}<th class="num">GMRS</th>{% endif %}<th class="num">Total</th></tr>
+  <table class="data stats-table sortable">
+    <thead><tr><th>District</th><th class="num">Counties</th>{% if amateur %}<th class="num">Amateur</th>{% endif %}{% if gmrs %}<th class="num">GMRS</th>{% endif %}<th class="num">Total</th></tr></thead>
+    <tbody>
     {% for d in g.districts %}
-    <tr><td><details><summary><b>{% if d.district.code %}{{ d.district.code }} · {% endif %}{{ d.district.name }}</b></summary>
+    <tr><td data-sort="{% if d.district.code %}{{ d.district.code }} {% endif %}{{ d.district.name }}"><details><summary><b>{% if d.district.code %}{{ d.district.code }} · {% endif %}{{ d.district.name }}</b></summary>
         <table class="data small">
           {% for c in d.counties %}
           <tr><td>{{ c.name }}{% if not c.matched %} <span class="muted" title="No Census county matches this NWS county zone ({{ c.ugc }}), so it counts 0">(no match)</span>{% endif %}</td>{% if amateur %}<td class="num">{{ c.amateur|floatformat:"0g" }}</td>{% endif %}{% if gmrs %}<td class="num">{{ c.gmrs|floatformat:"0g" }}</td>{% endif %}<td class="num">{{ c.total|floatformat:"0g" }}</td></tr>
@@ -58,9 +63,10 @@
           {% endfor %}
         </table>
       </details></td>
-      <td class="num">{{ d.counties|length }}{% if d.unmatched %} <span class="muted small">({{ d.unmatched }} unmatched)</span>{% endif %}</td>{% if amateur %}<td class="num">{{ d.amateur|floatformat:"0g" }}</td>{% endif %}{% if gmrs %}<td class="num">{{ d.gmrs|floatformat:"0g" }}</td>{% endif %}<td class="num">{{ d.total|floatformat:"0g" }}</td></tr>
+      <td class="num" data-sort="{{ d.counties|length }}">{{ d.counties|length }}{% if d.unmatched %} <span class="muted small">({{ d.unmatched }} unmatched)</span>{% endif %}</td>{% if amateur %}<td class="num" data-sort="{{ d.amateur }}">{{ d.amateur|floatformat:"0g" }}</td>{% endif %}{% if gmrs %}<td class="num" data-sort="{{ d.gmrs }}">{{ d.gmrs|floatformat:"0g" }}</td>{% endif %}<td class="num" data-sort="{{ d.total }}">{{ d.total|floatformat:"0g" }}</td></tr>
     {% endfor %}
-    <tr class="stats-total"><th colspan="2">Total</th>{% if amateur %}<th class="num">{{ g.amateur|floatformat:"0g" }}</th>{% endif %}{% if gmrs %}<th class="num">{{ g.gmrs|floatformat:"0g" }}</th>{% endif %}<th class="num">{{ g.total|floatformat:"0g" }}</th></tr>
+    </tbody>
+    <tfoot><tr class="stats-total"><th colspan="2">Total</th>{% if amateur %}<th class="num">{{ g.amateur|floatformat:"0g" }}</th>{% endif %}{% if gmrs %}<th class="num">{{ g.gmrs|floatformat:"0g" }}</th>{% endif %}<th class="num">{{ g.total|floatformat:"0g" }}</th></tr></tfoot>
   </table>
   </div>
   {% empty %}

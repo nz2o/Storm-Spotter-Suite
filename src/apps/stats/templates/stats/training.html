@@ -6,12 +6,14 @@
 <section class="panel">
   <h1>Statistics</h1>
   {% include "stats/_head.html" %}
-  <p class="muted small">Approved accounts with spotter training recorded, marked trained by an administrator, or that sent a storm report in the last year. Training dates are what each person entered on their profile. Training counts as current for <b>{{ cfg.valid_years }} year{{ cfg.valid_years|pluralize }}</b> after the latest course, and <b>due soon</b> means within {{ cfg.soon_days }} days. Administrators only: treat as confidential.</p>
+  <p class="muted small">Approved accounts with spotter training recorded, marked trained by an administrator, or that sent a storm report in the last year. Training dates are what each person entered on their profile. Training counts as current for <b>{{ cfg.valid_years }} year{{ cfg.valid_years|pluralize }}</b> after the latest course, and <b>due soon</b> means within {{ cfg.soon_days }} days. For moderators, Net control and administrators: treat as confidential.</p>
+  {% if can_change %}
   <form method="post" action="{% url 'stats-training-settings' %}" class="row wrap report-log-filter">{% csrf_token %}
     <label><span>Training is current for</span><select name="valid_years">{% for y in years %}<option value="{{ y }}"{% if y == cfg.valid_years %} selected{% endif %}>{{ y }} year{{ y|pluralize }}</option>{% endfor %}</select></label>
     <label><span>Due soon within</span><select name="soon_days">{% for d in soon %}<option value="{{ d }}"{% if d == cfg.soon_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}</select></label>
     <button class="btn small" type="submit">Save</button>
   </form>
+  {% endif %}
   <form method="get" class="row wrap report-log-filter">
     <label><span>Show</span><select name="status" onchange="this.form.submit()"><option value="">Everyone listed</option>{% for key, label in statuses %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <noscript><button class="btn small" type="submit">Show</button></noscript>

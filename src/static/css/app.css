@@ -1023,6 +1023,13 @@ dl.facts dd { margin: 0; }
 .stats-tabs { margin: 0.4rem 0 0.6rem; }
 .stats-totals { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
 .stats-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.stats-table th.num { text-align: right; }
+/* Sortable tables (static/js/sortable-table.js): the heading is a button. */
+table.sortable th .sort-button { all: unset; cursor: pointer; display: inline-flex; gap: .25rem; align-items: center; }
+table.sortable th .sort-button:focus-visible { outline: 2px solid var(--accent, #60a5fa); outline-offset: 2px; }
+table.sortable th .sort-button::after { content: "↕"; opacity: .35; font-size: .8em; }
+table.sortable th[aria-sort="ascending"] .sort-button::after { content: "▲"; opacity: .8; }
+table.sortable th[aria-sort="descending"] .sort-button::after { content: "▼"; opacity: .8; }
 
 /* Profile photos (FR-94): a round photo, else initials on a colour from the person's id. */
 .avatar { display: inline-block; flex: none; border-radius: 50%; object-fit: cover; vertical-align: middle; background: var(--panel-border); }

@@ -114,15 +114,19 @@ def test_who_sees_what(client, season):
     manager = person("mgr", "K4MGR")
     manager.groups.add(Group.objects.get(name="net_manager"))
 
+    # Nets are public (owner request 2026-12-18); user activity isn't.
+    assert client.get("/stats/nets/").status_code == 200
+    assert client.get("/stats/activity/").status_code == 403
     client.force_login(person("plain", "KD4PLN"))  # an ordinary approved person
     assert client.get("/stats/activity/").status_code == 403
-    assert client.get("/stats/nets/").status_code == 403
-
-    client.force_login(manager)
-    assert client.get("/stats/").url == "/stats/nets/"
-    assert client.get("/stats/activity/").status_code == 403
     page = client.get("/stats/nets/").content.decode()
-    assert "County net" in page and "Repeaters used" in page and ">User activity<" not in page
+    assert "County net" in page and ">User activity<" not in page
+
+    client.force_login(manager)  # Net Managers hold Net control: user activity too
+    assert client.get("/stats/").url == "/stats/activity/"
+    assert client.get("/stats/activity/").status_code == 200
+    page = client.get("/stats/nets/").content.decode()
+    assert "County net" in page and "Repeaters used" in page and ">User activity<" in page
     assert 'href="/stats/"' in client.get("/").content.decode()  # the top bar link
     response = client.get("/stats/nets.csv")
     assert response["Content-Type"].startswith("text/csv")
