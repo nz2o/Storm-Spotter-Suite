@@ -37,9 +37,14 @@ from .normalize import is_po_box, key, normalized, street_line, zip5
 
 logger = logging.getLogger(__name__)
 
-CHUNK = 5000
-CENSUS_TIMEOUT = httpx.Timeout(30, read=600)
-FIELDS = ["location", "precision", "geocode_source", "geocoded_at", "geocode_due", "norm_key"]
+# Smaller chunks: progress shows sooner and Stop takes effect sooner (it's checked between
+# chunks); a Census batch of 2,000 takes about a minute.
+CHUNK = 2000
+CENSUS_TIMEOUT = httpx.Timeout(30, read=300)
+FIELDS = [
+    "location", "precision", "geocode_source", "geocoded_at", "geocode_due", "norm_key",
+    "area_county", "area_zip",
+]  # fmt: skip
 
 
 class GeocoderDown(Exception):
@@ -125,7 +130,9 @@ def lookup_one(text):
 class Pass:
     """One geocoding run's state and counts."""
 
-    def __init__(self, cfg, now, budget):
+    def __init__(self, cfg, now, budget, should_stop=None):
+        self.should_stop = should_stop
+        self.stopped = False
         self.cfg = cfg
         self.now = now
         self.deadline = time.monotonic() + budget
@@ -142,9 +149,15 @@ class Pass:
         self.errors = []
 
     def out_of_time(self):
+        """Time's up, or an administrator pressed Stop."""
+        if self.should_stop is not None and self.should_stop():
+            self.stopped = True
+            return True
         return time.monotonic() >= self.deadline
 
     def _set(self, lic, location, precision, source, due=None):
+        if location != lic.location:  # its county and ZIP area are worked out again
+            lic.area_county = lic.area_zip = None
         lic.location = location
         lic.precision = precision
         lic.geocode_source = source
@@ -160,6 +173,21 @@ class Pass:
         else:
             self._set(lic, None, Precision.NONE, source, due)
             self.counts["not_found"] += 1
+
+    def _correct(self, lic, fix, zips):
+        norm = street_line(fix.corrected)
+        lic.norm_key = key(norm)
+        hit = Geocode.objects.filter(norm_key=lic.norm_key, location__isnull=False).first()
+        if hit is not None:
+            self._set(lic, hit.location, Precision.ADDRESS, "override")
+            return
+        found = lookup_one(fix.corrected) if self.geocoders else None
+        if found:
+            self._set(lic, Point(found[1], found[0], srid=4326), Precision.ADDRESS, "override")
+        else:  # not found either: the ZIP centre, and no retrying (the fix is the answer)
+            self._zip(lic, zips, "override")
+            self.counts["errors"] += 1
+            self.errors.append(f"A corrected address wasn't found: {fix.corrected[:80]}")
 
     def chunk(self, licences):
         zips = {
@@ -188,10 +216,9 @@ class Pass:
                 if fix.action == AddressOverride.Action.ZIP:
                     self._zip(lic, zips, "override")
                     continue
-                norm = street_line(fix.corrected)
-                lic.norm_key = key(norm)
-                wanted.setdefault(lic.norm_key, (norm, fix.corrected, "", "", ""))
-                waiting.setdefault(lic.norm_key, []).append(lic)
+                # A correction: the spot found when it was saved (cached), never the bulk
+                # geocoders; one single lookup if it isn't cached (say, imported).
+                self._correct(lic, fix, zips)
                 continue
             if not lic.street or lic.po_box_address or is_po_box(lic.street):
                 # A PO box isn't where anyone is: the ZIP centre, no geocoder asked.
@@ -325,35 +352,69 @@ class Pass:
         return found
 
 
-def scope(cfg, now):
+def _fixed():
+    """Raw keys with a fix (not merely ignored): never geocoded, the fix is applied instead
+    (owner request 2026-12-17)."""
+    return AddressOverride.objects.exclude(action=AddressOverride.Action.IGNORE).values("raw_key")
+
+
+def due(cfg, now):
+    """Everything due in the chosen states, fixed or not."""
     query = License.objects.filter(geocode_due__lte=now)
     if not cfg["geocode_all"]:
         query = query.filter(state__in=cfg["states"])
     return query
 
 
-def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None):
-    """Geocode what's due, in chunks, for up to budget_seconds. Returns (counts, errors)."""
+def scope(cfg, now):
+    """What the geocoders work through: due, and without a fix."""
+    return due(cfg, now).exclude(raw_key__in=_fixed())
+
+
+def fixes_due(cfg, now):
+    """Due licences whose address has a fix: the fix is applied, no geocoder asked."""
+    return due(cfg, now).filter(raw_key__in=_fixed())
+
+
+def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None, should_stop=None):
+    """Geocode what's due, in chunks, for up to budget_seconds. Fixed addresses go first and
+    only have their fix applied. progress(counts), if given, is called after each chunk.
+    Returns (counts, errors)."""
     cfg = cfg or config.get()
     now = now or timezone.now()
-    work = Pass(cfg, now, budget_seconds)
+    work = Pass(cfg, now, budget_seconds, should_stop)
     if not cfg["geocode_all"] and not cfg["states"] and raw_keys is None:
         return {**work.counts, "remaining": 0}, []
-    query = scope(cfg, now) if raw_keys is None else License.objects.filter(raw_key__in=raw_keys)
-    last = 0
-    while not work.out_of_time():
-        licences = list(query.filter(usi__gt=last).order_by("usi")[:CHUNK])
-        if not licences:
-            break
-        work.chunk(licences)
-        last = licences[-1].usi
+    if raw_keys is not None:
+        queries = [License.objects.filter(raw_key__in=raw_keys)]
+    else:
+        queries = [fixes_due(cfg, now), scope(cfg, now)]
+    for query in queries:
+        last = 0
+        while not work.out_of_time():
+            licences = list(query.filter(usi__gt=last).order_by("usi")[:CHUNK])
+            if not licences:
+                break
+            work.chunk(licences)
+            last = licences[-1].usi
+            if progress is not None:
+                progress(dict(work.counts))
+            if work.census_down:
+                break  # try again next run rather than fill the map with ZIP centres
         if work.census_down:
-            break  # try again next run rather than fill the map with ZIP centres
+            break
     remaining = scope(cfg, now).count() if raw_keys is None else 0
-    return {**work.counts, "remaining": remaining}, work.errors
+    out = {**work.counts, "remaining": remaining}
+    if work.stopped:
+        out["stopped"] = True
+    return out, work.errors
 
 
 def relocate(*raw_keys):
     """Geocode every licence filed at these addresses now (after an administrator's fix)."""
+    from . import boundaries
+
     License.objects.filter(raw_key__in=raw_keys).update(geocode_due=timezone.now())
-    return run(budget_seconds=60, raw_keys=list(raw_keys))
+    result = run(budget_seconds=60, raw_keys=list(raw_keys))
+    boundaries.assign()
+    return result

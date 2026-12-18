@@ -274,6 +274,11 @@ def places_save(request):
     if request.method != "POST":
         return redirect("places-home")
     problems = []
+    if request.POST.get("home_in_positions_shown"):
+        wanted = bool(request.POST.get("home_in_positions"))
+        if wanted != request.user.home_in_positions:
+            request.user.home_in_positions = wanted
+            request.user.save(update_fields=["home_in_positions", "modified_at"])
     for kind, label in places.KINDS:
         if request.POST.get(f"{kind}_clear"):
             places.save(request.user, kind, clear=True)

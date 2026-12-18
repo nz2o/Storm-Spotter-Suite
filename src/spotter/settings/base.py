@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.stats",
     "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
     "apps.uls",  # FCC ULS amateur licences, their geocoding and the operators map layer
+    "apps.whereabouts",  # people positions: best-known position per person (no tables)
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
@@ -356,6 +357,9 @@ CELERY_BEAT_SCHEDULE.update(
         # FCC ULS (FR-24 to FR-26): does nothing until turned on in Config → Map → FCC ULS
         # Data; then the full file weekly, daily changes and geocoding.
         "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
+        # Census data: loads the ZIP code centres if they're missing (they're the fallback
+        # location for reports, people and FCC licences).
+        "census-check": {"task": "apps.core.tasks.census_check", "schedule": crontab(minute=11)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",
             "schedule": 60,
@@ -372,6 +376,16 @@ ZIP_CENTROIDS_URL = env(
 
 # FCC ULS public access files (FR-24): complete/l_amat.zip and daily/l_am_<day>.zip.
 ULS_BASE_URL = env("ULS_BASE_URL", "https://data.fcc.gov/download/pub/uls").rstrip("/")
+# County and ZIP code boundaries for the operators layer's shaded areas (Census Bureau
+# generalized files; ZIP code areas are published for census years only).
+ULS_COUNTY_URL = env(
+    "ULS_COUNTY_URL",
+    "https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip",
+)
+ULS_ZCTA_URL = env(
+    "ULS_ZCTA_URL",
+    "https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_zcta520_500k.zip",
+)
 
 # APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
 # (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.

@@ -24,6 +24,7 @@ from apps.accounts import callsigns
 from apps.alerts.models import Office
 from apps.aprs.views import map_config as aprs_map_config
 from apps.uls.views import map_config as uls_map_config
+from apps.whereabouts.views import map_config as people_map_config
 
 from . import aar, access, config, notify, service
 from .models import (
@@ -418,6 +419,7 @@ def _map_config(net, user=None, request=None):
         "nwrUrl": reverse("map-nwr"),
         **aprs_map_config(user),
         **uls_map_config(user),
+        **people_map_config(user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
         "radarProducts": [

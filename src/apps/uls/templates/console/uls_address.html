@@ -33,8 +33,11 @@
     </form>
     <form method="post" class="panel stack" data-pin>{% csrf_token %}
       <h3>Pin it on the map</h3>
-      <p class="muted small">Click the map where they are: for rural routes, new streets, or anything a geocoder can't find.</p>
+      <p class="muted small">Click the map where they are, or paste coordinates: for rural routes, new streets, or anything a geocoder can't find.</p>
       <input type="hidden" name="lat" data-lat><input type="hidden" name="lon" data-lon>
+      <label class="small">Or paste coordinates <span class="muted">(in Google Maps, right-click the spot and click the numbers at the top to copy them)</span>
+        <input type="text" name="coords" maxlength="120" placeholder="e.g. 39.15804, -75.52317" data-coords autocomplete="off">
+      </label>
       <p class="small" data-pin-at>No pin yet.</p>
       <input type="text" name="note" maxlength="200" placeholder="Note (optional)">
       <button class="btn small primary" type="submit" name="action" value="pin" data-pin-save disabled>Save pin</button>

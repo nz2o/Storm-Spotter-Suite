@@ -56,6 +56,14 @@ MIN_ZOOM = {
     11: "11 (a town)",
     12: "12 (part of a town)",
 }
+GROUPING = {
+    "areas": "Shaded areas: counties, then ZIP codes, as you zoom in (recommended)",
+    "bubbles": "Count bubbles",
+    "off": "Don't group: single markers, at most 3,000 a view",
+}
+AREA_ZOOMS = {z: f"Zoom {z}" for z in range(5, 15)}
+GEOCODE_MINUTES = {5: "5 minutes", 10: "10 minutes", 20: "20 minutes (recommended)",
+                   30: "30 minutes", 45: "45 minutes"}  # fmt: skip
 AUDIENCES = {
     "registered": "Signed-in users (recommended)",
     "everyone": "Everyone, signed in or not",
@@ -78,7 +86,16 @@ DEFAULTS = {
     "show_approximate": False,
     # The zoom from which the layer shows (owner request 2026-12-17); 0: any zoom, with
     # operators grouped into count bubbles in wide views.
-    "min_zoom": 9,
+    "min_zoom": 0,
+    # How the layer groups operators when zoomed out or busy (owner requests 2026-12-17):
+    # "areas" (counties, then ZIP codes, shaded by count), "bubbles" (count bubbles) or "off"
+    # (single markers, at most views.MAX_ROWS a view).
+    "grouping": "areas",
+    # With areas: ZIP codes from this zoom (counties below it), single markers from this one.
+    "zip_zoom": 8,
+    # How long each geocoding run may take (owner request 2026-12-17: it shouldn't run away).
+    "geocode_minutes": 20,
+    "marker_zoom": 10,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -105,6 +122,17 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
+    if value["grouping"] is True or value["grouping"] is False:  # the earlier on/off setting
+        value["grouping"] = "areas" if value["grouping"] else "off"
+    if value["grouping"] not in GROUPING:
+        value["grouping"] = DEFAULTS["grouping"]
+    if value["geocode_minutes"] not in GEOCODE_MINUTES:
+        value["geocode_minutes"] = DEFAULTS["geocode_minutes"]
+    for key in ("zip_zoom", "marker_zoom"):
+        if value[key] not in AREA_ZOOMS:
+            value[key] = DEFAULTS[key]
+    if value["marker_zoom"] < value["zip_zoom"]:
+        value["marker_zoom"] = value["zip_zoom"]
     if value["min_zoom"] not in MIN_ZOOM:
         value["min_zoom"] = DEFAULTS["min_zoom"]
     if value["audience"] not in AUDIENCES:

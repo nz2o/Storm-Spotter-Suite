@@ -24,7 +24,7 @@ def dispatch_polls():
 
 @shared_task
 def load_zip_centroids():
-    """Config → Reports → Load ZIP code centres (FR-86)."""
+    """Config → Reports → Load ZIP code centres (FR-86), and the hourly Census check."""
     from . import zipcodes
 
     try:
@@ -36,3 +36,15 @@ def load_zip_centroids():
             key=zipcodes.STATUS_KEY + ".error", defaults={"value": str(exc)}
         )
         return 0
+
+
+@shared_task
+def census_check():
+    """The Census job (owner request 2026-12-17: kept apart from the FCC ULS jobs): load the
+    ZIP code centres if they're missing. They're the fallback location for reports, people
+    and licences alike; a 1 MB Census file. Status and errors show in Config → Reports."""
+    from .models import ZipCentroid
+
+    if ZipCentroid.objects.exists():
+        return 0
+    return load_zip_centroids()

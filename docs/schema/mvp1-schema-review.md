@@ -601,7 +601,18 @@ All public FCC data (owner decision 2026-12-17): no masking or separation. The t
 | New **`uls_run`**: `id`, `kind` (CHECK: full / daily / geocode), `service` (amateur / gmrs, empty for geocoding), `status` (CHECK: running / ok / failed), `started_at` (indexed, descending), `finished_at`, `source`, `counts` jsonb, `error`, `started_by_id` → `accounts_user` (SET NULL) | FR-26: job monitoring: what each run did, how long it took, how it ended, geocoding errors. The last 300 are kept |
 | `core_site_setting` keys `uls.settings` and `uls.state` | The settings (off by default; amateur and/or GMRS) and what the job has loaded, per service (each FCC file's Last-Modified) |
 | `uls_license.po_box_address` (`uls/0005`, filled for existing rows in the same migration) | PO boxes never count inside a warning area, whatever fix is applied (owner request 2026-12-17). Set from the FCC record by the load's upsert (a SQL version of the PO box test), so it can't be changed by a fix. No index: it's a filter alongside the spatial one |
+| New **`uls_area`** (`uls/0006`): `id`, `kind` (CHECK: county / zip), `code` varchar(5), `name`, `state`, `geom` multipolygon (GiST), `geom_coarse` multipolygon (no index). UNIQUE (`kind`, `code`). `uls_license.area_county`, `area_zip` varchar(5), nullable; `uls_run.kind` gains `areas` | Shaded counties and ZIP codes on the operators layer (owner request 2026-12-17). Census generalized boundaries, simplified once on load (not rewritten), 115 MB. A licence's area codes are NULL until worked out after its location changes, '' if in none (so it isn't tried again). The spatial join runs in the database for NULL ones only, and counts are a GROUP BY on the codes |
 | Data migration `uls/0002` | Re-queues licences whose street line is a PO box ("P.O. Box …"): they now go to their ZIP centre instead of a geocoder |
+
+## 52. Round 47: people positions (2026-12-18, MVP3 backlog)
+
+The People positions layer and placefile (owner request 2026-12-18) are worked out from data the site already holds: members' live positions (`accounts_user_presence`), APRS stations (the monitor's API), the stored Spotter Network placefile copy (`placefiles_placefile.parsed`) and FCC licences (`uls_license`). Nothing new is stored about where people are; the result is cached for a minute.
+
+| Change | Why |
+|---|---|
+| `accounts_user.home_in_positions` boolean NOT NULL, default false (`accounts/0023`) | A member's Home place (else their ZIP code centre) is private (Places → Home & Work). It's used as their probable position on the layer only if they opt in (owner decision 2026-12-18) |
+| `core_site_setting` key `whereabouts.settings` | The layer's settings: off by default, administrators only by default (owner decision 2026-12-18), the "current" window (2 h), the Spotter Network placefile, and the placefile's Home/FCC radius and cap |
+| Index `uls_license_unlocated_zip` on `substring(zip_code, 1, 5)` WHERE `location IS NULL` (`uls/0007`) | Licensees whose address isn't located (states not geocoded, not yet, or not found) are placed at their ZIP code centre (`core_zip_centroid`). The layer looks them up by the ZIP codes in view, so a partial index on just those rows keeps that from scanning every licence |
 
 ## Regenerating the DDL
 

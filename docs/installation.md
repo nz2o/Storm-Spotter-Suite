@@ -348,7 +348,9 @@ Every active licence in the country is kept: about 820,000 rows, roughly 300 MB 
 
 **GMRS** works the same way, with its own files (`l_gmrs.zip`, about 57 MB, and daily `l_gm_<day>.zip`). That's about 490,000 more licences, roughly 175 MB more. Turning a service off removes its licences at the next hourly run. Changing which states are mapped never needs another download. A full load takes under a minute.
 
-The FCC publishes once a day and rate-limits its file server, so the job asks it **once a day**: it runs hourly (Celery beat), but asks the FCC only at the first run after 16:00 UTC, when that day's files are out. Each check is one request per new file. The day's new daily file is worked out from the date and downloaded directly. The full file's date is checked only when it's due (weekly). That's one request a day per service, plus two a week for the full file. More than 6 days behind, it loads the full file instead. Every run does up to 20 minutes of geocoding.
+The FCC publishes once a day and rate-limits its file server, so the job asks it **once a day**: it runs hourly (Celery beat), but asks the FCC only at the first run after 16:00 UTC, when that day's files are out. Each check is one request per new file. The day's new daily file is worked out from the date and downloaded directly. The full file's date is checked only when it's due (weekly). That's one request a day per service, plus two a week for the full file. More than 6 days behind, it loads the full file instead. Every run does up to 20 minutes of geocoding, showing its progress on the Jobs panel as it goes. Addresses with a fix aren't geocoded: their fix is applied directly. If the worker is restarted mid-run (a deploy does that), the run is marked *Interrupted* and the next one carries on; the job lock frees itself within 30 minutes. *Stop* on the Jobs panel ends a run after its current batch, and *Release a stuck job* frees one at once. How long a geocoding run may take is a setting (default 20 minutes).
+
+The **ZIP code centres**, the fallback location for anything not found and for PO boxes, are Census data, loaded by their own hourly Census job if they're missing (status in Config → Reports).
 
 Requests to the FCC are spaced a second apart. If the FCC answers "too many requests", nothing more is asked until its cooldown ends; Config → Status shows it under *FCC ULS files*. *Run now* always asks, unless a cooldown is running. `manage.py uls_sync` runs the same by hand (`--full`, `--daily`, `--geocode`, or `--file l_amat.zip` for a file you've downloaded). `ULS_BASE_URL` points at the FCC's files.
 
@@ -365,7 +367,7 @@ A typical state takes a few minutes the first time.
 
 **Address problems** (Config → Map → Address problems) lists addresses the geocoders couldn't place, and PO boxes whose ZIP has no centre, one row per address, filterable, with CSV export. For each you can:
 - correct the address (it's looked up and shown on a map before saving);
-- pin it on the map;
+- pin it on the map: click the spot, or paste coordinates copied from Google Maps (right-click the spot there and click the numbers to copy them);
 - accept the ZIP centre;
 - leave it off the map.
 
@@ -373,7 +375,12 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 
 **Moving fixes between sites:** *Export all fixes* on the Address problems page (JSON, or CSV for editing in a spreadsheet), then *Import fixes* on the other site; it takes either. Fixes are matched by the address exactly as filed with the FCC, which every site sees the same. Choose what happens when a fix exists on both: newer wins (recommended), keep this site's, or use the file's. Rows written by hand (CSV rows, or JSON objects in a `fixes` list) can give `callsign` instead of `address_key`, with `fix` (correct, pin, zip, hide or ignore), and `corrected_address` or `latitude` and `longitude`. To fix an address that was found but put in the wrong place, open the licence by callsign there, or use *Correct location* in the map popup (administrators, when `ADMIN_BASE_URL` is set).
 
-**The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from the zoom level Config sets (5 to 12, default 9, or any zoom). Zoomed out, or where a view holds more than 3,000 operators, they're grouped into count bubbles; click one to zoom in. That works even with every state geocoded. Popups show the mailing address with a Google Maps link. For a PO box, the link is *Find the post office*, a search for "City, ST ZIP Post Office"; it's on Address problems, the fix page and the pin-several page too. Config also sets:
+**The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from the zoom level Config sets (5 to 12, default 9, or any zoom). Zoomed out, or where a view holds more than 3,000 operators, they're grouped into count bubbles; click one to zoom in. That works even with every state geocoded. Popups show the mailing address with a Google Maps link. For a PO box, the link is *Find the post office*, a search for "City, ST ZIP Post Office"; it's on Address problems, the fix page and the pin-several page too. Zoomed out, operators are grouped as Config chooses:
+- **Shaded areas** (default): counties, then ZIP codes from a zoom you set, shaded by how many operators each holds, then single markers from another zoom you set. Click *Load the boundaries* once first. That's the Census county and ZIP code files, about 80 MB downloaded and about 115 MB stored; `ULS_COUNTY_URL` and `ULS_ZCTA_URL` point at them. Until they're loaded, count bubbles are used.
+- **Show as** (administrators only, on the map): under the layer in the map's Layers panel, administrators can override the zoom rules: *Counties*, *ZIP codes* or *Single operators* at any zoom (up to 25,000 a view). Each administrator's choice is kept in their browser.
+- **Licence counts** (public site, Statistics → Licences; shown to whoever Config lets see the operators layer): active amateur and GMRS licences by county and by district, with a CSV download. It needs the county boundaries loaded, and counts only the geocoded states.
+- **Count bubbles.**
+- **Off:** single markers, at most 3,000 per view. Config also sets:
 - who sees it (signed-in users by default, everyone, or administrators only);
 - whether it's on by default;
 - whether ZIP-centre-only operators show.
@@ -382,6 +389,14 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 - every run's duration, result and counts, including geocoding errors and what's still waiting;
 - a per-state table;
 - *Run now* buttons.
+
+## People positions
+
+Config → Map → **People positions** turns on a map layer and GR placefile of where people probably are (FR-183): each person's newest APRS, Spotter Network or app position from the last 2 hours (1–3 in Config), else their Home (members who allow it in Places → Home & Work), else their FCC licence address. The layer's Show choice defaults to *Everyone* (licensed or not: the newest of Spotter Network, APRS and the app, else Home, else their callsign's FCC address), *Everyone heard from in the last 24 hours*, or one group: licensed, amateur, GMRS or no licence. Everyone shows FCC addresses at any zoom (at most 100,000 a view by default; Config can set no limit, which is slow with over a million licences), and its placefile has no distance limit. A member whose app status is Home or Work counts as there as of when the app last saw them. It's off by default, and for administrators only unless you widen it.
+
+- **Spotter Network:** add Spotter Network's GR placefile as a live URL placefile (Config → Placefiles), with your Spotter Network application ID if you have one: that feed includes spotters' email, phone and callsign when they share them, which is how they're matched to members (callsign, then email, phone, name). The layer only reads the site's stored copy; it's refreshed at the placefile's own refresh time while anyone uses it.
+- **APRS** needs the APRS monitor (above); **FCC addresses** need the FCC ULS data; licensees whose address isn't located (states not geocoded, or not yet) are placed at their ZIP code centre, which needs the ZIP code centres loaded (Config → Reports).
+- **Placefile links** are in each allowed person's Places → Placefiles for GR2Analyst, one for everyone, one for the last 24 hours, and one per group (licensed, amateur, GMRS, no licence). Home and FCC addresses are included only near where GR2Analyst is looking (50 miles by default, at most 5,000 people).
 
 ## Net control
 

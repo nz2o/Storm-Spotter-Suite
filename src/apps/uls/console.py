@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core.models import ZipCentroid
 
-from . import config, geocode, jobs, problems, transfer
+from . import boundaries, config, coords, geocode, jobs, problems, transfer
 from .models import AddressOverride, Geocode, License, Precision, Run, format_address
 from .normalize import zip5
 from .views import CLASSES
@@ -75,8 +75,21 @@ def _status(cfg):
             "full_modified": full,
             "daily_modified": daily if daily and full and daily > full else None,
         })  # fmt: skip
+    from django.db.models import Q as _Q
+
+    placed = License.objects.exclude(location=None)
+    last_areas = Run.objects.filter(kind=Run.Kind.AREAS).order_by("-started_at").first()
+    running = jobs.running()
+    marked = Run.objects.filter(status=Run.Status.RUNNING).exclude(kind=Run.Kind.AREAS).exists()
     return {
-        "running": jobs.running(),
+        "running": running,
+        # A run still marked running with no lock held: its worker went away. Release tidies it.
+        "stuck": marked and not running,
+        "stopping": bool(jobs.stop_requested()),
+        "areas_running": jobs.running(jobs.AREAS_LOCK),
+        "areas_last": last_areas,
+        "placed": placed.count(),
+        "placed_areas": placed.filter(_Q(area_county__isnull=False) & ~_Q(area_county="")).count(),
         "licences": sum(held.values()),
         "services": [x for x in services if x["on"] or x["held"]],
         "loaded": any(x["full_loaded_at"] for x in services if x["on"]),
@@ -106,6 +119,11 @@ def page(request):
             "retry_choices": list(config.RETRY_DAYS.items()),
             "audience_choices": list(config.AUDIENCES.items()),
             "zoom_choices": list(config.MIN_ZOOM.items()),
+            "grouping_choices": list(config.GROUPING.items()),
+            "area_zoom_choices": list(config.AREA_ZOOMS.items()),
+            "minutes_choices": list(config.GEOCODE_MINUTES.items()),
+            "boundaries": boundaries.loaded(),
+            "zip_centres": ZipCentroid.objects.count(),
             "nominatim_per_run": config.NOMINATIM_PER_RUN,
         },
     )
@@ -149,7 +167,11 @@ def save(request):
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         audience=pick("audience", config.AUDIENCES),
         min_zoom=pick("min_zoom", config.MIN_ZOOM, int),
+        geocode_minutes=pick("geocode_minutes", config.GEOCODE_MINUTES, int),
         layer_default_on=post.get("layer_default_on") == "on",
+        grouping=pick("grouping", config.GROUPING),
+        zip_zoom=pick("zip_zoom", config.AREA_ZOOMS, int),
+        marker_zoom=pick("marker_zoom", config.AREA_ZOOMS, int),
         show_approximate=post.get("show_approximate") == "on",
     )
     if before["geocoders"] == "off" and cfg["geocoders"] != "off":
@@ -180,14 +202,39 @@ def run(request):
     from .tasks import run_now
 
     kind = request.POST.get("kind", "")
-    if kind not in {"full", "daily", "geocode"}:
+    if kind not in {"full", "daily", "geocode", "areas"}:
         raise Http404
-    if jobs.running():
+    if kind == "areas" and jobs.running(jobs.AREAS_LOCK):
+        messages.error(request, "The boundaries are loading already.")
+    elif kind != "areas" and jobs.running():
         messages.error(request, "A ULS job is already running; try again when it's finished.")
     else:
-        run_now.delay(kind, request.user.pk)
-        labels = {"full": "Full file", "daily": "Daily changes", "geocode": "Geocoding"}
+        if kind == "areas":
+            from .tasks import load_areas
+
+            load_areas.delay(request.user.pk)
+        else:
+            run_now.delay(kind, request.user.pk)
+        labels = {
+            "full": "Full file", "daily": "Daily changes", "geocode": "Geocoding",
+            "areas": "Loading the county and ZIP code boundaries",
+        }  # fmt: skip
         messages.success(request, f"{labels[kind]} started in the background.")
+    return redirect(reverse("console:uls") + "#jobs")
+
+
+@staff_member_required
+@require_POST
+def stop(request):
+    """Stop the running job after the batch it's on (owner request 2026-12-17)."""
+    if request.POST.get("release"):
+        jobs.release(request.user)
+        messages.success(request, "Released: the job's lock is freed and its run marked stopped.")
+    else:
+        jobs.request_stop(request.user)
+        messages.success(
+            request, "Stopping: the job ends after the batch it's on (usually within a minute)."
+        )
     return redirect(reverse("console:uls") + "#jobs")
 
 
@@ -250,6 +297,15 @@ def problems_page(request):
             "policies": list(transfer.POLICIES.items()),
         },
     )
+
+
+def _pin_point(post):
+    """(lat, lon) for a pin: from the map click (lat/lon), else pasted coordinates."""
+    try:
+        lat, lon = float(post["lat"]), float(post["lon"])
+    except (KeyError, ValueError):
+        return coords.parse(post.get("coords", ""))
+    return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
 
 def _parse_key(text):
@@ -363,13 +419,11 @@ def _fix(request, raw_key):
         save_all(action="correct", corrected=text, location=None)
         messages.success(request, f"Corrected address saved; found by {found[2]}.")
     elif action == "pin":
-        try:
-            lat, lon = float(request.POST["lat"]), float(request.POST["lon"])
-        except (KeyError, ValueError):
-            messages.error(request, "Click the map to place the pin first.")
+        point = _pin_point(request.POST)
+        if point is None:
+            messages.error(request, "Click the map or paste coordinates to place the pin first.")
             return back
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            raise Http404
+        lat, lon = point
         save_all(action="pin", corrected="", location=Point(lon, lat, srid=4326))
         messages.success(request, "Pinned.")
     elif action == "ignore":
@@ -500,13 +554,13 @@ def _pin_page(request, texts):
 @require_POST
 def problems_pin(request):
     """Save one pin for every chosen address (and every spelling of each)."""
-    try:
-        lat, lon = float(request.POST["lat"]), float(request.POST["lon"])
-    except (KeyError, ValueError):
-        messages.error(request, "Click the map (or look up an address) to place the pin first.")
+    point = _pin_point(request.POST)
+    if point is None:
+        messages.error(
+            request, "Click the map, look up an address or paste coordinates to place the pin."
+        )
         return _pin_page(request, request.POST.getlist("keys")[:500])
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise Http404
+    lat, lon = point
     note = request.POST.get("note", "")[:200]
     keys = {}
     for text in request.POST.getlist("keys")[:500]:

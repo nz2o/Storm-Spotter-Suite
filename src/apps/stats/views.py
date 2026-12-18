@@ -2,6 +2,7 @@
 administrators; net statistics for administrators and Net Managers; moderation for
 administrators and moderators. Each exports CSV."""
 
+from django.conf import settings
 from django.contrib import messages
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
@@ -29,9 +30,20 @@ def can_see_moderation(user):
     return can_see_activity(user) or (net_access.can_view(user) and can_moderate(user))
 
 
+def can_see_licences(user):
+    """Licence counts (owner request 2026-12-18): whoever Config lets see the FCC operators
+    layer (public FCC data)."""
+    from apps.uls.views import visible_to
+
+    if user is not None and user.is_authenticated and not net_access.can_view(user):
+        return False  # suspended
+    return visible_to(user)
+
+
 def can_see_any(user):
-    # Administrators see everything; Net Managers the nets; moderators moderation.
-    return can_see_nets(user) or can_see_moderation(user)
+    # Administrators see everything; Net Managers the nets; moderators moderation; licence
+    # counts whoever sees the FCC operators layer.
+    return can_see_nets(user) or can_see_moderation(user) or can_see_licences(user)
 
 
 def _tabs(user):
@@ -43,6 +55,7 @@ def _tabs(user):
         ("relay", "Alert relay", "stats-relay", admin),
         ("moderation", "Moderation", "stats-moderation", can_see_moderation(user)),
         ("training", "Spotter training", "stats-training", admin),
+        ("licences", "Licences", "stats-licences", can_see_licences(user)),
     ]
     return [(key, label, name) for key, label, name, ok in tabs if ok]
 
@@ -74,6 +87,8 @@ def index(request):
         return redirect("stats-nets")
     if can_see_moderation(request.user):
         return redirect("stats-moderation")
+    if can_see_licences(request.user):
+        return redirect("stats-licences")
     return HttpResponseForbidden("Statistics are for administrators, Net Managers and moderators.")
 
 
@@ -198,3 +213,61 @@ def training_settings(request):
     training.save(by=request.user, valid_years=_int("valid_years"), soon_days=_int("soon_days"))
     messages.success(request, "Spotter training settings saved.")
     return redirect("stats-training")
+
+
+def _licence_query(request):
+    from apps.nets.models import Organization
+    from apps.uls import config as uls_config
+
+    by = "district" if request.GET.get("by") == "district" else "county"
+    state = request.GET.get("state", "").upper()[:2]
+    if state not in dict(uls_config.US_STATES):
+        state = ""
+    org = None
+    if request.GET.get("org", "").isdigit():
+        org = Organization.objects.filter(pk=int(request.GET["org"]), is_active=True).first()
+    return by, state, org
+
+
+def licences_page(request):
+    """Active amateur and GMRS licences by county and by district (owner request 2026-12-18)."""
+    if not can_see_licences(request.user):
+        return HttpResponseForbidden("Licence counts aren't available to you.")
+    from apps.nets.models import Organization
+    from apps.uls import boundaries, counts
+    from apps.uls import config as uls_config
+
+    cfg = uls_config.get()
+    by, state, org = _licence_query(request)
+    rows = counts.by_county(state) if by == "county" else []
+    groups = counts.by_district(org) if by == "district" else []
+    placed, held = counts.coverage(state if by == "county" else "")
+    services = uls_config.services(cfg)
+    admin_url = ""
+    if net_access.is_admin(request.user) and settings.ADMIN_BASE_URL:
+        admin_url = f"{settings.ADMIN_BASE_URL}/config/uls/#layer"
+    return render(request, "stats/licences.html", _context(
+        request, "licences", by=by, state=state, org=org, rows=rows, groups=groups,
+        totals={k: sum(r[k] for r in rows) for k in ("amateur", "gmrs", "total")},
+        placed=placed, held=held, boundaries=boundaries.loaded()["county"],
+        amateur="amateur" in services, gmrs="gmrs" in services, admin_url=admin_url,
+        organizations=Organization.objects.filter(is_active=True, districts__is_active=True)
+        .distinct().order_by("name"),
+        state_options=[
+            (code, name) for code, name in uls_config.US_STATES
+            if cfg["geocode_all"] or code in cfg["states"]
+        ],
+    ))  # fmt: skip
+
+
+def licences_csv(request):
+    if not can_see_licences(request.user):
+        return HttpResponseForbidden("Licence counts aren't available to you.")
+    from django.utils import timezone
+
+    from apps.uls import counts
+
+    by, state, org = _licence_query(request)
+    stamp = timezone.localdate().isoformat()
+    name = f"licences-by-{by}{'-' + state if state else ''}-{stamp}.csv"
+    return _csv(counts.to_csv(by, state, org), name)

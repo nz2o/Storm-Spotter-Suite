@@ -50,7 +50,10 @@
     <label>Geocoders
       <select name="geocoders">{% for v, label in geocoder_choices %}<option value="{{ v }}"{% if v == cfg.geocoders %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
-    <p class="muted small">Every address is looked up once: results are kept by address (before and after USPS-style normalization), so a refresh only looks up new and changed addresses. The Census batch geocoder takes 10,000 a request; Nominatim allows one a second, so it gets at most {{ nominatim_per_run }} Census misses a run. Whatever neither finds is placed at its ZIP code centre{% if not status.zip_centres %} (<b>load the ZIP code centres</b> in Config → Reports first){% endif %} and listed under Address problems.</p>
+    <p class="muted small">Every address is looked up once: results are kept by address (before and after USPS-style normalization), so a refresh only looks up new and changed addresses. The Census batch geocoder takes 10,000 a request; Nominatim allows one a second, so it gets at most {{ nominatim_per_run }} Census misses a run. Whatever isn't found is placed at its ZIP code centre and listed under Address problems. ZIP code centres (Census data): {% if zip_centres %}{{ zip_centres|floatformat:"0g" }} loaded{% else %}<b>not loaded yet</b>: the hourly Census job loads them, or load them now in <a href="{% url 'console:reports' %}#zip-centres">Config → Reports</a>; until then, what isn't found has no location{% endif %}.</p>
+    <label>Each geocoding run may take up to
+      <select name="geocode_minutes">{% for v, label in minutes_choices %}<option value="{{ v }}"{% if v == cfg.geocode_minutes %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
     <label>Try addresses that weren't found again
       <select name="retry_days">{% for v, label in retry_choices %}<option value="{{ v }}"{% if v == cfg.retry_days %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
@@ -66,11 +69,29 @@
     <label>Show operators from zoom level
       <select name="min_zoom">{% for v, label in zoom_choices %}<option value="{{ v }}"{% if v == cfg.min_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
+    <label>Zoomed out, group operators as
+      <select name="grouping">{% for v, label in grouping_choices %}<option value="{{ v }}"{% if v == cfg.grouping %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <div class="row wrap">
+      <label>ZIP codes from
+        <select name="zip_zoom">{% for v, label in area_zoom_choices %}<option value="{{ v }}"{% if v == cfg.zip_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <label>single operators from
+        <select name="marker_zoom">{% for v, label in area_zoom_choices %}<option value="{{ v }}"{% if v == cfg.marker_zoom %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    {% if cfg.grouping == "areas" and cfg.min_zoom and cfg.min_zoom >= cfg.zip_zoom %}<p class="result err small">With operators shown only from zoom {{ cfg.min_zoom }}, counties{% if cfg.min_zoom >= cfg.marker_zoom %} and ZIP codes{% endif %} never show. Set "Show operators from zoom level" lower (Any zoom) to see them.</p>{% endif %}
+    {% if cfg.grouping == "areas" and not boundaries.zip %}<p class="result err small">Shaded areas need the boundaries: load them below. Until then, count bubbles are used.</p>{% endif %}
+    <p class="muted small">With shaded areas: counties below the ZIP code zoom, ZIP codes up to the single-operator zoom, then single markers (or ZIP codes still, where a view holds more than 3,000). Each area is shaded by how many operators it holds; hover for the count, click to zoom in. Boundaries:
+      {% if status.areas_running %}<b>loading now…</b>{% elif boundaries.county and boundaries.zip %}{{ boundaries.county|floatformat:"0g" }} counties and {{ boundaries.zip|floatformat:"0g" }} ZIP codes loaded; {{ status.placed_areas|floatformat:"0g" }} of {{ status.placed|floatformat:"0g" }} located licences placed in them{% else %}<b>not loaded yet</b> (until they are, count bubbles are used){% endif %}{% if status.areas_last and status.areas_last.status == "failed" %} · <span class="err">last load failed: {{ status.areas_last.error }}</span>{% endif %}.
+      <button class="btn small" type="submit" form="load-areas">{% if boundaries.county %}Reload{% else %}Load{% endif %} the boundaries</button>
+      <span class="muted">(Census Bureau files, about 80 MB, a few minutes in the background)</span></p>
     <label class="check"><input type="checkbox" name="layer_default_on"{% if cfg.layer_default_on %} checked{% endif %}> <span>On by default (people can still turn it off in Layers)</span></label>
     <label class="check"><input type="checkbox" name="show_approximate"{% if cfg.show_approximate %} checked{% endif %}> <span>Also show operators placed at their ZIP code centre (marked approximate)</span></label>
-    <p class="muted small">Operators at the same address share one marker. Where a view is wider than about 3° or holds more than 3,000 operators, they're grouped into count bubbles (click one to zoom in), so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
+    <p class="muted small">Operators at the same address share one marker. With grouping on, a view wider than about 3° or with more than 3,000 operators shows count bubbles, so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
   </div>
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>
 </form>
+<form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
 {% endblock %}

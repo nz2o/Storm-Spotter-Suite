@@ -16,6 +16,7 @@ from django.conf import settings
 from django.contrib.gis.db import models as gis
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Substr
 
 
 class Precision(models.TextChoices):
@@ -66,6 +67,10 @@ class License(models.Model):
         "whatever fix is applied (set from the FCC record on each load)",
     )
     location = gis.PointField(srid=4326, null=True, blank=True)
+    # Which county and ZIP area the location is in (FIPS code, ZCTA), for the map layer's
+    # shaded areas: None until worked out after the location changes, "" if in none.
+    area_county = models.CharField(max_length=5, null=True, blank=True)  # noqa: DJ001
+    area_zip = models.CharField(max_length=5, null=True, blank=True)  # noqa: DJ001
     precision = models.CharField(
         max_length=8, choices=Precision.choices, blank=True, default=Precision.PENDING
     )
@@ -83,6 +88,13 @@ class License(models.Model):
                 fields=["geocode_due"],
                 name="uls_license_due",
                 condition=Q(geocode_due__isnull=False),
+            ),
+            # Licences with no location, by ZIP code: People positions puts them at their ZIP
+            # code centre (apps.whereabouts.resolve.fcc_fallback).
+            models.Index(
+                Substr("zip_code", 1, 5),
+                name="uls_license_unlocated_zip",
+                condition=Q(location__isnull=True),
             ),
         ]
         constraints = [
@@ -218,6 +230,7 @@ class Run(models.Model):
         FULL = "full", "Full file"
         DAILY = "daily", "Daily changes"
         GEOCODE = "geocode", "Geocoding"
+        AREAS = "areas", "Boundaries"
 
     class Status(models.TextChoices):
         RUNNING = "running", "Running"
@@ -243,7 +256,7 @@ class Run(models.Model):
         indexes = [models.Index(fields=["-started_at"], name="uls_run_started")]
         constraints = [
             models.CheckConstraint(
-                condition=Q(kind__in=["full", "daily", "geocode"]), name="uls_run_kind"
+                condition=Q(kind__in=["full", "daily", "geocode", "areas"]), name="uls_run_kind"
             ),
             models.CheckConstraint(
                 condition=Q(status__in=["running", "ok", "failed"]), name="uls_run_status"
@@ -268,3 +281,30 @@ class Run(models.Model):
         if self.finished_at is None:
             return None
         return round((self.finished_at - self.started_at).total_seconds())
+
+
+class Area(models.Model):
+    """County and ZIP code (ZCTA) boundaries, from the Census Bureau's generalized boundary
+    files, for the operators map layer's shaded areas (owner request 2026-12-17). geom is
+    lightly simplified (counting and close-up drawing); geom_coarse much more (zoomed out)."""
+
+    class Kind(models.TextChoices):
+        COUNTY = "county", "County"
+        ZIP = "zip", "ZIP code"
+
+    kind = models.CharField(max_length=6, choices=Kind.choices)
+    code = models.CharField(max_length=5, help_text="County FIPS code, or the ZIP code")
+    name = models.CharField(max_length=120)
+    state = models.CharField(max_length=2, blank=True, default="")
+    geom = gis.MultiPolygonField(srid=4326)
+    geom_coarse = gis.MultiPolygonField(srid=4326, null=True, blank=True, spatial_index=False)
+
+    class Meta:
+        db_table = "uls_area"
+        constraints = [
+            models.UniqueConstraint(fields=["kind", "code"], name="uls_area_kind_code"),
+            models.CheckConstraint(condition=Q(kind__in=["county", "zip"]), name="uls_area_kind"),
+        ]
+
+    def __str__(self):
+        return self.name

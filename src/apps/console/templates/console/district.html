@@ -1,6 +1,5 @@
 {% extends "console/page.html" %}
-{% block page_title %}{{ d.name }} · Districts{% include "console/_color_pick.html" %}
-{% endblock %}
+{% block page_title %}{{ d.name }} · Districts{% endblock %}
 {% block page %}
 <p class="small"><a href="{% url 'console:districts' %}?org={{ d.organization_id }}">← {{ d.organization.name }}'s districts</a></p>
 <section class="panel">
@@ -78,5 +77,6 @@
       <span class="muted small">{% if d.geom %}Outline drawn.{% else %}No outline yet.{% endif %}</span></div>
   </form>
 </section>
+{% include "console/_color_pick.html" %}
 {% include "console/_color_pick.html" %}
 {% endblock %}

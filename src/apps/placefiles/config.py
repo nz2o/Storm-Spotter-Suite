@@ -21,6 +21,7 @@ DEFAULTS = {
         "organizations",
         "districts",
         "counties",
+        "people",  # only for those who can see the People positions layer
     ],  # fmt: skip
     # The topics that existed when an administrator last saved the list: a topic added
     # since (e.g. "places") starts on until they choose.
@@ -53,6 +54,7 @@ FEED_TOPICS = [
     ("organizations", "Organizations (their areas and roles)", False),
     ("districts", "Coordination districts", False),
     ("counties", "District counties and county coordinators", False),
+    ("people", "People positions (best known, some guesswork)", True),
 ]
 FEED_LABELS = {code: label for code, label, _ in FEED_TOPICS}
 FEED_ACCESS_CHOICES = [

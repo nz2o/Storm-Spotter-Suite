@@ -39,3 +39,19 @@ def apply_fixes(raw_keys):
     for start in range(0, len(keys), 5000):
         geocode.run(budget_seconds=1200, raw_keys=keys[start : start + 5000])
     problems.forget_count()
+
+
+@shared_task
+def load_areas(user_id=None):
+    """Config → FCC ULS Data → Load boundaries (counties and ZIP codes, about 80 MB)."""
+    from django.contrib.auth import get_user_model
+
+    from . import boundaries
+
+    by = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    try:
+        jobs.load_areas(by=by)
+    except jobs.Busy:
+        logger.info("ULS boundaries not loaded: a job is already running")
+    except boundaries.BoundaryError as exc:
+        logger.warning("ULS boundaries failed: %s", exc)

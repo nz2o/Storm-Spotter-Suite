@@ -351,13 +351,40 @@ def _feed_response(request, topic, user, key=""):
         hours = int(request.GET.get("hours", 0))
     except ValueError:
         hours = 0
+    extra = {}
+    if topic == "people":
+        extra = _people_params(request)
     body = feeds.build(
-        topic, icon_url, zone, hours if hours in REPORT_HOURS else None, user=user, list_id=list_id
-    )
+        topic, icon_url, zone, hours if hours in REPORT_HOURS else None, user=user,
+        list_id=list_id, **extra,
+    )  # fmt: skip
     response = HttpResponse(body, content_type="text/plain; charset=utf-8")
     response["Cache-Control"] = "private, no-store" if user else "public, max-age=30"
     response["X-Robots-Tag"] = "noindex"
     return response
+
+
+def _people_window(ok):
+    if not ok:
+        return None
+    from apps.whereabouts.config import get
+
+    return get()["window"]
+
+
+def _people_params(request):
+    """?show= (which people), and GR's own ?lat=&lon= (where the program is looking)."""
+    from apps.whereabouts import resolve
+
+    show = request.GET.get("show", "everyone")
+    out = {"show": show if show in resolve.SHOWS else "everyone"}
+    try:
+        lat, lon = float(request.GET["lat"]), float(request.GET["lon"])
+    except (KeyError, ValueError):
+        return out
+    if -90 <= lat <= 90 and -180 <= lon <= 180:
+        out.update(lat=lat, lon=lon)
+    return out
 
 
 @require_GET
@@ -372,6 +399,11 @@ def gr_feed(request, topic, key=""):
         user = _feed_user(key)
         if user is None:
             raise Http404
+        if topic == "people":
+            from apps.whereabouts.config import visible_to
+
+            if not visible_to(user):
+                raise Http404
     else:
         if settings_["feed_access"] != "open" or needs_key[topic]:
             raise Http404
@@ -413,9 +445,14 @@ def feed_context(user, request=None):
 
     settings_ = config.get()
     row = FeedKey.objects.filter(user=user).first()
+    from apps.whereabouts.config import visible_to as sees_people
+
+    people_ok = sees_people(user)
     links = []
     for code, label, private in config.FEED_TOPICS:
         if code not in settings_["feeds"]:
+            continue
+        if code == "people" and not people_ok:
             continue
         path = reverse("gr-feed-key", args=[row.key, code]) if row else ""
         links.append({
@@ -447,9 +484,21 @@ def feed_context(user, request=None):
                 full = request.build_absolute_uri(url) if request else url
                 urls.append({"topic": config.FEED_LABELS[t], "url": full})
             org_links.append({"name": org.name, "links": urls})
+    # People positions: one link per group of people (?show=).
+    people_links = []
+    if row and people_ok and "people" in settings_["feeds"]:
+        from apps.whereabouts.resolve import SHOWS
+
+        base = reverse("gr-feed-key", args=[row.key, "people"])
+        for show, label in SHOWS.items():
+            url = f"{base}?show={show}"
+            people_links.append({"name": label, "url": request.build_absolute_uri(url)
+                                 if request else url})  # fmt: skip
     return {
         "feed_key": row,
         "feed_links": links,
+        "people_links": people_links,
+        "people_window": _people_window(people_ok),
         "feed_hours": settings_["feed_hours"],
         "place_links": place_links,
         "org_links": org_links,

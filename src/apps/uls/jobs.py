@@ -30,8 +30,9 @@ logger = logging.getLogger(__name__)
 # asks hourly. "Run now" always asks.
 CHECK_HOUR_UTC = 16
 LOCK = "sss:uls:lock"
-LOCK_SECONDS = 6 * 3600
-GEOCODE_BUDGET = 20 * 60
+# The job lock lasts this long and is renewed as work goes on, so a worker stopped mid-run
+# (a restart or deploy) holds things up for at most this long, not hours.
+LOCK_SECONDS = 30 * 60
 KEEP_RUNS = 300
 
 
@@ -39,25 +40,123 @@ class Busy(Exception):
     pass
 
 
+class Stopped(Exception):
+    """An administrator pressed Stop: the run ends after the batch it's on."""
+
+
+# Stop (owner request 2026-12-17): a flag the running job checks between batches and files.
+STOP = "sss:uls:stop"
+# Loading boundaries has a lock of its own, so a long geocoding run doesn't block it.
+AREAS_LOCK = "sss:uls:areas-lock"
+
+
+def _redis():
+    return redis.Redis.from_url(settings.REDIS_URL, socket_timeout=5)
+
+
+_current = None  # the lock this process holds, so long work can renew it
+
+
 class _Lock:
+    def __init__(self, key=LOCK):
+        self.key = key
+
     def __enter__(self):
-        self.client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=5)
-        if not self.client.set(LOCK, "1", nx=True, ex=LOCK_SECONDS):
+        global _current
+        self.client = _redis()
+        if not self.client.set(self.key, "1", nx=True, ex=LOCK_SECONDS):
             raise Busy("A ULS job is already running.")
+        _current = self
+        reap_interrupted(areas=self.key == AREAS_LOCK)
+        if self.key == LOCK:
+            clear_stop()  # an old Stop doesn't stop the next run
         return self
 
-    def __exit__(self, *exc):
+    def renew(self):
         try:
-            self.client.delete(LOCK)
+            self.client.expire(self.key, LOCK_SECONDS)
+        except redis.RedisError:
+            pass
+
+    def __exit__(self, *exc):
+        global _current
+        _current = None
+        try:
+            self.client.delete(self.key)
         except redis.RedisError:
             pass
 
 
-def running():
+def _renew():
+    if _current is not None:
+        _current.renew()
+
+
+def reap_interrupted(areas=False):
+    """Runs still marked running when nothing holds their lock were cut off (the worker was
+    stopped mid-run, by a restart or a deploy): say so, rather than "running" for ever.
+    Called with the lock just taken, so no other run of that kind is going."""
+    query = Run.objects.filter(status=Run.Status.RUNNING)
+    query = query.filter(kind=Run.Kind.AREAS) if areas else query.exclude(kind=Run.Kind.AREAS)
+    for run in query:
+        run.status = Run.Status.FAILED
+        run.finished_at = run.finished_at or timezone.now()
+        run.error = (
+            "Interrupted: the worker stopped before this run finished (a restart or deploy). "
+            "What it did is kept; the next run carries on."
+        )
+        run.save(update_fields=["status", "finished_at", "error"])
+
+
+def running(key=LOCK):
     try:
-        return bool(redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3).exists(LOCK))
+        return bool(_redis().exists(key))
     except redis.RedisError:
         return False
+
+
+def request_stop(by=None):
+    """Ask the running job to stop after the batch it's on (an hour's notice at most)."""
+    try:
+        _redis().set(STOP, getattr(by, "username", "") or "an administrator", ex=3600)
+    except redis.RedisError:
+        pass
+
+
+def stop_requested():
+    try:
+        return _redis().get(STOP)
+    except redis.RedisError:
+        return None
+
+
+def clear_stop():
+    try:
+        _redis().delete(STOP)
+    except redis.RedisError:
+        pass
+
+
+def _check_stop():
+    if stop_requested():
+        raise Stopped
+
+
+def release(by=None):
+    """For a job whose worker is gone (it isn't renewing its lock): free the lock and mark its
+    run stopped, so runs can start again. A worker that's actually still going also sees
+    the Stop flag and ends at its next batch."""
+    request_stop(by)
+    who = getattr(by, "username", "") or "an administrator"
+    try:
+        _redis().delete(LOCK)
+    except redis.RedisError:
+        pass
+    for run in Run.objects.filter(status=Run.Status.RUNNING).exclude(kind=Run.Kind.AREAS):
+        run.status = Run.Status.FAILED
+        run.finished_at = timezone.now()
+        run.error = f"Released by {who}: the job was stopped and its lock freed."
+        run.save(update_fields=["status", "finished_at", "error"])
 
 
 def _when(text):
@@ -112,6 +211,7 @@ def _apply(url, full, kind, by, service, newer_than=None):
     if modified:
         counts["file_modified"] = modified.isoformat()
     _finish(run, Run.Status.OK, counts)
+    _renew()
     return modified, counts
 
 
@@ -169,6 +269,7 @@ def apply_daily(service="amateur", by=None, catch_up=True):
         return apply_daily(service, by=by, catch_up=False)
     applied = 0
     for day in days:
+        _check_stop()
         modified, counts = _apply(
             fcc.daily_url(day, service), False, Run.Kind.DAILY, by, service, newer_than=since
         )
@@ -237,6 +338,7 @@ def refresh(cfg=None, force_full=False, by=None, scheduled=False):
             if License.objects.filter(service=service).exists():
                 purge(service)
             continue
+        _check_stop()
         try:
             refresh_service(service, cfg, force_full=force_full, by=by, scheduled=scheduled)
         except (fcc.FccError, load.LoadError) as exc:
@@ -245,23 +347,83 @@ def refresh(cfg=None, force_full=False, by=None, scheduled=False):
         raise failed
 
 
-def geocode_due(cfg=None, by=None, budget=GEOCODE_BUDGET):
+def notice_zip_centres():
+    """The ZIP code centres are the fallback for addresses the geocoders can't place, and
+    for PO boxes; they're loaded by the Census job (apps.core.tasks.census_check), not here.
+    When they've been (re)loaded since we last looked, queue the licences left unplaced, so
+    they go to their ZIP centre. Returns how many were queued."""
+    from apps.core import zipcodes
+
+    from .models import License, Precision
+
+    loaded = zipcodes.status().get("at")
+    seen = _when(config.state().get("zip_centres_seen"))
+    if loaded is None or (seen is not None and loaded <= seen):
+        return 0
+    queued = (
+        License.objects.filter(precision=Precision.NONE)
+        .exclude(geocode_source="override")
+        .update(geocode_due=timezone.now())
+    )
+    config.set_state(zip_centres_seen=loaded.isoformat())
+    return queued
+
+
+def geocode_due(cfg=None, by=None, budget=None):
     """Geocode what's due; a run is recorded only if there was something to do."""
     cfg = cfg or config.get()
+    budget = budget or cfg["geocode_minutes"] * 60
     if not cfg["geocode_all"] and not cfg["states"]:
         return None
-    if not geocode.scope(cfg, timezone.now()).exists():
+    notice_zip_centres()
+    now = timezone.now()
+    if not (geocode.scope(cfg, now).exists() or geocode.fixes_due(cfg, now).exists()):
         return None
     run = _record(
         Run.Kind.GEOCODE, ", ".join(cfg["states"]) if not cfg["geocode_all"] else "All states", by
     )
+
+    def progress(counts):
+        # Visible on the Jobs panel while it runs (a slow Census batch isn't a stuck job),
+        # and the lock is renewed.
+        Run.objects.filter(pk=run.pk).update(counts=counts)
+        _renew()
+
     try:
-        counts, errors = geocode.run(budget_seconds=budget, cfg=cfg)
+        counts, errors = geocode.run(
+            budget_seconds=budget, cfg=cfg, progress=progress, should_stop=stop_requested
+        )
     except Exception as exc:
         _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
         raise
+    who = stop_requested()
+    if who:
+        errors.append(f"Stopped by {who.decode() if isinstance(who, bytes) else who}")
+    from . import boundaries
+
+    counts["areas"] = boundaries.assign()  # the moved ones' counties and ZIP areas
     _finish(run, Run.Status.OK, counts, error="; ".join(dict.fromkeys(errors)))
     return counts
+
+
+def load_areas(by=None):
+    """Download and load the county and ZIP boundaries, then place every licence in them."""
+    from . import boundaries
+
+    with _Lock(AREAS_LOCK):
+        run = _record(Run.Kind.AREAS, "Census counties and ZIP codes", by)
+        try:
+            counts = {k: boundaries.download_and_load(k) for k in ("county", "zip")}
+            _renew()
+            counts["assigned"] = boundaries.assign()
+        except boundaries.BoundaryError as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+        _finish(run, Run.Status.OK, counts)
+        return counts
 
 
 def tick():
@@ -275,14 +437,24 @@ def tick():
                 refresh(cfg, scheduled=True)
             except (fcc.FccError, load.LoadError) as exc:
                 logger.warning("ULS refresh failed: %s", exc)
-            geocode_due(cfg)
+            if not stop_requested():
+                geocode_due(cfg)
     except Busy:
         logger.info("ULS tick skipped: a job is already running")
+    except Stopped:
+        logger.info("ULS tick stopped by an administrator")
 
 
 def run_now(kind, by=None):
     """An administrator's "Run now": full, daily or geocode, for every service that's on."""
     cfg = config.get()
+    try:
+        _run_now(kind, cfg, by)
+    except Stopped:
+        logger.info("ULS %s stopped by an administrator", kind)
+
+
+def _run_now(kind, cfg, by):
     with _Lock():
         if kind == "full":
             refresh(cfg, force_full=True, by=by)

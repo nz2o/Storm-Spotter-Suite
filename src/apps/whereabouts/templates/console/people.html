@@ -1,0 +1,61 @@
+{% extends "console/page.html" %}
+{% load sss_time %}
+{% block page_title %}People positions{% endblock %}
+{% block page %}
+<p class="muted">A map layer and GR placefile of where people probably are: one position per person, some of it guesswork. Off by default; administrators only unless you widen it below.</p>
+<ul class="muted small">
+  <li><b>Licensed</b> (amateur and GMRS) and <b>Amateur radio</b>: the newest of APRS, Spotter Network and the app (live tracking) within the time below; else Home; else their FCC licence address (its ZIP code centre if the address isn't located).</li>
+  <li><b>GMRS</b> and <b>Storm spotters with no licence</b>: the same without APRS.</li>
+  <li><b>Everyone heard from in the last 24 hours</b>: anyone with a Spotter Network, APRS or app position in the last day, at the newest; no Home or FCC addresses.</li>
+  <li>An app status of <b>Home</b> or <b>Work</b> (their saved place, shared on arriving there) counts as a current position as of when the app last saw them.</li>
+  <li><b>Everyone</b> (the default): everyone together, not split: the newest of Spotter Network, APRS and the app; else Home; else the FCC licence address for their callsign.</li>
+  <li><b>Home</b> is a member's saved Home place (else their profile ZIP code centre), and only for members who allow it in Places → Home &amp; Work.</li>
+  <li><b>Spotter Network</b> spotters are matched to members by callsign, then email, then phone, then name (only when exactly one member has it). It's read from the site's own copy of the Spotter Network placefile, never fetched here; using the layer keeps that copy refreshed at its own refresh time.</li>
+</ul>
+
+<form method="post">{% csrf_token %}
+<details class="panel fold" open>
+  <summary><h2>Layer and placefile</h2><span class="muted">{% if cfg.enabled %}on{% else %}off{% endif %}</span></summary>
+  <div class="stack">
+    <label class="check"><input type="checkbox" name="enabled"{% if cfg.enabled %} checked{% endif %}> <span>On</span></label>
+    <label>Who sees it
+      <select name="audience">{% for v, label in audiences %}<option value="{{ v }}"{% if v == cfg.audience %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>A position is current for
+      <select name="window">{% for v, label in windows %}<option value="{{ v }}"{% if v == cfg.window %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>Spotter Network placefile
+      <select name="sn_placefile"><option value="">Find it by its address{% if not cfg.sn_placefile and placefile %} ({{ placefile.name }}){% endif %}</option>{% for pf in placefiles %}<option value="{{ pf.pk }}"{% if pf.pk == cfg.sn_placefile %} selected{% endif %}>{{ pf.name }}</option>{% endfor %}</select>
+    </label>
+    <label>Map: FCC addresses at most
+      <select name="map_max">{% for v, label in map_maxes %}<option value="{{ v }}"{% if v == cfg.map_max %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <span class="muted small">per view. <b>Everyone</b> adds them at any zoom; the groups only when zoomed in (under about 3°).</span>
+    </label>
+    {% if not placefile %}<p class="result err small">No Spotter Network placefile found: add it in Config → Placefiles (a live URL), or pick it above.</p>{% endif %}
+    <label class="check"><input type="checkbox" name="feed_fallbacks"{% if cfg.feed_fallbacks %} checked{% endif %}> <span>Placefile: also people at Home or their FCC address, near where GR2Analyst is looking</span></label>
+    <div class="row wrap">
+      <label>within
+        <select name="feed_radius">{% for v, label in radii %}<option value="{{ v }}"{% if v == cfg.feed_radius %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <label>at most
+        <select name="feed_max">{% for v, label in feed_maxes %}<option value="{{ v }}"{% if v == cfg.feed_max %} selected{% endif %}>{{ label }}</option>{% endfor %}</select> people
+      </label>
+    </div>
+    <p class="muted small">The <b>Everyone</b> placefile has no distance limit: Home and FCC addresses anywhere, up to the most people above. Each person's placefile links are in Places → Placefiles (everyone, then one per group: licensed, amateur, GMRS, no licence), shown only to those who can see the layer. On the map: the People positions layer in Layers.</p>
+  </div>
+</details>
+<div class="row"><button class="btn primary" type="submit">Save</button></div>
+</form>
+
+{% if cfg.enabled %}
+<details class="panel fold" open>
+  <summary><h2>Right now</h2></summary>
+  <dl class="facts">
+    <dt>Spotter Network</dt><dd>{% if placefile %}{{ placefile.name }}: {{ sn|floatformat:"0g" }} spotter{{ sn|pluralize }} in the last {{ cfg.window }} minutes, {{ sn_detail|floatformat:"0g" }} with a callsign, email or phone; {{ sn_matched }} matched to members{% if placefile.fetched_at %} · copy from {{ placefile.fetched_at|local:"M j H:i" }}{% endif %}{% else %}no placefile{% endif %}</dd>
+    {% for label, n in by_source %}<dt>{{ label }}</dt><dd>{{ n|floatformat:"0g" }} {{ n|pluralize:"person,people" }}</dd>{% endfor %}
+    <dt>Home allowed</dt><dd>{{ opted_in }} member{{ opted_in|pluralize }}</dd>
+  </dl>
+  <p class="muted small">Everyone else licensed is at their FCC licence address, or, where that isn't located (states not geocoded, not reached yet, or not found), their ZIP code centre. The ZIP code centres need loading once (Config → Reports).</p>
+</details>
+{% endif %}
+{% endblock %}
