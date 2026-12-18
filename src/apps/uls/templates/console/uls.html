@@ -1,6 +1,5 @@
 {% extends "console/page.html" %}
-{% block page_title %}FCC ULS Data<form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
-{% endblock %}
+{% block page_title %}FCC ULS Data{% endblock %}
 {% block page %}
 <p class="muted">Amateur radio and GMRS licences from the FCC's Universal Licensing System (ULS): callsign, licensee, operator class (amateur), expiry and mailing address, for every active licence in the country. They're public FCC records. Licensees in the states you choose are placed on the map at their mailing address, as the <b>Radio operators (FCC)</b> layer. Nothing is downloaded until you turn it on.</p>
 
@@ -94,4 +93,5 @@
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>
 </form>
+<form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
 {% endblock %}

@@ -1326,6 +1326,16 @@ def test_grouping_setting_on_the_page(admin_client):
     assert config.get()["grouping"] == "off"
 
 
+@pytest.mark.urls("spotter.urls_admin")
+def test_load_boundaries_form_is_in_the_page_body(admin_client):
+    """The button's form must be in the body: inside <title> it's only text, and does nothing."""
+    page = admin_client.get("/config/uls/").content.decode()
+    head, body = page.split("</title>", 1)
+    assert 'id="load-areas"' not in head
+    assert 'id="load-areas"' in body and 'form="load-areas"' in body
+    assert "<title>FCC ULS Data ·" in head
+
+
 # --- shaded counties and ZIP codes (owner request 2026-12-17) ------------------------------
 
 
@@ -1500,6 +1510,21 @@ def test_stop_buttons(admin_client):
     assert "Stopping after the current batch" in admin_client.get("/config/uls/").content.decode()
     admin_client.post("/config/uls/stop/", {"release": "1"})
     assert not jobs.running()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_release_shows_for_a_run_whose_worker_went_away(admin_client):
+    on()
+    page = admin_client.get("/config/uls/").content.decode()
+    assert "Release a stuck job" not in page and 'hx-trigger="every 60s"' in page
+    # No lock held: its worker is gone.
+    run = Run.objects.create(kind="geocode", status="running", started_at=timezone.now())
+    page = admin_client.get("/config/uls/").content.decode()
+    assert "Release a stuck job" in page and "nothing is working on it" in page
+    assert ">Stop<" not in page
+    admin_client.post("/config/uls/stop/", {"release": "1"})
+    run.refresh_from_db()
+    assert run.status == "failed" and "Released by" in run.error
 
 
 def test_boundaries_load_while_geocoding_runs(tmp_path, monkeypatch):

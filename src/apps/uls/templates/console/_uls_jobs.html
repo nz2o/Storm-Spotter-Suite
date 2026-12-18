@@ -1,4 +1,4 @@
-<details class="panel fold" id="jobs" open hx-get="{% url 'console:uls-jobs' %}" hx-trigger="{% if status.running %}every 10s{% else %}none{% endif %}" hx-swap="outerHTML">
+<details class="panel fold" id="jobs" open hx-get="{% url 'console:uls-jobs' %}" hx-trigger="{% if status.running %}every 10s{% else %}every 60s{% endif %}" hx-swap="outerHTML">
   <summary><h2>Jobs</h2>
     <span class="muted">{% if status.running %}running…{% elif not cfg.enabled %}off{% elif status.loaded %}{{ status.licences|floatformat:"0g" }} licences{% else %}waiting for the first full file{% endif %}</span>
   </summary>
@@ -16,9 +16,10 @@
     <button class="btn small" type="submit" name="kind" value="geocode"{% if status.running or not status.licences %} disabled{% endif %}>Geocoding</button>
     <span class="muted small">Otherwise every hour while it's on: the full file when due, else new daily files, then up to {{ cfg.geocode_minutes }} minutes of geocoding.</span>
   </form>
-  {% if status.running %}
+  {% if status.running or status.stuck %}
   <form method="post" action="{% url 'console:uls-stop' %}" class="row wrap">{% csrf_token %}
-    {% if status.stopping %}<span class="small">Stopping after the current batch…</span>{% else %}
+    {% if status.stuck %}<span class="small err">A run is still marked running, but nothing is working on it (its worker went away).</span>
+    {% elif status.stopping %}<span class="small">Stopping after the current batch…</span>{% else %}
     <button class="btn small danger" type="submit">Stop</button>{% endif %}
     <button class="btn small" type="submit" name="release" value="1" onclick="return confirm('Only if the job is stuck (its numbers haven\'t moved for several minutes): this frees its lock so new runs can start, and marks it stopped.')">Release a stuck job</button>
     <span class="muted small">Stop ends the run after the batch it's on, keeping what it did. If a run is stuck because its worker went away, Release frees it now (otherwise that happens by itself within 30 minutes).</span>

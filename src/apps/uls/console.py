@@ -79,8 +79,12 @@ def _status(cfg):
 
     placed = License.objects.exclude(location=None)
     last_areas = Run.objects.filter(kind=Run.Kind.AREAS).order_by("-started_at").first()
+    running = jobs.running()
+    marked = Run.objects.filter(status=Run.Status.RUNNING).exclude(kind=Run.Kind.AREAS).exists()
     return {
-        "running": jobs.running(),
+        "running": running,
+        # A run still marked running with no lock held: its worker went away. Release tidies it.
+        "stuck": marked and not running,
         "stopping": bool(jobs.stop_requested()),
         "areas_running": jobs.running(jobs.AREAS_LOCK),
         "areas_last": last_areas,
