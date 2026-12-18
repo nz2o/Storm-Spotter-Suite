@@ -74,6 +74,7 @@ urlpatterns = [
     path("uls/stop/", uls_console.stop, name="uls-stop"),
     path("uls/jobs/", uls_console.status_panel, name="uls-jobs"),
     path("uls/problems/", uls_console.problems_page, name="uls-problems"),
+    path("uls/counts/", uls_console.counts_page, name="uls-counts"),
     path("uls/problems/bulk/", uls_console.problems_bulk, name="uls-problems-bulk"),
     path("uls/problems/pin/", uls_console.problems_pin, name="uls-problems-pin"),
     path("uls/fixes/export/", uls_console.fixes_export, name="uls-fixes-export"),

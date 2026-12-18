@@ -1458,6 +1458,47 @@ def test_zoomed_out_shapes_are_simplified_more(areas):
     assert areas._tolerance("zip", 3) > areas._tolerance("zip", 6) > 0
 
 
+# --- licence counts by county and district (owner request 2026-12-18) -----------------------
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_licence_counts_by_county_and_district(admin_client, areas, placed):
+    from apps.alerts.models import Zone
+    from apps.nets.models import District, DistrictCounty, Organization
+    from apps.uls import counts
+
+    License.objects.filter(callsign="KK4BOX").update(service="gmrs")
+    areas.assign()
+    rows = counts.by_county()
+    assert [(r["name"], r["amateur"], r["gmrs"], r["total"]) for r in rows] == [
+        ("Davidson County", 2, 1, 3)
+    ]
+    assert counts.by_county("KY") == []
+
+    for ugc, name in (("TNC037", "Davidson"), ("TNC157", "Shelby"), ("CTC001", "Fairfield")):
+        Zone.objects.create(ugc=ugc, name=name, zone_type="county", state=ugc[:2])
+    ares = Organization.objects.create(name="State ARES")
+    mid = District.objects.create(organization=ares, name="Middle", code="D5")
+    west = District.objects.create(organization=ares, name="West")
+    for d, ugc in ((mid, "TNC037"), (west, "TNC157"), (west, "CTC001")):
+        DistrictCounty.objects.create(district=d, organization=ares, county_id=ugc)
+    [org] = counts.by_district()
+    assert (org["amateur"], org["gmrs"], org["total"]) == (2, 1, 3)
+    middle, western = org["districts"]
+    assert (middle["district"].name, middle["total"], middle["unmatched"]) == ("Middle", 3, 0)
+    assert western["total"] == 0 and western["unmatched"] == 1  # CT's zone has no county
+    assert counts._zone_key("TNZ037") is None
+
+    page = admin_client.get("/config/uls/counts/").content.decode()
+    assert "Davidson County</td><td>TN" in page and "Licence counts" in page
+    page = admin_client.get("/config/uls/counts/?by=district").content.decode()
+    assert "D5 · Middle" in page and "1 unmatched" in page
+    csv_text = admin_client.get("/config/uls/counts/?by=district&format=csv").content.decode()
+    assert "State ARES,Middle,(all),,2,1,3" in csv_text
+    csv_text = admin_client.get("/config/uls/counts/?state=TN&format=csv").content.decode()
+    assert "Davidson County,TN,47037,2,1,3" in csv_text
+
+
 def test_areas_fall_back_to_bubbles_until_loaded(client, django_user_model, placed):
     config.save(grouping="areas")
     user = django_user_model.objects.create_user("viewer", password="x")
