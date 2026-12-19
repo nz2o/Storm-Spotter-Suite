@@ -132,3 +132,35 @@ def test_console(members, client, monkeypatch):
     client.post(reverse("console:test-warning-end", args=[alert.pk]))
     alert.refresh_from_db()
     assert alert.status == Alert.Status.CANCELLED
+
+
+def test_drawn_shapes():
+    square = [[33.4, -86.6], [33.4, -86.4], [33.6, -86.4], [33.6, -86.6]]
+    geom = testwarn.drawn(square)
+    assert geom.geom_type == "MultiPolygon" and geom.contains(IN) and not geom.contains(OUT)
+    bowtie = testwarn.drawn([[33.4, -86.6], [33.6, -86.4], [33.4, -86.4], [33.6, -86.6]])
+    assert not bowtie.empty  # crossing edges: what it encloses
+    for bad in ([[33.4, -86.6], [33.4, -86.4]], [["x", 1], [2, 3], [4, 5]],
+                [[30, -100], [30, -80], [45, -80], [45, -100]]):  # fmt: skip
+        with pytest.raises(testwarn.TestWarningError):
+            testwarn.drawn(bad)
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_console_drawn_shape_and_lookup(members, client):
+    import json
+
+    admin = members("admin", is_staff=True, is_superuser=True)
+    client.force_login(admin)
+    got = client.get(reverse("console:test-warning-lookup"), {"q": "33.5, -86.5"}).json()
+    assert got == {"ok": True, "lat": 33.5, "lon": -86.5, "label": "33.5000, -86.5000"}
+    assert not client.get(reverse("console:test-warning-lookup"), {"q": ""}).json()["ok"]
+    square = [[33.4, -86.6], [33.4, -86.4], [33.6, -86.4], [33.6, -86.6]]
+    page = client.post(reverse("console:test-warning-create"), {
+        "shape": json.dumps(square), "where": "", "event_type": tornado().pk,
+        "radius": "10", "minutes": "30",
+    }).content.decode()  # fmt: skip
+    assert "over a drawn area (a drawn area)" in page and 'data-tw-result="ok"' in page
+    alert = Alert.with_tests.get(is_test=True)
+    assert alert.geom.contains(IN) and alert.area_desc == "around a drawn area"
+    assert f'"id": {alert.pk}' in page  # shown on the console map

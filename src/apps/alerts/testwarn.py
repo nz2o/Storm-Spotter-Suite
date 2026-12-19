@@ -99,10 +99,40 @@ def polygon(lat, lon, radius_km):
     return MultiPolygon(Polygon(ring), srid=4326)
 
 
-def create(event_type, lat, lon, label, by, radius_km=10, minutes=30, public=False, now=None):
+MAX_CORNERS = 60
+MAX_AREA_KM2 = 100_000
+
+
+def drawn(corners):
+    """A MultiPolygon from corners clicked on the map ([[lat, lon], ...]), or an error."""
+    try:
+        ring = [(float(lon), float(lat)) for lat, lon in corners]
+    except (TypeError, ValueError) as exc:
+        raise TestWarningError("That shape couldn't be read; draw it again.") from exc
+    if len(ring) < 3:
+        raise TestWarningError("A drawn area needs at least three corners.")
+    if len(ring) > MAX_CORNERS:
+        raise TestWarningError(f"Keep it to {MAX_CORNERS} corners or fewer.")
+    if any(not (-180 <= x <= 180 and -90 <= y <= 90) for x, y in ring):
+        raise TestWarningError("That shape isn't on the map.")
+    shape = Polygon([*ring, ring[0]], srid=4326)
+    if not shape.valid:
+        shape = shape.buffer(0)  # a bow-tie (edges crossing): use what it encloses
+    if shape.empty or shape.geom_type not in ("Polygon", "MultiPolygon"):
+        raise TestWarningError("That shape has no area; draw it again.")
+    area = shape.transform(5070, clone=True).area / 1e6  # CONUS Albers, km²
+    if area > MAX_AREA_KM2:
+        raise TestWarningError(f"That's {area:,.0f} km²; keep it under {MAX_AREA_KM2:,} km².")
+    return shape if shape.geom_type == "MultiPolygon" else MultiPolygon(shape, srid=4326)
+
+
+def create(event_type, lat, lon, label, by, radius_km=10, minutes=30, public=False, now=None,
+           geom=None):  # fmt: skip
+    """geom: a drawn MultiPolygon (see drawn); otherwise a storm shape radius_km around
+    lat, lon."""
     now = now or timezone.now()
     ends = now + timedelta(minutes=minutes)
-    geom = polygon(lat, lon, radius_km)
+    geom = geom or polygon(lat, lon, radius_km)
     headline = f"{TAG} {event_type.name} near {label} — not a real warning"
     who = by.get_username()
     with transaction.atomic():
@@ -126,6 +156,17 @@ def create(event_type, lat, lon, label, by, radius_km=10, minutes=30, public=Fal
         alert.latest_version = version
         alert.save(update_fields=["latest_version"])
     return alert
+
+
+def active_shapes(now=None):
+    """Active test warnings for the console map: [{id, name, color, rings}]."""
+    now = now or timezone.now()
+    rows = Alert.with_tests.filter(is_test=True, status=Alert.Status.ACTIVE, ends_at__gt=now)
+    return [
+        {"id": a.pk, "name": a.event_type.name, "color": a.event_type.color_hex or "#ff4040",
+         "rings": [[[y, x] for x, y in poly[0].coords] for poly in a.geom]}
+        for a in rows.select_related("event_type") if a.geom
+    ]  # fmt: skip
 
 
 def end(alert, now=None):

@@ -939,10 +939,29 @@ def test_messages_send(request):
 # --- Test warnings (owner request 2026-12-19) ----------------------------------------------
 
 
+def _test_warnings_map():
+    from django.conf import settings
+
+    from apps.core import basemaps
+    from apps.core.views import _home_center
+
+    return {
+        "center": list(_home_center()),
+        "lookupUrl": reverse("console:test-warning-lookup"),
+        "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
+        "basemaps": basemaps.for_map(),
+    }
+
+
 def _test_warnings_context(result=None, values=None):
     from apps.alerts import testwarn
 
     return {
+        "tw_map": _test_warnings_map(),
+        "tw_active": testwarn.active_shapes(),
         "tw_types": testwarn.event_types(),
         "tw_radii": testwarn.RADIUS_CHOICES.items(),
         "tw_minutes": testwarn.MINUTES_CHOICES.items(),
@@ -954,7 +973,7 @@ def _test_warnings_context(result=None, values=None):
 
 
 def _test_warnings_render(request, result=None, values=None):
-    return render(request, "console/_test_warnings.html",
+    return render(request, "console/_test_warnings_side.html",
                   _test_warnings_context(result, values))  # fmt: skip
 
 
@@ -982,14 +1001,26 @@ def test_warning_create(request):
         return _test_warnings_render(
             request, {"ok": False, "detail": "Choose an alert type, size and length."}, values
         )
+    geom = None
     try:
-        lat, lon, label = testwarn.resolve(values["where"])
-    except testwarn.TestWarningError as exc:
-        return _test_warnings_render(request, {"ok": False, "detail": str(exc)}, values)
+        corners = json.loads(post.get("shape") or "[]")
+        if corners:
+            geom = testwarn.drawn(corners)
+            spot = geom.point_on_surface
+            lat, lon = spot.y, spot.x
+            label = values["where"] or "a drawn area"
+        else:
+            lat, lon, label = testwarn.resolve(values["where"])
+    except (testwarn.TestWarningError, ValueError) as exc:
+        detail = str(exc) if isinstance(exc, testwarn.TestWarningError) else "Draw it again."
+        return _test_warnings_render(request, {"ok": False, "detail": detail}, values)
     alert = testwarn.create(event_type, lat, lon, label, request.user, radius_km=radius,
-                            minutes=minutes, public=values["public"])  # fmt: skip
+                            minutes=minutes, public=values["public"], geom=geom)  # fmt: skip
     who = "everyone signed in" if values["public"] else "only you"
-    detail = (f"Test {event_type.name} made around {label} ({lat:.4f}, {lon:.4f}), seen by "
+    coords = f"{lat:.4f}, {lon:.4f}"
+    shape = (f"over a drawn area ({label})" if geom
+             else f"around {label}" + ("" if label == coords else f" ({coords})"))  # fmt: skip
+    detail = (f"Test {event_type.name} made {shape}, seen by "
               f"{who}, for {testwarn.MINUTES_CHOICES[minutes]}. Direct messages go out within "
               "30 seconds to those inside who chose this type.")  # fmt: skip
     ok = True
@@ -1003,6 +1034,20 @@ def test_warning_create(request):
         ok = sent
         detail += f" Slack channel: {note}"
     return _test_warnings_render(request, {"ok": ok, "detail": detail}, {**values, "where": ""})
+
+
+@staff_member_required
+def test_warning_lookup(request):
+    """Centre the test warning map: {ok, lat, lon, label} or {ok: false, error}."""
+    from django.http import JsonResponse
+
+    from apps.alerts import testwarn
+
+    try:
+        lat, lon, label = testwarn.resolve(request.GET.get("q", "")[:200])
+    except testwarn.TestWarningError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)})
+    return JsonResponse({"ok": True, "lat": lat, "lon": lon, "label": label})
 
 
 @staff_member_required

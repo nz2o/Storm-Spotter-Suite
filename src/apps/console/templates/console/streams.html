@@ -1,5 +1,7 @@
 {% extends "console/page.html" %}
+{% load static %}
 {% block page_title %}Slack Streams{% endblock %}
+{% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endblock %}
 {% block page %}
 <details class="panel fold" id="delivery"{% if open == "delivery" %} open{% endif %}>
   <summary><h2>Delivery Configuration</h2>
@@ -50,3 +52,4 @@
   {% include "console/_test_warnings.html" %}
 </details>
 {% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script><script src="{% static 'js/basemap-picker.js' %}"></script><script src="{% static 'js/test-warnings.js' %}"></script>{% endblock %}

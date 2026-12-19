@@ -1,0 +1,15 @@
+{% load sss_time %}
+{% if tw_result %}<div data-tw-result="{% if tw_result.ok %}ok{% else %}err{% endif %}">{% include "console/_result.html" with ok=tw_result.ok detail=tw_result.detail %}</div>{% endif %}
+<h2>Recent test warnings</h2>
+<table class="data">
+  <tr><th>Made</th><th>Type</th><th>Where</th><th>Seen by</th><th>Until</th><th></th></tr>
+  {% for a in tw_recent %}{% with end=a.ends_at|default:a.expires_at %}<tr>
+    <td class="mono">{{ a.first_sent_at|local:"m-d H:i" }}</td>
+    <td>{{ a.event_type.name }}</td>
+    <td>{{ a.area_desc|cut:"around " }}</td>
+    <td>{% if a.test_public %}everyone{% else %}{{ a.test_by.get_username|default:"—" }}{% endif %}</td>
+    <td class="mono">{% if a.status == "active" and end > now %}{{ end|local:"H:i" }}{% else %}<span class="muted">ended</span>{% endif %}</td>
+    <td>{% if a.status == "active" and end > now %}<button class="btn small" hx-post="{% url 'console:test-warning-end' a.pk %}" hx-target="#tw-side">End now</button>{% endif %}</td>
+  </tr>{% endwith %}{% empty %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}
+</table>
+{{ tw_active|json_script:"tw-active" }}

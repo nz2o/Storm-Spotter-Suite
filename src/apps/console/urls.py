@@ -39,6 +39,7 @@ urlpatterns = [
     path("test-messages/", views.test_messages_page, name="test-messages"),
     path("test-messages/send/", views.test_messages_send, name="test-messages-send"),
     path("test-warnings/", views.test_warning_create, name="test-warning-create"),
+    path("test-warnings/lookup/", views.test_warning_lookup, name="test-warning-lookup"),
     path("test-warnings/<int:pk>/end/", views.test_warning_end, name="test-warning-end"),
     path("polling/", views.polling_page, name="polling"),
     path("report-icons/", icon_console.page, name="report-icons"),

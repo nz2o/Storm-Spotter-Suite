@@ -1,40 +1,40 @@
-{% load sss_time %}
-<div id="test-warnings-body" class="console-grid">
+<div class="console-grid tw-grid">
 <section class="panel">
   <h2>Make a test warning</h2>
-  <p class="muted">Draws a pretend warning around a spot, marked <b>TEST</b> wherever it shows: on the map, in Active alerts and My Alerts, in pop-ups and in direct messages. It's never in alert history, statistics, playback or the relay. People inside who chose that alert type in Location tracking get a Slack direct message (marked TEST) within 30 seconds. People who aren't signed in never see it.</p>
-  <form class="stack" hx-post="{% url 'console:test-warning-create' %}" hx-target="#test-warnings-body" hx-swap="outerHTML">
+  <p class="muted">Draws a pretend warning, marked <b>TEST</b> wherever it shows: on the map, in Active alerts and My Alerts, in pop-ups and in direct messages. It's never in alert history, statistics, playback or the relay. People inside who chose that alert type in Location tracking get a Slack direct message (marked TEST) within 30 seconds. People who aren't signed in never see it.</p>
+  <div class="row wrap">
+    <input type="text" id="tw-find" maxlength="200" placeholder="Centre on an address, callsign or 33.52, -86.80" aria-label="Centre the map on">
+    <button type="button" class="btn small" data-tw-find>Find</button>
+  </div>
+  <div id="tw-map" class="pl-map tw-map pl-picking" role="application" aria-label="Click to draw the test warning's corners"></div>
+  <div class="row wrap small">
+    <span data-tw-count>No corners yet</span>
+    <button type="button" class="btn small" data-tw-undo>Undo corner</button>
+    <button type="button" class="btn small" data-tw-clear>Clear shape</button>
+  </div>
+  <p class="small muted" data-tw-hint>Click the map to place each corner of the warning (three or more). With no shape drawn, it's a storm shape of the size below around the place you found or typed.</p>
+  <form class="stack" id="tw-form" hx-post="{% url 'console:test-warning-create' %}" hx-target="#tw-side">
     {% csrf_token %}
-    <label>Where
-      <input type="text" name="where" value="{{ tw.where|default:'' }}" required maxlength="200" placeholder="33.52, -86.80 · a callsign or username · an address">
+    <input type="hidden" name="shape" value="">
+    <label>Place name
+      <input type="text" name="where" maxlength="200" placeholder="33.52, -86.80 · a callsign or username · an address">
     </label>
-    <small class="muted">A latitude and longitude, a member's callsign or username (where My Alerts thinks they are, so you can test yours), or an address.</small>
+    <small class="muted">Names the area in the warning. Without a drawn shape it's also where the warning goes: a latitude and longitude, a member's callsign or username (where My Alerts thinks they are), or an address.</small>
     <label>Alert type
       <input type="search" placeholder="Filter alert types…" oninput="for(const o of this.parentElement.querySelector('select').options){o.hidden=!o.text.toLowerCase().includes(this.value.toLowerCase())}">
-      <select name="event_type" size="8" required>{% for t in tw_types %}<option value="{{ t.pk }}"{% if tw.event_type == t.pk|stringformat:"s" or not tw.event_type and t.phenomenon == "TO" and t.significance == "W" %} selected{% endif %}>{{ t.emoji }} {{ t.name }}</option>{% endfor %}</select>
+      <select name="event_type" size="8" required>{% for t in tw_types %}<option value="{{ t.pk }}"{% if t.phenomenon == "TO" and t.significance == "W" %} selected{% endif %}>{{ t.emoji }} {{ t.name }}</option>{% endfor %}</select>
     </label>
     <div class="row">
-      <label>Size <select name="radius">{% for v, l in tw_radii %}<option value="{{ v }}"{% if tw.radius|stringformat:"s" == v|stringformat:"s" %} selected{% endif %}>{{ l }} across each way</option>{% endfor %}</select></label>
-      <label>Lasts <select name="minutes">{% for v, l in tw_minutes %}<option value="{{ v }}"{% if tw.minutes|stringformat:"s" == v|stringformat:"s" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Size without a drawn shape <select name="radius">{% for v, l in tw_radii %}<option value="{{ v }}"{% if v == 10 %} selected{% endif %}>{{ l }} across each way</option>{% endfor %}</select></label>
+      <label>Lasts <select name="minutes">{% for v, l in tw_minutes %}<option value="{{ v }}"{% if v == 30 %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
     </div>
-    <label class="check"><input type="checkbox" name="public"{% if tw.public %} checked{% endif %}> <span>Everyone signed in sees it (otherwise only you, and only you can get its direct message)</span></label>
-    <label class="check"><input type="checkbox" name="channel"{% if tw.channel %} checked{% endif %}> <span>Also post it once to the Slack alert channel, marked TEST MESSAGE ONLY</span></label>
+    <label class="check"><input type="checkbox" name="public"> <span>Everyone signed in sees it (otherwise only you, and only you can get its direct message)</span></label>
+    <label class="check"><input type="checkbox" name="channel"> <span>Also post it once to the Slack alert channel, marked TEST MESSAGE ONLY</span></label>
     <div class="row"><button type="submit" class="btn primary">Make test warning</button></div>
   </form>
-  {% if tw_result %}{% include "console/_result.html" with ok=tw_result.ok detail=tw_result.detail %}{% endif %}
 </section>
-<section class="panel">
-  <h2>Recent test warnings</h2>
-  <table class="data">
-    <tr><th>Made</th><th>Type</th><th>Where</th><th>Seen by</th><th>Until</th><th></th></tr>
-    {% for a in tw_recent %}{% with end=a.ends_at|default:a.expires_at %}<tr>
-      <td class="mono">{{ a.first_sent_at|local:"m-d H:i" }}</td>
-      <td>{{ a.event_type.name }}</td>
-      <td>{{ a.area_desc|cut:"around " }}</td>
-      <td>{% if a.test_public %}everyone{% else %}{{ a.test_by.get_username|default:"—" }}{% endif %}</td>
-      <td class="mono">{% if a.status == "active" and end > now %}{{ end|local:"H:i" }}{% else %}<span class="muted">ended</span>{% endif %}</td>
-      <td>{% if a.status == "active" and end > now %}<button class="btn small" hx-post="{% url 'console:test-warning-end' a.pk %}" hx-target="#test-warnings-body" hx-swap="outerHTML">End now</button>{% endif %}</td>
-    </tr>{% endwith %}{% empty %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}
-  </table>
+<section class="panel" id="tw-side">
+  {% include "console/_test_warnings_side.html" %}
 </section>
 </div>
+{{ tw_map|json_script:"tw-config" }}
