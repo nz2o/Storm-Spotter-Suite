@@ -276,6 +276,7 @@ def _streams_render(request, slack_form=None, open_section=""):
     context = {
         **_slack_context(slack_form),
         **_test_messages_context(),
+        **_test_warnings_context(),
         "cwa_cards": [cards[s.code] for s in streams if s.code in CWA_STREAMS],
         "national_cards": [cards[s.code] for s in streams if s.code not in CWA_STREAMS],
         "cwa_streams": [s for s in streams if s.code in CWA_STREAMS],
@@ -933,6 +934,85 @@ def test_messages_send(request):
         office=form.cleaned_data.get("office") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+# --- Test warnings (owner request 2026-12-19) ----------------------------------------------
+
+
+def _test_warnings_context(result=None, values=None):
+    from apps.alerts import testwarn
+
+    return {
+        "tw_types": testwarn.event_types(),
+        "tw_radii": testwarn.RADIUS_CHOICES.items(),
+        "tw_minutes": testwarn.MINUTES_CHOICES.items(),
+        "tw_recent": testwarn.recent(),
+        "tw_result": result,
+        "tw": values or {"radius": 10, "minutes": 30},
+        "now": timezone.now(),
+    }
+
+
+def _test_warnings_render(request, result=None, values=None):
+    return render(request, "console/_test_warnings.html",
+                  _test_warnings_context(result, values))  # fmt: skip
+
+
+@staff_member_required
+@require_POST
+def test_warning_create(request):
+    from apps.alerts import testwarn
+
+    post = request.POST
+    values = {
+        "where": post.get("where", "").strip()[:200], "event_type": post.get("event_type", ""),
+        "radius": post.get("radius", ""), "minutes": post.get("minutes", ""),
+        "public": bool(post.get("public")), "channel": bool(post.get("channel")),
+    }  # fmt: skip
+    try:
+        event_type = EventType.objects.filter(pk=int(values["event_type"] or 0)).first()
+        radius, minutes = int(values["radius"]), int(values["minutes"])
+    except ValueError:
+        event_type = None
+    if (
+        event_type is None
+        or radius not in testwarn.RADIUS_CHOICES
+        or (minutes not in testwarn.MINUTES_CHOICES)
+    ):
+        return _test_warnings_render(
+            request, {"ok": False, "detail": "Choose an alert type, size and length."}, values
+        )
+    try:
+        lat, lon, label = testwarn.resolve(values["where"])
+    except testwarn.TestWarningError as exc:
+        return _test_warnings_render(request, {"ok": False, "detail": str(exc)}, values)
+    alert = testwarn.create(event_type, lat, lon, label, request.user, radius_km=radius,
+                            minutes=minutes, public=values["public"])  # fmt: skip
+    who = "everyone signed in" if values["public"] else "only you"
+    detail = (f"Test {event_type.name} made around {label} ({lat:.4f}, {lon:.4f}), seen by "
+              f"{who}, for {testwarn.MINUTES_CHOICES[minutes]}. Direct messages go out within "
+              "30 seconds to those inside who chose this type.")  # fmt: skip
+    ok = True
+    if values["channel"]:
+        from apps.slack.testing import TestError, send_test_warning
+
+        try:
+            sent, note = send_test_warning(alert, request.user.get_username())
+        except TestError as exc:
+            sent, note = False, str(exc)
+        ok = sent
+        detail += f" Slack channel: {note}"
+    return _test_warnings_render(request, {"ok": ok, "detail": detail}, {**values, "where": ""})
+
+
+@staff_member_required
+@require_POST
+def test_warning_end(request, pk):
+    from apps.alerts import testwarn
+
+    alert = get_object_or_404(Alert.with_tests, pk=pk, is_test=True)
+    testwarn.end(alert)
+    return _test_warnings_render(request, {"ok": True, "detail": "Test warning ended."})
 
 
 # --- Polling intervals ----------------------------------------------------------------------

@@ -284,6 +284,25 @@ def test_my_alerts_settings(members, client):
     assert me.dm_events == ["Flood Warning"] and me.my_alerts_stale_minutes == 240
     assert me.toast_aprs and not me.toast_my_alerts
     assert "notices.js" in client.get("/").content.decode()
+    assert "isn't linked to Slack" in page and "data-dm-all" in page
+
+
+def test_slack_link_filled_in_from_sign_in(members, client):
+    from allauth.socialaccount.models import SocialAccount
+
+    from apps.slack.models import SlackConfig
+
+    SlackConfig.objects.filter(pk=1).update(team_id="TOURS")
+    me = members("me")
+    SocialAccount.objects.create(user=me, provider="slack", uid="TOURS_UME", extra_data={})
+    client.force_login(me)
+    page = client.get(reverse("places-tracking")).content.decode()
+    assert "linked to Slack" not in page and "different workspace" not in page
+    assert User.objects.get(pk=me.pk).slack_user_id == "UME"
+    them = members("them")
+    SocialAccount.objects.create(user=them, provider="slack", uid="TELSE_UTHEM", extra_data={})
+    client.force_login(them)
+    assert "different workspace" in client.get(reverse("places-tracking")).content.decode()
 
 
 def test_notices(members, client):

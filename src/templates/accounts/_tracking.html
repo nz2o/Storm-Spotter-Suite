@@ -44,7 +44,8 @@
       <label class="check"><input type="checkbox" name="toast_aprs"{% if request.user.toast_aprs %} checked{% endif %}> <span>Pop up a notice in the app when I receive an APRS message</span></label>
       <details class="small"{% if not request.user.dm_events %} open{% endif %}>
         <summary>Slack direct messages when I'm inside: {% if request.user.dm_events %}{{ request.user.dm_events|join:", " }}{% else %}none{% endif %}</summary>
-        <p class="muted">Once per alert, checked every 30 seconds. {% if not request.user.slack_user_id %}<b>Your account isn't linked to Slack</b>, so none can be sent: link it in your profile's <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>.{% endif %}</p>
+        <p class="muted">Once per alert, checked every 30 seconds. {% with why=my_alerts.slack_why_not %}{% if why == "none" %}<b>Your account isn't linked to Slack</b>, so none can be sent: link it in your profile's <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>.{% elif why == "other" %}<b>Your linked Slack account is in a different workspace</b> from the one this site's bot posts in, so none can be sent: link your account in that workspace in <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>.{% elif why == "nobot" %}<b>None can be sent yet:</b> this site's Slack bot isn't set up.{% elif why == "taken" %}<b>None can be sent:</b> your Slack user is linked to another account on this site. Ask an admin.{% endif %}{% endwith %}</p>
+        <div class="row small"><button type="button" class="btn small" data-dm-all>Select all</button> <button type="button" class="btn small" data-dm-none>Select none</button></div>
         <div class="dm-events">{% for name, on in my_alerts.events %}<label class="check"><input type="checkbox" name="dm_events" value="{{ name }}"{% if on %} checked{% endif %}> {{ name }}</label>{% endfor %}</div>
       </details>
     </fieldset>

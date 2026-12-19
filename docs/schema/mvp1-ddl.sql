@@ -588,6 +588,9 @@ CREATE TABLE public.alerts_alert (
     latest_version_id bigint,
     event_type_id bigint NOT NULL,
     office_id character varying(4),
+    is_test boolean NOT NULL,
+    test_by_id bigint,
+    test_public boolean NOT NULL,
     CONSTRAINT alerts_alert_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying, 'expired'::character varying])::text[]))),
     CONSTRAINT alerts_alert_vtec_etn_check CHECK ((vtec_etn >= 0)),
     CONSTRAINT alerts_alert_vtec_year_check CHECK ((vtec_year >= 0))
@@ -3507,6 +3510,10 @@ CREATE INDEX alerts_alert_office_id_554f8c36_like ON public.alerts_alert USING b
 
 CREATE INDEX alerts_alert_office_sent_idx ON public.alerts_alert USING btree (office_id, last_sent_at DESC);
 
+-- Name: alerts_alert_test_by_id_1cdc47ca; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX alerts_alert_test_by_id_1cdc47ca ON public.alerts_alert USING btree (test_by_id);
+
 -- Name: alerts_alert_version_alert_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX alerts_alert_version_alert_idx ON public.alerts_alert_version USING btree (alert_id, sent_at DESC);
@@ -4531,6 +4538,11 @@ ALTER TABLE ONLY public.alerts_alert
 
 ALTER TABLE ONLY public.alerts_alert
     ADD CONSTRAINT alerts_alert_office_id_554f8c36_fk_alerts_office_code FOREIGN KEY (office_id) REFERENCES public.alerts_office(code) DEFERRABLE INITIALLY DEFERRED;
+
+-- Name: alerts_alert alerts_alert_test_by_id_1cdc47ca_fk_accounts_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.alerts_alert
+    ADD CONSTRAINT alerts_alert_test_by_id_1cdc47ca_fk_accounts_user_id FOREIGN KEY (test_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
 
 -- Name: alerts_alert_version alerts_alert_version_alert_id_c3434112_fk_alerts_alert_id; Type: FK CONSTRAINT; Schema: public; Owner: -
 

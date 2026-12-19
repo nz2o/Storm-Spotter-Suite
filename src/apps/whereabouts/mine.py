@@ -99,12 +99,13 @@ def my_position(user, now=None):
     return None
 
 
-def alerts_at(lat, lon, now=None):
-    """Active alerts whose polygon holds this point, most important first."""
+def alerts_at(lat, lon, now=None, viewer=None):
+    """Active alerts whose polygon holds this point, most important first (and the test
+    warnings the viewer may see)."""
     from apps.core import mapdata
 
     return list(
-        mapdata.active_alerts(now)
+        mapdata.active_alerts(now, viewer)
         .filter(geom__contains=Point(lon, lat, srid=4326))
         .select_related("latest_version")
     )
@@ -209,6 +210,9 @@ def dm_text(alert, where, base_url):
     end = alert.ends_at or alert.expires_at
     et = alert.event_type
     lines = [f"{et.emoji or '⚠️'} *You're inside a {_esc(et.name)}*"]
+    if alert.is_test:
+        lines = ["🧪 *TEST MESSAGE ONLY — this is not a real warning.*",
+                 f"{et.emoji or '⚠️'} *You're inside a TEST {_esc(et.name)}*"]  # fmt: skip
     if alert.area_desc:
         lines.append(_esc(alert.area_desc))
     if version and version.headline:
@@ -216,12 +220,28 @@ def dm_text(alert, where, base_url):
     when = f"Until {_local(end)}. " if end else ""
     seen = f", {_local(where['at'])}" if where.get("at") else ""
     lines.append(f"{when}Where we think you are: {_esc(where['label'])}{seen}.")
-    if (et.phenomenon, et.significance) == ("TO", "W"):
+    if (et.phenomenon, et.significance) == ("TO", "W") and not alert.is_test:
         lines.append("If you're there, take shelter now.")
     if base_url:
         lines.append(f"<{base_url}/|Open the map> · Choose these messages in "
                      f"<{base_url}{reverse('places-tracking')}|Location tracking>")  # fmt: skip
     return "\n".join(lines)
+
+
+def _fill_slack_links():
+    """Slack IDs for people who linked Sign in with Slack before it was recorded."""
+    from allauth.socialaccount.models import SocialAccount
+    from django.db.models import Q
+
+    from apps.accounts.adapters import slack_link
+    from apps.accounts.models import User
+
+    missing = User.objects.filter(
+        Q(slack_user_id__isnull=True) | Q(slack_user_id=""), is_active=True,
+        pk__in=SocialAccount.objects.filter(provider="slack").values("user_id"),
+    )  # fmt: skip
+    for user in missing:
+        slack_link(user)
 
 
 def alert_dms(now=None):
@@ -236,10 +256,13 @@ def alert_dms(now=None):
     from apps.slack.delivery import DeliveryError
 
     now = now or timezone.now()
-    alerts = list(mapdata.active_alerts(now).filter(geom__isnull=False)
+    from apps.alerts import testwarn
+
+    alerts = list(mapdata.active_alerts(now, tests=True).filter(geom__isnull=False)
                   .select_related("latest_version"))  # fmt: skip
     if not alerts:
         return 0
+    _fill_slack_links()
     people = User.objects.filter(
         is_active=True, approval_status=User.Approval.APPROVED, slack_user_id__isnull=False,
         dm_events__overlap=list({a.event_type.name for a in alerts}),
@@ -253,6 +276,8 @@ def alert_dms(now=None):
         point = Point(where["lon"], where["lat"], srid=4326)
         for alert in alerts:
             if alert.event_type.name not in user.dm_events or not alert.geom.contains(point):
+                continue
+            if not testwarn.can_see(alert, user):
                 continue
             key = DM_KEY.format(alert.pk, user.pk)
             if not cache.add(key, 1, DM_KEEP):
@@ -291,7 +316,7 @@ def notices(user, since=None, now=None):
     if user.toast_my_alerts:
         where = my_position(user, now)
         if where is not None:
-            for a in alerts_at(where["lat"], where["lon"], now):
+            for a in alerts_at(where["lat"], where["lon"], now, viewer=user):
                 end = a.ends_at or a.expires_at
                 items.append({
                     "id": f"alert-{a.pk}", "kind": "alert",

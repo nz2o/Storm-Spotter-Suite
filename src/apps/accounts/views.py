@@ -119,6 +119,8 @@ def places_tracking(request):
     from apps.placefiles import hub
     from apps.whereabouts import mine
 
+    from .adapters import slack_link
+
     chosen = set(request.user.dm_events)
     names = mine.dm_choices()
     my_alerts = {
@@ -127,6 +129,7 @@ def places_tracking(request):
         "events": [(n, True) for n in names if n in chosen]
         + [(n, False) for n in names if n not in chosen],
         "where": mine.my_position(request.user),
+        "slack_why_not": slack_link(request.user)[1],
     }
     return render(
         request,

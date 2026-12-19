@@ -73,8 +73,11 @@ def alert_title(alert, version):
         emoji, event = "🌊🚨", "FLASH FLOOD EMERGENCY"
     else:
         emoji, event = alert.event_type.emoji or FALLBACK_EMOJI, alert.event_type.name
+    if getattr(alert, "is_test", False):  # a test warning made in the app
+        emoji, event = f"🧪 {emoji}", f"TEST {event}"
     area = _truncate(alert.area_desc, 70)
-    return f"{emoji} {event} — {area} ({alert.office_id})"
+    office = f" ({alert.office_id})" if alert.office_id else ""
+    return f"{emoji} {event} — {area}{office}"
 
 
 def temperatures_text(temperatures):

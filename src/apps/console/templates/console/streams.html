@@ -42,4 +42,11 @@
   </summary>
   {% include "console/_test_messages.html" %}
 </details>
+
+<details class="panel fold" id="test-warnings"{% if open == "test-warnings" %} open{% endif %}>
+  <summary><h2>Test warnings</h2>
+    <span class="muted">a pretend warning around any spot, to try My Alerts, who's inside, pop-ups and direct messages</span>
+  </summary>
+  {% include "console/_test_warnings.html" %}
+</details>
 {% endblock %}

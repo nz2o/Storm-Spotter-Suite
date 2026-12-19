@@ -3,3 +3,12 @@
 {% block hub %}
 {% include "accounts/_tracking.html" %}
 {% endblock %}
+{% block scripts %}{{ block.super }}<script>
+  // Slack direct messages: select all / none.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dm-all], [data-dm-none]");
+    if (!b) return;
+    const on = b.hasAttribute("data-dm-all");
+    b.closest("details").querySelectorAll('.dm-events input[type="checkbox"]').forEach((c) => { c.checked = on; });
+  });
+</script>{% endblock %}

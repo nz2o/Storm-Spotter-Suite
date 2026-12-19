@@ -156,6 +156,7 @@ def map_data(request):
             ReportFilter.from_query(request.GET),
             reporters=request.user if can_see_details(request.user) else False,
             bbox=_bbox(request.GET.get("bbox")),
+            viewer=request.user,
         )
     )
 
@@ -272,6 +273,9 @@ def _feed(alert, version):
     """(short label of the feed that first brought this message, the full source note)."""
     from apps.slack.blocks import source_note
 
+    if alert.is_test:
+        who = alert.test_by.get_username() if alert.test_by_id else "an administrator"
+        return "Test", f"A test warning made in this app by {who}; not from the NWS."
     note = source_note(alert, version).removeprefix("📡 ") if version else ""
     return ("NWWS-OI" if note.startswith("Via NWWS-OI") else "NWS API"), note
 
@@ -301,7 +305,7 @@ def _alert_rows(alerts):
 @require_GET
 def alerts_panel(request):
     """Home page "Active alerts" panel (htmx partial)."""
-    alerts = list(mapdata.active_alerts().select_related("latest_version"))
+    alerts = list(mapdata.active_alerts(viewer=request.user).select_related("latest_version"))
     return render(request, "core/_alerts.html", {"rows": _alert_rows(alerts)})
 
 
@@ -317,7 +321,9 @@ def my_alerts(request):
     where = mine.my_position(request.user)
     context = {"where": where, "rows": [], "spc": [], "offices": []}
     if where:
-        context["rows"] = _alert_rows(mine.alerts_at(where["lat"], where["lon"]))
+        context["rows"] = _alert_rows(
+            mine.alerts_at(where["lat"], where["lon"], viewer=request.user)
+        )
         context["spc"] = mine.spc_at(where["lat"], where["lon"])
         context["offices"] = mine.office_outlooks_at(where["lat"], where["lon"])
     return render(request, "core/_my_alerts.html", context)
@@ -361,13 +367,16 @@ def alert_detail(request, pk):
     for the pop-up (Active alerts panel, map). NWS alerts are public."""
     from django.shortcuts import get_object_or_404
 
+    from apps.alerts import testwarn
     from apps.alerts.ingest import find_twin
     from apps.alerts.models import Alert
     from apps.slack.blocks import _after_issue, alert_title
 
     alert = get_object_or_404(
-        Alert.objects.select_related("event_type", "office", "latest_version"), pk=pk
+        Alert.with_tests.select_related("event_type", "office", "latest_version"), pk=pk
     )
+    if not testwarn.can_see(alert, request.user):
+        raise Http404
     version = alert.latest_version
     feed, note = _feed(alert, version)
     messages = []
