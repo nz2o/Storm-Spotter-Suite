@@ -10,13 +10,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import SavedPlace, User, UserPresence
-from apps.alerts.models import Alert
+from apps.alerts.models import Alert, SpcProduct
 from apps.aprs import messages as aprs_messages
+from apps.aprs.models import AprsMessage
 from apps.placefiles.models import PlaceItem, PlaceList
 from apps.slack import blocks
 from apps.slack.decide import Action
 from apps.uls.models import License
-from apps.whereabouts import config, inside, resolve
+from apps.whereabouts import config, inside, mine, resolve
 
 from .test_live_map import make_alert
 from .test_uls import base_file, load_bytes
@@ -175,12 +176,66 @@ def test_my_alerts(members, client):
     tracked(me, IN)
     page = client.get("/alerts/mine/").content.decode()
     assert "Tornado Warning" in page and "The app (live tracking)" in page
+    assert 'data-my-position="33.5,-86.5"' in page
     tracked(me, OUT)
     page = client.get("/alerts/mine/").content.decode()
     assert "No active alerts where you are" in page
     assert "My Alerts" in client.get("/").content.decode()
     client.logout()
     assert client.get("/alerts/mine/").status_code == 204
+
+
+def test_position_newest_then_fcc_then_last_set_place(members, monkeypatch):
+    me = members("me", callsign="K4AAA")
+    tracked(me, OUT, minutes_ago=30)
+    monkeypatch.setattr(resolve, "_aprs", lambda m: [("K4AAA", NOW - timedelta(minutes=5),
+                                                      IN.y, IN.x)])  # fmt: skip
+    where = mine.my_position(me, NOW)
+    assert (where["source"], where["lat"]) == ("aprs", IN.y)  # the newest
+    # All over an hour old: the FCC licence address.
+    cache.clear()
+    monkeypatch.setattr(resolve, "_aprs", lambda m: [])
+    UserPresence.objects.filter(user=me).update(located_at=NOW - timedelta(minutes=90))
+    uls_on()
+    load_bytes(base_file())
+    License.objects.filter(callsign="K4AAA").update(location=IN, precision="address")
+    assert mine.my_position(me, NOW)["source"] == "uls"
+    # Their own limit: 2 hours keeps the app's position.
+    me.my_alerts_stale_minutes = 120
+    assert mine.my_position(me, NOW)["source"] == "app"
+    # No licence: Home or Work, whichever was set last; nothing at all: the old position.
+    me.my_alerts_stale_minutes = 60
+    License.objects.filter(callsign="K4AAA").update(location=None)
+    assert mine.my_position(me, NOW)["old"]
+    SavedPlace.objects.create(user=me, kind="work", location=OUT)
+    SavedPlace.objects.create(user=me, kind="home", location=IN)
+    assert mine.my_position(me, NOW)["source"] == "home_place"
+    SavedPlace.objects.filter(user=me, kind="work").update(updated_at=NOW + timedelta(minutes=1))
+    assert mine.my_position(me, NOW)["source"] == "work_place"
+
+
+def test_my_alerts_include_outlooks(members, client):
+    me = members("me")
+    tracked(me, IN)
+    square = {"type": "Polygon",
+              "coordinates": [[[-87, 33], [-86, 33], [-86, 34], [-87, 34], [-87, 33]]]}  # fmt: skip
+
+    def layer(label, dn=3):
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "properties": {"DN": dn, "LABEL": label}, "geometry": square}
+            ],
+        }
+
+    SpcProduct.objects.create(
+        kind="D1", series_key="D1-x", issued_at=NOW, valid_from=NOW,
+        valid_to=NOW + timedelta(hours=6), source_url="https://www.spc.noaa.gov/x",
+        received_at=NOW, raw={"cat": layer("SLGT"), "torn": layer("0.05", 2)},
+    )  # fmt: skip
+    client.force_login(me)
+    page = client.get("/alerts/mine/").content.decode()
+    assert "Day 1 Convective Outlook: Slight Risk" in page and "Tornado 5%" in page
 
 
 class FakeBot:
@@ -191,34 +246,67 @@ class FakeBot:
         self.sent.append((channel, text))
 
 
-def test_tornado_warning_direct_message_once_and_opt_out(members, monkeypatch):
+def test_direct_messages_for_chosen_alert_types(members, monkeypatch):
     bot = FakeBot()
     monkeypatch.setattr(aprs_messages, "_bot", lambda: bot)
-    inner = members("inner", slack_user_id="UIN")
+    inner = members("inner", slack_user_id="UIN")  # Tornado Warning by default
     tracked(inner, IN)
-    off = members("off", slack_user_id="UOFF", tornado_dm=False)
+    off = members("off", slack_user_id="UOFF", dm_events=[])
     tracked(off, IN)
+    storms = members("storms", slack_user_id="USVR", dm_events=["Severe Thunderstorm Warning"])
+    tracked(storms, IN)
     outer = members("outer", slack_user_id="UOUT")
     tracked(outer, OUT)
     unlinked = members("unlinked")
     tracked(unlinked, IN)
     make_alert("Severe Thunderstorm Warning", "S")
-    assert inside.tornado_dms() == 0
+    assert mine.alert_dms() == 1 and bot.sent[0][0] == "USVR"
     make_alert("Tornado Warning", "A")
-    assert inside.tornado_dms() == 1
-    [(channel, text)] = bot.sent
+    assert mine.alert_dms() == 1
+    channel, text = bot.sent[1]
     assert channel == "UIN" and "inside a Tornado Warning" in text and "take shelter" in text
-    assert inside.tornado_dms() == 0  # once per warning
+    assert mine.alert_dms() == 0  # once per alert
     Alert.objects.update(status="cancelled")
-    assert inside.tornado_dms() == 0
+    assert mine.alert_dms() == 0
 
 
-def test_tornado_opt_out_setting(members, client):
+def test_my_alerts_settings(members, client):
     me = members("me")
     client.force_login(me)
-    assert User.objects.get(pk=me.pk).tornado_dm
-    client.post(reverse("account_tracking"), {"alerts_form": "1"})
-    assert not User.objects.get(pk=me.pk).tornado_dm
+    assert User.objects.get(pk=me.pk).dm_events == ["Tornado Warning"]
+    page = client.get(reverse("places-tracking")).content.decode()
+    assert "Slack direct messages when I'm inside" in page
+    client.post(reverse("account_tracking"), {
+        "alerts_form": "1", "dm_events": ["Flood Warning", "Not a real type"],
+        "my_alerts_stale_minutes": "240", "toast_aprs": "on",
+    })  # fmt: skip
+    me.refresh_from_db()
+    assert me.dm_events == ["Flood Warning"] and me.my_alerts_stale_minutes == 240
+    assert me.toast_aprs and not me.toast_my_alerts
+    assert "notices.js" in client.get("/").content.decode()
+
+
+def test_notices(members, client):
+    me = members("me", callsign="K4ME")
+    client.force_login(me)
+    assert client.get("/alerts/notices/").json()["off"]
+    assert "notices.js" not in client.get("/").content.decode()
+    User.objects.filter(pk=me.pk).update(toast_my_alerts=True, toast_aprs=True)
+    tracked(me, IN)
+    alert = make_alert("Tornado Warning", "A")
+    heard = {"kind": "message", "first_heard": NOW, "last_heard": NOW}
+    got = AprsMessage.objects.create(monitor_id=1, source="W1AW", addressee="K4ME",
+                                     text="Hello", to_user=me, **heard)  # fmt: skip
+    AprsMessage.objects.create(monitor_id=2, source="K4ME", addressee="W1AW", text="Mine",
+                               from_user=me, **heard)  # fmt: skip
+    items = client.get("/alerts/notices/").json()["items"]
+    assert [i["id"] for i in items] == [
+        f"alert-{alert.pk}",
+        f"aprs-{got.pk}",
+    ]
+    later = (NOW + timedelta(minutes=1)).isoformat()
+    items = client.get("/alerts/notices/", {"since": later}).json()["items"]
+    assert [i["kind"] for i in items] == ["alert"]  # the message was before then
 
 
 def test_place_list_include_in_alerts(members, client):

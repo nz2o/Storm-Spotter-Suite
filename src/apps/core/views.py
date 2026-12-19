@@ -305,17 +305,40 @@ def alerts_panel(request):
     return render(request, "core/_alerts.html", {"rows": _alert_rows(alerts)})
 
 
+@never_cache
 @require_GET
 def my_alerts(request):
     """Home page "My Alerts" (owner request 2026-12-19): the active alerts at the signed-in
     person's position, or a note that it needs position tracking (htmx partial)."""
-    from apps.whereabouts import inside
+    from apps.whereabouts import mine
 
     if not request.user.is_authenticated:
         return HttpResponse(status=204)
-    where = inside.my_position(request.user)
-    rows = _alert_rows(inside.alerts_at(where["lat"], where["lon"])) if where else []
-    return render(request, "core/_my_alerts.html", {"where": where, "rows": rows})
+    where = mine.my_position(request.user)
+    context = {"where": where, "rows": [], "spc": [], "offices": []}
+    if where:
+        context["rows"] = _alert_rows(mine.alerts_at(where["lat"], where["lon"]))
+        context["spc"] = mine.spc_at(where["lat"], where["lon"])
+        context["offices"] = mine.office_outlooks_at(where["lat"], where["lon"])
+    return render(request, "core/_my_alerts.html", context)
+
+
+@never_cache
+@require_GET
+def my_notices(request):
+    """Pop-up notices for the signed-in person (owner request 2026-12-19): new My Alerts
+    and APRS messages received, each only if they chose it. ?since= the last check."""
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    from apps.whereabouts import mine
+
+    user = request.user
+    if not user.is_authenticated or not (user.toast_my_alerts or user.toast_aprs):
+        return JsonResponse({"items": [], "off": True})
+    now = timezone.now()
+    since = parse_datetime(request.GET.get("since", "") or "")
+    return JsonResponse({"now": now.isoformat(), "items": mine.notices(user, since, now)})
 
 
 def _inside(alert, user):

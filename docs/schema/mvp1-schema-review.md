@@ -626,12 +626,14 @@ The local TIGER geocoder is an optional component (owner request 2026-12-18): wi
 
 ## 54. Round 49: who's inside an alert (2026-12-19, MVP3 backlog)
 
-Each active NWS alert lists who and what is inside its area now (owner request 2026-12-19): in its pop-up in the app, optionally in its Slack post, and as My Alerts on the home page; members inside a Tornado Warning get a Slack direct message. It's worked out from data already held (the People positions resolver, `accounts_saved_place`, `placefiles_place_item`, `uls_license`) and cached for a minute per alert version. The direct message's once-per-warning mark lives in the cache (12 hours), not the database.
+Each active NWS alert lists who and what is inside its area now (owner request 2026-12-19): in its pop-up in the app and optionally in its Slack post. My Alerts on the home page shows the alerts and outlooks where the app thinks the member is; members get Slack direct messages for the alert types they choose, and can opt in to pop-up notices. It's worked out from data already held (the People positions resolver, `accounts_saved_place`, `placefiles_place_item`, `uls_license`) and cached for a minute per alert version. The direct message's once-per-alert mark lives in the cache (12 hours), not the database.
 
 | Change | Why |
 |---|---|
 | `placefiles_place_list.in_alerts` boolean NOT NULL, default false (`placefiles/0004`) | Which lists' places are listed with alerts. A public list: the administrators' choice (also in Slack); a private list: its owner's, for them only. Reset when a list is approved or returned, since the choice changes hands |
-| `accounts_user.tornado_dm` boolean NOT NULL, default true (`accounts/0024`) | The Tornado Warning direct message is on unless the member turns it off (owner decision 2026-12-19) |
+| `accounts_user.dm_events` varchar(100)[] NOT NULL, default `{Tornado Warning}` (`accounts/0025`; replaces `tornado_dm` from `accounts/0024`, whose "off" carries over as an empty list) | The alert types (event type names) a member gets Slack direct messages for when they're inside one; Tornado Warning unless they change it (owner request 2026-12-19). Names, not ids, so a list survives event types being re-seeded, and an array since it's only ever read whole with the person |
+| `accounts_user.my_alerts_stale_minutes` smallint NOT NULL, default 60 (`accounts/0025`) | How old a position may be before My Alerts uses the FCC licence address, else the Home or Work place set last (owner request 2026-12-19: the member's own choice) |
+| `accounts_user.toast_my_alerts`, `toast_aprs` boolean NOT NULL, default false (`accounts/0025`) | Pop-up notices in the app, opt-in: new My Alerts, and APRS messages received. Which notices a browser has shown is kept in the browser |
 | `core_site_setting` key `whereabouts.settings`: `alert_slack` (default off), `alert_slack_max` (25) | Whether Slack alert posts carry the list, and how many lines before a count |
 
 `accounts_user.home_in_positions` now also covers listing the member's Home and Work with alerts they're inside (owner decision 2026-12-19: reuse the People positions opt-in).

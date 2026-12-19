@@ -15,9 +15,10 @@ outside it is listed. What counts:
 - **FCC licensees** placed only at their licence address (or its ZIP code centre) are
   counted, not listed (there can be tens of thousands in a watch); the app lists them for
   warnings, up to FCC_LISTED (owner decision 2026-12-19).
+
+The signed-in person's own position, My Alerts and direct messages: apps.whereabouts.mine.
 """
 
-import logging
 from datetime import datetime
 
 from django.core.cache import cache
@@ -26,7 +27,6 @@ from django.utils import timezone
 
 from . import config, resolve
 
-logger = logging.getLogger(__name__)
 CACHE_SECONDS = 60
 FCC_LISTED = 500
 PLACE_SOURCES = {
@@ -39,11 +39,6 @@ PLACE_SOURCES = {
 def is_warning(alert):
     et = alert.event_type
     return et.significance == "W" or et.name.endswith(" Warning")
-
-
-def is_tornado_warning(alert):
-    et = alert.event_type
-    return (et.phenomenon, et.significance) == ("TO", "W") or et.name == "Tornado Warning"
 
 
 def _row(kind, name, source, *, calls=(), at=None, user_id=None, where="", lat=None, lon=None):
@@ -246,125 +241,3 @@ def slack_text(alert, cfg=None):
         lines.append(f"Also {n:,} FCC licensee{'s' if n != 1 else ''} at {where}.")
     text = "\n".join(lines)
     return text if len(text) <= 2900 else text[:2899].rsplit("\n", 1)[0] + "\n…"
-
-
-# --- the viewer's own position -----------------------------------------------------------------
-
-
-def my_position(user, now=None):
-    """Where the app thinks this person is now: {"lat", "lon", "source", "label", "at"} or
-    None. Their live dot (the app, APRS, or Home/Work status at the saved place), else a
-    current Spotter Network or APRS position from People positions."""
-    from apps.accounts import presence as presence_mod
-    from apps.accounts.models import UserPresence
-
-    now = now or timezone.now()
-    p = UserPresence.objects.filter(user=user).select_related("user").first()
-    dot = presence_mod.live(p, now) if p is not None else None
-    if dot is not None:
-        if p.status in presence_mod.STATIC:
-            source = "place"
-        else:
-            source = "aprs" if dot.get("source") == "aprs" else "app"
-        return {"lat": dot["location"].y, "lon": dot["location"].x, "source": source,
-                "label": resolve.SOURCES[source] if source != "place" else
-                f"Your {p.get_status_display()} (your status)", "at": dot["at"]}  # fmt: skip
-    person = resolve.gather(now).get(f"u{user.pk}")
-    if person is not None:
-        current = [x for x in person.positions if x[1] in ("sn", "aprs") and x[0] is not None]
-        if current:
-            at, source, lat, lon = max(current, key=lambda x: x[0])
-            return {"lat": lat, "lon": lon, "source": source,
-                    "label": resolve.SOURCES[source], "at": at}  # fmt: skip
-    return None
-
-
-def alerts_at(lat, lon, now=None):
-    """Active alerts whose polygon holds this point, most important first."""
-    from django.contrib.gis.geos import Point
-
-    from apps.core import mapdata
-
-    return list(
-        mapdata.active_alerts(now)
-        .filter(geom__contains=Point(lon, lat, srid=4326))
-        .select_related("latest_version")
-    )
-
-
-# --- Tornado Warning direct messages -----------------------------------------------------------
-
-DM_KEY = "whereabouts:tornado-dm:{}:{}"
-DM_KEEP = 12 * 3600  # seconds: once per person per warning
-
-
-def tornado_text(alert, where, base_url):
-    from apps.slack.blocks import _esc
-
-    version = alert.latest_version
-    end = alert.ends_at or alert.expires_at
-    lines = [f"🌪️ *You're inside a {_esc(alert.event_type.name)}*"]
-    if alert.area_desc:
-        lines.append(_esc(alert.area_desc))
-    if version and version.headline:
-        lines.append(_esc(version.headline))
-    lines.append(
-        (f"Until {_local(end)}. " if end else "")
-        + f"Your position: {_esc(where['label'])}"
-        + (f", {_local(where['at'])}" if where.get("at") else "")
-        + ". If you're there, take shelter now."
-    )
-    if base_url:
-        lines.append(f"<{base_url}/|Open the map> · Turn these messages off in "
-                     f"<{base_url}{reverse('places-tracking')}|Location tracking>")  # fmt: skip
-    return "\n".join(lines)
-
-
-def tornado_dms(now=None):
-    """Send a Slack direct message to each member inside an active Tornado Warning (owner
-    request 2026-12-19): those who haven't turned it off, are linked to Slack and whose
-    position the app knows. Once per person per warning. Returns how many were sent."""
-    from django.conf import settings
-
-    from apps.accounts.models import User
-    from apps.aprs.messages import _bot
-    from apps.core import mapdata
-    from apps.slack.delivery import DeliveryError
-
-    now = now or timezone.now()
-    warnings = [a for a in mapdata.active_alerts(now).filter(geom__isnull=False)
-                .select_related("latest_version") if is_tornado_warning(a)]  # fmt: skip
-    if not warnings:
-        return 0
-    people = User.objects.filter(
-        is_active=True, approval_status=User.Approval.APPROVED, tornado_dm=True,
-        slack_user_id__isnull=False,
-    ).exclude(slack_user_id="")  # fmt: skip
-    bot = None
-    base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
-    sent = 0
-    from django.contrib.gis.geos import Point
-
-    for user in people:
-        where = my_position(user, now)
-        if where is None:
-            continue
-        point = Point(where["lon"], where["lat"], srid=4326)
-        for alert in warnings:
-            if not alert.geom.contains(point):
-                continue
-            if not cache.add(DM_KEY.format(alert.pk, user.pk), 1, DM_KEEP):
-                continue  # told already
-            bot = bot or _bot()
-            if bot is None:
-                cache.delete(DM_KEY.format(alert.pk, user.pk))
-                return sent  # no Slack bot: nothing can be sent
-            text = tornado_text(alert, where, base_url)
-            blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]
-            try:
-                bot.post(user.slack_user_id, text, blocks)
-                sent += 1
-            except DeliveryError:
-                cache.delete(DM_KEY.format(alert.pk, user.pk))  # tried again next time
-                logger.warning("Tornado DM to user %s failed", user.pk, exc_info=True)
-    return sent

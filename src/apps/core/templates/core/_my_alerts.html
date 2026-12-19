@@ -1,7 +1,22 @@
-{% load sss_time %}{# Home page "My Alerts": the active alerts at the signed-in person's position. #}
+{% load sss_time %}{# Home page "My Alerts": the alerts and outlooks where the app thinks the signed-in person is. #}
 {% if not where %}
-<p class="muted small">Position tracking is required for My Alerts. Turn on live tracking, or set your status to Home or Work, from the status menu at the top right (<a href="{% url 'places-tracking' %}">Location tracking settings</a>).</p>
+<p class="muted small">Position tracking is required for My Alerts. Turn on live tracking, or set your status to Home or Work, from the status menu at the top right; or save a Home or Work place, or add your callsign to your profile (<a href="{% url 'places-tracking' %}">Location tracking settings</a>).</p>
 {% else %}
-<p class="muted small">Your position: {{ where.label }}{% if where.at %}, {{ where.at|local:"H:i" }}{% endif %}.</p>
+<p class="muted small" data-my-position="{{ where.lat }},{{ where.lon }}" data-my-position-label="{{ where.label }}{% if where.at %}, {{ where.at|local:'H:i' }}{% endif %}{% if where.old %} (old){% endif %}">Where we think you are: {{ where.label }}{% if where.at %}, {{ where.at|local:"H:i" }}{% endif %}{% if where.old %} <b>(old: nothing more recent)</b>{% endif %}. <a href="{% url 'places-tracking' %}#my-alerts">Settings</a></p>
 {% include "core/_alerts.html" with rows=rows empty="No active alerts where you are." %}
+{% if spc or offices %}
+<h3 class="small">Outlooks here</h3>
+{% for o in spc %}
+<div class="outlook-item">
+  <div class="outlook-row">
+    <span class="chip outlook-chip">SPC</span>
+    <span class="small"><b>{{ o.title }}</b>{% if o.detail %} · {{ o.detail }}{% endif %}</span>
+    <a class="btn small" href="{{ o.url }}" target="_blank" rel="noopener">SPC…</a>
+  </div>
+</div>
+{% endfor %}
+{% include "core/_outlooks.html" with rows=offices %}
+{% else %}
+<p class="muted small">No outlooks for where you are.</p>
+{% endif %}
 {% endif %}

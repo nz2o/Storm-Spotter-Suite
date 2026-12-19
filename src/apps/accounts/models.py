@@ -8,6 +8,7 @@ Roles (FR-23): Django auth groups "administrator", "moderator", "standard" (seed
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.contrib.gis.db import models as gis
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Upper
@@ -16,6 +17,10 @@ from apps.core.models import AuditModel
 
 CALLSIGN_RE = r"^[A-Z0-9/]{3,10}$"
 E164_RE = r"^\+[1-9][0-9]{6,14}$"
+
+
+def default_dm_events():
+    return ["Tornado Warning"]
 
 
 class User(AbstractUser):
@@ -70,9 +75,16 @@ class User(AbstractUser):
     # administrators) may show this person at their saved Home place (else their ZIP code
     # centre), only if they opt in here. Off: their FCC licence address, if any.
     home_in_positions = models.BooleanField(default=False)
-    # A Slack direct message when their position is inside a Tornado Warning (owner request
-    # 2026-12-19): on unless they turn it off (Places → Location tracking).
-    tornado_dm = models.BooleanField(default=True)
+    # My Alerts (owner requests 2026-12-19), set in Places → Location tracking:
+    # - Slack direct messages when their position is inside an alert of these event types
+    #   (EventType names); Tornado Warning unless they change it.
+    dm_events = ArrayField(models.CharField(max_length=100), default=default_dm_events, blank=True)
+    # - a position older than this (minutes) gives way to their FCC licence address, else
+    #   their Home or Work (whichever was set last).
+    my_alerts_stale_minutes = models.PositiveSmallIntegerField(default=60)
+    # - pop-up notices in the app: new My Alerts, and APRS messages received.
+    toast_my_alerts = models.BooleanField(default=False)
+    toast_aprs = models.BooleanField(default=False)
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)

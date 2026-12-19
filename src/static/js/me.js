@@ -432,6 +432,30 @@
     else apply();
     if (tracking) post({});
 
+    // Where My Alerts thinks you are (home page; owner request 2026-12-19), when it isn't
+    // where your own dot is: e.g. your FCC licence address once your position is old.
+    // Only you see it.
+    var alertsMarker = null;
+    function drawAlertsSpot() {
+      var el = document.querySelector("#my-alerts [data-my-position]");
+      if (alertsMarker) { map.removeLayer(alertsMarker); alertsMarker = null; }
+      if (!el) return;
+      var ll = el.getAttribute("data-my-position").split(",").map(Number);
+      if (ll.length !== 2 || isNaN(ll[0]) || isNaN(ll[1])) return;
+      var spot = L.latLng(ll[0], ll[1]);
+      if (here && status !== "offline" && here.distanceTo(spot) < 100) return;  // the same place
+      alertsMarker = L.marker(spot, {
+        pane: opts.pane || "markerPane", keyboard: false, zIndexOffset: 900,
+        icon: L.divIcon({ className: "me-alerts-icon", iconSize: [18, 18], html: "<span></span>" }),
+      }).bindTooltip("Where My Alerts thinks you are · " + esc(el.getAttribute("data-my-position-label") || ""),
+        { direction: "top" }).addTo(map);
+    }
+    document.body.addEventListener("htmx:afterSwap", function (ev) {
+      if (ev.target && ev.target.id === "my-alerts") drawAlertsSpot();
+    });
+    listeners.push(drawAlertsSpot);
+    drawAlertsSpot();
+
     return {
       here: function () { return here; },
       status: function () { return status; },

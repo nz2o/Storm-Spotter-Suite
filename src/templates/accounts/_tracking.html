@@ -33,11 +33,20 @@
       {% endif %}
     </fieldset>
     {% endif %}
-    <fieldset class="stack">
-      <legend>Alerts</legend>
+    <fieldset class="stack" id="my-alerts">
+      <legend>My Alerts</legend>
       <input type="hidden" name="alerts_form" value="1">
-      <label class="check"><input type="checkbox" name="tornado_dm"{% if request.user.tornado_dm %} checked{% endif %}> <span>Send me a Slack direct message when my position is inside a Tornado Warning</span></label>
-      <p class="muted small">Once per warning, from your live tracking, your Home or Work status, APRS or Spotter Network. {% if not request.user.slack_user_id %}<b>Your account isn't linked to Slack</b>, so none can be sent: link it in your profile's <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>. {% endif %}My Alerts, on the home page, also lists the alerts where you are.</p>
+      <p class="muted small">My Alerts, on the home page, shows the alerts and outlooks where we think you are: the newest of your live tracking, your Home or Work status, APRS and Spotter Network. If that's older than the time below, it's your FCC licence address instead; with none, your Home or Work place, whichever you set last. Only you see it, on your map too.{% if my_alerts.where %} Right now: <b>{{ my_alerts.where.label }}</b>{% if my_alerts.where.old %} (old){% endif %}.{% else %} Right now we don't know.{% endif %}</p>
+      <label>Use my FCC address or Home/Work when my position is older than
+        <select name="my_alerts_stale_minutes">{% for v, l in my_alerts.stale %}<option value="{{ v }}"{% if v == request.user.my_alerts_stale_minutes %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      </label>
+      <label class="check"><input type="checkbox" name="toast_my_alerts"{% if request.user.toast_my_alerts %} checked{% endif %}> <span>Pop up a notice in the app for each new alert (and Mesoscale Discussion) where I am</span></label>
+      <label class="check"><input type="checkbox" name="toast_aprs"{% if request.user.toast_aprs %} checked{% endif %}> <span>Pop up a notice in the app when I receive an APRS message</span></label>
+      <details class="small"{% if not request.user.dm_events %} open{% endif %}>
+        <summary>Slack direct messages when I'm inside: {% if request.user.dm_events %}{{ request.user.dm_events|join:", " }}{% else %}none{% endif %}</summary>
+        <p class="muted">Once per alert, checked every 30 seconds. {% if not request.user.slack_user_id %}<b>Your account isn't linked to Slack</b>, so none can be sent: link it in your profile's <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>.{% endif %}</p>
+        <div class="dm-events">{% for name, on in my_alerts.events %}<label class="check"><input type="checkbox" name="dm_events" value="{{ name }}"{% if on %} checked{% endif %}> {{ name }}</label>{% endfor %}</div>
+      </details>
     </fieldset>
     <div class="row"><button class="btn primary" type="submit">Save tracking settings</button></div>
   </form>
