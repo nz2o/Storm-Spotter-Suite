@@ -81,13 +81,16 @@ def _png(static_map):
 
 
 def render_alert_png(
-    geom, event_name, storm_based=False, color=None, radar=None, temps=None, placefiles=None
-):
+    geom, event_name, storm_based=False, color=None, radar=None, temps=None, placefiles=None,
+    points=None,
+):  # fmt: skip
     """Alert map: OSM base, optional radar under the polygon, the polygon in its hazard style
     (FR-88), and for heat/cold alerts city temperature labels.
 
     radar: apps.alerts.radar.RadarLayer or None. temps: list from temps.city_temperatures.
     placefiles: site-wide placefiles to draw over the radar (apps.placefiles.draw).
+    points: who and what is inside ([{"lat", "lon", "kind"}], apps.whereabouts.inside), drawn
+    as dots: people green, places white.
     Radar or label problems degrade to a plain map; only a base-map failure returns None.
     """
     if geom is None:
@@ -134,6 +137,8 @@ def render_alert_png(
         _draw_rings(static_map, image, rings, style.outline, style.width, dashed=style.dashed)
         if temps:
             _draw_temperature_labels(static_map, image, temps)
+        if points:
+            _draw_points(static_map, image, points)
         if drawn:
             caption = (caption + " · " if caption else "") + "Placefiles: " + ", ".join(drawn)
         if caption:
@@ -267,6 +272,15 @@ def _draw_caption(image, text):
     ImageDraw.Draw(overlay).rounded_rectangle(box, radius=4, fill=(15, 20, 30, 200))
     image.alpha_composite(overlay)
     ImageDraw.Draw(image).text((box[0] + pad, box[1] + pad - top), text, font=font, fill="#FFFFFF")
+
+
+def _draw_points(static_map, image, points):
+    """Dots for who and what is inside the alert: people green, places white."""
+    draw = ImageDraw.Draw(image)
+    for p in sorted(points, key=lambda p: p["kind"] == "person"):  # people on top
+        x, y = _px(static_map, p["lon"], p["lat"])
+        fill = "#22C55E" if p["kind"] == "person" else "#FFFFFF"
+        draw.ellipse((x - 7, y - 7, x + 7, y + 7), fill=fill, outline="#101010", width=2)
 
 
 def _draw_temperature_labels(static_map, image, temps):

@@ -217,13 +217,27 @@ def slack_line(row, base_url):
     return f"• {name}{calls} · {_esc(row['source_label'])}{when}"
 
 
-def slack_text(alert, cfg=None):
+def slack_points(alert, cfg=None, force=False):
+    """Where the people, Home/Work and places listed in the Slack post are, for dots on its
+    map: [{"lat", "lon", "kind"}] (kind person or place); [] when the list is off."""
+    cfg = cfg or config.get()
+    if not (cfg["alert_slack"] or force) or alert.geom is None:
+        return []
+    data = shared(alert)
+    return [
+        {"lat": r["lat"], "lon": r["lon"], "kind": "person" if r["kind"] == "person" else "place"}
+        for r in data["people"] + data["homes"] + data["places"]
+        if r["lat"] is not None and r["lon"] is not None
+    ]
+
+
+def slack_text(alert, cfg=None, force=False):
     """The alert post's "Inside now" lines (mrkdwn), or "" when Config says not to or
-    there's nothing to list."""
+    there's nothing to list. force: list them anyway (a test warning posted on purpose)."""
     from django.conf import settings
 
     cfg = cfg or config.get()
-    if not cfg["alert_slack"] or alert.geom is None:
+    if not (cfg["alert_slack"] or force) or alert.geom is None:
         return ""
     data = shared(alert)
     rows = data["people"] + data["homes"] + data["places"]

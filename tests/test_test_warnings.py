@@ -244,3 +244,55 @@ def test_console_lists_who_is_inside_and_shows_people(members, client, monkeypat
     monkeypatch.setattr(mine_mod, "my_position", boom)
     page = client.get(reverse("console:test-warning-list")).content.decode()
     assert "the check failed — RuntimeError: kaboom" in page
+
+
+def test_slack_test_post_lists_and_dots_who_is_inside(members, monkeypatch):
+    from apps.slack import maps, relay
+
+    from .test_alert_inside import people_on
+
+    people_on()  # the Slack list itself stays off (alert_slack default)
+    admin = members("admin", is_staff=True)
+    alice = members("alice", first_name="Alice", callsign="K4AAA")
+    tracked(alice, IN)
+    alert = testwarn.create(tornado(), IN.y, IN.x, "here", admin)
+    assert relay._inside_text(alert) == "" and relay._inside_points(alert) == []
+    assert "K4AAA" in relay._inside_text(alert, force=True)
+    assert relay._inside_points(alert, force=True) == [{"lat": IN.y, "lon": IN.x, "kind": "person"}]
+    drawn = {}
+
+    def fake_render(*args, **kwargs):
+        drawn.update(kwargs)
+        return None
+
+    monkeypatch.setattr(maps, "render_alert_png", fake_render)
+    monkeypatch.setattr(relay, "_radar_layer", lambda *a: None)
+    monkeypatch.setattr(relay, "_city_temperatures", lambda *a: [])
+    sent = {}
+    monkeypatch.setattr(
+        slack_testing,
+        "_send",
+        lambda message, *a: sent.update(text=str(message.blocks)) or (True, "ok"),
+    )
+    monkeypatch.setattr(slack_testing, "_primary_office",
+                        lambda: type("O", (), {"code": "BMX"})())  # fmt: skip
+    assert slack_testing.send_test_warning(alert, "admin") == (True, "ok")
+    assert drawn["points"][0]["kind"] == "person" and "K4AAA" in sent["text"]
+
+
+def test_points_are_drawn_on_the_map():
+    from PIL import Image
+
+    from apps.slack import maps
+
+    class Fake:
+        pass
+
+    image = Image.new("RGBA", (100, 100), (0, 0, 0, 255))
+    original = maps._px
+    try:
+        maps._px = lambda m, lon, lat: (50, 50)
+        maps._draw_points(Fake(), image, [{"lat": 1, "lon": 2, "kind": "person"}])
+    finally:
+        maps._px = original
+    assert image.getpixel((50, 50))[:3] == (0x22, 0xC5, 0x5E)

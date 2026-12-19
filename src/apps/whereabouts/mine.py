@@ -293,10 +293,10 @@ def alert_dms(now=None):
             if bot is None:
                 cache.delete(key)
                 return sent  # no Slack bot: nothing can be sent
-            text = dm_text(alert, where, base_url)
-            block = {"type": "section", "text": {"type": "mrkdwn", "text": text}}
             result = DM_RESULT_KEY.format(alert.pk, user.pk)
             try:
+                text = dm_text(alert, where, base_url)
+                block = {"type": "section", "text": {"type": "mrkdwn", "text": text}}
                 bot.post(user.slack_user_id, text, [block])
                 sent += 1
                 cache.set(result, {"ok": True, "at": now.isoformat()}, DM_KEEP)
