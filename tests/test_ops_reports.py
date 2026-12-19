@@ -177,6 +177,7 @@ def test_who_sees_which_report(client):
     # Owner request 2026-12-18: alert relay public; moderation for moderators and
     # administrators; spotter training for moderators, Net control and administrators.
     assert client.get("/stats/relay/").status_code == 200  # signed out
+    assert 'href="/stats/"' in client.get("/").content.decode()  # and in the top bar
     for url in ("/stats/moderation/", "/stats/training/"):
         assert client.get(url).status_code == 403
     client.force_login(plain)
