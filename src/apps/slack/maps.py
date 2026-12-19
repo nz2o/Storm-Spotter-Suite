@@ -144,8 +144,10 @@ def render_alert_png(
         return None
 
 
-def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.25):
-    """Map frame: the alert area (plus temperature-label points), padded."""
+def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.02, min_span=0.15):
+    """Map frame: the alert area (plus temperature-label points), padded in proportion, so
+    a small warning fills the map (owner request 2026-12-19); at least min_span degrees
+    each way (about 15 km) so a tiny one still shows the towns around it."""
     from django.contrib.gis.geos import MultiPoint
     from django.contrib.gis.geos import Point as GeosPoint
     from django.contrib.gis.geos import Polygon as GeosPolygon
@@ -155,8 +157,8 @@ def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.25):
         points = MultiPoint(*[GeosPoint(t["lon"], t["lat"]) for t in temps])
         px0, py0, px1, py1 = points.extent
         xmin, ymin, xmax, ymax = min(xmin, px0), min(ymin, py0), max(xmax, px1), max(ymax, py1)
-    pad_x = max((xmax - xmin) * pad_fraction, min_pad)
-    pad_y = max((ymax - ymin) * pad_fraction, min_pad)
+    pad_x = max((xmax - xmin) * pad_fraction, min_pad, (min_span - (xmax - xmin)) / 2)
+    pad_y = max((ymax - ymin) * pad_fraction, min_pad, (min_span - (ymax - ymin)) / 2)
     return GeosPolygon.from_bbox((xmin - pad_x, ymin - pad_y, xmax + pad_x, ymax + pad_y))
 
 

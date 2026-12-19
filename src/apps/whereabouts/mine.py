@@ -26,6 +26,7 @@ STALE_CHOICES = {15: "15 minutes", 30: "30 minutes", 60: "1 hour", 120: "2 hours
                  240: "4 hours", 720: "12 hours", 1440: "24 hours"}  # fmt: skip
 DM_KEY = "whereabouts:alert-dm:{}:{}"
 DM_KEEP = 12 * 3600  # seconds: once per person per alert
+DM_RESULT_KEY = "whereabouts:alert-dm-result:{}:{}"  # what happened, for Config's check
 NOTICE_LOOKBACK = timedelta(minutes=10)  # APRS messages on a page's first check
 
 
@@ -228,6 +229,13 @@ def dm_text(alert, where, base_url):
     return "\n".join(lines)
 
 
+def _bot():
+    """The Slack bot, or None (webhook delivery can't send direct messages)."""
+    from apps.aprs import messages
+
+    return messages._bot()
+
+
 def _fill_slack_links():
     """Slack IDs for people who linked Sign in with Slack before it was recorded."""
     from allauth.socialaccount.models import SocialAccount
@@ -251,7 +259,6 @@ def alert_dms(now=None):
     from django.conf import settings
 
     from apps.accounts.models import User
-    from apps.aprs.messages import _bot
     from apps.core import mapdata
     from apps.slack.delivery import DeliveryError
 
@@ -288,13 +295,71 @@ def alert_dms(now=None):
                 return sent  # no Slack bot: nothing can be sent
             text = dm_text(alert, where, base_url)
             block = {"type": "section", "text": {"type": "mrkdwn", "text": text}}
+            result = DM_RESULT_KEY.format(alert.pk, user.pk)
             try:
                 bot.post(user.slack_user_id, text, [block])
                 sent += 1
-            except DeliveryError:
+                cache.set(result, {"ok": True, "at": now.isoformat()}, DM_KEEP)
+            except Exception as exc:  # noqa: BLE001  one person's failure doesn't stop the rest
                 cache.delete(key)  # tried again next time
-                logger.warning("Alert DM to user %s failed", user.pk, exc_info=True)
+                cache.set(result, {"ok": False, "at": now.isoformat(), "error": str(exc)[:200]},
+                          DM_KEEP)  # fmt: skip
+                if not isinstance(exc, DeliveryError):
+                    logger.exception("Alert DM to user %s failed", user.pk)
+                else:
+                    logger.warning("Alert DM to user %s failed: %s", user.pk, exc)
     return sent
+
+
+SLACK_WHY_NOT = {
+    "none": "your account isn't linked to Slack",
+    "other": "your Slack sign-in is in another workspace",
+    "nobot": "the Slack bot isn't set up",
+    "taken": "your Slack user is on another account",
+}
+
+
+def check(user, alert, now=None):
+    """For Config → Test warnings: is this person inside the alert, will they get a Slack
+    direct message and a pop-up, and if not, why. {"inside", "where", "dm", "popup"}, where
+    dm and popup are (ok, note)."""
+    from apps.accounts.adapters import slack_link
+    from apps.alerts import testwarn
+
+    now = now or timezone.now()
+    where = my_position(user, now)
+    spot = Point(where["lon"], where["lat"], srid=4326) if where else None
+    inside = bool(spot and alert.geom and alert.geom.contains(spot))
+    place = (f"{where['label']}" + (" (old)" if where.get("old") else "")) if where else ""
+    if not where:
+        dm = popup = (False, "we don't know where you are (Location tracking)")
+    elif not inside:
+        dm = popup = (False, f"where we think you are ({place}) is outside it")
+    else:
+        dm = popup = (True, "")
+    if dm[0]:
+        slack_id, why = slack_link(user)
+        if alert.event_type.name not in user.dm_events:
+            dm = (False, f"{alert.event_type.name} isn't ticked in your direct message types")
+        elif not slack_id:
+            dm = (False, SLACK_WHY_NOT.get(why, why))
+        elif not testwarn.can_see(alert, user):
+            dm = (False, "you can't see this warning")
+        elif _bot() is None:
+            dm = (False, "Slack delivery isn't the bot (Config → Slack Streams → Delivery)")
+        else:
+            got = cache.get(DM_RESULT_KEY.format(alert.pk, user.pk))
+            if got and got["ok"]:
+                dm = (True, "sent")
+            elif got:
+                dm = (False, f"Slack refused it: {got['error']} (tried again every 30 s)")
+            else:
+                dm = (True, "due within 30 seconds")
+    if popup[0] and user.toast_my_alerts:
+        popup = (True, "shows on the public site's pages while one is open")
+    elif popup[0]:
+        popup = (False, "pop-up notices for My Alerts are off (Location tracking)")
+    return {"inside": inside, "where": place, "dm": dm, "popup": popup}
 
 
 # --- pop-up notices in the app -----------------------------------------------------------------

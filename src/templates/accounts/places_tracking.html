@@ -4,6 +4,22 @@
 {% include "accounts/_tracking.html" %}
 {% endblock %}
 {% block scripts %}{{ block.super }}<script>
+  // System notifications for the pop-ups (notices.js uses them once allowed).
+  (function () {
+    const row = document.querySelector("[data-notify-row]"), state = document.querySelector("[data-notify-state]");
+    if (!row) return;
+    function show() {
+      if (!("Notification" in window)) { state.textContent = " This browser can't show system notifications."; return; }
+      const p = Notification.permission;
+      row.hidden = p !== "default";
+      state.textContent = p === "granted" ? " System notifications are allowed in this browser too."
+        : p === "denied" ? " System notifications are blocked for this site in this browser's settings." : "";
+    }
+    document.querySelector("[data-notify-allow]").addEventListener("click", () => {
+      Notification.requestPermission().then(() => { show(); document.dispatchEvent(new Event("sss:notices-allowed")); });
+    });
+    show();
+  })();
   // Slack direct messages: select all / none.
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dm-all], [data-dm-none]");

@@ -48,9 +48,18 @@
     root.appendChild(el);
     setTimeout(function () { close(el); }, SHOW_FOR);
   }
+  // Also as a system notification when this browser allowed them (Location tracking →
+  // "Allow browser notifications"): seen even while this tab is in the background.
+  function canNotify() { return "Notification" in window && Notification.permission === "granted"; }
+  function notify(item) {
+    try {
+      var n = new Notification(item.title, { body: item.text || "", tag: item.id, icon: "/static/img/favicon-192.png" });
+      n.onclick = function () { window.focus(); if (!item.detail) window.location.href = item.url; n.close(); };
+    } catch (e) { /* not allowed here */ }
+  }
 
   function check() {
-    if (document.hidden) return;
+    if (document.hidden && !canNotify()) return;
     var since = localStorage.getItem(SINCE_KEY);
     fetch(URL_ + (since ? "?since=" + encodeURIComponent(since) : ""), { credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -61,6 +70,7 @@
           if (seen.indexOf(item.id) !== -1) return;
           seen.push(item.id);
           show(item);
+          if (canNotify() && (document.hidden || !document.hasFocus())) notify(item);
         });
         if (seen.length > KEEP) seen = seen.slice(-KEEP);
         save(SEEN_KEY, seen);
@@ -70,5 +80,6 @@
   }
   var timer = setInterval(check, EVERY);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+  document.addEventListener("sss:notices-allowed", check);
   check();
 })();

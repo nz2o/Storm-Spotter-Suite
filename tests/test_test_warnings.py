@@ -164,3 +164,51 @@ def test_console_drawn_shape_and_lookup(members, client):
     alert = Alert.with_tests.get(is_test=True)
     assert alert.geom.contains(IN) and alert.area_desc == "around a drawn area"
     assert f'"id": {alert.pk}' in page  # shown on the console map
+    assert "For you:" in page and "no position" in page
+    assert "For you:" in client.get(reverse("console:test-warning-list")).content.decode()
+
+
+def test_check_says_why_not(members, monkeypatch):
+    from apps.slack.delivery import DeliveryError
+
+    admin = members("admin", is_staff=True)
+    alert = testwarn.create(tornado(), IN.y, IN.x, "here", admin)
+    got = mine.check(admin, alert)
+    assert not got["inside"] and "don't know where you are" in got["dm"][1]
+    tracked(admin, OUT)
+    assert "outside it" in mine.check(admin, alert)["dm"][1]
+    tracked(admin, IN)
+    got = mine.check(admin, alert)
+    assert got["inside"] and "isn't linked to Slack" in got["dm"][1]
+    assert "pop-up notices for My Alerts are off" in got["popup"][1]
+    admin.slack_user_id = "UADM"
+    admin.toast_my_alerts = True
+    admin.save()
+    monkeypatch.setattr(mine, "_bot", lambda: None)
+    assert "isn't the bot" in mine.check(admin, alert)["dm"][1]
+
+    class Refusing(FakeBot):
+        def post(self, channel, text, blocks):
+            raise DeliveryError("not_in_channel")
+
+    monkeypatch.setattr(aprs_messages, "_bot", lambda: Refusing())
+    monkeypatch.setattr(mine, "_bot", lambda: Refusing())
+    assert mine.alert_dms() == 0
+    assert "Slack refused it: not_in_channel" in mine.check(admin, alert)["dm"][1]
+    bot = FakeBot()
+    monkeypatch.setattr(mine, "_bot", lambda: bot)
+    assert mine.alert_dms() == 1  # tried again
+    got = mine.check(admin, alert)
+    assert got["dm"] == (True, "sent") and got["popup"][0]
+
+
+def test_small_warnings_fill_the_slack_map():
+    from apps.slack import maps
+
+    small = testwarn.polygon(33.5, -86.5, 5)
+    x0, y0, x1, y1 = maps._frame(small).extent
+    assert 0.15 <= x1 - x0 < 0.3 and 0.15 <= y1 - y0 < 0.3  # was at least 0.5 degrees
+    big = testwarn.polygon(33.5, -86.5, 80)
+    bx0, _, bx1, _ = maps._frame(big).extent
+    gx0, _, gx1, _ = big.extent
+    assert abs((bx1 - bx0) - (gx1 - gx0) * 1.3) < 0.01

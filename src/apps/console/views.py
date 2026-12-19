@@ -276,7 +276,7 @@ def _streams_render(request, slack_form=None, open_section=""):
     context = {
         **_slack_context(slack_form),
         **_test_messages_context(),
-        **_test_warnings_context(),
+        **_test_warnings_context(user=request.user),
         "cwa_cards": [cards[s.code] for s in streams if s.code in CWA_STREAMS],
         "national_cards": [cards[s.code] for s in streams if s.code not in CWA_STREAMS],
         "cwa_streams": [s for s in streams if s.code in CWA_STREAMS],
@@ -956,7 +956,28 @@ def _test_warnings_map():
     }
 
 
-def _test_warnings_context(result=None, values=None):
+def _test_warning_rows(user):
+    """Recent test warnings; for active ones this person can see, whether they're inside
+    and will get a direct message and a pop-up (and why not)."""
+    from apps.alerts import testwarn
+    from apps.whereabouts import mine
+
+    now = timezone.now()
+    rows = []
+    for alert in testwarn.recent():
+        end = alert.ends_at or alert.expires_at
+        active = alert.status == Alert.Status.ACTIVE and (end is None or end > now)
+        check = None
+        if active and user is not None and testwarn.can_see(alert, user):
+            try:
+                check = mine.check(user, alert, now)
+            except Exception:  # noqa: BLE001  the list still shows
+                check = None
+        rows.append({"alert": alert, "active": active, "check": check})
+    return rows
+
+
+def _test_warnings_context(result=None, values=None, user=None):
     from apps.alerts import testwarn
 
     return {
@@ -965,7 +986,7 @@ def _test_warnings_context(result=None, values=None):
         "tw_types": testwarn.event_types(),
         "tw_radii": testwarn.RADIUS_CHOICES.items(),
         "tw_minutes": testwarn.MINUTES_CHOICES.items(),
-        "tw_recent": testwarn.recent(),
+        "tw_recent": _test_warning_rows(user),
         "tw_result": result,
         "tw": values or {"radius": 10, "minutes": 30},
         "now": timezone.now(),
@@ -974,7 +995,14 @@ def _test_warnings_context(result=None, values=None):
 
 def _test_warnings_render(request, result=None, values=None):
     return render(request, "console/_test_warnings_side.html",
-                  _test_warnings_context(result, values))  # fmt: skip
+                  _test_warnings_context(result, values, request.user))  # fmt: skip
+
+
+@staff_member_required
+def test_warning_list(request):
+    """The Recent test warnings list, refreshed every 20 s."""
+    return render(request, "console/_test_warnings_list.html",
+                  _test_warnings_context(user=request.user))  # fmt: skip
 
 
 @staff_member_required

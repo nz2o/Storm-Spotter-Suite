@@ -16,7 +16,12 @@ def app_manifest(delivery_method, redirect_urls=None):
             "description": "Relays NWS alerts, Local Storm Reports and spotter reports.",
             "background_color": "#0b0f16",
         },
-        "features": {"bot_user": {"display_name": APP_NAME, "always_online": True}},
+        "features": {
+            "bot_user": {"display_name": APP_NAME, "always_online": True},
+            # Direct messages (APRS messages, alerts you're inside) land in the app's
+            # Messages tab; read only, since the app doesn't take replies.
+            "app_home": {"messages_tab_enabled": True, "messages_tab_read_only_enabled": True},
+        },
         "oauth_config": {
             "scopes": {"bot": scopes, "user": ["openid", "email", "profile"]},
             **({"redirect_urls": list(redirect_urls)} if redirect_urls else {}),

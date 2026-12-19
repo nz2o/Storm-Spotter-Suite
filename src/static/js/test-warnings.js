@@ -73,7 +73,8 @@
 
   // After a test warning is made: clear the drawing and show it with the other active ones.
   document.body.addEventListener("htmx:afterSwap", function (ev) {
-    if (!ev.detail || !ev.detail.target || ev.detail.target.id !== "tw-side") return;
+    var id = ev.detail && ev.detail.target && ev.detail.target.id;
+    if (id !== "tw-side" && id !== "tw-list") return;
     showActive();
     if (ev.detail.target.querySelector('[data-tw-result="ok"]')) { corners = []; redraw(); hint.textContent = hintText; }
   });
