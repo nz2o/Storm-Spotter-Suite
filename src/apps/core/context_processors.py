@@ -44,14 +44,16 @@ def active_net(request):
     if settings.SERVICE_ROLE == "admin":
         return {}
     user = getattr(request, "user", None)
+    from apps.stats import views as stats_views
+
     if user is None or not user.is_authenticated or not getattr(user, "is_approved", False):
-        return {}
+        # Statistics has public tabs (owner request 2026-12-18): shown signed out too.
+        return {"show_stats": stats_views.can_see_any(user)}
     # The report log (FR-81): public safety, net control, administrators, acting NCS,
     # moderators.
     from apps.accounts.callsigns import keeps_any
     from apps.nets.models import Net
     from apps.reports.access import can_see_log
-    from apps.stats import views as stats_views
 
     base = {
         "show_net_link": True,

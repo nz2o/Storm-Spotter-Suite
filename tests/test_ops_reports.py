@@ -171,15 +171,31 @@ def test_who_sees_which_report(client):
     mod.groups.add(Group.objects.get(name="moderator"))
     plain = person("plain", "KD4PLN")
 
+    ncs = person("ncs", "K4NCS")
+    ncs.groups.add(Group.objects.get(name="net_control"))
+
+    # Owner request 2026-12-18: alert relay public; moderation for moderators and
+    # administrators; spotter training for moderators, Net control and administrators.
+    assert client.get("/stats/relay/").status_code == 200  # signed out
+    assert 'href="/stats/"' in client.get("/").content.decode()  # and in the top bar
+    for url in ("/stats/moderation/", "/stats/training/"):
+        assert client.get(url).status_code == 403
     client.force_login(plain)
-    for url in ("/stats/relay/", "/stats/moderation/", "/stats/training/"):
+    assert client.get("/stats/relay/").status_code == 200
+    for url in ("/stats/moderation/", "/stats/training/", "/stats/activity/"):
         assert client.get(url).status_code == 403
 
+    client.force_login(ncs)
+    assert client.get("/stats/moderation/").status_code == 403
+    page = client.get("/stats/training/").content.decode()
+    assert ">Spotter training<" in page and "Training is current for" not in page  # no settings
+    assert client.get("/stats/activity/").status_code == 200
+
     client.force_login(mod)
-    assert client.get("/stats/").url == "/stats/moderation/"
+    assert client.get("/stats/").url == "/stats/activity/"
     page = client.get("/stats/moderation/").content.decode()
-    assert "Waiting now" in page and ">Alert relay<" not in page
-    assert client.get("/stats/relay/").status_code == 403
+    assert "Waiting now" in page and ">Alert relay<" in page
+    assert client.get("/stats/training/").status_code == 200
     assert client.get("/stats/moderation.csv")["Content-Type"].startswith("text/csv")
 
     client.force_login(admin)

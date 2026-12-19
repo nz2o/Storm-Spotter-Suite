@@ -378,7 +378,7 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 **The map layer**, *Amateur operators (FCC)* (*Radio operators* with GMRS, with Amateur and GMRS filters; GMRS markers are teal), shows licensees from the zoom level Config sets (5 to 12, default 9, or any zoom). Zoomed out, or where a view holds more than 3,000 operators, they're grouped into count bubbles; click one to zoom in. That works even with every state geocoded. Popups show the mailing address with a Google Maps link. For a PO box, the link is *Find the post office*, a search for "City, ST ZIP Post Office"; it's on Address problems, the fix page and the pin-several page too. Zoomed out, operators are grouped as Config chooses:
 - **Shaded areas** (default): counties, then ZIP codes from a zoom you set, shaded by how many operators each holds, then single markers from another zoom you set. Click *Load the boundaries* once first. That's the Census county and ZIP code files, about 80 MB downloaded and about 115 MB stored; `ULS_COUNTY_URL` and `ULS_ZCTA_URL` point at them. Until they're loaded, count bubbles are used.
 - **Show as** (administrators only, on the map): under the layer in the map's Layers panel, administrators can override the zoom rules: *Counties*, *ZIP codes* or *Single operators* at any zoom (up to 25,000 a view). Each administrator's choice is kept in their browser.
-- **Licence counts** (public site, Statistics → Licences; shown to whoever Config lets see the operators layer): active amateur and GMRS licences by county and by district, with a CSV download. It needs the county boundaries loaded, and counts only the geocoded states.
+- **Licence counts** (public site, Statistics → Licences; public whenever the FCC data is on; the tables sort by any column): active amateur and GMRS licences by county and by district, with a CSV download. It needs the county boundaries loaded, and counts only the geocoded states.
 - **Count bubbles.**
 - **Off:** single markers, at most 3,000 per view. Config also sets:
 - who sees it (signed-in users by default, everyone, or administrators only);
@@ -452,10 +452,10 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 **Net report.** The net header's **📄 Report** (and *Report* beside each past net on the Nets page) opens the after-action report: the net's facts, a summary, NCS shifts, stations, storm reports and what became of them, traffic, the checklist and the full log, in your time zone. **Print / Save as PDF** prints it cleanly; **Download text** gives a plain-text copy for e-mail and **Download log (CSV)** the log for a spreadsheet. Anyone who can see nets can open it; injuries / fatalities show only to those allowed to see them.
 
-**Statistics** (top bar, for administrators, Net Managers and moderators). Each tab covers a date range, except Spotter training, and exports CSV with times in your time zone.
-- **Nets** (administrators and Net Managers): the nets in a date range, with hours, NCS, check-ins, unique stations, repeaters and storm reports, totals, and each repeater's use.
-- **User activity** (administrators): per person, the reports they sent and what became of them, nets checked into, NCS hours, sign-ins, days active, and last sign-in and last seen. Signed-in time counts only sessions people signed out of, since a session that simply expires leaves no sign-out.
-- **Alert relay** (administrators, FR-74): from the Slack post log, test messages left out.
+**Statistics** (top bar). Who sees which tab (owner request 2026-12-18): **Nets**, **Alert relay** and **Licences** are public, for anyone signed in or not; **User activity** and **Spotter training** are for moderators, Net control (and Net Managers) and administrators; **Moderation** is for moderators and administrators. Suspended accounts see none. Each tab covers a date range, except Spotter training and Licences, and exports CSV with times in your time zone.
+- **Nets** (public): the nets in a date range, with hours, NCS, check-ins, unique stations, repeaters and storm reports, totals, and each repeater's use.
+- **User activity** (moderators, Net control, administrators): per person, the reports they sent and what became of them, nets checked into, NCS hours, sign-ins, days active, and last sign-in and last seen. Signed-in time counts only sessions people signed out of, since a session that simply expires leaves no sign-out.
+- **Alert relay** (public, FR-74): from the Slack post log, test messages left out.
   - Posts by action (new, updated, cancelled, expired, manual) and how many failed.
   - The delay from NWS or SPC issuance to the Slack post: median, 90th percentile and worst. Only automatic posts that went through count, since manual re-posts are late on purpose.
   - Breakdowns by stream and by alert type, the 20 slowest posts, and recent failures with their errors.
@@ -463,7 +463,7 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
   - What's waiting now: reports sent without an account, and Code of Conduct flags, each with the age of the oldest.
   - For the range: how many were approved or rejected, and how long moderation took.
   - Rejected reports by reason (the reason net control or a moderator chose), and flags by reason with how many were hidden, dismissed or are still open.
-- **Spotter training** (administrators, FR-72):
+- **Spotter training** (moderators, Net control, administrators; only administrators change its settings; FR-72):
   - Who's listed: approved accounts with training recorded, marked trained, or that sent a storm report in the last year.
   - Each is shown as overdue, due soon, not recorded or current, from the latest training date on their profile.
   - How long training stays current (1 to 5 years, default 2) and what counts as "due soon" (30 to 180 days, default 90) are set on the page.
