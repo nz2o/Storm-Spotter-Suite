@@ -113,8 +113,9 @@ def edit(request, pk):
         try:
             if action == "save":
                 lists.update_list(
-                    lst, request.user, request.POST.get("name"), request.POST.get("color")
-                )
+                    lst, request.user, request.POST.get("name"), request.POST.get("color"),
+                    in_alerts=bool(request.POST.get("in_alerts")),
+                )  # fmt: skip
                 messages.success(request, "List saved.")
             elif action == "delete":
                 lst.delete()

@@ -33,6 +33,12 @@
       {% endif %}
     </fieldset>
     {% endif %}
+    <fieldset class="stack">
+      <legend>Alerts</legend>
+      <input type="hidden" name="alerts_form" value="1">
+      <label class="check"><input type="checkbox" name="tornado_dm"{% if request.user.tornado_dm %} checked{% endif %}> <span>Send me a Slack direct message when my position is inside a Tornado Warning</span></label>
+      <p class="muted small">Once per warning, from your live tracking, your Home or Work status, APRS or Spotter Network. {% if not request.user.slack_user_id %}<b>Your account isn't linked to Slack</b>, so none can be sent: link it in your profile's <a href="{% url 'socialaccount_connections' %}">Linked accounts</a>. {% endif %}My Alerts, on the home page, also lists the alerts where you are.</p>
+    </fieldset>
     <div class="row"><button class="btn primary" type="submit">Save tracking settings</button></div>
   </form>
   <p class="small">{{ tracking.count }} position{{ tracking.count|pluralize }} kept. {% if request.user.is_approved %}<a href="{% url 'person-trail' request.user.pk %}">See my location history</a>{% endif %}</p>

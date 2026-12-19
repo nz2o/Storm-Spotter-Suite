@@ -18,6 +18,7 @@
   <form method="post" class="row wrap">{% csrf_token %}
     <input type="text" name="name" value="{{ lst.name }}" maxlength="100" required aria-label="List name">
     <label>Colour <select name="color">{% for value, label in colors %}<option value="{{ value }}"{% if value == lst.color %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="check small" title="Its places inside an NWS alert are listed in that alert's pop-up, for you only, and you can see alerts at them"><input type="checkbox" name="in_alerts"{% if lst.in_alerts %} checked{% endif %}> Include in alerts</label>
     <button class="btn small" type="submit" name="action" value="save">Save</button>
     <a class="btn small" href="{{ export_url }}">Download (GeoJSON)</a>
     <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this list and all its places?')">Remove list</button>

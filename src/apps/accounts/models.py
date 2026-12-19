@@ -70,6 +70,9 @@ class User(AbstractUser):
     # administrators) may show this person at their saved Home place (else their ZIP code
     # centre), only if they opt in here. Off: their FCC licence address, if any.
     home_in_positions = models.BooleanField(default=False)
+    # A Slack direct message when their position is inside a Tornado Warning (owner request
+    # 2026-12-19): on unless they turn it off (Places → Location tracking).
+    tornado_dm = models.BooleanField(default=True)
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)
@@ -228,8 +231,10 @@ class SavedPlace(models.Model):
     """A person's own places on the map: Home and Work (owner request 2026-12-04; the start
     of FR-90/91's private named locations). Private: shown only to that person, on their
     own map, and as their position for net control while their status is Home or Work
-    (owner decision 2026-12-08); never in reports, exports or Slack. Kept but hidden while the
-    account is deactivated (owner decision 2026-12-05); deleted when the account is removed."""
+    (owner decision 2026-12-08); never in reports or exports. With home_in_positions, also
+    listed with NWS alerts they're inside, in the app and Slack (owner decision 2026-12-19).
+    Kept but hidden while the account is deactivated (owner decision 2026-12-05); deleted
+    when the account is removed."""
 
     class Kind(models.TextChoices):
         HOME = "home", "Home"

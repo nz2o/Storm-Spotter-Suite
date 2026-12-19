@@ -1,0 +1,7 @@
+{% load sss_time %}{# Home page "My Alerts": the active alerts at the signed-in person's position. #}
+{% if not where %}
+<p class="muted small">Position tracking is required for My Alerts. Turn on live tracking, or set your status to Home or Work, from the status menu at the top right (<a href="{% url 'places-tracking' %}">Location tracking settings</a>).</p>
+{% else %}
+<p class="muted small">Your position: {{ where.label }}{% if where.at %}, {{ where.at|local:"H:i" }}{% endif %}.</p>
+{% include "core/_alerts.html" with rows=rows empty="No active alerts where you are." %}
+{% endif %}

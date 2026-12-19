@@ -69,6 +69,9 @@ def page(request):
             feed_radius=_int(p.get("feed_radius"), config.RADII, cfg["feed_radius"]),
             feed_max=_int(p.get("feed_max"), config.FEED_MAX, cfg["feed_max"]),
             map_max=_int(p.get("map_max"), config.MAP_MAX, cfg["map_max"]),
+            alert_slack=bool(p.get("alert_slack")),
+            alert_slack_max=_int(p.get("alert_slack_max"), config.ALERT_SLACK_MAX,
+                                 cfg["alert_slack_max"]),
         )  # fmt: skip
         from django.core.cache import cache
 
@@ -79,7 +82,7 @@ def page(request):
     return render(request, "console/people.html", {
         "cfg": cfg, "audiences": config.AUDIENCES.items(), "windows": config.WINDOWS.items(),
         "radii": config.RADII.items(), "feed_maxes": config.FEED_MAX.items(),
-        "map_maxes": config.MAP_MAX.items(),
+        "map_maxes": config.MAP_MAX.items(), "alert_maxes": config.ALERT_SLACK_MAX.items(),
         "shows": resolve.SHOWS.items(), "sources": resolve.SOURCES.items(),
         **(summary(cfg) if cfg["enabled"] else {"placefile": spotternet.placefile(cfg)}),
     })  # fmt: skip

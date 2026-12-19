@@ -813,6 +813,11 @@ def tracking_settings(request):
         messages.success(request, f"Deleted your location history ({count} positions).")
         return redirect("places-tracking")
     aprs = request.POST.get("aprs_form") == "1"
+    if request.POST.get("alerts_form") == "1":
+        wanted = bool(request.POST.get("tornado_dm"))
+        if wanted != request.user.tornado_dm:
+            request.user.tornado_dm = wanted
+            request.user.save(update_fields=["tornado_dm", "modified_at"])
     try:
         current = presence.get(request.user)
         before = (presence.aprs_calls(request.user, current),

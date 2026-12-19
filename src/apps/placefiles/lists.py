@@ -277,11 +277,13 @@ def create_list(user, name, color=""):
     )
 
 
-def update_list(lst, by, name=None, color=None):
+def update_list(lst, by, name=None, color=None, in_alerts=None):
     if name is not None:
         lst.name = clean_name(name, "The list's name")
     if color is not None:
         lst.color = clean_color(color)
+    if in_alerts is not None:
+        lst.in_alerts = bool(in_alerts)
     lst.modified_by = by
     lst.save()
     return lst
@@ -410,7 +412,7 @@ def withdraw(lst, by):
     return lst
 
 
-def approve(lst, by, default_on=False, sort=0):
+def approve(lst, by, default_on=False, sort=0, in_alerts=False):
     if lst.status != PlaceList.Status.REQUESTED:
         raise ListProblem("That list isn't waiting for review.")
     with transaction.atomic():
@@ -418,6 +420,7 @@ def approve(lst, by, default_on=False, sort=0):
         lst.owner = None
         lst.status = PlaceList.Status.PUBLIC
         lst.default_on = bool(default_on)
+        lst.in_alerts = bool(in_alerts)  # the administrators' choice now, not the owner's
         lst.sort = sort
         lst.is_enabled = True
         lst.review_note = ""
@@ -447,6 +450,7 @@ def return_to_submitter(lst, by):
     lst.owner_id = lst.submitted_by_id
     lst.status = PlaceList.Status.PRIVATE
     lst.default_on = False
+    lst.in_alerts = False
     lst.modified_by = by
     lst.save()
     return lst

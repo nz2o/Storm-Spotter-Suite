@@ -203,6 +203,18 @@ def _city_temperatures(alert, version):
         return []
 
 
+def _inside_text(alert):
+    """Who and what is inside the alert now (owner request 2026-12-19), or "" if Config
+    says not to; a failure leaves the list out rather than holding up the alert."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_text(alert)
+    except Exception:  # noqa: BLE001  the alert goes out regardless
+        logger.exception("Couldn't list who is inside alert %s", alert.pk)
+        return ""
+
+
 def _alert_context(stream, alert, version, expiring, force):
     posts = SlackPost.objects.filter(stream=stream, alert=alert, succeeded=True)
     last = posts.exclude(action="test").order_by("-posted_at").first()
@@ -295,6 +307,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             storm_based = bool((version.raw or {}).get("geometry"))
             temperatures = _city_temperatures(alert, version)
             source = msg.source_note(alert, version)
+            inside = _inside_text(alert)
 
             def map_image():
                 radar = _radar_layer(alert, storm_based)
@@ -308,7 +321,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                 return msg.alert_message(
                     alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                     temperatures=temperatures, report_url=_report_url(stream, alert),
-                    source=source,
+                    source=source, inside=inside,
                 )  # fmt: skip
 
             threads = list(
@@ -440,6 +453,7 @@ def upgrade_alert_map(alert_id, now=None):
         text, blocks_ = msg.alert_message(
             alert, version, shown, image, nws_url=_nws_hazards_url(alert),
             report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
+            inside=_inside_text(alert),
         )  # fmt: skip
         edited, stale = _edit_copies(transport, threads, text, blocks_)
         if stale:

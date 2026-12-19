@@ -19,6 +19,28 @@
     <p>{{ alert.area_desc|default:"—" }}{% if alert.office_id %} <span class="muted small">(NWS {{ alert.office_id }})</span>{% endif %}</p>
   </section>
 
+  {% if inside %}
+  <section class="alert-inside">
+    <h3>Inside now <span class="muted small">(as of {{ inside.as_of|local:"H:i" }})</span></h3>
+    {% if inside.rows or inside.fcc %}
+    <div class="table-scroll">
+    <table class="data small">
+      <thead><tr><th>Name</th><th>Callsigns</th><th>Location from</th><th>Profile</th></tr></thead>
+      <tbody>
+      {% for r in inside.rows %}{% include "core/_inside_row.html" %}{% endfor %}
+      {% for r in inside.fcc %}{% include "core/_inside_row.html" %}{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted small">No one and nothing we know of{% if not inside.people_shown %} on the place lists you can see{% endif %}.</p>
+    {% endif %}
+    {% if inside.fcc_more %}<p class="muted small">…and {{ inside.fcc_more }} more FCC licensees at their licence addresses.</p>
+    {% elif inside.fcc_count and not inside.fcc %}<p class="muted small">Also {{ inside.fcc_count }} FCC licensee{{ inside.fcc_count|pluralize }} at {{ inside.fcc_count|pluralize:"their licence address,their licence addresses" }} (listed for warnings only).</p>{% endif %}
+    <p class="muted small">{% if inside.people_shown %}People from the People positions layer (Everyone), Home and Work of those who allow it, {% else %}Your Home and Work, {% endif %}and places from place lists included in alerts{% if user.is_authenticated %} (yours: <a href="{% url 'place-lists' %}">Place lists</a>){% endif %}. Only what's inside the alert's area.</p>
+  </section>
+  {% endif %}
+
   {% if version.headline %}
   <section>
     <h3>Headline</h3>

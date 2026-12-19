@@ -123,10 +123,11 @@ def source_note(alert, version):
 
 def alert_message(
     alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
-    source=None,
+    source=None, inside="",
 ):  # fmt: skip
     """(fallback text, blocks) for an alert post or root-message edit. `source`: the
-    source_note line, or None to leave it out."""
+    source_note line, or None to leave it out. `inside`: who and what is inside it now
+    (apps.whereabouts.inside.slack_text), left out once it's over."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
     blocks = []
@@ -160,6 +161,8 @@ def alert_message(
     conditions = temperatures_text(temperatures)
     if conditions:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
+    if inside and action not in (Action.CANCELLED, Action.EXPIRED):
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     from apps.alerts.links import iem_cow_url, iem_product_url
 

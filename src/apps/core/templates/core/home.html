@@ -4,6 +4,12 @@
 {% block main_class %}ops-grid{% endblock %}
 {% block content %}
   <section class="panel panel-left" data-pane="left" data-pane-title="Active alerts">
+    {% if user.is_authenticated %}
+    <h2>My Alerts <span class="refresh-in" data-countdown-for="my-alerts"></span></h2>
+    <div id="my-alerts" class="my-alerts" hx-get="{% url 'alerts-mine' %}" hx-trigger="load, every 60s, sss:presence-changed from:body" hx-swap="innerHTML">
+      <p class="muted">Loading…</p>
+    </div>
+    {% endif %}
     <h2>Active alerts <span class="refresh-in" data-countdown-for="alerts-list"></span></h2>
     <div id="alerts-list" hx-get="{% url 'alerts-active' %}" hx-trigger="load, every 60s" hx-swap="innerHTML">
       <p class="muted">Loading…</p>

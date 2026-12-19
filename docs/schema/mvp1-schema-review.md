@@ -624,6 +624,18 @@ The local TIGER geocoder is an optional component (owner request 2026-12-18): wi
 | `core_site_setting` key `uls.tiger` | Which states are loaded, for which TIGER year, when, and their road and address counts; the nation tables' year |
 | `uls_license.geocode_source` and `uls_geocode.provider` may be `tiger` | Addresses the local geocoder found (no schema change: free text) |
 
+## 54. Round 49: who's inside an alert (2026-12-19, MVP3 backlog)
+
+Each active NWS alert lists who and what is inside its area now (owner request 2026-12-19): in its pop-up in the app, optionally in its Slack post, and as My Alerts on the home page; members inside a Tornado Warning get a Slack direct message. It's worked out from data already held (the People positions resolver, `accounts_saved_place`, `placefiles_place_item`, `uls_license`) and cached for a minute per alert version. The direct message's once-per-warning mark lives in the cache (12 hours), not the database.
+
+| Change | Why |
+|---|---|
+| `placefiles_place_list.in_alerts` boolean NOT NULL, default false (`placefiles/0004`) | Which lists' places are listed with alerts. A public list: the administrators' choice (also in Slack); a private list: its owner's, for them only. Reset when a list is approved or returned, since the choice changes hands |
+| `accounts_user.tornado_dm` boolean NOT NULL, default true (`accounts/0024`) | The Tornado Warning direct message is on unless the member turns it off (owner decision 2026-12-19) |
+| `core_site_setting` key `whereabouts.settings`: `alert_slack` (default off), `alert_slack_max` (25) | Whether Slack alert posts carry the list, and how many lines before a count |
+
+`accounts_user.home_in_positions` now also covers listing the member's Home and Work with alerts they're inside (owner decision 2026-12-19: reuse the People positions opt-in).
+
 ## Regenerating the DDL
 
 ```

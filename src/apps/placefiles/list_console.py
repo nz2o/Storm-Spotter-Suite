@@ -90,6 +90,7 @@ def act(request, pk):
                 request.user,
                 default_on=bool(request.POST.get("default_on")),
                 sort=_int(request.POST.get("sort")),
+                in_alerts=bool(request.POST.get("in_alerts")),
             )
             messages.success(request, f"“{lst.name}” is public.")
         elif action == "decline":
@@ -101,8 +102,9 @@ def act(request, pk):
             )
             lst.is_enabled = bool(request.POST.get("is_enabled"))
             lst.default_on = bool(request.POST.get("default_on"))
+            lst.in_alerts = bool(request.POST.get("in_alerts"))
             lst.sort = _int(request.POST.get("sort"), lst.sort)
-            lst.save(update_fields=["is_enabled", "default_on", "sort", "modified_at"])
+            lst.save(update_fields=["is_enabled", "default_on", "in_alerts", "sort", "modified_at"])
             messages.success(request, "Saved.")
         elif action == "return" and lst.is_public:
             lists.return_to_submitter(lst, request.user)

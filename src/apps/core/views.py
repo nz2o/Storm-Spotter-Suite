@@ -276,12 +276,9 @@ def _feed(alert, version):
     return ("NWWS-OI" if note.startswith("Via NWWS-OI") else "NWS API"), note
 
 
-@require_GET
-def alerts_panel(request):
-    """Home page "Active alerts" panel (htmx partial)."""
+def _alert_rows(alerts):
     from apps.slack.blocks import alert_title
 
-    alerts = list(mapdata.active_alerts().select_related("latest_version"))
     rows = []
     for a in alerts:
         feed, note = _feed(a, a.latest_version)
@@ -298,7 +295,41 @@ def alerts_panel(request):
                 "feed_note": note,
             }
         )
-    return render(request, "core/_alerts.html", {"rows": rows})
+    return rows
+
+
+@require_GET
+def alerts_panel(request):
+    """Home page "Active alerts" panel (htmx partial)."""
+    alerts = list(mapdata.active_alerts().select_related("latest_version"))
+    return render(request, "core/_alerts.html", {"rows": _alert_rows(alerts)})
+
+
+@require_GET
+def my_alerts(request):
+    """Home page "My Alerts" (owner request 2026-12-19): the active alerts at the signed-in
+    person's position, or a note that it needs position tracking (htmx partial)."""
+    from apps.whereabouts import inside
+
+    if not request.user.is_authenticated:
+        return HttpResponse(status=204)
+    where = inside.my_position(request.user)
+    rows = _alert_rows(inside.alerts_at(where["lat"], where["lon"])) if where else []
+    return render(request, "core/_my_alerts.html", {"where": where, "rows": rows})
+
+
+def _inside(alert, user):
+    """Who and what is inside the alert now (owner request 2026-12-19); None if it can't
+    be worked out (the pop-up still opens)."""
+    from apps.whereabouts import inside
+
+    if alert.status != alert.Status.ACTIVE:
+        return None
+    try:
+        return inside.for_viewer(alert, user)
+    except Exception:  # noqa: BLE001  the alert's text matters more
+        logger.exception("Couldn't list who is inside alert %s", alert.pk)
+        return None
 
 
 @require_GET
@@ -348,6 +379,7 @@ def alert_detail(request, pk):
             "feed": feed,
             "feed_note": note,
             "messages": messages,
+            "inside": _inside(alert, request.user),
             "product_text": product_text,
         },
     )

@@ -207,6 +207,8 @@
           // Recording just became possible (checked in, under "only during nets"): send now.
           if (record && !was && tracking && here && source === "device") send(true);
           refreshNote();
+          // My Alerts (home page) follows the new status or position.
+          document.body.dispatchEvent(new CustomEvent("sss:presence-changed"));
         })
         .catch(function () { /* the next update tries again */ });
     }
