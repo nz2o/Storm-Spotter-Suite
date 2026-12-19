@@ -336,3 +336,11 @@ def test_place_list_include_in_alerts(members, client):
                                        "in_alerts": "on"})  # fmt: skip
     lst.refresh_from_db()
     assert lst.in_alerts
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_admin_pages_with_notices_on(admin_client, admin_user):
+    """The notices URL is public-site only: admin pages must still render (no 500)."""
+    User.objects.filter(pk=admin_user.pk).update(toast_my_alerts=True, toast_aprs=True)
+    page = admin_client.get(reverse("console:streams"))
+    assert page.status_code == 200 and b"notices.js" not in page.content

@@ -145,10 +145,11 @@
   <script src="{% static 'js/menus.js' %}" defer></script>
   <script src="{% static 'js/net-status.js' %}" defer></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
-  {% if user.is_authenticated and user.toast_my_alerts or user.is_authenticated and user.toast_aprs %}
-  <div class="toasts" data-notices-url="{% url 'alerts-notices' %}" aria-live="polite"></div>
+  {% url 'alerts-notices' as notices_url %}{# public site only: blank on the admin host #}
+  {% if notices_url and user.is_authenticated %}{% if user.toast_my_alerts or user.toast_aprs %}
+  <div class="toasts" data-notices-url="{{ notices_url }}" aria-live="polite"></div>
   <script src="{% static 'js/notices.js' %}" defer></script>
-  {% endif %}
+  {% endif %}{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>
