@@ -5,6 +5,7 @@ Nothing secret is ever hardcoded here.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from celery.schedules import crontab
@@ -386,6 +387,16 @@ ULS_ZCTA_URL = env(
     "ULS_ZCTA_URL",
     "https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_zcta520_500k.zip",
 )
+
+# Local TIGER geocoder (optional component, owner request 2026-12-18): installed when
+# COMPOSE_PROFILES includes "tiger" (or TIGER_ENABLED=1). Its data lives in its own database
+# (TIGER_DB_NAME) on the stack's Postgres server, loaded from Config → FCC ULS Data; while
+# downloading, each state's files are kept under TIGER_STAGING and removed once loaded.
+TIGER_ENABLED = env_bool("TIGER_ENABLED") or "tiger" in [
+    p.strip() for p in env("COMPOSE_PROFILES", "").split(",")
+]
+TIGER_DB_NAME = env("TIGER_DB_NAME", "tiger")
+TIGER_STAGING = env("TIGER_STAGING", os.path.join(tempfile.gettempdir(), "tiger"))
 
 # APRS (FR-9, FR-167-173): the APRS monitor service this site uses, in the stack
 # (http://aprs-api:8000) or on its own server, and this site's key from `aprs_add_site`.

@@ -37,6 +37,21 @@ GEOCODERS = {
     "an hour: Nominatim's policy discourages bulk use)",
     "off": "No geocoder: ZIP code centres only",
 }
+# The local TIGER geocoder's choices (offered only while it's installed: apps.uls.tiger).
+TIGER_GEOCODERS = {
+    "tiger,census": "Local TIGER geocoder, then US Census for its misses (recommended "
+    "once your states are loaded)",
+    "tiger": "Local TIGER geocoder only (addresses in states not loaded wait)",
+}
+
+
+def geocoder_choices():
+    """The geocoder choices for this site: the TIGER ones first while it's installed."""
+    from . import tiger
+
+    return {**TIGER_GEOCODERS, **GEOCODERS} if tiger.installed() else dict(GEOCODERS)
+
+
 FULL_EVERY = {7: "Every week (recommended)", 14: "Every 2 weeks", 30: "Every 30 days"}
 RETRY_DAYS = {
     30: "After 30 days",
@@ -116,7 +131,7 @@ def get():
     value = dict(DEFAULTS)
     if row and isinstance(row.value, dict):
         value.update({k: v for k, v in row.value.items() if k in DEFAULTS})
-    if value["geocoders"] not in GEOCODERS:
+    if value["geocoders"] not in geocoder_choices():  # e.g. TIGER since uninstalled
         value["geocoders"] = DEFAULTS["geocoders"]
     if value["full_every"] not in FULL_EVERY:
         value["full_every"] = DEFAULTS["full_every"]

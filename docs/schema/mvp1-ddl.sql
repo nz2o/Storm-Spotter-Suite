@@ -2513,7 +2513,7 @@ CREATE TABLE public.uls_run (
     error text NOT NULL,
     started_by_id bigint,
     service character varying(8) NOT NULL,
-    CONSTRAINT uls_run_kind CHECK (((kind)::text = ANY ((ARRAY['full'::character varying, 'daily'::character varying, 'geocode'::character varying, 'areas'::character varying])::text[]))),
+    CONSTRAINT uls_run_kind CHECK (((kind)::text = ANY ((ARRAY['full'::character varying, 'daily'::character varying, 'geocode'::character varying, 'areas'::character varying, 'tiger'::character varying])::text[]))),
     CONSTRAINT uls_run_status CHECK (((status)::text = ANY ((ARRAY['running'::character varying, 'ok'::character varying, 'failed'::character varying])::text[])))
 );
 

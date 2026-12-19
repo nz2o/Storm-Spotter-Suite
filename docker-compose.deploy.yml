@@ -161,6 +161,18 @@ services:
     profiles: ["aprs"]
     depends_on: *aprs-deps
 
+  # --- Local TIGER geocoder (owner request 2026-12-18), optional: COMPOSE_PROFILES=tiger --
+  # Same image and Postgres server, its own database ("tiger", TIGER_DB_NAME): the Census
+  # Bureau's TIGER/Line street data, loaded from Config → FCC ULS Data, for geocoding licence
+  # addresses here instead of (or before) the US Census service. Leave it out on small
+  # servers: a state takes 1-8 GB.
+  tiger-setup:
+    <<: *app
+    command: ["tiger-setup"]
+    restart: "no"
+    profiles: ["tiger"]
+    depends_on: *after-migrate
+
 volumes:
   pgsql:
   pgdata:

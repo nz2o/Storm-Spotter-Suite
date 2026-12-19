@@ -4,7 +4,10 @@
    corrected address, the ZIP centre, or off the map.
 2. The geocode cache (Geocode, by norm_key): an address found before is never looked up
    again; one that wasn't is retried only after Config's retry period.
-3. The US Census batch geocoder: up to 10,000 addresses a request.
+3. The local TIGER geocoder, when installed and chosen (apps.uls.tiger): addresses in the
+   states it has loaded, looked up in this stack's own database.
+   Then the US Census batch geocoder: up to 10,000 addresses a request (its misses only,
+   with "tiger,census").
 4. OpenStreetMap Nominatim, for Census misses only, a few hundred a run (it allows one
    request a second).
 5. The ZIP code centre (core_zip_centroid), marked approximate; failing that, not found.
@@ -107,7 +110,12 @@ def lookup_one(text):
     now = timezone.now()
     for name in config.geocoders():
         try:
-            found = single.census(text) if name == "census" else single.nominatim(text)
+            if name == "tiger":
+                from . import tiger
+
+                found = tiger.lookup_one(text)
+            else:
+                found = single.census(text) if name == "census" else single.nominatim(text)
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             logger.info("ULS correction lookup with %s failed: %s", name, exc)
             continue
@@ -139,14 +147,21 @@ class Pass:
         self.geocoders = config.geocoders(cfg)
         self.nominatim_left = config.NOMINATIM_PER_RUN
         self.census_down = False
+        self.tiger_down = False
         retry = cfg["retry_days"]
         self.retry_after = now + timedelta(days=retry) if retry else None
         self.counts = {
-            "done": 0, "overrides": 0, "cache": 0, "census_sent": 0, "census_found": 0,
+            "done": 0, "overrides": 0, "cache": 0, "tiger_sent": 0, "tiger_found": 0,
+            "census_sent": 0, "census_found": 0,
             "nominatim_sent": 0, "nominatim_found": 0, "zip": 0, "not_found": 0,
             "po_box": 0, "hidden": 0, "errors": 0,
         }  # fmt: skip
         self.errors = []
+
+    def halted(self):
+        """A geocoder this run depends on is down: Census (when chosen), or TIGER when it's
+        the only one (with Census after it, Census carries on alone)."""
+        return self.census_down or (self.tiger_down and "census" not in self.geocoders)
 
     def out_of_time(self):
         """Time's up, or an administrator pressed Stop."""
@@ -302,7 +317,29 @@ class Pass:
         if not ask:
             return found
         keys = list(ask)
-        if "census" in self.geocoders and not self.census_down:
+        if "tiger" in self.geocoders and not self.tiger_down:
+            from . import tiger
+
+            rows = [(str(i), *ask[nk][1:]) for i, nk in enumerate(keys)]
+            try:
+                matches, answered = tiger.geocode_batch(rows)
+            except tiger.TigerError as exc:
+                self.tiger_down = True
+                self.counts["errors"] += 1
+                self.errors.append(str(exc))
+                logger.warning("ULS geocoding: %s", exc)
+            else:
+                self.counts["tiger_sent"] += len(answered)
+                self.counts["tiger_found"] += len(matches)
+                for i, nk in enumerate(keys):
+                    if str(i) in matches:
+                        lat, lon, matched = matches[str(i)]
+                        found[nk] = (lat, lon, "tiger", matched)
+                        self.asked.add(nk)
+                    elif str(i) in answered and "census" not in self.geocoders:
+                        self.asked.add(nk)  # TIGER only: its miss is the answer
+            keys = [nk for nk in keys if nk not in found]  # Census gets the rest
+        if "census" in self.geocoders and not self.census_down and keys:
             rows = []
             for i, nk in enumerate(keys):
                 _norm, street, city, state, z = ask[nk]
@@ -399,9 +436,9 @@ def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None, s
             last = licences[-1].usi
             if progress is not None:
                 progress(dict(work.counts))
-            if work.census_down:
+            if work.halted():
                 break  # try again next run rather than fill the map with ZIP centres
-        if work.census_down:
+        if work.halted():
             break
     remaining = scope(cfg, now).count() if raw_keys is None else 0
     out = {**work.counts, "remaining": remaining}

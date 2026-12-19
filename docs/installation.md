@@ -390,6 +390,16 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 - a per-state table;
 - *Run now* buttons.
 
+### Local TIGER geocoder (optional)
+
+For a server with room to spare (each state's data takes about 1–3 GB, the biggest 5–8 GB), addresses can be looked up locally instead of by the US Census service: no outside calls, no rate limits, and it keeps going when Census is slow. Leave it out on small servers; nothing changes there.
+
+1. Add `tiger` to `COMPOSE_PROFILES` in the env file (e.g. `COMPOSE_PROFILES=tiger`, or `aprs,tiger`) and deploy. The `tiger-setup` service creates a database named `tiger` (`TIGER_DB_NAME`) on the stack's Postgres server with PostGIS's TIGER geocoder extension; it runs again harmlessly on every deploy.
+2. **Config → FCC ULS Data → Local TIGER geocoder → Load**: downloads and loads the TIGER/Line data for the states chosen under Geocoding (the nation tables first), one state at a time, in the background. Progress is under Jobs; Stop takes effect after the state it's on, and the next Load carries on from there. Each state's downloads (under `TIGER_STAGING`, the container's temporary folder by default) are deleted once it's loaded. From the command line: `docker compose exec worker entrypoint manage tiger_load` (or name states: `… tiger_load TN KY`).
+3. Under **Geocoding**, pick **Local TIGER geocoder, then US Census for its misses** and save. Addresses already placed at a ZIP code centre in a newly loaded state are looked up again.
+
+Census publishes new TIGER/Line files each year; when a PostGIS upgrade moves the TIGER year on, the panel says so and **Reload everything** brings the data up to date. To take the component out, remove `tiger` from `COMPOSE_PROFILES` (the geocoder setting goes back to US Census) and drop the `tiger` database if you want the space back.
+
 ## People positions
 
 Config → Map → **People positions** turns on a map layer and GR placefile of where people probably are (FR-183): each person's newest APRS, Spotter Network or app position from the last 2 hours (1–3 in Config), else their Home (members who allow it in Places → Home & Work), else their FCC licence address. The layer's Show choice defaults to *Everyone* (licensed or not: the newest of Spotter Network, APRS and the app, else Home, else their callsign's FCC address), *Everyone heard from in the last 24 hours*, or one group: licensed, amateur, GMRS or no licence. Everyone shows FCC addresses at any zoom (at most 100,000 a view by default; Config can set no limit, which is slow with over a million licences), and its placefile has no distance limit. A member whose app status is Home or Work counts as there as of when the app last saw them. It's off by default, and for administrators only unless you widen it.

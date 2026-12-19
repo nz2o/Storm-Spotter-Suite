@@ -55,3 +55,19 @@ def load_areas(user_id=None):
         logger.info("ULS boundaries not loaded: a job is already running")
     except boundaries.BoundaryError as exc:
         logger.warning("ULS boundaries failed: %s", exc)
+
+
+@shared_task
+def load_tiger(user_id=None, reload=False):
+    """Config → FCC ULS Data → Local TIGER geocoder → Load (owner request 2026-12-18)."""
+    from django.contrib.auth import get_user_model
+
+    from . import tiger
+
+    by = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    try:
+        jobs.load_tiger(by=by, reload=reload)
+    except jobs.Busy:
+        logger.info("TIGER data not loaded: a load is already running")
+    except tiger.TigerError as exc:
+        logger.warning("TIGER load failed: %s", exc)
