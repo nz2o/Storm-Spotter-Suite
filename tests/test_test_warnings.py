@@ -165,6 +165,7 @@ def test_console_drawn_shape_and_lookup(members, client):
     assert alert.geom.contains(IN) and alert.area_desc == "around a drawn area"
     assert f'"id": {alert.pk}' in page  # shown on the console map
     assert "For you:" in page and "no position" in page
+    assert "Inside now:" in page and "People positions is off" in page
     assert "For you:" in client.get(reverse("console:test-warning-list")).content.decode()
 
 
@@ -212,3 +213,34 @@ def test_small_warnings_fill_the_slack_map():
     bx0, _, bx1, _ = maps._frame(big).extent
     gx0, _, gx1, _ = big.extent
     assert abs((bx1 - bx0) - (gx1 - gx0) * 1.3) < 0.01
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_console_lists_who_is_inside_and_shows_people(members, client, monkeypatch):
+    import json
+
+    from apps.whereabouts import config as people_config
+
+    from .test_alert_inside import people_on
+
+    people_on()
+    admin = members("admin", is_staff=True, is_superuser=True)
+    alice = members("alice", first_name="Alice", callsign="K4AAA")
+    tracked(alice, IN)
+    assert people_config.get()["enabled"]
+    testwarn.create(tornado(), IN.y, IN.x, "here", admin)
+    client.force_login(admin)
+    page = client.get(reverse("console:test-warning-list")).content.decode()
+    assert "Inside now:</b> 1 listed" in page and "K4AAA" in page
+    data = json.loads(
+        page.split('id="tw-active" type="application/json">')[1].split("</script>")[0]
+    )
+    assert [p["calls"] for p in data["people"]] == ["K4AAA"] and len(data["shapes"]) == 1
+    from apps.whereabouts import mine as mine_mod
+
+    def boom(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(mine_mod, "my_position", boom)
+    page = client.get(reverse("console:test-warning-list")).content.decode()
+    assert "the check failed — RuntimeError: kaboom" in page

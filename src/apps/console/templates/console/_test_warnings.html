@@ -12,7 +12,7 @@
     <button type="button" class="btn small" data-tw-undo>Undo corner</button>
     <button type="button" class="btn small" data-tw-clear>Clear shape</button>
   </div>
-  <p class="small muted" data-tw-hint>Click the map to place each corner of the warning (three or more). With no shape drawn, it's a storm shape of the size below around the place you found or typed.</p>
+  <p class="small muted" data-tw-hint>Click the map to place each corner of the warning (three or more). Green dots are everyone People positions places now. With no shape drawn, it's a storm shape of the size below around the place you found or typed.</p>
   <form class="stack" id="tw-form" hx-post="{% url 'console:test-warning-create' %}" hx-target="#tw-side">
     {% csrf_token %}
     <input type="hidden" name="shape" value="">

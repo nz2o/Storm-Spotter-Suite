@@ -1,6 +1,7 @@
 """Admin-service configuration console (FR-32–36): Slack, streams, CWAs, status."""
 
 import json
+import logging
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -42,6 +43,8 @@ from .forms import (
     TestMessageForm,
     TrustedWorkspaceForm,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _config():
@@ -967,14 +970,52 @@ def _test_warning_rows(user):
     for alert in testwarn.recent():
         end = alert.ends_at or alert.expires_at
         active = alert.status == Alert.Status.ACTIVE and (end is None or end > now)
-        check = None
+        check = inside = None
         if active and user is not None and testwarn.can_see(alert, user):
             try:
                 check = mine.check(user, alert, now)
-            except Exception:  # noqa: BLE001  the list still shows
-                check = None
-        rows.append({"alert": alert, "active": active, "check": check})
+            except Exception as exc:  # noqa: BLE001  the list still shows, with the error
+                logger.exception("Test warning check failed for alert %s", alert.pk)
+                check = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        if active:
+            inside = _test_warning_inside(alert)
+        rows.append({"alert": alert, "active": active, "check": check, "inside": inside})
     return rows
+
+
+def _test_warning_inside(alert):
+    """Everyone and everything inside, as an administrator sees it (People positions'
+    Everyone, Home and Work of those who allow it, public place lists in alerts, FCC)."""
+    from apps.whereabouts import config as people_config
+    from apps.whereabouts import inside
+
+    try:
+        data = inside.shared(alert)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Couldn't list who is inside test warning %s", alert.pk)
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+    return {
+        "rows": data["people"] + data["homes"] + data["places"] + data["fcc"],
+        "fcc_count": data["fcc_count"],
+        "people_on": data["people_on"] and people_config.get()["enabled"],
+    }
+
+
+def _people_dots():
+    """Everyone People positions places now (administrators: all of them), for the test
+    warning map: [{name, calls, source, lat, lon}]."""
+    from apps.whereabouts import resolve
+
+    try:
+        placed, _covered = resolve.placed("everyone")
+    except Exception:  # noqa: BLE001  the map still works without them
+        logger.exception("Couldn't place people for the test warning map")
+        return []
+    return [
+        {"name": p.name, "calls": ", ".join(c for c in p.calls if c),
+         "source": resolve.SOURCES.get(source, source), "lat": lat, "lon": lon}
+        for p, source, _at, lat, lon in placed
+    ]  # fmt: skip
 
 
 def _test_warnings_context(result=None, values=None, user=None):
@@ -982,7 +1023,7 @@ def _test_warnings_context(result=None, values=None, user=None):
 
     return {
         "tw_map": _test_warnings_map(),
-        "tw_active": testwarn.active_shapes(),
+        "tw_active": {"shapes": testwarn.active_shapes(), "people": _people_dots()},
         "tw_types": testwarn.event_types(),
         "tw_radii": testwarn.RADIUS_CHOICES.items(),
         "tw_minutes": testwarn.MINUTES_CHOICES.items(),

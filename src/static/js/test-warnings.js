@@ -19,14 +19,22 @@
   var fold = el.closest("details");
   if (fold) fold.addEventListener("toggle", function () { if (fold.open) map.invalidateSize(); });
 
-  var active = L.layerGroup().addTo(map);
+  var active = L.layerGroup().addTo(map), people = L.layerGroup().addTo(map);
+  function esc(t) { var d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
   function showActive() {
-    active.clearLayers();
+    active.clearLayers(); people.clearLayers();
     var data = document.getElementById("tw-active");
     if (!data) return;
-    JSON.parse(data.textContent).forEach(function (a) {
-      L.polygon(a.rings, { color: a.color, weight: 2, fillOpacity: 0.12 })
+    var d = JSON.parse(data.textContent);
+    (d.shapes || []).forEach(function (a) {
+      L.polygon(a.rings, { color: a.color, weight: 2, fillOpacity: 0.12, interactive: false })
         .bindTooltip("TEST " + a.name).addTo(active);
+    });
+    // Everyone People positions places now: where to draw to catch someone.
+    (d.people || []).forEach(function (p) {
+      L.circleMarker([p.lat, p.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: "#22c55e", fillOpacity: 0.9 })
+        .bindTooltip(esc(p.name) + (p.calls ? " · " + esc(p.calls) : "") + "<br><span class=\"muted\">" + esc(p.source) + "</span>")
+        .addTo(people);
     });
   }
   showActive();
