@@ -276,8 +276,6 @@ def _card_alert_message(
     conditions = temperatures_text(temperatures)
     if conditions:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
-    if inside and not ended:
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
     if not (thumb and image):
         blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     links = _alert_links(alert, version, None if ended else report_url, nws_url)
@@ -292,6 +290,10 @@ def _card_alert_message(
     if source:
         elements.append({"type": "mrkdwn", "text": source})
     blocks.append({"type": "context", "elements": elements})
+    # Who's inside last: Slack folds a long card, so the list goes under "Show more".
+    if inside and not ended:
+        blocks.append({"type": "divider"})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
     prefix = {Action.CANCELLED: "CANCELLED: ", Action.EXPIRED: "EXPIRED: ",
               Action.UPDATED: "UPDATED: "}  # fmt: skip
     return prefix.get(action, "") + title, blocks

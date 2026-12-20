@@ -86,6 +86,7 @@ class TestMessage:
     png: bytes | None
     what: str  # "Tornado Warning", "Local Storm Report", ...
     image_url: str | None = None  # direct public image (SPC MD graphic in webhook mode)
+    alert: bool = False  # an NWS alert map (by URL while the card layout is on)
 
 
 # --- context --------------------------------------------------------------------------------
@@ -194,7 +195,7 @@ def build_alert_test(event_type, variant="new", now=None):
         temperatures=temperatures, report_url=_test_report_url(event_type),
         source="📡 Via NWWS-OI, 4 s after issue (sample line)",
     )  # fmt: skip
-    return TestMessage(text, blocks_, png, event_type.name)
+    return TestMessage(text, blocks_, png, event_type.name, alert=True)
 
 
 def _latest_text_product(product_type, office):
@@ -340,8 +341,11 @@ def _with_image(blocks_, image):
     if not image:
         return blocks_
     image_blocks = msg._image_block(image, "Test map")
+    actions = [i for i, b in enumerate(blocks_) if b.get("type") == "actions"]
+    if actions:  # a card: the map goes just above its buttons
+        return [*blocks_[: actions[0]], *image_blocks, *blocks_[actions[0] :]]
     tail = len(blocks_)
-    while tail > 0 and blocks_[tail - 1].get("type") in ("context", "actions"):
+    while tail > 0 and blocks_[tail - 1].get("type") == "context":
         tail -= 1
     return [*blocks_[:tail], *image_blocks, *blocks_[tail:]]
 
@@ -384,7 +388,7 @@ def send_test_warning(alert, sent_by, now=None):
         report_url=_test_report_url(alert.event_type), source="🧪 Test warning made in the app",
         inside=inside or _nobody_inside(), mentions=list(mentions.values()),
     )  # fmt: skip
-    message = TestMessage(text, blocks_, png, alert.event_type.name)
+    message = TestMessage(text, blocks_, png, alert.event_type.name, alert=True)
     return _send(message, stream, _primary_office().code, sent_by, now)
 
 
@@ -415,7 +419,9 @@ def _send(message, stream, office_code, sent_by, now):
             png = SpcClient().get_bytes(path)
             image = relay._image(transport, method, maps.stamp_test(png), message.what)
         else:
-            image = relay._image(transport, method, maps.stamp_test(message.png), message.what)
+            image = relay._image(
+                transport, method, maps.stamp_test(message.png), message.what, card=message.alert
+            )
         text, blocks_ = msg.mark_test(
             message.text, _with_image(message.blocks, image), message.what, sent_by
         )

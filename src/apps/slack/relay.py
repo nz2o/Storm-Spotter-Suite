@@ -138,13 +138,23 @@ def _log(stream, method, action, succeeded, now, error="", posted=None, thread_t
     )
 
 
-def _image(transport, method, png, title):
+def _image(transport, method, png, title, card=False):
+    """card: an NWS alert map, which goes by URL while the card layout is on."""
     if not png:
         return None
-    if method == DeliveryMethod.BOT:
+    if method == DeliveryMethod.BOT and not (card and _card_images_by_url()):
         file_id = transport.upload_png(png, title)
         return {"slack_file_id": file_id} if file_id else None
     return {"image_url": maps.publish_png(png)}
+
+
+def _card_images_by_url():
+    """Cards (Config → Slack Streams → Alert cards) carry their map inside Slack's coloured
+    attachment, which shows a linked image (the site's public URL, as webhook posts use) but
+    not an uploaded Slack file; so with the card layout, maps go by URL."""
+    from . import cards
+
+    return cards.get()["layout"] == "card" and bool(settings.PUBLIC_BASE_URL)
 
 
 def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadcast=False):
@@ -340,7 +350,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                     radar=radar, temps=temperatures, placefiles=_slack_placefiles(),
                     points=points,
                 )  # fmt: skip
-                return _image(transport, method, png, alert.event_type.name)
+                return _image(transport, method, png, alert.event_type.name, card=True)
 
             def message(image):
                 return msg.alert_message(
@@ -474,7 +484,7 @@ def upgrade_alert_map(alert_id, now=None):
             radar=layer, placefiles=_slack_placefiles(),
             points=_inside_points(alert) if alert.status == Alert.Status.ACTIVE else [],
         )  # fmt: skip
-        image = _image(transport, method, png, alert.event_type.name)
+        image = _image(transport, method, png, alert.event_type.name, card=True)
         shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW
         mentions = _inside_mentions(alert)
         text, blocks_ = msg.alert_message(
@@ -658,7 +668,7 @@ def repost_from_history(alert_id, now=None):
         png = maps.render_alert_png(
             alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex
         )
-        image = _image(transport, method, png, alert.event_type.name)
+        image = _image(transport, method, png, alert.event_type.name, card=True)
         text, blocks_ = msg.alert_message(alert, version, Action.MANUAL, image)
         how = "was cancelled" if alert.status == Alert.Status.CANCELLED else "ended"
         ended = alert.ends_at or alert.expires_at or alert.last_sent_at

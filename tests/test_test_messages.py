@@ -19,6 +19,17 @@ from apps.slack.models import RelayStream, SlackConfig, SlackPost
 from tests.conftest import load_fixture
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def classic_cards(monkeypatch):
+    """Maps here are uploaded files, as in the Classic layout (cards link theirs by URL:
+    test_slack_cards)."""
+    from apps.slack import cards
+
+    monkeypatch.setattr(cards, "get", lambda: {**cards.DEFAULTS, "layout": "classic"})
+
+
 API = "https://api.weather.gov"
 
 

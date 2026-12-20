@@ -207,3 +207,33 @@ def test_a_refused_card_still_goes_out_without_the_bar():
     assert "attachments" not in last and last["text"] == "🌪️ Tornado Warning — Jefferson"
     assert last["blocks"][0]["text"]["text"] == "<!here> Tornado Warning"
     assert last["blocks"][-1]["text"]["text"] == "facts"
+
+
+def test_inside_now_comes_last_and_card_maps_go_by_url(settings, tmp_path):
+    import os
+    import time
+
+    from apps.slack import maps, relay
+    from apps.slack.models import DeliveryMethod
+
+    alert = tornado()
+    _text, out = blocks.alert_message(alert, alert.latest_version, Action.NEW, IMAGE,
+                                      inside="*Inside now*: Alice")  # fmt: skip
+    assert out[-1]["text"]["text"] == "*Inside now*: Alice" and out[-2]["type"] == "divider"
+    settings.MEDIA_ROOT = str(tmp_path)
+
+    class Bot:
+        def upload_png(self, png, title):
+            return "FUPLOADED"
+
+    assert relay._image(Bot(), DeliveryMethod.BOT, b"png", "t") == {"slack_file_id": "FUPLOADED"}
+    assert relay._image(Bot(), DeliveryMethod.BOT, b"png", "t", card=True)["image_url"].startswith(
+        "https://sss.example/relay-maps/"
+    )
+    cards.save({"layout": "classic"})
+    assert relay._image(Bot(), DeliveryMethod.BOT, b"png", "t", card=True) == {
+        "slack_file_id": "FUPLOADED"
+    }
+    old = next((tmp_path / "relay-maps").glob("*.png"))
+    os.utime(old, (time.time() - 61 * 86400,) * 2)
+    assert maps.purge_published() == 1 and not old.exists()

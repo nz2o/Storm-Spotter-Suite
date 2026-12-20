@@ -349,6 +349,11 @@ CELERY_BEAT_SCHEDULE.update(
         "alert-dms": {"task": "apps.whereabouts.tasks.alert_dms", "schedule": 30},
         # Suspensions that have run out (FR-109): the account comes back within a minute.
         # Location history past each person's limit (5 days to the site's, default 30).
+        # Map images published for Slack by URL (webhook posts, alert cards): 60 days.
+        "purge-relay-maps": {
+            "task": "apps.slack.tasks.purge_relay_maps",
+            "schedule": crontab(hour=4, minute=17),
+        },
         "purge-location-history": {
             "task": "apps.accounts.tasks.purge_location_history",
             "schedule": crontab(hour=4, minute=7),

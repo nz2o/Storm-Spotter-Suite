@@ -402,6 +402,25 @@ def render_point_png(point, color="#FF00FF", icon=None):
         return None
 
 
+def purge_published(days=60):
+    """Delete published map images older than `days` (Slack keeps its own copy of what it
+    showed). Returns how many went."""
+    import time
+
+    directory = Path(settings.MEDIA_ROOT) / "relay-maps"
+    if not directory.is_dir():
+        return 0
+    cutoff, gone = time.time() - days * 86400, 0
+    for path in directory.glob("*.png"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                gone += 1
+        except OSError:
+            continue
+    return gone
+
+
 def publish_png(png):
     """Save a PNG under MEDIA_ROOT/relay-maps and return its public URL (webhook mode)."""
     directory = Path(settings.MEDIA_ROOT) / "relay-maps"
