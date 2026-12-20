@@ -59,11 +59,19 @@ def to_message(text, blocks):
     if marker is None:
         return {"text": text, "blocks": blocks}
     inner = [b for b in blocks if b is not marker]
-    return {
+    out = {
         "text": marker.get("lead") or "",
         "blocks": [],
         "attachments": [{"color": marker["color"], "fallback": text, "blocks": inner}],
     }
+    if marker.get("inside_fallback") and any(b.get("type") == "markdown" for b in inner):
+        # If Slack won't take the markdown table inside the card: the same card, with the
+        # list. Popped by the sender before Slack sees it.
+        listed = {"type": "section",
+                  "text": {"type": "mrkdwn", "text": marker["inside_fallback"]}}  # fmt: skip
+        out["_plain"] = [{**out["attachments"][0], "blocks": [
+            listed if b.get("type") == "markdown" else b for b in inner]}]  # fmt: skip
+    return out
 
 
 def strip_images(kwargs):

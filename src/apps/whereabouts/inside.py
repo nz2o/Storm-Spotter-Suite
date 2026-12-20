@@ -254,33 +254,87 @@ def slack_points(alert, cfg=None, force=False):
     ]  # fmt: skip
 
 
+def _slack_selection(alert, cfg, force):
+    """What the Slack post lists: {"as_of", "rows", "more", "fcc", "fcc_rest"}, or None when
+    Config says not to (force: list anyway, for a test posted on purpose) or there's
+    nothing. Warnings list FCC licensees in the lines left (owner request 2026-12-19)."""
+    if not (cfg["alert_slack"] or force) or alert.geom is None:
+        return None
+    data = shared(alert)
+    rows = data["people"] + data["homes"] + data["places"]
+    if not rows and not data["fcc_count"]:
+        return None
+    limit = cfg["alert_slack_max"]
+    fcc = data["fcc"][: max(0, limit - len(rows))] if is_warning(alert) else []
+    return {"as_of": data["as_of"], "rows": rows[:limit], "more": max(0, len(rows) - limit),
+            "fcc": fcc, "fcc_rest": data["fcc_count"] - len(fcc)}  # fmt: skip
+
+
+def _fcc_rest_line(listed, rest):
+    where = "their licence addresses" if rest != 1 else "their licence address"
+    also, more = ("…and", " more") if listed else ("Also", "")
+    return f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}."
+
+
 def slack_text(alert, cfg=None, force=False, mentions=None):
     """The alert post's "Inside now" lines (mrkdwn), or "" when Config says not to or
     there's nothing to list. force: list them anyway (a test warning posted on purpose)."""
     from django.conf import settings
 
-    cfg = cfg or config.get()
-    if not (cfg["alert_slack"] or force) or alert.geom is None:
+    picked = _slack_selection(alert, cfg or config.get(), force)
+    if picked is None:
         return ""
-    data = shared(alert)
-    rows = data["people"] + data["homes"] + data["places"]
-    if not rows and not data["fcc_count"]:
-        return ""
-    limit = cfg["alert_slack_max"]
     base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
-    lines = [f"*Inside now* (as of {_local(data['as_of'])}):"]
-    lines += [slack_line(r, base_url, mentions) for r in rows[:limit]]
-    if len(rows) > limit:
-        lines.append(f"…and {len(rows) - limit} more (open the alert on the map to see them all)")
-    # Warnings: FCC licensees by name and call too, in the lines left (owner request
-    # 2026-12-19); otherwise, and past the limit, a count.
-    fcc = data["fcc"][: max(0, limit - len(rows))] if is_warning(alert) else []
-    lines += [slack_line(r, base_url) for r in fcc]
-    rest = data["fcc_count"] - len(fcc)
-    if rest:
-        where = "their licence addresses" if rest != 1 else "their licence address"
-        also = "…and" if fcc else "Also"
-        more = " more" if fcc else ""
-        lines.append(f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}.")
+    lines = [f"*Inside now* (as of {_local(picked['as_of'])}):"]
+    lines += [slack_line(r, base_url, mentions) for r in picked["rows"]]
+    if picked["more"]:
+        lines.append(f"…and {picked['more']} more (open the alert on the map to see them all)")
+    lines += [slack_line(r, base_url) for r in picked["fcc"]]
+    if picked["fcc_rest"]:
+        lines.append(_fcc_rest_line(picked["fcc"], picked["fcc_rest"]))
     text = "\n".join(lines)
     return text if len(text) <= 2900 else text[:2899].rsplit("\n", 1)[0] + "\n…"
+
+
+def _md(text):
+    """Text safe in a Markdown table cell."""
+    out = str(text or "").replace("\\", "\\\\").replace("|", "\\|")
+    for ch in "*_[]`<>":
+        out = out.replace(ch, "\\" + ch)
+    return " ".join(out.split()) or "—"
+
+
+def slack_table(alert, cfg=None, force=False):
+    """The same as slack_text, as a Markdown table for Slack's markdown block (owner request
+    2026-12-19): Name, Callsigns, Location from, As of. "" when there's nothing to list."""
+    from django.conf import settings
+
+    picked = _slack_selection(alert, cfg or config.get(), force)
+    if picked is None:
+        return ""
+    base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
+    lines = [f"**Inside now** (as of {_local(picked['as_of'])})", "",
+             "| Name | Callsigns | Location from | As of |", "|---|---|---|---|"]  # fmt: skip
+    for r in picked["rows"] + picked["fcc"]:
+        name = _md(r["name"])
+        if r["user_id"] and base_url:
+            name = f"[{name}]({base_url}{reverse('person', args=[r['user_id']])})"
+        icon = {"list": "📍 ", "home_place": "🏠 ", "work_place": "💼 "}.get(r["source"], "")
+        if r["source"] == "list":
+            source = f"Place list: {_md(r['where'])}"
+        elif r["kind"] == "place":
+            source = f"{_md(r['where'])} (saved place)"
+        else:
+            source = _md(r["source_label"])
+        when = _local(r["at"]) if r["at"] else "—"
+        lines.append(f"| {icon}{name} | {_md(', '.join(r['calls']))} | {source} | {when} |")
+    tail = []
+    if picked["more"]:
+        tail.append(f"…and {picked['more']} more (open the alert on the map to see them all)")
+    if picked["fcc_rest"]:
+        tail.append(_fcc_rest_line(picked["fcc"], picked["fcc_rest"]))
+    if tail:
+        lines += ["", *tail]
+    text = "\n".join(lines)
+    # Slack allows 12,000 characters of markdown blocks in a message.
+    return text if len(text) <= 11000 else text[:10999].rsplit("\n", 1)[0] + "\n…"

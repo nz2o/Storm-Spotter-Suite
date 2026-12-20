@@ -213,6 +213,17 @@ def _city_temperatures(alert, version):
         return []
 
 
+def _inside_table(alert, force=False):
+    """Who and what is inside, as a Markdown table for the card ("" if off or failing)."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_table(alert, force=force)
+    except Exception:  # noqa: BLE001  the list (or nothing) stands in
+        logger.exception("Couldn't tabulate who is inside alert %s", alert.pk)
+        return ""
+
+
 def _inside_mentions(alert):
     """{user_id: Slack ID} of members inside who asked to be @-mentioned ({} if off)."""
     from apps.whereabouts import inside
@@ -357,6 +368,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                     alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                     temperatures=temperatures, report_url=_report_url(stream, alert),
                     source=source, inside=inside, mentions=list(mentions.values()),
+                    inside_table=_inside_table(alert) if inside else "",
                 )  # fmt: skip
 
             threads = list(
@@ -491,6 +503,7 @@ def upgrade_alert_map(alert_id, now=None):
             alert, version, shown, image, nws_url=_nws_hazards_url(alert),
             report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
             inside=_inside_text(alert, mentions=mentions), mentions=list(mentions.values()),
+            inside_table=_inside_table(alert),
         )  # fmt: skip
         edited, stale = _edit_copies(transport, threads, text, blocks_)
         if stale:

@@ -341,9 +341,10 @@ def _with_image(blocks_, image):
     if not image:
         return blocks_
     image_blocks = msg._image_block(image, "Test map")
-    actions = [i for i, b in enumerate(blocks_) if b.get("type") == "actions"]
-    if actions:  # a card: the map goes just above its buttons
-        return [*blocks_[: actions[0]], *image_blocks, *blocks_[actions[0] :]]
+    if any(b.get("type") == msg.cards.COLOR_BLOCK for b in blocks_):
+        # A card: the map goes just above its links line (the last context block).
+        last = max(i for i, b in enumerate(blocks_) if b.get("type") == "context")
+        return [*blocks_[:last], *image_blocks, *blocks_[last:]]
     tail = len(blocks_)
     while tail > 0 and blocks_[tail - 1].get("type") == "context":
         tail -= 1
@@ -387,6 +388,7 @@ def send_test_warning(alert, sent_by, now=None):
         alert, version, Action.NEW, None, temperatures=temperatures,
         report_url=_test_report_url(alert.event_type), source="🧪 Test warning made in the app",
         inside=inside or _nobody_inside(), mentions=list(mentions.values()),
+        inside_table=relay._inside_table(alert, force=True) if inside else "",
     )  # fmt: skip
     message = TestMessage(text, blocks_, png, alert.event_type.name, alert=True)
     return _send(message, stream, _primary_office().code, sent_by, now)

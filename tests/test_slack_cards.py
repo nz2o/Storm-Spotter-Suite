@@ -237,3 +237,44 @@ def test_inside_now_comes_last_and_card_maps_go_by_url(settings, tmp_path):
     old = next((tmp_path / "relay-maps").glob("*.png"))
     os.utime(old, (time.time() - 61 * 86400,) * 2)
     assert maps.purge_published() == 1 and not old.exists()
+
+
+def test_buttons_high_and_inside_as_a_table(django_user_model):
+    from slack_sdk.errors import SlackApiError
+
+    from apps.slack.delivery import SlackBot
+
+    config.save(enabled=True, audience="signed_in", alert_slack=True)
+    alice = django_user_model.objects.create_user("alice", password="x", first_name="Al|ce",
+                                                  callsign="K4AAA")  # fmt: skip
+    from apps.accounts.models import UserPresence
+
+    UserPresence.objects.create(user=alice, location=IN, located_at=timezone.now(),
+                                status="mobile", tracking=True)  # fmt: skip
+    alert = tornado()
+    table = inside.slack_table(alert)
+    assert "| Name | Callsigns | Location from | As of |" in table
+    assert f"[Al\\|ce](https://sss.example/people/{alice.pk}/)" in table and "K4AAA" in table
+    listed = inside.slack_text(alert)
+    _text, out = blocks.alert_message(alert, alert.latest_version, Action.NEW, IMAGE,
+                                      inside=listed, inside_table=table)  # fmt: skip
+    kinds = [b["type"] for b in out]
+    assert kinds.index("actions") < kinds.index("image")  # buttons above what can fold
+    assert out[-1] == {"type": "markdown", "text": table}
+
+    calls = []
+
+    class Client:
+        def chat_postMessage(self, **kw):
+            calls.append(kw)
+            if any(b["type"] == "markdown" for b in kw["attachments"][0]["blocks"]):
+                raise SlackApiError("no", {"ok": False, "error": "invalid_attachments"})
+            return {"channel": "C1", "ts": "1"}
+
+    bot = SlackBot.__new__(SlackBot)
+    bot.client = Client()
+    bot._sleep = lambda s: None
+    bot.post("C1", "Tornado Warning", out)
+    sent = calls[-1]["attachments"][0]
+    assert sent["color"] and sent["blocks"][-1]["text"]["text"] == listed  # list, still a card
+    assert "_plain" not in calls[-1]

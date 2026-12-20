@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.alerts import vtec as vtec_mod
 
+from . import cards
 from .decide import Action
 
 FALLBACK_EMOJI = "⚠️"
@@ -129,15 +130,13 @@ def source_note(alert, version):
 
 def alert_message(
     alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
-    source=None, inside="", mentions=(),
+    source=None, inside="", mentions=(), inside_table="",
 ):  # fmt: skip
     """(fallback text, blocks) for an alert post or root-message edit, in the layout chosen
     in Config → Slack Streams → Alert cards (apps.slack.cards). `source`: the source_note
     line, or None to leave it out. `inside`: who and what is inside it now
     (apps.whereabouts.inside.slack_text), left out once it's over. `mentions`: Slack user
     IDs of members inside who asked to be @-mentioned."""
-    from . import cards
-
     cfg = cards.get()
     ended = action in (Action.CANCELLED, Action.EXPIRED)
     here = not ended and alert.event_type.name in cfg["here_types"]
@@ -151,7 +150,8 @@ def alert_message(
         if lead:
             blocks.insert(0, {"type": "section", "text": {"type": "mrkdwn", "text": lead}})
         return text, blocks
-    return _card_alert_message(alert, version, action, image, here=here, shout=shout, **kwargs)
+    return _card_alert_message(alert, version, action, image, here=here, shout=shout,
+                               inside_table=inside_table, **kwargs)  # fmt: skip
 
 
 def _is_warning(alert):
@@ -241,13 +241,13 @@ def alert_facts(alert, version):
 
 def _card_alert_message(
     alert, version, action, image, nws_url=None, temperatures=None, report_url=None,
-    source=None, inside="", thumb=False, here=False, shout="",
+    source=None, inside="", thumb=False, here=False, shout="", inside_table="",
 ):  # fmt: skip
     """The card layout: a coloured bar (the alert type's colour; grey once it's over), a
-    large title, the key facts in two columns, who's inside, the map, buttons."""
+    large title, the key facts in two columns and the buttons (high up, so Slack never folds
+    them away), then the headline, the map, the links, and who's inside last (a table, with
+    the list as Slack's fallback)."""
     from apps.slack.maps import hazard_style
-
-    from . import cards
 
     title = alert_title(alert, version)
     ended = action in (Action.CANCELLED, Action.EXPIRED)
@@ -270,6 +270,10 @@ def _card_alert_message(
     if thumb and image:
         grid["accessory"] = _image_element(image, f"Map of {alert.event_type.name}")
     blocks.append(grid)
+    links = _alert_links(alert, version, None if ended else report_url, nws_url)
+    buttons = _buttons(alert, links, ended)
+    if buttons:
+        blocks.append({"type": "actions", "elements": buttons})
     if version.headline and not _is_warning(alert):
         blocks.append({"type": "section", "text": {
             "type": "plain_text", "text": _truncate(version.headline, 600)}})  # fmt: skip
@@ -278,10 +282,6 @@ def _card_alert_message(
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
     if not (thumb and image):
         blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
-    links = _alert_links(alert, version, None if ended else report_url, nws_url)
-    buttons = _buttons(alert, links, ended)
-    if buttons:
-        blocks.append({"type": "actions", "elements": buttons})
     shown = {b["url"] for b in buttons}
     info = [f"ID `{alert.warning_id}`"] if getattr(alert, "warning_id", "") else []
     info.append(f"{version.severity or '?'}/{version.urgency or '?'}")
@@ -293,7 +293,13 @@ def _card_alert_message(
     # Who's inside last: Slack folds a long card, so the list goes under "Show more".
     if inside and not ended:
         blocks.append({"type": "divider"})
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
+        if inside_table:
+            # Slack's markdown block draws a real table; the list stands in if Slack won't
+            # take it here (apps.slack.cards.to_message).
+            blocks.append({"type": "markdown", "text": inside_table})
+            blocks[0]["inside_fallback"] = inside
+        else:
+            blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
     prefix = {Action.CANCELLED: "CANCELLED: ", Action.EXPIRED: "EXPIRED: ",
               Action.UPDATED: "UPDATED: "}  # fmt: skip
     return prefix.get(action, "") + title, blocks
