@@ -614,6 +614,16 @@ The People positions layer and placefile (owner request 2026-12-18) are worked o
 | `core_site_setting` key `whereabouts.settings` | The layer's settings: off by default, administrators only by default (owner decision 2026-12-18), the "current" window (2 h), the Spotter Network placefile, and the placefile's Home/FCC radius and cap |
 | Index `uls_license_unlocated_zip` on `substring(zip_code, 1, 5)` WHERE `location IS NULL` (`uls/0007`) | Licensees whose address isn't located (states not geocoded, not yet, or not found) are placed at their ZIP code centre (`core_zip_centroid`). The layer looks them up by the ZIP codes in view, so a partial index on just those rows keeps that from scanning every licence |
 
+## 53. Round 48: local TIGER geocoder (2026-12-18, MVP3 backlog)
+
+The local TIGER geocoder is an optional component (owner request 2026-12-18): with `COMPOSE_PROFILES=tiger`, the `tiger-setup` service creates a separate database (`tiger`, `TIGER_DB_NAME`) on the stack's Postgres server with PostGIS's `postgis_tiger_geocoder` extension, and Config → FCC ULS Data loads the Census Bureau's TIGER/Line street data into it. That database belongs to PostGIS (schemas `tiger`, `tiger_data`, `tiger_staging`) and isn't in this DDL, the same as the APRS monitor's database. A site without the component has no `tiger` database.
+
+| Change | Why |
+|---|---|
+| `uls_run.kind` allows `tiger` (`uls/0008`) | A TIGER data load is recorded under Jobs like the other ULS jobs, with its own lock, so a load that takes an hour doesn't hold up the hourly refresh |
+| `core_site_setting` key `uls.tiger` | Which states are loaded, for which TIGER year, when, and their road and address counts; the nation tables' year |
+| `uls_license.geocode_source` and `uls_geocode.provider` may be `tiger` | Addresses the local geocoder found (no schema change: free text) |
+
 ## Regenerating the DDL
 
 ```

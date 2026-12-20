@@ -80,7 +80,13 @@ def _status(cfg):
     placed = License.objects.exclude(location=None)
     last_areas = Run.objects.filter(kind=Run.Kind.AREAS).order_by("-started_at").first()
     running = jobs.running()
-    marked = Run.objects.filter(status=Run.Status.RUNNING).exclude(kind=Run.Kind.AREAS).exists()
+    marked = (
+        Run.objects.filter(status=Run.Status.RUNNING).exclude(kind__in=jobs.SEPARATE_KINDS).exists()
+    )
+    from . import tiger
+
+    tiger_running = jobs.running(jobs.TIGER_LOCK)
+    tiger_marked = Run.objects.filter(status=Run.Status.RUNNING, kind=Run.Kind.TIGER).exists()
     return {
         "running": running,
         # A run still marked running with no lock held: its worker went away. Release tidies it.
@@ -88,6 +94,11 @@ def _status(cfg):
         "stopping": bool(jobs.stop_requested()),
         "areas_running": jobs.running(jobs.AREAS_LOCK),
         "areas_last": last_areas,
+        "tiger": tiger.status() if tiger.installed() else None,
+        "tiger_running": tiger_running,
+        "tiger_stuck": tiger_marked and not tiger_running,
+        "tiger_stopping": bool(jobs.stop_requested(jobs.TIGER_STOP)),
+        "tiger_wanted": _tiger_wanted(cfg),
         "placed": placed.count(),
         "placed_areas": placed.filter(_Q(area_county__isnull=False) & ~_Q(area_county="")).count(),
         "licences": sum(held.values()),
@@ -102,6 +113,17 @@ def _status(cfg):
     }
 
 
+def _tiger_wanted(cfg):
+    """The chosen states the TIGER data doesn't have yet (empty if it isn't installed)."""
+    from . import tiger
+
+    if not tiger.installed():
+        return []
+    have = tiger.loaded_states()
+    states = config.STATE_CODES if cfg["geocode_all"] else cfg["states"]
+    return [s for s in states if s not in have]
+
+
 @staff_member_required
 def page(request):
     cfg = config.get()
@@ -114,7 +136,7 @@ def page(request):
             "status": _status(cfg),
             "states": state_table(cfg) if cfg["enabled"] else [],
             "us_states": config.US_STATES,
-            "geocoder_choices": list(config.GEOCODERS.items()),
+            "geocoder_choices": list(config.geocoder_choices().items()),
             "full_choices": list(config.FULL_EVERY.items()),
             "retry_choices": list(config.RETRY_DAYS.items()),
             "audience_choices": list(config.AUDIENCES.items()),
@@ -161,7 +183,7 @@ def save(request):
         gmrs=gmrs,
         states=states,
         geocode_all=post.get("geocode_all") == "on",
-        geocoders=pick("geocoders", config.GEOCODERS),
+        geocoders=pick("geocoders", config.geocoder_choices()),
         daily=post.get("daily") == "on",
         full_every=pick("full_every", config.FULL_EVERY, int),
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
@@ -202,8 +224,20 @@ def run(request):
     from .tasks import run_now
 
     kind = request.POST.get("kind", "")
-    if kind not in {"full", "daily", "geocode", "areas"}:
+    if kind not in {"full", "daily", "geocode", "areas", "tiger", "tiger-reload"}:
         raise Http404
+    if kind.startswith("tiger"):
+        from . import tiger
+        from .tasks import load_tiger
+
+        if not tiger.installed():
+            raise Http404
+        if jobs.running(jobs.TIGER_LOCK):
+            messages.error(request, "The TIGER data is loading already.")
+        else:
+            load_tiger.delay(request.user.pk, kind == "tiger-reload")
+            messages.success(request, "Loading the TIGER data started in the background.")
+        return redirect(reverse("console:uls") + "#tiger")
     if kind == "areas" and jobs.running(jobs.AREAS_LOCK):
         messages.error(request, "The boundaries are loading already.")
     elif kind != "areas" and jobs.running():
@@ -227,6 +261,14 @@ def run(request):
 @require_POST
 def stop(request):
     """Stop the running job after the batch it's on (owner request 2026-12-17)."""
+    if request.POST.get("job") == "tiger":
+        if request.POST.get("release"):
+            jobs.release(request.user, jobs.TIGER_LOCK)
+            messages.success(request, "Released: the TIGER load's lock is freed.")
+        else:
+            jobs.request_stop(request.user, jobs.TIGER_STOP)
+            messages.success(request, "Stopping: the TIGER load ends after the state it's on.")
+        return redirect(reverse("console:uls") + "#tiger")
     if request.POST.get("release"):
         jobs.release(request.user)
         messages.success(request, "Released: the job's lock is freed and its run marked stopped.")

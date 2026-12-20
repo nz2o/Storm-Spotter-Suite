@@ -132,6 +132,14 @@ services:
     profiles: ["aprs"]
     depends_on: *aprs-deps
 
+  # Local TIGER geocoder (owner request 2026-12-18), optional: COMPOSE_PROFILES=tiger
+  tiger-setup:
+    <<: *app
+    command: ["tiger-setup"]
+    restart: "no"
+    profiles: ["tiger"]
+    depends_on: *after-migrate
+
 volumes:
   pgsql:
   pgdata:

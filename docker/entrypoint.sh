@@ -54,6 +54,11 @@ case "$role" in
     export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
     exec python manage.py aprs_listen
     ;;
+  tiger-setup)
+    # Local TIGER geocoder (optional, COMPOSE_PROFILES=tiger): its own database, created
+    # here if missing, with the extensions; the data is loaded from Config → FCC ULS Data.
+    exec python manage.py tiger_prepare
+    ;;
   migrate)
     python manage.py migrate --noinput
     python manage.py ensure_partitions

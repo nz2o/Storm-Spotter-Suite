@@ -93,5 +93,31 @@
 </details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>
 </form>
+{% if status.tiger %}{% with t=status.tiger %}
+<details class="panel fold" id="tiger" open>
+  <summary><h2>Local TIGER geocoder</h2><span class="muted">{% if status.tiger_running %}loading…{% elif t.states %}{{ t.states|length }} state{{ t.states|length|pluralize }} loaded{% else %}installed, nothing loaded{% endif %}</span></summary>
+  <div class="stack">
+    <p class="muted small">Installed on this server (COMPOSE_PROFILES includes <code>tiger</code>): the Census Bureau's TIGER/Line street data in this stack's own database, so addresses are looked up here, with no outside service and no limits. Pick <b>Local TIGER geocoder, then US Census for its misses</b> under Geocoding to use it. It loads the states chosen above; expect about 1–3 GB of database for a small or medium state, 5–8 GB for the biggest, and a while to download (a few minutes to an hour or more per state).</p>
+    {% if not t.ok %}<p class="result err small">The TIGER database isn't ready: {{ t.error|default:"not set up yet" }}. The <code>tiger-setup</code> service sets it up on deploy (or <code>manage tiger_prepare</code>).</p>{% endif %}
+    <dl class="facts">
+      <dt>TIGER year</dt><dd>{{ t.year|default:"—" }}{% if t.nation and t.year and t.nation != t.year %} <span class="warn-text">(loaded data is from {{ t.nation }}: reload for {{ t.year }})</span>{% endif %}</dd>
+      <dt>Loaded</dt><dd>{% for st, info in t.states.items %}<span class="mono">{{ st }}</span><span class="muted small"> {{ info.year }}, {{ info.at|slice:":10" }}</span>{% if not forloop.last %} · {% endif %}{% empty %}nothing yet{% endfor %}</dd>
+      {% if status.tiger_wanted %}<dt>Still to load</dt><dd>{{ status.tiger_wanted|join:", " }}</dd>{% endif %}
+      <dt>Database size</dt><dd>{% if t.size %}{{ t.size|filesizeformat }}{% else %}—{% endif %}</dd>
+    </dl>
+    <div class="row wrap">
+      {% if status.tiger_running %}
+        <form method="post" action="{% url 'console:uls-stop' %}">{% csrf_token %}<input type="hidden" name="job" value="tiger"><button class="btn small" type="submit"{% if status.tiger_stopping %} disabled{% endif %}>{% if status.tiger_stopping %}Stopping…{% else %}Stop after this state{% endif %}</button></form>
+      {% elif status.tiger_stuck %}
+        <form method="post" action="{% url 'console:uls-stop' %}">{% csrf_token %}<input type="hidden" name="job" value="tiger"><input type="hidden" name="release" value="1"><button class="btn small" type="submit">Release (the load's worker went away)</button></form>
+      {% else %}
+        <form method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="tiger"><button class="btn small primary" type="submit"{% if not t.ok %} disabled{% endif %}>{% if status.tiger_wanted %}Load {{ status.tiger_wanted|join:", " }}{% else %}Load the chosen states{% endif %}</button></form>
+        {% if t.states %}<form method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="tiger-reload"><button class="btn small" type="submit"{% if not t.ok %} disabled{% endif %}>Reload everything (a new TIGER year)</button></form>{% endif %}
+      {% endif %}
+    </div>
+    <p class="muted small">Progress and results are under Jobs. States already loaded for this year are skipped; a stopped load carries on from the next state. Once a state is in, its addresses that were placed at a ZIP centre are looked up again. Census publishes new TIGER files each year; a PostGIS upgrade moves the year on, and then Reload everything brings the data up to date.</p>
+  </div>
+</details>
+{% endwith %}{% endif %}
 <form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
 {% endblock %}

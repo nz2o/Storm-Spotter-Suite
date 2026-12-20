@@ -46,8 +46,21 @@ class Stopped(Exception):
 
 # Stop (owner request 2026-12-17): a flag the running job checks between batches and files.
 STOP = "sss:uls:stop"
-# Loading boundaries has a lock of its own, so a long geocoding run doesn't block it.
+# Loading boundaries has a lock of its own, so a long geocoding run doesn't block it; so does
+# loading the local TIGER geocoder's data (hours for a big state), with its own Stop flag.
 AREAS_LOCK = "sss:uls:areas-lock"
+TIGER_LOCK = "sss:uls:tiger-lock"
+TIGER_STOP = "sss:uls:tiger-stop"
+# The run kinds each separate lock covers; the main lock covers the rest.
+OWN_LOCK_KINDS = {AREAS_LOCK: [Run.Kind.AREAS], TIGER_LOCK: [Run.Kind.TIGER]}
+SEPARATE_KINDS = [k for kinds in OWN_LOCK_KINDS.values() for k in kinds]
+
+
+def _runs_under(key):
+    """Runs of the kinds this lock covers."""
+    if key in OWN_LOCK_KINDS:
+        return Run.objects.filter(kind__in=OWN_LOCK_KINDS[key])
+    return Run.objects.exclude(kind__in=SEPARATE_KINDS)
 
 
 def _redis():
@@ -67,7 +80,7 @@ class _Lock:
         if not self.client.set(self.key, "1", nx=True, ex=LOCK_SECONDS):
             raise Busy("A ULS job is already running.")
         _current = self
-        reap_interrupted(areas=self.key == AREAS_LOCK)
+        reap_interrupted(self.key)
         if self.key == LOCK:
             clear_stop()  # an old Stop doesn't stop the next run
         return self
@@ -92,12 +105,11 @@ def _renew():
         _current.renew()
 
 
-def reap_interrupted(areas=False):
+def reap_interrupted(key=LOCK):
     """Runs still marked running when nothing holds their lock were cut off (the worker was
     stopped mid-run, by a restart or a deploy): say so, rather than "running" for ever.
     Called with the lock just taken, so no other run of that kind is going."""
-    query = Run.objects.filter(status=Run.Status.RUNNING)
-    query = query.filter(kind=Run.Kind.AREAS) if areas else query.exclude(kind=Run.Kind.AREAS)
+    query = _runs_under(key).filter(status=Run.Status.RUNNING)
     for run in query:
         run.status = Run.Status.FAILED
         run.finished_at = run.finished_at or timezone.now()
@@ -115,24 +127,24 @@ def running(key=LOCK):
         return False
 
 
-def request_stop(by=None):
+def request_stop(by=None, key=STOP):
     """Ask the running job to stop after the batch it's on (an hour's notice at most)."""
     try:
-        _redis().set(STOP, getattr(by, "username", "") or "an administrator", ex=3600)
+        _redis().set(key, getattr(by, "username", "") or "an administrator", ex=3600)
     except redis.RedisError:
         pass
 
 
-def stop_requested():
+def stop_requested(key=STOP):
     try:
-        return _redis().get(STOP)
+        return _redis().get(key)
     except redis.RedisError:
         return None
 
 
-def clear_stop():
+def clear_stop(key=STOP):
     try:
-        _redis().delete(STOP)
+        _redis().delete(key)
     except redis.RedisError:
         pass
 
@@ -142,17 +154,17 @@ def _check_stop():
         raise Stopped
 
 
-def release(by=None):
+def release(by=None, key=LOCK):
     """For a job whose worker is gone (it isn't renewing its lock): free the lock and mark its
     run stopped, so runs can start again. A worker that's actually still going also sees
     the Stop flag and ends at its next batch."""
-    request_stop(by)
+    request_stop(by, TIGER_STOP if key == TIGER_LOCK else STOP)
     who = getattr(by, "username", "") or "an administrator"
     try:
-        _redis().delete(LOCK)
+        _redis().delete(key)
     except redis.RedisError:
         pass
-    for run in Run.objects.filter(status=Run.Status.RUNNING).exclude(kind=Run.Kind.AREAS):
+    for run in _runs_under(key).filter(status=Run.Status.RUNNING):
         run.status = Run.Status.FAILED
         run.finished_at = timezone.now()
         run.error = f"Released by {who}: the job was stopped and its lock freed."
@@ -424,6 +436,59 @@ def load_areas(by=None):
             raise
         _finish(run, Run.Status.OK, counts)
         return counts
+
+
+def load_tiger(by=None, reload=False):
+    """Load the local TIGER geocoder's data for the chosen states (owner request 2026-12-18):
+    the nation tables if needed, then each state not loaded yet (or all, with reload). Stop
+    takes effect between states; a stopped load carries on from there next time."""
+    from . import tiger
+
+    cfg = config.get()
+    states = list(config.STATE_CODES) if cfg["geocode_all"] else list(cfg["states"])
+    with _Lock(TIGER_LOCK):
+        clear_stop(TIGER_STOP)
+        label = ", ".join(states) if len(states) <= 8 else f"{len(states)} states"
+        run = _record(Run.Kind.TIGER, f"TIGER/Line: {label}"[:120], by)
+
+        def progress(counts):
+            _renew()
+            run.counts = counts
+            run.save(update_fields=["counts"])
+
+        try:
+            out = tiger.load(states, by=by, reload=reload, progress=progress,
+                             should_stop=lambda: bool(stop_requested(TIGER_STOP)))  # fmt: skip
+        except tiger.TigerError as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+        error = ""
+        if out["stopped"]:
+            who = stop_requested(TIGER_STOP)
+            error = f"Stopped by {who.decode() if isinstance(who, bytes) else who}"
+            clear_stop(TIGER_STOP)
+        _finish(run, Run.Status.OK, out, error=error)
+        if out["loaded"]:
+            # Addresses in those states that Census missed (or that wait for TIGER): again.
+            retry_for_tiger(out["loaded"])
+        return out
+
+
+def retry_for_tiger(states):
+    """After a state loads: its not-found addresses and ZIP-centre placements become due, so
+    the next geocoding run asks TIGER (cached misses there are forgotten)."""
+    from .models import Geocode, Precision
+
+    now = timezone.now()
+    query = License.objects.filter(state__in=states, precision__in=[Precision.ZIP,
+                                                                     Precision.NONE])  # fmt: skip
+    query = query.exclude(geocode_source__in=["po_box", "override"])
+    keys = list(query.exclude(norm_key=None).values_list("norm_key", flat=True).distinct())
+    Geocode.objects.filter(norm_key__in=keys, location__isnull=True).delete()
+    return query.update(geocode_due=now)
 
 
 def tick():
