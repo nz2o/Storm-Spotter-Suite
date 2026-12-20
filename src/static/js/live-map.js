@@ -1300,6 +1300,8 @@
           '<div class="small mono">' + esc(p.summary) + '</div>' +
           (p.place ? '<div class="small">' + esc(p.place) + '</div>' : '') +
           (p.organization ? '<div class="small muted">' + esc(p.organization) + '</div>' : '') +
+          (p.last_used ? '<div class="small">Last used ' + esc(dayHhmmz(p.last_used)) +
+            (p.last_used_via ? ' <span class="muted">(' + esc(p.last_used_via) + ')</span>' : '') + '</div>' : '') +
         '</div>', { maxWidth: 260 });
     },
   });

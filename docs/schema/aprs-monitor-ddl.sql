@@ -202,7 +202,8 @@ CREATE UNLOGGED TABLE public.aprsmon_station (
     last_moved timestamp with time zone,
     beacon_interval_s integer,
     voltage double precision,
-    voltage_normal double precision
+    voltage_normal double precision,
+    freq_at timestamp with time zone
 )
 WITH (fillfactor='70', autovacuum_vacuum_scale_factor='0.02', autovacuum_analyze_scale_factor='0.05', autovacuum_vacuum_cost_limit='1000');
 

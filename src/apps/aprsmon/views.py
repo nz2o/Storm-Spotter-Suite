@@ -215,6 +215,7 @@ def _station_json(s):
         "freq": s.freq,
         "tone": s.tone,
         "offset_khz": s.offset_khz,
+        "freq_at": _iso(s.freq_at),
         "mice_status": s.mice_status,
         "device": s.device,
         "via_rf": s.via_rf,
@@ -398,6 +399,51 @@ def followed(request):
         last_heard__gte=timezone.now() - timedelta(minutes=minutes),
     ).order_by("callsign")
     return JsonResponse({"stations": [_station_json(s) for s in rows[:MAX_STATIONS]]})
+
+
+VOICE_KINDS = ("moving", "fixed", "other")  # people's stations, not objects or infrastructure
+
+
+@site_key_required
+def voice(request):
+    """Stations inside this site's area that gave a voice frequency in their beacons (the
+    frequency their radio is on, e.g. "146.940MHz T100 -060") in the last `since` minutes
+    (default a day): the app's repeater "last used" (FR-62). `kinds`: which station kinds
+    (moving, fixed, other; default all three)."""
+    site = request.site
+    if site.area is None:
+        return JsonResponse({"stations": []})
+    try:
+        minutes = max(1, min(int(request.GET.get("since", 24 * 60)), 7 * 24 * 60))
+    except ValueError:
+        return _bad("since is minutes")
+    kinds = [k for k in request.GET.get("kinds", "").split(",") if k in VOICE_KINDS]
+    rows = (
+        Station.objects.filter(
+            location__intersects=site.area,
+            kind__in=kinds or VOICE_KINDS,
+            owner="",
+            freq_at__gte=timezone.now() - timedelta(minutes=minutes),
+        )
+        .exclude(freq="")
+        .order_by("-freq_at")
+    )
+    return JsonResponse({
+        "stations": [
+            {
+                "callsign": s.callsign,
+                "lat": round(s.location.y, 5),
+                "lon": round(s.location.x, 5),
+                "kind": s.kind,
+                "freq": s.freq,
+                "tone": s.tone,
+                "offset_khz": s.offset_khz,
+                "via_rf": s.via_rf,
+                "freq_at": _iso(s.freq_at),
+            }
+            for s in rows[:MAX_STATIONS]
+        ]
+    })  # fmt: skip
 
 
 MAX_MESSAGES = 500

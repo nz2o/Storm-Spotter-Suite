@@ -99,3 +99,11 @@ def district_shape(district_id):
 
     refresh_shape(district_id)
     return district_id
+
+
+@shared_task
+def update_repeater_use():
+    """Repeaters' last used (FR-62) from APRS beacons since the last run."""
+    from . import lastused
+
+    return lastused.update()

@@ -166,6 +166,19 @@
   <label class="check"><input type="checkbox" name="live_rf_only"{% if cfg.live_rf_only %} checked{% endif %}> <span>Use only positions heard on RF (ignore internet-only positions, e.g. from phone apps)</span></label>
   <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
 </details>
+
+<details class="panel fold" id="repeater-use" open>
+  <summary><h2>Repeaters last used</h2></summary>
+  <p class="muted small">Each repeater's <i>last used</i> time (on the map and in the net's repeater list) is the newest of a check-in to a net on it and, with this on, an APRS station near it beaconing its frequency (radios that send the frequency they're tuned to, e.g. "146.940MHz T100 -060"; checked every 5 minutes, Config → Polling). The station must match the tone when both are known. Only stations the monitor keeps count (What to keep, above).</p>
+  <label class="check"><input type="checkbox" name="repeater_use"{% if cfg.repeater_use %} checked{% endif %}> <span>Also use APRS stations beaconing a repeater's frequency</span></label>
+  <fieldset><legend>Which stations</legend>
+    {% for value, label in repeater_kind_choices %}<label class="check"><input type="radio" name="repeater_kinds" value="{{ value }}"{% if cfg.repeater_kinds == value %} checked{% endif %}> <span>{{ label }}</span></label>{% endfor %}
+  </fieldset>
+  <label>Within
+    <span class="row"><input type="number" name="repeater_km" value="{{ cfg.repeater_km }}" min="5" max="300" style="width:6em"> <span>km of the repeater (5 to 300; the same frequency is reused farther away). A repeater without a location on the map matches anywhere in your area.</span></span>
+  </label>
+  <div class="row"><button class="btn primary" type="submit">Save and send to the monitor</button></div>
+</details>
 </form>
 
 <details class="panel fold" id="feed" open>

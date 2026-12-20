@@ -1499,8 +1499,12 @@ CREATE TABLE public.nets_repeater (
     created_by_id bigint,
     modified_by_id bigint,
     organization_id bigint,
+    last_used_at timestamp with time zone,
+    last_used_by character varying(150) NOT NULL,
+    last_used_via character varying(4) NOT NULL,
     CONSTRAINT nets_repeater_callsign_format CHECK (((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text)),
     CONSTRAINT nets_repeater_frequency_range CHECK (((frequency_mhz >= (1)::numeric) AND (frequency_mhz < (3000)::numeric))),
+    CONSTRAINT nets_repeater_last_used_via CHECK (((last_used_via)::text = ANY ((ARRAY[''::character varying, 'net'::character varying, 'aprs'::character varying])::text[]))),
     CONSTRAINT nets_repeater_tone_given CHECK ((((tone_type)::text = 'none'::text) OR (NOT ((tone)::text = ''::text)))),
     CONSTRAINT nets_repeater_tone_type CHECK (((tone_type)::text = ANY ((ARRAY['none'::character varying, 'ctcss'::character varying, 'dcs'::character varying])::text[])))
 );

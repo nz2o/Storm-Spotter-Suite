@@ -186,7 +186,7 @@ The home page shows a live map between the **Active alerts** and **Recent report
 - active alerts in the NWS colours and styles used on the Slack maps (Config → Map → Event types);
 - storm reports coloured by hazard: spotter reports as dots (🎓 for trained spotters; ✓ when net control relayed it to NWS; rejected ones aren't shown) and NWS Local Storm Reports as diamonds (official, never marked unconfirmed);
 - the selected CWA outlines;
-- repeaters that have a location (Data admin → Repeaters), as small **R** markers;
+- repeaters that have a location (Data admin → Repeaters), as small **R** markers; the popup says when each was **last used**;
 - optional radar, off by default (see below).
 
 The **Recent reports** panel lists the same reports. Its **Filter** sets which reports both the list and the map show: the time window (1–48 h, default 24), spotter reports and/or NWS LSRs, hazards (LSR types that aren't one of the spotter hazards, like snow or heavy rain, are under *Other (NWS)*), trained spotters only, and whether to include test reports.
@@ -443,7 +443,7 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 
 **Before the first net**, in Data admin:
 - **Sponsoring organizations** (optional);
-- **Repeaters**: callsign, frequency, offset, tone and an optional location for the map;
+- **Repeaters**: callsign, frequency, offset, tone and an optional location for the map. Each one's **last used** time fills in by itself: the newest of a check-in on the air to a net on it (or a station saying it's moving to its frequency) and an APRS station near it beaconing its frequency, from radios that send the frequency they're tuned to (Config → APRS → *Repeaters last used*: on or off, mobile stations only or all, how near; default on, mobile only, 80 km). Net use counts at once; APRS is checked every 5 minutes (Config → Polling). It's shown on the map, in the repeater list when starting a net (with who) and here;
 - **Activation checklists**: one default is seeded (announce the net open, assign a backup NCS, read the active warnings, confirm liaison to the NWS office, closing announcement); an organization can have its own;
 - **Disposition reasons** (*For*: not relayed / rejected). Not relayed: duplicate, couldn't verify, below reporting criteria, outside the net's area, spotter retracted, didn't have time, couldn't reach NWS, and other (needs a note). Rejected: low quality, false report, safety concern, spam, and other (needs a note).
 

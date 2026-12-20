@@ -376,6 +376,7 @@ class Processor:
             "freq": p.freq[:10],
             "tone": p.tone[:5],
             "offset_khz": p.offset_khz,
+            "freq_at": now if p.freq else None,
             "mice_status": p.mice_status[:12],
             "device": p.device[:40],
             "via_rf": p.via_rf,
@@ -574,12 +575,12 @@ ON CONFLICT (callsign) DO UPDATE SET heard_at = EXCLUDED.heard_at, seq = EXCLUDE
 _UPSERT = """
 INSERT INTO aprsmon_station (
     callsign, owner, location, kind, packet_kind, symbol, course, speed_kt, altitude_ft,
-    ambiguity, phg, comment, status_text, freq, tone, offset_khz, mice_status, device, via_rf,
-    igate, first_heard, last_heard, last_moved
+    ambiguity, phg, comment, status_text, freq, tone, offset_khz, freq_at, mice_status, device,
+    via_rf, igate, first_heard, last_heard, last_moved
 ) VALUES (
     %(callsign)s, %(owner)s, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326), %(kind)s,
     %(packet_kind)s, %(symbol)s, %(course)s, %(speed_kt)s, %(altitude_ft)s, %(ambiguity)s,
-    %(phg)s, %(comment)s, '', %(freq)s, %(tone)s, %(offset_khz)s, %(mice_status)s,
+    %(phg)s, %(comment)s, '', %(freq)s, %(tone)s, %(offset_khz)s, %(freq_at)s, %(mice_status)s,
     %(device)s, %(via_rf)s, %(igate)s, %(heard)s, %(heard)s, %(moved)s
 )
 ON CONFLICT (callsign) DO UPDATE SET
@@ -594,6 +595,7 @@ ON CONFLICT (callsign) DO UPDATE SET
     tone = CASE WHEN EXCLUDED.freq <> '' THEN EXCLUDED.tone ELSE aprsmon_station.tone END,
     offset_khz = CASE WHEN EXCLUDED.freq <> '' THEN EXCLUDED.offset_khz
                       ELSE aprsmon_station.offset_khz END,
+    freq_at = COALESCE(EXCLUDED.freq_at, aprsmon_station.freq_at),
     mice_status = EXCLUDED.mice_status,
     device = CASE WHEN EXCLUDED.device <> '' THEN EXCLUDED.device
                   ELSE aprsmon_station.device END,

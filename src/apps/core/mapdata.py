@@ -218,6 +218,9 @@ def repeater_features():
                 "summary": r.summary,
                 "place": ", ".join(p for p in (r.city, r.state) if p),
                 "organization": str(r.organization) if r.organization_id else "",
+                # FR-62: when and how (not who: the map is public).
+                "last_used": r.last_used_at.isoformat() if r.last_used_at else None,
+                "last_used_via": r.get_last_used_via_display() if r.last_used_via else "",
             },
         }
         for r in Repeater.objects.filter(is_active=True, location__isnull=False).select_related(
