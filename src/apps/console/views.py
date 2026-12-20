@@ -1,6 +1,7 @@
 """Admin-service configuration console (FR-32–36): Slack, streams, CWAs, status."""
 
 import json
+import logging
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -42,6 +43,8 @@ from .forms import (
     TestMessageForm,
     TrustedWorkspaceForm,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _config():
@@ -276,6 +279,7 @@ def _streams_render(request, slack_form=None, open_section=""):
     context = {
         **_slack_context(slack_form),
         **_test_messages_context(),
+        **_test_warnings_context(user=request.user),
         "cwa_cards": [cards[s.code] for s in streams if s.code in CWA_STREAMS],
         "national_cards": [cards[s.code] for s in streams if s.code not in CWA_STREAMS],
         "cwa_streams": [s for s in streams if s.code in CWA_STREAMS],
@@ -525,6 +529,7 @@ def map_page(request):
             "open": request.GET.get("open", ""),
             "location": _location_context(),
             "basemap_rows": _basemap_rows(),
+            "alert_map": _alert_map_context(),
             "obs": _obs_context(),
             "playback": _playback_context(),
             "radar_colours": _radar_colours_context(),
@@ -665,6 +670,27 @@ def _basemap_rows():
         {"kind": k, "name": n, "value": saved[k], "choices": basemaps.choices(k)}
         for k, n in basemaps.NAMES.items()
     ]
+
+
+def _alert_map_context():
+    from apps.core import basemaps
+
+    return {"style": basemaps.alert_style(), "styles": basemaps.ALERT_STYLES.items()}
+
+
+@staff_member_required
+@require_POST
+def alert_map_settings(request):
+    """Config → Map → Base maps → Slack alert maps (owner request 2026-12-19)."""
+    from apps.core import basemaps
+
+    try:
+        basemaps.save_alert_style(request.POST.get("style", ""), by=request.user)
+    except ValueError:
+        messages.error(request, "Pick a map style from the list.")
+    else:
+        messages.success(request, "Slack alert map style saved; the next alert map uses it.")
+    return _map_section("base-maps")
 
 
 @staff_member_required
@@ -933,6 +959,196 @@ def test_messages_send(request):
         office=form.cleaned_data.get("office") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+# --- Test warnings (owner request 2026-12-19) ----------------------------------------------
+
+
+def _test_warnings_map():
+    from django.conf import settings
+
+    from apps.core import basemaps
+    from apps.core.views import _home_center
+
+    return {
+        "center": list(_home_center()),
+        "lookupUrl": reverse("console:test-warning-lookup"),
+        "tileUrl": settings.MAP_TILE_URL,
+        "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
+        "tileUrlDark": settings.MAP_TILE_URL_DARK,
+        "tileAttributionDark": settings.MAP_TILE_ATTRIBUTION_DARK or settings.MAP_TILE_ATTRIBUTION,
+        "basemaps": basemaps.for_map(),
+    }
+
+
+def _test_warning_rows(user):
+    """Recent test warnings; for active ones this person can see, whether they're inside
+    and will get a direct message and a pop-up (and why not)."""
+    from apps.alerts import testwarn
+    from apps.whereabouts import mine
+
+    now = timezone.now()
+    rows = []
+    for alert in testwarn.recent():
+        end = alert.ends_at or alert.expires_at
+        active = alert.status == Alert.Status.ACTIVE and (end is None or end > now)
+        check = inside = None
+        if active and user is not None and testwarn.can_see(alert, user):
+            try:
+                check = mine.check(user, alert, now)
+            except Exception as exc:  # noqa: BLE001  the list still shows, with the error
+                logger.exception("Test warning check failed for alert %s", alert.pk)
+                check = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        if active:
+            inside = _test_warning_inside(alert)
+        rows.append({"alert": alert, "active": active, "check": check, "inside": inside})
+    return rows
+
+
+def _test_warning_inside(alert):
+    """Everyone and everything inside, as an administrator sees it (People positions'
+    Everyone, Home and Work of those who allow it, public place lists in alerts, FCC)."""
+    from apps.whereabouts import config as people_config
+    from apps.whereabouts import inside
+
+    try:
+        data = inside.shared(alert)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Couldn't list who is inside test warning %s", alert.pk)
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+    return {
+        "rows": data["people"] + data["homes"] + data["places"] + data["fcc"],
+        "fcc_count": data["fcc_count"],
+        "people_on": data["people_on"] and people_config.get()["enabled"],
+    }
+
+
+def _people_dots():
+    """Everyone People positions places now (administrators: all of them), for the test
+    warning map: [{name, calls, source, lat, lon}]."""
+    from apps.whereabouts import resolve
+
+    try:
+        placed, _covered = resolve.placed("everyone")
+    except Exception:  # noqa: BLE001  the map still works without them
+        logger.exception("Couldn't place people for the test warning map")
+        return []
+    return [
+        {"name": p.name, "calls": ", ".join(c for c in p.calls if c),
+         "source": resolve.SOURCES.get(source, source), "lat": lat, "lon": lon}
+        for p, source, _at, lat, lon in placed
+    ]  # fmt: skip
+
+
+def _test_warnings_context(result=None, values=None, user=None):
+    from apps.alerts import testwarn
+
+    return {
+        "tw_map": _test_warnings_map(),
+        "tw_active": {"shapes": testwarn.active_shapes(), "people": _people_dots()},
+        "tw_types": testwarn.event_types(),
+        "tw_radii": testwarn.RADIUS_CHOICES.items(),
+        "tw_minutes": testwarn.MINUTES_CHOICES.items(),
+        "tw_recent": _test_warning_rows(user),
+        "tw_result": result,
+        "tw": values or {"radius": 10, "minutes": 30},
+        "now": timezone.now(),
+    }
+
+
+def _test_warnings_render(request, result=None, values=None):
+    return render(request, "console/_test_warnings_side.html",
+                  _test_warnings_context(result, values, request.user))  # fmt: skip
+
+
+@staff_member_required
+def test_warning_list(request):
+    """The Recent test warnings list, refreshed every 20 s."""
+    return render(request, "console/_test_warnings_list.html",
+                  _test_warnings_context(user=request.user))  # fmt: skip
+
+
+@staff_member_required
+@require_POST
+def test_warning_create(request):
+    from apps.alerts import testwarn
+
+    post = request.POST
+    values = {
+        "where": post.get("where", "").strip()[:200], "event_type": post.get("event_type", ""),
+        "radius": post.get("radius", ""), "minutes": post.get("minutes", ""),
+        "public": bool(post.get("public")), "channel": bool(post.get("channel")),
+    }  # fmt: skip
+    try:
+        event_type = EventType.objects.filter(pk=int(values["event_type"] or 0)).first()
+        radius, minutes = int(values["radius"]), int(values["minutes"])
+    except ValueError:
+        event_type = None
+    if (
+        event_type is None
+        or radius not in testwarn.RADIUS_CHOICES
+        or (minutes not in testwarn.MINUTES_CHOICES)
+    ):
+        return _test_warnings_render(
+            request, {"ok": False, "detail": "Choose an alert type, size and length."}, values
+        )
+    geom = None
+    try:
+        corners = json.loads(post.get("shape") or "[]")
+        if corners:
+            geom = testwarn.drawn(corners)
+            spot = geom.point_on_surface
+            lat, lon = spot.y, spot.x
+            label = values["where"] or "a drawn area"
+        else:
+            lat, lon, label = testwarn.resolve(values["where"])
+    except (testwarn.TestWarningError, ValueError) as exc:
+        detail = str(exc) if isinstance(exc, testwarn.TestWarningError) else "Draw it again."
+        return _test_warnings_render(request, {"ok": False, "detail": detail}, values)
+    alert = testwarn.create(event_type, lat, lon, label, request.user, radius_km=radius,
+                            minutes=minutes, public=values["public"], geom=geom)  # fmt: skip
+    who = "everyone signed in" if values["public"] else "only you"
+    coords = f"{lat:.4f}, {lon:.4f}"
+    shape = (f"over a drawn area ({label})" if geom
+             else f"around {label}" + ("" if label == coords else f" ({coords})"))  # fmt: skip
+    detail = (f"Test {event_type.name} made {shape}, seen by "
+              f"{who}, for {testwarn.MINUTES_CHOICES[minutes]}. Direct messages go out within "
+              "30 seconds to those inside who chose this type.")  # fmt: skip
+    ok = True
+    if values["channel"]:
+        from apps.slack.testing import TestError, send_test_warning
+
+        try:
+            sent, note = send_test_warning(alert, request.user.get_username())
+        except TestError as exc:
+            sent, note = False, str(exc)
+        ok = sent
+        detail += f" Slack channel: {note}"
+    return _test_warnings_render(request, {"ok": ok, "detail": detail}, {**values, "where": ""})
+
+
+@staff_member_required
+def test_warning_lookup(request):
+    """Centre the test warning map: {ok, lat, lon, label} or {ok: false, error}."""
+    from django.http import JsonResponse
+
+    from apps.alerts import testwarn
+
+    try:
+        lat, lon, label = testwarn.resolve(request.GET.get("q", "")[:200])
+    except testwarn.TestWarningError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)})
+    return JsonResponse({"ok": True, "lat": lat, "lon": lon, "label": label})
+
+
+@staff_member_required
+@require_POST
+def test_warning_end(request, pk):
+    from apps.alerts import testwarn
+
+    alert = get_object_or_404(Alert.with_tests, pk=pk, is_test=True)
+    testwarn.end(alert)
+    return _test_warnings_render(request, {"ok": True, "detail": "Test warning ended."})
 
 
 # --- Polling intervals ----------------------------------------------------------------------

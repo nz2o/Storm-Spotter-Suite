@@ -360,7 +360,43 @@ def send_test_message(category, options, sent_by, stream_code=None, now=None, of
         return False, str(exc)
     finally:
         _office_choice.reset(token)
+    return _send(message, stream, office_code, sent_by, now)
 
+
+def send_test_warning(alert, sent_by, now=None):
+    """Post a test warning (apps.alerts.testwarn) once to the alert channel, as a marked
+    test with its real map and the list of who's inside. Returns (ok, detail)."""
+    now = now or timezone.now()
+    stream = RelayStream.objects.get(code=RelayStream.Code.ALERTS)
+    version = alert.latest_version
+    temperatures = relay._city_temperatures(alert, version)
+    # A test is posted on purpose to see the whole thing: the list and its dots go in even
+    # when real posts leave them out (People positions → Alert lists).
+    inside = relay._inside_text(alert, force=True)
+    png = maps.render_alert_png(
+        alert.geom, alert.event_type.name, True, alert.event_type.color_hex,
+        radar=relay._radar_layer(alert, True), temps=temperatures,
+        placefiles=relay._slack_placefiles(), points=relay._inside_points(alert, force=True),
+    )  # fmt: skip
+    text, blocks_ = msg.alert_message(
+        alert, version, Action.NEW, None, temperatures=temperatures,
+        report_url=_test_report_url(alert.event_type), source="🧪 Test warning made in the app",
+        inside=inside or _nobody_inside(),
+    )  # fmt: skip
+    message = TestMessage(text, blocks_, png, alert.event_type.name)
+    return _send(message, stream, _primary_office().code, sent_by, now)
+
+
+def _nobody_inside():
+    from apps.whereabouts import config as people_config
+
+    if not people_config.get()["enabled"]:
+        return ("*Inside now:* no places we know of. People positions is off (Config → Map "
+                "→ People positions), so people can't be listed.")  # fmt: skip
+    return "*Inside now:* no one and nothing we know of."
+
+
+def _send(message, stream, office_code, sent_by, now):
     config = relay._config()
     try:
         method, transport = relay._transport(stream, config, office_code)

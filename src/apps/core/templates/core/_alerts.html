@@ -10,5 +10,5 @@
   </div>
 </div>
 {% empty %}
-<p class="muted">No active alerts for this area.</p>
+<p class="muted">{{ empty|default:"No active alerts for this area." }}</p>
 {% endfor %}

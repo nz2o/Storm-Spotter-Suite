@@ -158,7 +158,7 @@ def test_each_valid_period_is_a_new_post_and_never_edits_older_ones(bmx, bot):
     bot.calls.clear()
     assert relay.relay_spc_product(next_period) == Action.NEW
     assert bot.kinds() == ["upload", "post"]  # no "update" of the older post
-    assert "issued 01:00Z" in bot.calls[-1][2]
+    assert "issued 19:00 CST" in bot.calls[-1][2]
 
 
 def test_update_to_same_valid_period_edits_and_always_replies(bmx, bot):
@@ -174,7 +174,7 @@ def test_update_to_same_valid_period_edits_and_always_replies(bmx, bot):
     assert bot.kinds() == ["upload", "update", "post"]
     reply = bot.calls[-1]
     assert reply[2].startswith(
-        "🔄 Updated by SPC (issued 20:12Z Nov 29 (14:12 CST)): still Marginal Risk over BMX"
+        "🔄 Updated by SPC (issued 14:12 CST Nov 29): still Marginal Risk over BMX"
     )
     assert reply[4] is False  # not broadcast: nothing changed
 

@@ -138,3 +138,73 @@ def for_map():
             continue
         out.append({"key": kind, "label": NAMES[kind], **primary, "fallback": fallback})
     return out
+
+
+# --- Slack alert maps (owner request 2026-12-19) -------------------------------------------
+# Which base map the map images on Slack alert posts (warnings, watches, advisories) use,
+# chosen in Config → Map → Base maps. The hybrids draw road and place-name tiles over
+# topographic or satellite tiles; each falls back down its list (preferred source, the
+# fallback, then Roads) when tiles won't load.
+
+ALERT_MAP_KEY = "map.alert_map"
+ALERT_STYLES = {
+    "roads": "Roads (light)",
+    "roads_dark": "Roads (dark)",
+    "topo_roads": "Topographic with roads",
+    "satellite_roads": "Satellite with roads",
+}
+# Transparent road and place-name tiles drawn over the hybrids (Esri reference layers:
+# worldwide, free with Esri's attribution, under Esri's terms).
+ROAD_OVERLAYS = [
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/"
+    "MapServer/tile/{z}/{y}/{x}",
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/"
+    "World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+]
+ROAD_OVERLAY_CREDIT = "Roads and places: Esri"
+
+
+def alert_style():
+    row = SiteSetting.objects.filter(key=ALERT_MAP_KEY).first()
+    value = row.value if row and isinstance(row.value, dict) else {}
+    style = value.get("style")
+    return style if style in ALERT_STYLES else "roads"
+
+
+def save_alert_style(style, by=None):
+    if style not in ALERT_STYLES:
+        raise ValueError(style)
+    SiteSetting.objects.update_or_create(
+        key=ALERT_MAP_KEY, defaults={"value": {"style": style}, "updated_by": by}
+    )
+
+
+def _roads(dark=False):
+    """Roads tiles: the dark server when there is one; else the light tiles, darkened."""
+    if dark and settings.MAP_TILE_URL_DARK:
+        return {"url": settings.MAP_TILE_URL_DARK, "native": MAX_ZOOM, "darken": False,
+                "attribution": settings.MAP_TILE_ATTRIBUTION_DARK
+                or settings.MAP_TILE_ATTRIBUTION}  # fmt: skip
+    return {"url": settings.MAP_TILE_URL, "native": MAX_ZOOM, "darken": dark,
+            "attribution": settings.MAP_TILE_ATTRIBUTION}  # fmt: skip
+
+
+def alert_map_sources(style=None):
+    """(base sources to try in order [{url, native, darken, attribution, overlays}], label).
+    overlays: road/place tile URLs drawn over that base (only on the hybrids' own tiles)."""
+    style = style or alert_style()
+    if style in ("roads", "roads_dark"):
+        return [{**_roads(style == "roads_dark"), "overlays": []}], ALERT_STYLES[style]
+    kind = "topo" if style == "topo_roads" else "satellite"
+    value = get()[kind]
+    codes = [value["primary"], value["fallback"]]
+    if value["primary"] == "off":  # off for the live map, still fine for Slack images
+        codes = [DEFAULTS[kind]["primary"], DEFAULTS[kind]["fallback"]]
+    out, seen = [], set()
+    for code in codes:
+        source = _source(kind, code, value) if code else None
+        if source and source["url"] not in seen:
+            seen.add(source["url"])
+            out.append({**source, "darken": False, "overlays": ROAD_OVERLAYS})
+    out.append({**_roads(), "overlays": []})  # the last resort
+    return out, ALERT_STYLES[style]

@@ -344,6 +344,9 @@ CELERY_BEAT_SCHEDULE.update(
         "dispatch-polls": {"task": "apps.core.tasks.dispatch_polls", "schedule": 5},
         # Scheduled nets: open on standby at the start time, Slack reminders.
         "net-schedules": {"task": "apps.nets.tasks.run_schedules", "schedule": 60},
+        # Members inside an alert of a type they chose (Tornado Warning unless they change
+        # it) get a Slack direct message, once per alert.
+        "alert-dms": {"task": "apps.whereabouts.tasks.alert_dms", "schedule": 30},
         # Suspensions that have run out (FR-109): the account comes back within a minute.
         # Location history past each person's limit (5 days to the site's, default 30).
         "purge-location-history": {

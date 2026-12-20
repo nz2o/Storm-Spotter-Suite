@@ -9,7 +9,7 @@ ICS common terminology rests on a few principles, which we apply everywhere:
 1. **Plain language.** No ten-codes ("10-4"), agency jargon or internal codes in what people read. Say "received", "on scene", "out of service".
 2. **Spell out abbreviations** the first time they appear on a page or in a message, then use the short form: "NWS Local Storm Report (LSR)", "County Warning Area (CWA)", "Emergency Management Agency (EMA)". Well-known abbreviations are the exception: NWS, UTC, mph.
 3. **One name per thing.** Use the names below every time; don't mix synonyms (for example, use "check in", never "log on" or "sign in to the net").
-4. **24-hour clock.** Times use the 24-hour clock in local time, with the zone abbreviation (e.g. `19:34 CST`). UTC (`HH:MMZ`) appears only in Slack posts, always beside the site's local time (`01:34Z (19:34 CST)`), and as a hint on the clock.
+4. **24-hour clock.** Times use the 24-hour clock in local time, with the zone abbreviation (e.g. `19:34 CST`). Slack posts use the site's default zone (`19:34 CST Dec 02`; owner request 2026-12-19, they used to add UTC). UTC (`HH:MMZ`) appears only as a hint on the clock, and in Slack posts if no site zone is set.
 5. **Times are local, and always labelled.** The zone is the person's profile zone, else the site default (owner decision 2026-12-03: Z time is hard to work with).
 
 ## Reports and weather products

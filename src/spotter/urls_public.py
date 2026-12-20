@@ -41,6 +41,8 @@ urlpatterns = [
         name="map-radar-l2-tile",
     ),
     path("alerts/active/", views.alerts_panel, name="alerts-active"),
+    path("alerts/mine/", views.my_alerts, name="alerts-mine"),
+    path("alerts/notices/", views.my_notices, name="alerts-notices"),
     path("alerts/<int:pk>/", views.alert_detail, name="alert-detail"),
     path("healthz", views.healthz, name="healthz"),
     path("favicon.ico", views.favicon),

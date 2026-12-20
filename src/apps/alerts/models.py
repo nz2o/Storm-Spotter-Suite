@@ -4,6 +4,7 @@ Geometry is stored as geometry(..., 4326) (lon/lat, WGS 84) with GiST indexes; d
 calculations cast to geography where accuracy matters (e.g. FR-87 nautical miles).
 """
 
+from django.conf import settings
 from django.contrib.gis.db import models as gis
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex, GistIndex
@@ -146,6 +147,14 @@ class EventType(AuditModel):
         return self.name
 
 
+class RealAlerts(models.Manager):
+    """NWS alerts only: test warnings (Config → Slack Streams → Test warnings) are left out
+    of history, statistics, playback and the relay. Alert.with_tests includes them."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_test=False)
+
+
 class Alert(models.Model):
     """One NWS alert lineage, e.g. one VTEC event (FR-38). Versions hang off it.
 
@@ -183,6 +192,17 @@ class Alert(models.Model):
         blank=True,
         related_name="+",
     )
+    # A test warning an administrator drew around a spot (owner request 2026-12-19): seen
+    # only by them, or by every signed-in person when test_public; always marked TEST.
+    is_test = models.BooleanField(default=False)
+    test_public = models.BooleanField(default=False)
+    test_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="+",
+    )  # fmt: skip
+
+    objects = RealAlerts()
+    with_tests = models.Manager()  # noqa: DJ012  a manager, not a field
 
     class Meta:
         db_table = "alerts_alert"

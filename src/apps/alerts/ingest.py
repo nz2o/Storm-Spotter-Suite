@@ -305,13 +305,13 @@ def ingest_alerts(client, now=None):
 def expire_alerts(now=None):
     """Mark active alerts past their end time as expired."""
     now = now or timezone.now()
-    due = Alert.objects.annotate(end=Coalesce("ends_at", "expires_at")).filter(
+    due = Alert.with_tests.annotate(end=Coalesce("ends_at", "expires_at")).filter(
         Q(status=Alert.Status.ACTIVE) & Q(end__lt=now)
     )
     changes = []
     for alert in due:
         alert.status = Alert.Status.EXPIRED
         alert.save(update_fields=["status"])
-        if alert.latest_version_id:
+        if alert.latest_version_id and not alert.is_test:  # tests never reach the relay
             changes.append(AlertChange(alert.id, alert.latest_version_id, expiring=True))
     return changes

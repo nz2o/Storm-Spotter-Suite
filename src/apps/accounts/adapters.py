@@ -144,6 +144,29 @@ def link_slack_user(user, team_id, slack_user):
     user.slack_user_id = slack_user
 
 
+def slack_link(user):
+    """(slack_user_id, why_not) for direct messages. Fills in a missing ID from a linked Sign in
+    with Slack account (linked before the bot's workspace was set, say). why_not is "" when
+    linked, else "none" (no Slack sign-in), "other" (another workspace), "nobot" (the relay
+    bot's workspace isn't known yet) or "taken" (that Slack user is on another account)."""
+    if user.slack_user_id:
+        return user.slack_user_id, ""
+    from allauth.socialaccount.models import SocialAccount
+
+    accounts = list(SocialAccount.objects.filter(user=user, provider="slack"))
+    if not accounts:
+        return "", "none"
+    ours, _ = signin.our_slack_team()
+    if not ours:
+        return "", "nobot"
+    for account in accounts:
+        team_id, slack_user = signin.slack_ids(account.extra_data or {}, account.uid)
+        if team_id == ours and slack_user:
+            link_slack_user(user, team_id, slack_user)
+            return (user.slack_user_id, "") if user.slack_user_id else ("", "taken")
+    return "", "other"
+
+
 class MFAAdapter(DefaultMFAAdapter):
     """Authenticator-app secrets encrypted at rest (same key as the Slack secrets), and an
     optional shared passkey domain so one passkey works on both the public and admin hosts."""

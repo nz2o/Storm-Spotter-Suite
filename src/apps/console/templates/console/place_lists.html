@@ -15,6 +15,7 @@
     </div>
     <form method="post" action="{% url 'console:place-list-act' lst.pk %}" class="row wrap small">{% csrf_token %}
       <label class="check"><input type="checkbox" name="default_on"> On by default</label>
+      <label class="check"><input type="checkbox" name="in_alerts"> Include in alerts</label>
       <label>Order <input type="number" name="sort" value="0" style="width:5em"></label>
       <button class="btn small primary" type="submit" name="action" value="approve">Approve: make public</button>
     </form>
@@ -37,6 +38,7 @@
     <select name="color" aria-label="Colour">{% for value, label in colors %}<option value="{{ value }}"{% if value == lst.color %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <label class="check small"><input type="checkbox" name="is_enabled"{% if lst.is_enabled %} checked{% endif %}> Shown</label>
     <label class="check small"><input type="checkbox" name="default_on"{% if lst.default_on %} checked{% endif %}> On by default</label>
+    <label class="check small" title="Its places inside an NWS alert are listed with the alert: in the app for everyone, and in the Slack post when People positions → Alert lists says so"><input type="checkbox" name="in_alerts"{% if lst.in_alerts %} checked{% endif %}> Include in alerts</label>
     <label class="small">Order <input type="number" name="sort" value="{{ lst.sort }}" style="width:5em"></label>
     <button class="btn small" type="submit" name="action" value="save">Save</button>
     <a class="btn small" href="{% url 'console:place-list' lst.pk %}">Edit places ({{ lst.n }})</a>

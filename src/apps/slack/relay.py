@@ -203,6 +203,29 @@ def _city_temperatures(alert, version):
         return []
 
 
+def _inside_text(alert, force=False):
+    """Who and what is inside the alert now (owner request 2026-12-19), or "" if Config
+    says not to; a failure leaves the list out rather than holding up the alert."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_text(alert, force=force)
+    except Exception:  # noqa: BLE001  the alert goes out regardless
+        logger.exception("Couldn't list who is inside alert %s", alert.pk)
+        return ""
+
+
+def _inside_points(alert, force=False):
+    """Dots for the map: where those listed in the post are ([] if the list is off)."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_points(alert, force=force)
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't place who is inside alert %s", alert.pk)
+        return []
+
+
 def _alert_context(stream, alert, version, expiring, force):
     posts = SlackPost.objects.filter(stream=stream, alert=alert, succeeded=True)
     last = posts.exclude(action="test").order_by("-posted_at").first()
@@ -295,12 +318,15 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             storm_based = bool((version.raw or {}).get("geometry"))
             temperatures = _city_temperatures(alert, version)
             source = msg.source_note(alert, version)
+            inside = _inside_text(alert)
+            points = _inside_points(alert) if inside else []
 
             def map_image():
                 radar = _radar_layer(alert, storm_based)
                 png = maps.render_alert_png(
                     alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
                     radar=radar, temps=temperatures, placefiles=_slack_placefiles(),
+                    points=points,
                 )  # fmt: skip
                 return _image(transport, method, png, alert.event_type.name)
 
@@ -308,7 +334,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                 return msg.alert_message(
                     alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                     temperatures=temperatures, report_url=_report_url(stream, alert),
-                    source=source,
+                    source=source, inside=inside,
                 )  # fmt: skip
 
             threads = list(
@@ -434,12 +460,14 @@ def upgrade_alert_map(alert_id, now=None):
         png = maps.render_alert_png(
             alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex,
             radar=layer, placefiles=_slack_placefiles(),
+            points=_inside_points(alert) if alert.status == Alert.Status.ACTIVE else [],
         )  # fmt: skip
         image = _image(transport, method, png, alert.event_type.name)
         shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW
         text, blocks_ = msg.alert_message(
             alert, version, shown, image, nws_url=_nws_hazards_url(alert),
             report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
+            inside=_inside_text(alert),
         )  # fmt: skip
         edited, stale = _edit_copies(transport, threads, text, blocks_)
         if stale:

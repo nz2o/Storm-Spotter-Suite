@@ -44,6 +44,16 @@
     <p class="muted small">The <b>Everyone</b> placefile has no distance limit: Home and FCC addresses anywhere, up to the most people above. Each person's placefile links are in Places → Placefiles (everyone, then one per group: licensed, amateur, GMRS, no licence), shown only to those who can see the layer. On the map: the People positions layer in Layers.</p>
   </div>
 </details>
+<details class="panel fold" open>
+  <summary><h2>Alert lists</h2><span class="muted">{% if cfg.alert_slack %}in Slack too{% else %}app only{% endif %}</span></summary>
+  <div class="stack">
+    <p class="muted small">Each active NWS alert's pop-up lists who and what is inside its area now: people from this layer (Everyone), the Home and Work of members who allow their Home on this layer, and places from place lists included in alerts (Config → Place lists; members add their own lists for themselves). People are shown only to those who can see this layer. FCC licensees placed only at their licence address are counted, and listed in the app for warnings (up to 500). Members inside a Tornado Warning get a Slack direct message unless they turn it off (Places → Location tracking).</p>
+    <label class="check"><input type="checkbox" name="alert_slack"{% if cfg.alert_slack %} checked{% endif %}> <span>List them in the Slack alert posts too (everyone in the channel sees the names). Updated whenever the post is.</span></label>
+    <label>Slack: at most
+      <select name="alert_slack_max">{% for v, label in alert_maxes %}<option value="{{ v }}"{% if v == cfg.alert_slack_max %} selected{% endif %}>{{ label }}</option>{% endfor %}</select> lines, then a count
+    </label>
+  </div>
+</details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>
 </form>
 

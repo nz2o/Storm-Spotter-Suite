@@ -19,6 +19,7 @@ FEED_MAX = {1000: "1,000", 2500: "2,500", 5000: "5,000 (recommended)", 10000: "1
             0: "No limit"}  # fmt: skip
 MAP_MAX = {25000: "25,000", 50000: "50,000", 100000: "100,000 (recommended)",
            250000: "250,000", 0: "No limit (over a million licences: slow)"}  # fmt: skip
+ALERT_SLACK_MAX = {10: "10", 25: "25 (recommended)", 50: "50"}
 
 DEFAULTS = {
     "enabled": False,
@@ -30,9 +31,13 @@ DEFAULTS = {
     "feed_max": 5000,
     # The map's FCC addresses per view (0: no limit).
     "map_max": 100000,
+    # Alert lists (owner request 2026-12-19): list who and what is inside each alert in its
+    # Slack post too (the app always lists it, for those who may see this layer).
+    "alert_slack": False,
+    "alert_slack_max": 25,  # lines; the rest are counted
 }
 _CHOICES = {"audience": AUDIENCES, "window": WINDOWS, "feed_radius": RADII, "feed_max": FEED_MAX,
-            "map_max": MAP_MAX}  # fmt: skip
+            "map_max": MAP_MAX, "alert_slack_max": ALERT_SLACK_MAX}  # fmt: skip
 
 
 def get():
@@ -45,6 +50,7 @@ def get():
             value[key] = DEFAULTS[key]
     value["enabled"] = bool(value["enabled"])
     value["feed_fallbacks"] = bool(value["feed_fallbacks"])
+    value["alert_slack"] = bool(value["alert_slack"])
     if not isinstance(value["sn_placefile"], int):
         value["sn_placefile"] = None
     return value

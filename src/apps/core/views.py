@@ -156,6 +156,7 @@ def map_data(request):
             ReportFilter.from_query(request.GET),
             reporters=request.user if can_see_details(request.user) else False,
             bbox=_bbox(request.GET.get("bbox")),
+            viewer=request.user,
         )
     )
 
@@ -272,16 +273,16 @@ def _feed(alert, version):
     """(short label of the feed that first brought this message, the full source note)."""
     from apps.slack.blocks import source_note
 
+    if alert.is_test:
+        who = alert.test_by.get_username() if alert.test_by_id else "an administrator"
+        return "Test", f"A test warning made in this app by {who}; not from the NWS."
     note = source_note(alert, version).removeprefix("📡 ") if version else ""
     return ("NWWS-OI" if note.startswith("Via NWWS-OI") else "NWS API"), note
 
 
-@require_GET
-def alerts_panel(request):
-    """Home page "Active alerts" panel (htmx partial)."""
+def _alert_rows(alerts):
     from apps.slack.blocks import alert_title
 
-    alerts = list(mapdata.active_alerts().select_related("latest_version"))
     rows = []
     for a in alerts:
         feed, note = _feed(a, a.latest_version)
@@ -298,7 +299,66 @@ def alerts_panel(request):
                 "feed_note": note,
             }
         )
-    return render(request, "core/_alerts.html", {"rows": rows})
+    return rows
+
+
+@require_GET
+def alerts_panel(request):
+    """Home page "Active alerts" panel (htmx partial)."""
+    alerts = list(mapdata.active_alerts(viewer=request.user).select_related("latest_version"))
+    return render(request, "core/_alerts.html", {"rows": _alert_rows(alerts)})
+
+
+@never_cache
+@require_GET
+def my_alerts(request):
+    """Home page "My Alerts" (owner request 2026-12-19): the active alerts at the signed-in
+    person's position, or a note that it needs position tracking (htmx partial)."""
+    from apps.whereabouts import mine
+
+    if not request.user.is_authenticated:
+        return HttpResponse(status=204)
+    where = mine.my_position(request.user)
+    context = {"where": where, "rows": [], "spc": [], "offices": []}
+    if where:
+        context["rows"] = _alert_rows(
+            mine.alerts_at(where["lat"], where["lon"], viewer=request.user)
+        )
+        context["spc"] = mine.spc_at(where["lat"], where["lon"])
+        context["offices"] = mine.office_outlooks_at(where["lat"], where["lon"])
+    return render(request, "core/_my_alerts.html", context)
+
+
+@never_cache
+@require_GET
+def my_notices(request):
+    """Pop-up notices for the signed-in person (owner request 2026-12-19): new My Alerts
+    and APRS messages received, each only if they chose it. ?since= the last check."""
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    from apps.whereabouts import mine
+
+    user = request.user
+    if not user.is_authenticated or not (user.toast_my_alerts or user.toast_aprs):
+        return JsonResponse({"items": [], "off": True})
+    now = timezone.now()
+    since = parse_datetime(request.GET.get("since", "") or "")
+    return JsonResponse({"now": now.isoformat(), "items": mine.notices(user, since, now)})
+
+
+def _inside(alert, user):
+    """Who and what is inside the alert now (owner request 2026-12-19); None if it can't
+    be worked out (the pop-up still opens)."""
+    from apps.whereabouts import inside
+
+    if alert.status != alert.Status.ACTIVE:
+        return None
+    try:
+        return inside.for_viewer(alert, user)
+    except Exception:  # noqa: BLE001  the alert's text matters more
+        logger.exception("Couldn't list who is inside alert %s", alert.pk)
+        return None
 
 
 @require_GET
@@ -307,13 +367,16 @@ def alert_detail(request, pk):
     for the pop-up (Active alerts panel, map). NWS alerts are public."""
     from django.shortcuts import get_object_or_404
 
+    from apps.alerts import testwarn
     from apps.alerts.ingest import find_twin
     from apps.alerts.models import Alert
     from apps.slack.blocks import _after_issue, alert_title
 
     alert = get_object_or_404(
-        Alert.objects.select_related("event_type", "office", "latest_version"), pk=pk
+        Alert.with_tests.select_related("event_type", "office", "latest_version"), pk=pk
     )
+    if not testwarn.can_see(alert, request.user):
+        raise Http404
     version = alert.latest_version
     feed, note = _feed(alert, version)
     messages = []
@@ -348,6 +411,7 @@ def alert_detail(request, pk):
             "feed": feed,
             "feed_note": note,
             "messages": messages,
+            "inside": _inside(alert, request.user),
             "product_text": product_text,
         },
     )

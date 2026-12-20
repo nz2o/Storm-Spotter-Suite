@@ -1,0 +1,6 @@
+{% load sss_time %}<tr>
+  <td>{% if r.kind == "place" and r.source == "list" %}📍 {% elif r.source == "home_place" %}🏠 {% elif r.source == "work_place" %}💼 {% endif %}{{ r.name|default:"—" }}</td>
+  <td class="mono">{{ r.calls|join:", "|default:"—" }}</td>
+  <td>{% if r.source == "list" %}Place list: {{ r.where }}{% else %}{{ r.source_label }}{% endif %}{% if r.at %} <span class="muted">· {{ r.at|local:"H:i" }}</span>{% endif %}</td>
+  <td>{% if r.url %}<a href="{{ r.url }}">Profile</a>{% else %}—{% endif %}</td>
+</tr>

@@ -356,11 +356,16 @@ CREATE TABLE public.accounts_user (
     zip_location public.geometry(Point,4326),
     avatar_choice character varying(10) NOT NULL,
     home_in_positions boolean NOT NULL,
+    dm_events character varying(100)[] NOT NULL,
+    my_alerts_stale_minutes smallint NOT NULL,
+    toast_aprs boolean NOT NULL,
+    toast_my_alerts boolean NOT NULL,
     CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_dmr_id_digits CHECK ((((dmr_id)::text = ''::text) OR ((dmr_id)::text ~ '^[0-9]{1,10}$'::text))),
     CONSTRAINT accounts_user_emergency_phone_e164 CHECK ((((emergency_contact_phone)::text = ''::text) OR ((emergency_contact_phone)::text ~ '^\+[1-9][0-9]{6,14}$'::text))),
     CONSTRAINT accounts_user_gmrs_callsign_format CHECK (((gmrs_callsign IS NULL) OR ((gmrs_callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
+    CONSTRAINT accounts_user_my_alerts_stale_minutes_check CHECK ((my_alerts_stale_minutes >= 0)),
     CONSTRAINT accounts_user_radio_id_digits CHECK ((((radio_id)::text = ''::text) OR ((radio_id)::text ~ '^[0-9]{1,10}$'::text))),
     CONSTRAINT accounts_user_trained_spotter_recorded CHECK ((((trained_spotter_at IS NULL) AND (trained_spotter_by_id IS NULL)) OR ((trained_spotter_at IS NOT NULL) AND (trained_spotter_by_id IS NOT NULL)))),
     CONSTRAINT accounts_user_training_dates_order CHECK (((spotter_training_first IS NULL) OR (spotter_training_latest IS NULL) OR (spotter_training_latest >= spotter_training_first))),
@@ -583,6 +588,9 @@ CREATE TABLE public.alerts_alert (
     latest_version_id bigint,
     event_type_id bigint NOT NULL,
     office_id character varying(4),
+    is_test boolean NOT NULL,
+    test_by_id bigint,
+    test_public boolean NOT NULL,
     CONSTRAINT alerts_alert_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying, 'expired'::character varying])::text[]))),
     CONSTRAINT alerts_alert_vtec_etn_check CHECK ((vtec_etn >= 0)),
     CONSTRAINT alerts_alert_vtec_year_check CHECK ((vtec_year >= 0))
@@ -1786,6 +1794,7 @@ CREATE TABLE public.placefiles_place_list (
     owner_id bigint,
     reviewed_by_id bigint,
     submitted_by_id bigint,
+    in_alerts boolean NOT NULL,
     CONSTRAINT placefiles_list_color CHECK (((color)::text ~ '^#[0-9a-f]{6}$'::text)),
     CONSTRAINT placefiles_list_default_public CHECK ((((status)::text = 'public'::text) OR (NOT default_on))),
     CONSTRAINT placefiles_list_owner_status CHECK ((((owner_id IS NULL) AND ((status)::text = 'public'::text)) OR ((NOT ((status)::text = 'public'::text)) AND (owner_id IS NOT NULL)))),
@@ -3501,6 +3510,10 @@ CREATE INDEX alerts_alert_office_id_554f8c36_like ON public.alerts_alert USING b
 
 CREATE INDEX alerts_alert_office_sent_idx ON public.alerts_alert USING btree (office_id, last_sent_at DESC);
 
+-- Name: alerts_alert_test_by_id_1cdc47ca; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX alerts_alert_test_by_id_1cdc47ca ON public.alerts_alert USING btree (test_by_id);
+
 -- Name: alerts_alert_version_alert_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX alerts_alert_version_alert_idx ON public.alerts_alert_version USING btree (alert_id, sent_at DESC);
@@ -4525,6 +4538,11 @@ ALTER TABLE ONLY public.alerts_alert
 
 ALTER TABLE ONLY public.alerts_alert
     ADD CONSTRAINT alerts_alert_office_id_554f8c36_fk_alerts_office_code FOREIGN KEY (office_id) REFERENCES public.alerts_office(code) DEFERRABLE INITIALLY DEFERRED;
+
+-- Name: alerts_alert alerts_alert_test_by_id_1cdc47ca_fk_accounts_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.alerts_alert
+    ADD CONSTRAINT alerts_alert_test_by_id_1cdc47ca_fk_accounts_user_id FOREIGN KEY (test_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
 
 -- Name: alerts_alert_version alerts_alert_version_alert_id_c3434112_fk_alerts_alert_id; Type: FK CONSTRAINT; Schema: public; Owner: -
 

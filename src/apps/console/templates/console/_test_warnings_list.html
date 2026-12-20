@@ -1,0 +1,31 @@
+{% load sss_time %}
+<div id="tw-list" hx-get="{% url 'console:test-warning-list' %}" hx-trigger="every 20s" hx-swap="outerHTML">
+<h2>Recent test warnings</h2>
+<table class="data">
+  <tr><th>Made</th><th>Type</th><th>Where</th><th>Seen by</th><th>Until</th><th></th></tr>
+  {% for row in tw_recent %}{% with a=row.alert end=row.alert.ends_at|default:row.alert.expires_at %}<tr>
+    <td class="mono">{{ a.first_sent_at|local:"m-d H:i" }}</td>
+    <td>{{ a.event_type.name }}</td>
+    <td>{{ a.area_desc|cut:"around " }}</td>
+    <td>{% if a.test_public %}everyone{% else %}{{ a.test_by.get_username|default:"—" }}{% endif %}</td>
+    <td class="mono">{% if row.active %}{{ end|local:"H:i" }}{% else %}<span class="muted">ended</span>{% endif %}</td>
+    <td>{% if row.active %}<button class="btn small" hx-post="{% url 'console:test-warning-end' a.pk %}" hx-target="#tw-side">End now</button>{% endif %}</td>
+  </tr>
+  {% if row.check.error %}<tr class="tw-check"><td></td><td colspan="5" class="small"><b>For you:</b> <span class="err">the check failed — {{ row.check.error }}</span> (also in Status → Errors)</td></tr>
+  {% elif row.check %}<tr class="tw-check"><td></td><td colspan="5" class="small">
+    <b>For you:</b> {% if row.check.inside %}inside ({{ row.check.where }}){% elif row.check.where %}<span class="err">not inside</span>{% else %}<span class="err">no position</span>{% endif %}
+    · Direct message: {% if row.check.dm.0 %}<span class="ok">{{ row.check.dm.1 }}</span>{% else %}<span class="err">no — {{ row.check.dm.1 }}</span>{% endif %}
+    · Pop-up: {% if row.check.popup.0 %}<span class="ok">{{ row.check.popup.1 }}</span>{% else %}<span class="err">no — {{ row.check.popup.1 }}</span>{% endif %}
+  </td></tr>{% endif %}
+  {% if row.inside %}<tr class="tw-check"><td></td><td colspan="5" class="small">
+    {% if row.inside.error %}<b>Inside:</b> <span class="err">couldn't be worked out — {{ row.inside.error }}</span>
+    {% else %}<details{% if row.inside.rows %} open{% endif %}><summary><b>Inside now:</b> {{ row.inside.rows|length }} listed{% if row.inside.fcc_count %} ({{ row.inside.fcc_count }} FCC licensee{{ row.inside.fcc_count|pluralize }}){% endif %}{% if not row.inside.people_on %} · <span class="err">People positions is off (Config → Map → People positions), so people aren't listed</span>{% endif %}</summary>
+      {% if row.inside.rows %}<table class="data small"><tr><th>Name</th><th>Callsigns</th><th>Location from</th></tr>
+      {% for r in row.inside.rows %}<tr><td>{% if r.source == "home_place" %}🏠 {% elif r.source == "work_place" %}💼 {% elif r.source == "list" %}📍 {% endif %}{{ r.name|default:"—" }}</td><td class="mono">{{ r.calls|join:", "|default:"—" }}</td><td>{% if r.source == "list" %}Place list: {{ r.where }}{% else %}{{ r.source_label }}{% endif %}</td></tr>{% endfor %}
+      </table>{% else %}<span class="muted">No one and nothing we know of is inside.</span>{% endif %}
+    </details>{% endif %}
+  </td></tr>{% endif %}
+  {% endwith %}{% empty %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}
+</table>
+{{ tw_active|json_script:"tw-active" }}
+</div>

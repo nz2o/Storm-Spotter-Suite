@@ -117,12 +117,26 @@ def places_home(request):
 def places_tracking(request):
     """Places → Location tracking (owner request 2026-12-16; was on the profile)."""
     from apps.placefiles import hub
+    from apps.whereabouts import mine
 
+    from .adapters import slack_link
+
+    chosen = set(request.user.dm_events)
+    names = mine.dm_choices()
+    my_alerts = {
+        "stale": mine.STALE_CHOICES.items(),
+        # Chosen first (so they're easy to find), then the rest in NWS priority order.
+        "events": [(n, True) for n in names if n in chosen]
+        + [(n, False) for n in names if n not in chosen],
+        "where": mine.my_position(request.user),
+        "slack_why_not": slack_link(request.user)[1],
+    }
     return render(
         request,
         "accounts/places_tracking.html",
-        {"tracking": _tracking_context(request.user), **hub.tabs("tracking")},
-    )
+        {"tracking": _tracking_context(request.user), "my_alerts": my_alerts,
+         **hub.tabs("tracking")},
+    )  # fmt: skip
 
 
 def _photo_context(user):
@@ -813,6 +827,22 @@ def tracking_settings(request):
         messages.success(request, f"Deleted your location history ({count} positions).")
         return redirect("places-tracking")
     aprs = request.POST.get("aprs_form") == "1"
+    if request.POST.get("alerts_form") == "1":
+        from apps.whereabouts import mine
+
+        user = request.user
+        known = set(mine.dm_choices())
+        user.dm_events = [n for n in request.POST.getlist("dm_events") if n in known]
+        try:
+            stale = int(request.POST.get("my_alerts_stale_minutes", ""))
+        except ValueError:
+            stale = user.my_alerts_stale_minutes
+        if stale in mine.STALE_CHOICES:
+            user.my_alerts_stale_minutes = stale
+        user.toast_my_alerts = bool(request.POST.get("toast_my_alerts"))
+        user.toast_aprs = bool(request.POST.get("toast_aprs"))
+        user.save(update_fields=["dm_events", "my_alerts_stale_minutes", "toast_my_alerts",
+                                 "toast_aprs", "modified_at"])  # fmt: skip
     try:
         current = presence.get(request.user)
         before = (presence.aprs_calls(request.user, current),

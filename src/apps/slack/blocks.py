@@ -34,22 +34,18 @@ def site_zone():
 
 
 def _z(dt, with_date=True):
-    """UTC and the site's local time (owner decision 2026-12-03): "01:34Z Dec 03 (19:34 CST
-    Dec 02)". The local date only appears when it differs from the UTC one."""
+    """The site's local time (owner request 2026-12-19, replacing UTC-and-local from
+    2026-12-03): "19:34 CST Dec 02". UTC ("01:34Z Dec 03") only if no site zone is set."""
     if not dt:
         return "—"
     from datetime import UTC
 
-    utc = dt.astimezone(UTC)
-    text = utc.strftime("%H:%MZ %b %d") if with_date else utc.strftime("%H:%MZ")
     zone = site_zone()
-    if zone is not None:
-        local = dt.astimezone(zone)
-        text += f" ({local:%H:%M %Z}"
-        if with_date and local.date() != utc.date():
-            text += f" {local:%b %d}"
-        text += ")"
-    return text
+    if zone is None:
+        utc = dt.astimezone(UTC)
+        return utc.strftime("%H:%MZ %b %d") if with_date else utc.strftime("%H:%MZ")
+    local = dt.astimezone(zone)
+    return f"{local:%H:%M %Z %b %d}" if with_date else f"{local:%H:%M %Z}"
 
 
 def _truncate(text, limit):
@@ -73,8 +69,11 @@ def alert_title(alert, version):
         emoji, event = "🌊🚨", "FLASH FLOOD EMERGENCY"
     else:
         emoji, event = alert.event_type.emoji or FALLBACK_EMOJI, alert.event_type.name
+    if getattr(alert, "is_test", False):  # a test warning made in the app
+        emoji, event = f"🧪 {emoji}", f"TEST {event}"
     area = _truncate(alert.area_desc, 70)
-    return f"{emoji} {event} — {area} ({alert.office_id})"
+    office = f" ({alert.office_id})" if alert.office_id else ""
+    return f"{emoji} {event} — {area}{office}"
 
 
 def temperatures_text(temperatures):
@@ -123,10 +122,11 @@ def source_note(alert, version):
 
 def alert_message(
     alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
-    source=None,
+    source=None, inside="",
 ):  # fmt: skip
     """(fallback text, blocks) for an alert post or root-message edit. `source`: the
-    source_note line, or None to leave it out."""
+    source_note line, or None to leave it out. `inside`: who and what is inside it now
+    (apps.whereabouts.inside.slack_text), left out once it's over."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
     blocks = []
@@ -160,6 +160,8 @@ def alert_message(
     conditions = temperatures_text(temperatures)
     if conditions:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
+    if inside and action not in (Action.CANCELLED, Action.EXPIRED):
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
     blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     from apps.alerts.links import iem_cow_url, iem_product_url
 

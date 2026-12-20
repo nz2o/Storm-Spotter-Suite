@@ -166,7 +166,7 @@ def _hhmmz(iso):
         return ""
     zone = timezone.get_current_timezone()
     if getattr(zone, "key", "UTC") in ("UTC", "Etc/UTC"):
-        # Background work (Slack): UTC and the site's local time.
+        # Background work (Slack): the site's local time.
         from apps.slack.blocks import _z
 
         return _z(when, with_date=False)

@@ -213,6 +213,10 @@ class PlaceList(AuditModel):
     is_enabled = models.BooleanField(default=True)
     default_on = models.BooleanField(default=False)
     sort = models.IntegerField(default=0)
+    # Alert lists (owner request 2026-12-19): this list's places inside an NWS alert are
+    # listed with it. A public list: an administrator's choice (also in Slack); a private
+    # one: its owner's (in the app, for them only).
+    in_alerts = models.BooleanField(default=False)
 
     class Meta:
         db_table = "placefiles_place_list"

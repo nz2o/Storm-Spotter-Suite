@@ -624,6 +624,21 @@ The local TIGER geocoder is an optional component (owner request 2026-12-18): wi
 | `core_site_setting` key `uls.tiger` | Which states are loaded, for which TIGER year, when, and their road and address counts; the nation tables' year |
 | `uls_license.geocode_source` and `uls_geocode.provider` may be `tiger` | Addresses the local geocoder found (no schema change: free text) |
 
+## 54. Round 49: who's inside an alert (2026-12-19, MVP3 backlog)
+
+Each active NWS alert lists who and what is inside its area now (owner request 2026-12-19): in its pop-up in the app and optionally in its Slack post. My Alerts on the home page shows the alerts and outlooks where the app thinks the member is; members get Slack direct messages for the alert types they choose, and can opt in to pop-up notices. It's worked out from data already held (the People positions resolver, `accounts_saved_place`, `placefiles_place_item`, `uls_license`) and cached for a minute per alert version. The direct message's once-per-alert mark lives in the cache (12 hours), not the database.
+
+| Change | Why |
+|---|---|
+| `placefiles_place_list.in_alerts` boolean NOT NULL, default false (`placefiles/0004`) | Which lists' places are listed with alerts. A public list: the administrators' choice (also in Slack); a private list: its owner's, for them only. Reset when a list is approved or returned, since the choice changes hands |
+| `accounts_user.dm_events` varchar(100)[] NOT NULL, default `{Tornado Warning}` (`accounts/0025`; replaces `tornado_dm` from `accounts/0024`, whose "off" carries over as an empty list) | The alert types (event type names) a member gets Slack direct messages for when they're inside one; Tornado Warning unless they change it (owner request 2026-12-19). Names, not ids, so a list survives event types being re-seeded, and an array since it's only ever read whole with the person |
+| `accounts_user.my_alerts_stale_minutes` smallint NOT NULL, default 60 (`accounts/0025`) | How old a position may be before My Alerts uses the FCC licence address, else the Home or Work place set last (owner request 2026-12-19: the member's own choice) |
+| `accounts_user.toast_my_alerts`, `toast_aprs` boolean NOT NULL, default false (`accounts/0025`) | Pop-up notices in the app, opt-in: new My Alerts, and APRS messages received. Which notices a browser has shown is kept in the browser |
+| `core_site_setting` key `whereabouts.settings`: `alert_slack` (default off), `alert_slack_max` (25) | Whether Slack alert posts carry the list, and how many lines before a count |
+| `alerts_alert.is_test`, `test_public` boolean NOT NULL, default false; `test_by_id` → `accounts_user` (Django SET_NULL), indexed (`alerts/0016`) | Test warnings (owner request 2026-12-19): an administrator draws a pretend warning around any spot to try My Alerts, the lists, pop-ups and direct messages. Kept in `alerts_alert` (with one `alerts_alert_version`) so every alert view can show it, but the model's default manager leaves `is_test` rows out, so they never reach history, statistics, playback or the relay. Seen by its maker, or every signed-in member when `test_public`. `is_test` is separate from `test_by_id` so removing the maker's account can't turn a test into a real alert |
+
+`accounts_user.home_in_positions` now also covers listing the member's Home and Work with alerts they're inside (owner decision 2026-12-19: reuse the People positions opt-in).
+
 ## Regenerating the DDL
 
 ```

@@ -45,10 +45,20 @@ def _iso(when):
     return when.isoformat().replace("+00:00", "Z") if when else None
 
 
-def active_alerts(now=None):
+def active_alerts(now=None, viewer=None, tests=False):
+    """Active NWS alerts. With a viewer, also the test warnings they may see; tests=True
+    includes every test warning (callers check who may see each)."""
+    from apps.alerts import testwarn
+
     now = now or timezone.now()
+    if tests:
+        base = Alert.with_tests.all()
+    elif viewer is not None:
+        base = Alert.with_tests.filter(testwarn.visible_q(viewer))
+    else:
+        base = Alert.objects.all()
     return (
-        Alert.objects.filter(status=Alert.Status.ACTIVE)
+        base.filter(status=Alert.Status.ACTIVE)
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
         # An office taken off Config → CWAs takes its still-active alerts with it.
         .filter(Q(office__isnull=True) | Q(office__is_selected=True))
@@ -120,7 +130,10 @@ def alert_feature(alert):
             "office": alert.office_id or "",
             "sent": _iso(alert.last_sent_at),
             "expires": _iso(alert.ends_at or alert.expires_at),
-            "reportUrl": f"{reverse('report')}?alert={alert.pk}",
+            "reportUrl": f"{reverse('report')}?test={event.pk}"
+            if alert.is_test
+            else f"{reverse('report')}?alert={alert.pk}",
+            "test": alert.is_test,
         },
     }
 
@@ -232,7 +245,7 @@ def add_reporters(features, viewer=None):
     return features
 
 
-def map_payload(report_filter=None, now=None, reporters=False, bbox=None):
+def map_payload(report_filter=None, now=None, reporters=False, bbox=None, viewer=None):
     """bbox (west, south, east, north): the visible area, for alerts beyond the selected
     CWAs (Config → CWAs "map reach"); those are sent only for what's in view."""
     from apps.alerts import wide
@@ -255,7 +268,9 @@ def map_payload(report_filter=None, now=None, reporters=False, bbox=None):
         "reportHours": report_filter.hours,
         "alerts": {
             "type": "FeatureCollection",
-            "features": [alert_feature(a) for a in active_alerts(now) if a.geom is not None],
+            "features": [
+                alert_feature(a) for a in active_alerts(now, viewer) if a.geom is not None
+            ],
         },
         "alertReach": reach,
         "wideAlerts": {

@@ -1,0 +1,2 @@
+{% if tw_result %}<div data-tw-result="{% if tw_result.ok %}ok{% else %}err{% endif %}">{% include "console/_result.html" with ok=tw_result.ok detail=tw_result.detail %}</div>{% endif %}
+{% include "console/_test_warnings_list.html" %}
