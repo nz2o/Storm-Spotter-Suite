@@ -342,9 +342,9 @@ def _with_image(blocks_, image):
         return blocks_
     image_blocks = msg._image_block(image, "Test map")
     if any(b.get("type") == msg.cards.COLOR_BLOCK for b in blocks_):
-        # A card: the map goes just above its links line (the last context block).
-        last = max(i for i, b in enumerate(blocks_) if b.get("type") == "context")
-        return [*blocks_[:last], *image_blocks, *blocks_[last:]]
+        # A card: the map goes right under its title, above Slack's "Show more".
+        first = next(i for i, b in enumerate(blocks_) if b.get("type") == "header")
+        return [*blocks_[: first + 1], *image_blocks, *blocks_[first + 1 :]]
     tail = len(blocks_)
     while tail > 0 and blocks_[tail - 1].get("type") == "context":
         tail -= 1

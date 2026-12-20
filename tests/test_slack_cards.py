@@ -53,10 +53,16 @@ def test_card_layout():
         alert.event_type.color_hex.lstrip("#").upper()
     )
     assert by_type(out, "header")[0]["text"]["text"].endswith("Tornado Warning")
-    facts = " ".join(f["text"] for f in by_type(out, "section")[0]["fields"])
-    for want in ("Until", "Tornado*\nRadar indicated", "1.75 in", "70 mph", "Considerable",
+    summary = by_type(out, "section")[0]["text"]["text"]
+    where, times, hazards = summary.split("\n")
+    assert where.startswith("Jefferson, AL") and times.startswith("*Until* ")
+    assert "· *Issued* " in times
+    for want in ("*Tornado:* Radar indicated", "1.75 in", "70 mph", "Considerable",
                  "NE at 35 mph"):  # fmt: skip
-        assert want in facts
+        assert want in hazards
+    kinds = [b["type"] for b in out]
+    # Above Slack's "Show more": title, map, summary, buttons.
+    assert kinds[1:5] == ["header", "image", "section", "actions"]
     assert by_type(out, "image")[0]["slack_file"]["id"] == "F123"
     buttons = by_type(out, "actions")[0]["elements"]
     assert [b["action_id"] for b in buttons] == ["open_map", "inside", "report", "nws_text"]
@@ -259,7 +265,7 @@ def test_buttons_high_and_inside_as_a_table(django_user_model):
     _text, out = blocks.alert_message(alert, alert.latest_version, Action.NEW, IMAGE,
                                       inside=listed, inside_table=table)  # fmt: skip
     kinds = [b["type"] for b in out]
-    assert kinds.index("actions") < kinds.index("image")  # buttons above what can fold
+    assert kinds[1:5] == ["header", "image", "section", "actions"]  # all above the fold
     assert out[-1] == {"type": "markdown", "text": table}
 
     calls = []

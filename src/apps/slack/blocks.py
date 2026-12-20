@@ -243,10 +243,11 @@ def _card_alert_message(
     alert, version, action, image, nws_url=None, temperatures=None, report_url=None,
     source=None, inside="", thumb=False, here=False, shout="", inside_table="",
 ):  # fmt: skip
-    """The card layout: a coloured bar (the alert type's colour; grey once it's over), a
-    large title, the key facts in two columns and the buttons (high up, so Slack never folds
-    them away), then the headline, the map, the links, and who's inside last (a table, with
-    the list as Slack's fallback)."""
+    """The card layout: a coloured bar (the alert type's colour; grey once it's over). Slack
+    shows only the first few blocks of a card before "Show more" (owner request
+    2026-12-19), so those are the title, the map, one block with the area, the times on one
+    line and the hazard facts, and the buttons; the headline, temperatures, links and who's
+    inside (a table, with the list as Slack's fallback) fold below."""
     from apps.slack.maps import hazard_style
 
     title = alert_title(alert, version)
@@ -255,33 +256,36 @@ def _card_alert_message(
         alert.event_type.name, True, getattr(alert.event_type, "color_hex", None)
     ).outline  # fmt: skip
     blocks = [cards.color_block(color, _lead(here, shout, alert))]
-    if action in BANNERS:
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": BANNERS[action]}})
     heading = title.split(" — ", 1)[0]
-    blocks.append({"type": "header", "text": {"type": "plain_text", "emoji": True,
-                                              "text": _truncate(heading, 150)}})  # fmt: skip
+    status = {Action.UPDATED: "🔄 UPDATED · ", Action.CANCELLED: "❌ CANCELLED · ",
+              Action.EXPIRED: "⌛ EXPIRED · "}.get(action, "")  # fmt: skip
+    head = {"type": "plain_text", "emoji": True, "text": _truncate(status + heading, 150)}
+    blocks.append({"type": "header", "text": head})
+    alt = f"Map of {alert.event_type.name}"
+    if not (thumb and image):
+        blocks.extend(_image_block(image, alt))
     where = _esc(_truncate(alert.area_desc, 280)) or "—"
     if alert.office_id:
         where += f" · NWS {alert.office_id}"
-    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": where}]})
     facts = alert_facts(alert, version)
-    fields = [{"type": "mrkdwn", "text": f"*{_esc(k)}*\n{_esc(v)}"} for k, v in facts]
-    grid = {"type": "section", "fields": fields}
+    times = " · ".join(f"*{k}* {_esc(v)}" for k, v in facts[:2])
+    hazards = " · ".join(f"*{_esc(k)}:* {_esc(v)}" for k, v in facts[2:])
+    summary = {"type": "section", "text": {"type": "mrkdwn",
+               "text": "\n".join(x for x in (where, times, hazards) if x)}}  # fmt: skip
     if thumb and image:
-        grid["accessory"] = _image_element(image, f"Map of {alert.event_type.name}")
-    blocks.append(grid)
+        summary["accessory"] = _image_element(image, alt)
+    blocks.append(summary)
     links = _alert_links(alert, version, None if ended else report_url, nws_url)
     buttons = _buttons(alert, links, ended)
     if buttons:
         blocks.append({"type": "actions", "elements": buttons})
+    # Below the fold:
     if version.headline and not _is_warning(alert):
         blocks.append({"type": "section", "text": {
             "type": "plain_text", "text": _truncate(version.headline, 600)}})  # fmt: skip
     conditions = temperatures_text(temperatures)
     if conditions:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
-    if not (thumb and image):
-        blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     shown = {b["url"] for b in buttons}
     info = [f"ID `{alert.warning_id}`"] if getattr(alert, "warning_id", "") else []
     info.append(f"{version.severity or '?'}/{version.urgency or '?'}")
@@ -290,7 +294,6 @@ def _card_alert_message(
     if source:
         elements.append({"type": "mrkdwn", "text": source})
     blocks.append({"type": "context", "elements": elements})
-    # Who's inside last: Slack folds a long card, so the list goes under "Show more".
     if inside and not ended:
         blocks.append({"type": "divider"})
         if inside_table:
