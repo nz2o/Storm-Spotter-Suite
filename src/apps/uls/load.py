@@ -1,14 +1,14 @@
 """Putting an FCC file (amateur or GMRS) into uls_license (FR-24).
 
 The records go into temporary tables with COPY, then one INSERT ... ON CONFLICT updates the
-licence table:
-- a licence whose details haven't changed isn't rewritten (no churn, no bloat);
-- a licence whose address changed loses its location and is queued for geocoding; one whose
+license table:
+- a license whose details haven't changed isn't rewritten (no churn, no bloat);
+- a license whose address changed loses its location and is queued for geocoding; one whose
   address is the same keeps it, so a weekly reload doesn't geocode anything again;
-- the full file also deletes licences no longer active in it; a daily file deletes the ones
+- the full file also deletes licenses no longer active in it; a daily file deletes the ones
   it says were cancelled, expired or terminated.
 
-A full file with far fewer active licences than we already hold (under half) is refused as
+A full file with far fewer active licenses than we already hold (under half) is refused as
 truncated rather than deleting most of the table.
 """
 
@@ -102,8 +102,8 @@ def _copy(cursor, table, columns, rows):
 
 def load(archive, full, now=None, service="amateur"):
     """Apply one opened ULS zip of one service (amateur or gmrs): a full file replaces that
-    service's licences, a daily file changes them; the other service's are never touched.
-    Returns counts: records read, licences added, updated, removed and held after."""
+    service's licenses, a daily file changes them; the other service's are never touched.
+    Returns counts: records read, licenses added, updated, removed and held after."""
     from .models import License
 
     now = now or timezone.now()
@@ -113,7 +113,7 @@ def load(archive, full, now=None, service="amateur"):
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(TEMP)
         if full:
-            # Only active licences: the full file also lists many expired and cancelled
+            # Only active licenses: the full file also lists many expired and cancelled
             # ones, whose names and addresses we'd only throw away.
             active = set()
 
@@ -131,7 +131,7 @@ def load(archive, full, now=None, service="amateur"):
             )
             if held and hd < held / 2:
                 raise LoadError(
-                    f"The file lists {hd:,} active licences against {held:,} held now: it "
+                    f"The file lists {hd:,} active licenses against {held:,} held now: it "
                     "looks truncated, so nothing was changed."
                 )
             en = (r for r in fcc.entities(archive) if r[0] in active)

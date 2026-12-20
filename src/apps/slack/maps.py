@@ -334,7 +334,7 @@ def _draw_caption(image, text):
 
 def _draw_points(static_map, image, points):
     """Dots for who and what is inside the alert: people green, FCC licensees (at their
-    licence address) amber and smaller, places white."""
+    license address) amber and smaller, places white."""
     draw = ImageDraw.Draw(image)
     order = {"fcc": 0, "place": 1, "person": 2}  # people on top
     for p in sorted(points, key=lambda p: order.get(p["kind"], 1)):
@@ -400,6 +400,25 @@ def render_point_png(point, color="#FF00FF", icon=None):
     except Exception:
         logger.exception("Point map render failed")
         return None
+
+
+def purge_published(days=60):
+    """Delete published map images older than `days` (Slack keeps its own copy of what it
+    showed). Returns how many went."""
+    import time
+
+    directory = Path(settings.MEDIA_ROOT) / "relay-maps"
+    if not directory.is_dir():
+        return 0
+    cutoff, gone = time.time() - days * 86400, 0
+    for path in directory.glob("*.png"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                gone += 1
+        except OSError:
+            continue
+    return gone
 
 
 def publish_png(png):

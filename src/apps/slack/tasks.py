@@ -132,3 +132,11 @@ def upgrade_alert_map(self, alert_id):
     if outcome == "wait" and self.request.retries < self.max_retries:
         raise self.retry(countdown=45)
     return outcome
+
+
+@shared_task
+def purge_relay_maps():
+    """Map images published for Slack by URL (webhook posts, alert cards), after 60 days."""
+    from . import maps
+
+    return maps.purge_published()

@@ -25,7 +25,7 @@ BUILTIN = [
     ("netReports", "The net's reports (net map)"),
     ("reports", "Storm reports"),
     ("repeaters", "Repeaters"),
-    ("uls", "Radio operators (FCC licences: amateur, GMRS)"),
+    ("uls", "Radio operators (FCC licenses: amateur, GMRS)"),
     ("outlooks", "Outlooks: HWO and flood discussions (AHD)"),
     ("gauges", "River gauges"),
     ("obs", "Surface observations"),

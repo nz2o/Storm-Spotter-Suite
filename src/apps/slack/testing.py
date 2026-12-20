@@ -86,6 +86,7 @@ class TestMessage:
     png: bytes | None
     what: str  # "Tornado Warning", "Local Storm Report", ...
     image_url: str | None = None  # direct public image (SPC MD graphic in webhook mode)
+    alert: bool = False  # an NWS alert map (by URL while the card layout is on)
 
 
 # --- context --------------------------------------------------------------------------------
@@ -194,7 +195,7 @@ def build_alert_test(event_type, variant="new", now=None):
         temperatures=temperatures, report_url=_test_report_url(event_type),
         source="📡 Via NWWS-OI, 4 s after issue (sample line)",
     )  # fmt: skip
-    return TestMessage(text, blocks_, png, event_type.name)
+    return TestMessage(text, blocks_, png, event_type.name, alert=True)
 
 
 def _latest_text_product(product_type, office):
@@ -340,6 +341,10 @@ def _with_image(blocks_, image):
     if not image:
         return blocks_
     image_blocks = msg._image_block(image, "Test map")
+    if any(b.get("type") == msg.cards.COLOR_BLOCK for b in blocks_):
+        # A card: the map goes right under its title, above Slack's "Show more".
+        first = next(i for i, b in enumerate(blocks_) if b.get("type") == "header")
+        return [*blocks_[: first + 1], *image_blocks, *blocks_[first + 1 :]]
     tail = len(blocks_)
     while tail > 0 and blocks_[tail - 1].get("type") == "context":
         tail -= 1
@@ -372,7 +377,8 @@ def send_test_warning(alert, sent_by, now=None):
     temperatures = relay._city_temperatures(alert, version)
     # A test is posted on purpose to see the whole thing: the list and its dots go in even
     # when real posts leave them out (People positions → Alert lists).
-    inside = relay._inside_text(alert, force=True)
+    mentions = relay._inside_mentions(alert)
+    inside = relay._inside_text(alert, force=True, mentions=mentions)
     png = maps.render_alert_png(
         alert.geom, alert.event_type.name, True, alert.event_type.color_hex,
         radar=relay._radar_layer(alert, True), temps=temperatures,
@@ -381,9 +387,10 @@ def send_test_warning(alert, sent_by, now=None):
     text, blocks_ = msg.alert_message(
         alert, version, Action.NEW, None, temperatures=temperatures,
         report_url=_test_report_url(alert.event_type), source="🧪 Test warning made in the app",
-        inside=inside or _nobody_inside(),
+        inside=inside or _nobody_inside(), mentions=list(mentions.values()),
+        inside_table=relay._inside_table(alert, force=True) if inside else "",
     )  # fmt: skip
-    message = TestMessage(text, blocks_, png, alert.event_type.name)
+    message = TestMessage(text, blocks_, png, alert.event_type.name, alert=True)
     return _send(message, stream, _primary_office().code, sent_by, now)
 
 
@@ -414,7 +421,9 @@ def _send(message, stream, office_code, sent_by, now):
             png = SpcClient().get_bytes(path)
             image = relay._image(transport, method, maps.stamp_test(png), message.what)
         else:
-            image = relay._image(transport, method, maps.stamp_test(message.png), message.what)
+            image = relay._image(
+                transport, method, maps.stamp_test(message.png), message.what, card=message.alert
+            )
         text, blocks_ = msg.mark_test(
             message.text, _with_image(message.blocks, image), message.what, sent_by
         )

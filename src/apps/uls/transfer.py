@@ -7,8 +7,8 @@ through the ORM (parameterized queries), so a bad file only fails validation.
 
 A fix is keyed by address_key: the MD5 of the address exactly as filed with the FCC
 (normalize.raw_key). Every site computes the same key from the same FCC record, so a fix
-exported here lands on the same licences anywhere. Hand-made rows may give a callsign instead:
-that licence's filed address is used.
+exported here lands on the same licenses anywhere. Hand-made rows may give a callsign instead:
+that license's filed address is used.
 
 On import, a fix that exists on both sides is settled by the chosen policy:
 - "newer": the more recently changed one wins (the file's "updated" time is kept);
@@ -133,7 +133,7 @@ def _row(rec, guarded):
     elif call:
         lic = License.objects.filter(callsign=call).first()
         if lic is None:
-            raise ValueError(f"no active licence for {call}")
+            raise ValueError(f"no active license for {call}")
         raw_key = lic.raw_key
     else:
         raise ValueError("needs an address_key or a callsign")

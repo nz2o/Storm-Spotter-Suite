@@ -8,7 +8,7 @@ its count, instead of single markers.
   They're NAD83, which is within a metre or so of WGS84, so no reprojection. Loaded from
   Config (a background job), stored lightly simplified, plus a coarser copy for zoomed-out
   views.
-- Each licence's location is given its county and ZIP area (area_county, area_zip) after
+- Each license's location is given its county and ZIP area (area_county, area_zip) after
   every geocoding run and fix: point in polygon, done in the database for those whose
   location changed. Counting is then a GROUP BY on those columns, cached until they change.
 """
@@ -146,7 +146,7 @@ def load(kind, path, minimum=None):
             Area.objects.bulk_create(batch)
         if count < least:
             raise BoundaryError(f"Only {count} {kind} boundaries in the file; not replacing.")
-        # Every licence's area of this kind is worked out again.
+        # Every license's area of this kind is worked out again.
         column = "area_county" if kind == "county" else "area_zip"
         License.objects.exclude(**{column: None}).update(**{column: None})
     bump()
@@ -170,7 +170,7 @@ UPDATE uls_license SET {column} = '' WHERE {column} IS NULL AND location IS NOT 
 
 
 def assign():
-    """Give licences whose location changed their county and ZIP area. Returns how many
+    """Give licenses whose location changed their county and ZIP area. Returns how many
     were looked at. Nothing to do (or no boundaries yet): returns 0 quickly."""
     done = 0
     for kind, column in (("county", "area_county"), ("zip", "area_zip")):

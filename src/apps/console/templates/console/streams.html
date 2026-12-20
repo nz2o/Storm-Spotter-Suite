@@ -38,6 +38,30 @@
   <div id="post-all"></div>
 </section>
 
+<details class="panel fold" id="alert-cards"{% if open == "alert-cards" %} open{% endif %}>
+  <summary><h2>Alert cards</h2>
+    <span class="muted">{% if cards.cfg.layout == "classic" %}Classic layout{% else %}Card layout{% endif %}{% if cards.cfg.mention_inside %} · mentions on{% endif %}{% if cards.cfg.here_types %} · @here for {{ cards.cfg.here_types|length }} type{{ cards.cfg.here_types|length|pluralize }}{% endif %}</span>
+  </summary>
+  <p class="muted">How NWS alert posts (warnings, watches, advisories, statements) look in Slack. Changes apply to the next post or edit.</p>
+  <form method="post" action="{% url 'console:alert-cards-save' %}" class="stack">{% csrf_token %}
+    <label>Layout
+      <select name="layout">{% for v, l in cards.layouts %}<option value="{{ v }}"{% if v == cards.cfg.layout %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </label>
+    <small class="muted"><b>Card:</b> a bar down the left in the alert type's colour (Config → Map → Event types; grey once it's over), the event as a large title, the key facts in two columns (until, issued, tornado, hail, wind, damage threat, motion), who's inside, the map, and buttons: Open on map, Who's inside, Report, NWS text. <b>Classic:</b> the earlier single-column post with a row of links.</small>
+    <label>Map on watches, advisories and statements
+      <select name="small_maps">{% for v, l in cards.small_maps %}<option value="{{ v }}"{% if v == cards.cfg.small_maps %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    </label>
+    <small class="muted">Warnings always get the large map. A thumbnail keeps the channel easier to scan; people click it to see it full size.</small>
+    <label class="check"><input type="checkbox" name="mention_inside"{% if cards.cfg.mention_inside %} checked{% endif %}> <span>@-mention members who are inside, if they ask for it (Places → Location tracking)</span></label>
+    <small class="muted">Off by default: a mention notifies them loudly in the channel. Each member chooses for themselves once this is on; it needs their account linked to Slack.</small>
+    <details class="small"><summary>Start posts with <b>@here</b> for: {% if cards.cfg.here_types %}{{ cards.cfg.here_types|join:", " }}{% else %}none{% endif %}</summary>
+      <p class="muted">@here notifies everyone active in the channel. New posts only; edits never notify again.</p>
+      <div class="dm-events">{% for name, on in cards.types %}<label class="check"><input type="checkbox" name="here_types" value="{{ name }}"{% if on %} checked{% endif %}> {{ name }}</label>{% endfor %}</div>
+    </details>
+    <div class="row"><button class="btn primary" type="submit">Save alert cards</button></div>
+  </form>
+</details>
+
 <details class="panel fold" id="test-messages"{% if open == "test-messages" %} open{% endif %}>
   <summary><h2>Test messages</h2>
     <span class="muted">send a marked sample of any message type</span>

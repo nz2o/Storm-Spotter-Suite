@@ -17,6 +17,16 @@ from tests.test_ingest_relay import bot  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture(autouse=True)
+def classic_cards(monkeypatch):
+    """Maps here are uploaded files, as in the Classic layout (cards link theirs by URL:
+    test_slack_cards)."""
+    from apps.slack import cards
+
+    monkeypatch.setattr(cards, "get", lambda: {**cards.DEFAULTS, "layout": "classic"})
+
+
 ISSUED = datetime(2026, 12, 6, 15, 16, tzinfo=UTC)
 META = {"awipsid": "TORBMX", "issue": "2026-12-06T15:16:00Z", "id": "1234.5", "cccc": "KBMX"}
 

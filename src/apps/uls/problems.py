@@ -1,4 +1,4 @@
-"""Address problems (FR-25, owner request 2026-12-17): licences in the geocoded states that
+"""Address problems (FR-25, owner request 2026-12-17): licenses in the geocoded states that
 didn't get a street-level location (not found, or only the ZIP centre), one row
 per address (every spelling of it), so one fix covers everyone filed there. Fixed ones (an
 override) and those deliberately left at the ZIP centre or off the map aren't listed."""
@@ -21,7 +21,7 @@ REASONS = {
 
 
 def base(cfg=None, ignored=False):
-    """The problem licences; with ignored=True, the ones an administrator ignored instead."""
+    """The problem licenses; with ignored=True, the ones an administrator ignored instead."""
     cfg = cfg or config.get()
     # A PO box at its ZIP centre is as intended, not a problem; one whose ZIP has no centre is.
     query = (
@@ -49,13 +49,13 @@ SORTS = {
     "city": ["city", "st", "street"],
     "zip": ["zip_code", "street"],
     "why": ["source", "precision", "st", "city"],
-    "licences": ["n", "st", "city"],
+    "licenses": ["n", "st", "city"],
     "callsign": ["first_call"],
 }
 
 
 def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sort="address"):
-    """(rows, total addresses): each row an address with its licences' callsigns. sort is a
+    """(rows, total addresses): each row an address with its licenses' callsigns. sort is a
     SORTS key, "-" first for descending."""
     query = base(cfg, ignored)
     if state:
@@ -146,7 +146,7 @@ def forget_count():
 
 
 def overrides():
-    """Every fix (not the ignored ones: they have their own view), with how many licences it
+    """Every fix (not the ignored ones: they have their own view), with how many licenses it
     applies to now (0: the FCC record changed)."""
     used = dict(
         License.objects.filter(raw_key__in=AddressOverride.objects.values("raw_key"))

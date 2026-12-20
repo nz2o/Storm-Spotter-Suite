@@ -216,7 +216,7 @@ class ProfileForm(forms.ModelForm):
             "zip_code": "Puts you on the map when your device's location isn't available and "
             "you haven't set a Home place. Only you see it.",
             "dmr_id": "Your RadioID.net number, if you have one.",
-            "gmrs_callsign": "Yours, or as immediate family on a licence holder's callsign, "
+            "gmrs_callsign": "Yours, or as immediate family on a license holder's callsign, "
             "the callsign with your unit number (e.g. WRQB638/2).",
             "radio_id": "Numeric unit or radio ID on a public safety system, if you have one.",
         }

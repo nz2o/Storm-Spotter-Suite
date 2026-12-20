@@ -36,12 +36,13 @@
     <fieldset class="stack" id="my-alerts">
       <legend>My Alerts</legend>
       <input type="hidden" name="alerts_form" value="1">
-      <p class="muted small">My Alerts, on the home page, shows the alerts and outlooks where we think you are: the newest of your live tracking, your Home or Work status, APRS and Spotter Network. If that's older than the time below, it's your FCC licence address instead; with none, your Home or Work place, whichever you set last. Only you see it, on your map too.{% if my_alerts.where %} Right now: <b>{{ my_alerts.where.label }}</b>{% if my_alerts.where.old %} (old){% endif %}.{% else %} Right now we don't know.{% endif %}</p>
+      <p class="muted small">My Alerts, on the home page, shows the alerts and outlooks where we think you are: the newest of your live tracking, your Home or Work status, APRS and Spotter Network. If that's older than the time below, it's your FCC license address instead; with none, your Home or Work place, whichever you set last. Only you see it, on your map too.{% if my_alerts.where %} Right now: <b>{{ my_alerts.where.label }}</b>{% if my_alerts.where.old %} (old){% endif %}.{% else %} Right now we don't know.{% endif %}</p>
       <label>Use my FCC address or Home/Work when my position is older than
         <select name="my_alerts_stale_minutes">{% for v, l in my_alerts.stale %}<option value="{{ v }}"{% if v == request.user.my_alerts_stale_minutes %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
       </label>
       <label class="check"><input type="checkbox" name="toast_my_alerts"{% if request.user.toast_my_alerts %} checked{% endif %}> <span>Pop up a notice in the app for each new alert (and Mesoscale Discussion) where I am</span></label>
       <label class="check"><input type="checkbox" name="toast_aprs"{% if request.user.toast_aprs %} checked{% endif %}> <span>Pop up a notice in the app when I receive an APRS message</span></label>
+      {% if my_alerts.mentions_allowed %}<label class="check"><input type="checkbox" name="slack_mention_inside"{% if request.user.slack_mention_inside %} checked{% endif %}> <span>@-mention me in the Slack alert channel's posts when I'm inside an alert</span></label>{% endif %}
       <p class="small muted">Pop-ups show in the corner of this site's pages while one is open. <span data-notify-row hidden>To also get them as system notifications (seen while the tab is in the background), <button type="button" class="btn small" data-notify-allow>Allow browser notifications</button></span><span data-notify-state></span></p>
       <details class="small"{% if not request.user.dm_events %} open{% endif %}>
         <summary>Slack direct messages when I'm inside: {% if request.user.dm_events %}{{ request.user.dm_events|join:", " }}{% else %}none{% endif %}</summary>

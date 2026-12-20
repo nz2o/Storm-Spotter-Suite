@@ -75,7 +75,7 @@ def map_people(request):
         # Everyone: at any zoom (owner request 2026-12-18), up to Config's limit.
         limit = config.get()["map_max"] or None
         if show != "everyone" and (east - west > MAX_SPAN or north - south > MAX_SPAN):
-            note = "Zoom in to add those placed at their FCC licence address"
+            note = "Zoom in to add those placed at their FCC license address"
         else:
             rows, more = resolve.fcc_fallback(show, box, covered, limit, resolve.member_calls())
             people += [feature(*row) for row in rows]

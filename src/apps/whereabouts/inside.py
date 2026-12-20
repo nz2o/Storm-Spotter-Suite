@@ -12,7 +12,7 @@ outside it is listed. What counts:
   app, the viewer's own, always.
 - **Place lists**: public lists an administrator includes in alerts (Config → Place
   lists), and, in the app, the viewer's own lists they include.
-- **FCC licensees** placed only at their licence address (or its ZIP code centre) are
+- **FCC licensees** placed only at their license address (or its ZIP code centre) are
   counted, not listed (there can be tens of thousands in a watch); the app lists them for
   warnings, up to FCC_LISTED (owner decision 2026-12-19).
 
@@ -201,11 +201,32 @@ def _local(when):
     return f"{when.astimezone(zone):%H:%M %Z}" if zone else f"{when:%H:%M %Z}"
 
 
-def slack_line(row, base_url):
+def slack_mentions(alert):
+    """{user_id: Slack user ID} of members inside who asked to be @-mentioned in Slack alert
+    posts, when Config → Slack Streams → Alert cards allows it."""
+    from apps.accounts.models import User
+    from apps.slack import cards
+
+    if not cards.get()["mention_inside"] or alert.geom is None:
+        return {}
+    data = shared(alert)
+    ids = {r["user_id"] for r in data["people"] + data["homes"] if r["user_id"]}
+    if not ids:
+        return {}
+    return dict(
+        User.objects.filter(pk__in=ids, slack_mention_inside=True, is_active=True)
+        .exclude(slack_user_id__isnull=True).exclude(slack_user_id="")
+        .values_list("pk", "slack_user_id")
+    )  # fmt: skip
+
+
+def slack_line(row, base_url, mentions=None):
     from apps.slack.blocks import _esc
 
     name = _esc(row["name"] or "—")
-    if row["user_id"] and base_url:
+    if mentions and row["user_id"] in mentions:
+        name = f"<@{mentions[row['user_id']]}>"  # they asked to be mentioned
+    elif row["user_id"] and base_url:
         name = f"<{base_url}{reverse('person', args=[row['user_id']])}|{name}>"
     calls = f" ({', '.join(row['calls'])})" if row["calls"] else ""
     if row["source"] == "list":
@@ -224,42 +245,105 @@ def slack_points(alert, cfg=None, force=False):
     if not (cfg["alert_slack"] or force) or alert.geom is None:
         return []
     data = shared(alert)
-    fcc = data["fcc"][: cfg["alert_slack_max"]] if is_warning(alert) else []
     return [
-        {"lat": r["lat"], "lon": r["lon"],
-         "kind": r["kind"] if r["kind"] in ("person", "fcc") else "place"}
-        for r in data["people"] + data["homes"] + data["places"] + fcc
+        {"lat": r["lat"], "lon": r["lon"], "kind": "person" if r["kind"] == "person" else "place"}
+        for r in _slack_rows(data)[: cfg["alert_slack_max"]]
         if r["lat"] is not None and r["lon"] is not None
-    ]  # fmt: skip
+    ]
 
 
-def slack_text(alert, cfg=None, force=False):
+# What the Slack post lists (owner decision 2026-12-19): people placed by APRS, Spotter
+# Network or the app's live tracking (or their Home/Work status), and members' Home and
+# Work; not place-list places or ZIP-code guesses, and FCC licensees only as a count. The
+# app's pop-up still lists everything.
+SLACK_PEOPLE_SOURCES = ("aprs", "sn", "app", "place", "home")
+
+
+def _slack_rows(data):
+    people = [r for r in data["people"] if r["source"] in SLACK_PEOPLE_SOURCES]
+    return people + data["homes"]
+
+
+def _slack_selection(alert, cfg, force):
+    """What the Slack post lists: {"as_of", "rows", "more", "fcc", "fcc_rest"}, or None when
+    Config says not to (force: list anyway, for a test posted on purpose) or there's
+    nothing."""
+    if not (cfg["alert_slack"] or force) or alert.geom is None:
+        return None
+    data = shared(alert)
+    rows = _slack_rows(data)
+    if not rows and not data["fcc_count"]:
+        return None
+    limit = cfg["alert_slack_max"]
+    return {"as_of": data["as_of"], "rows": rows[:limit], "more": max(0, len(rows) - limit),
+            "fcc": [], "fcc_rest": data["fcc_count"]}  # fmt: skip
+
+
+def _fcc_rest_line(listed, rest):
+    where = "their license addresses" if rest != 1 else "their license address"
+    also, more = ("…and", " more") if listed else ("Also", "")
+    return f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}."
+
+
+def slack_text(alert, cfg=None, force=False, mentions=None):
     """The alert post's "Inside now" lines (mrkdwn), or "" when Config says not to or
     there's nothing to list. force: list them anyway (a test warning posted on purpose)."""
     from django.conf import settings
 
-    cfg = cfg or config.get()
-    if not (cfg["alert_slack"] or force) or alert.geom is None:
+    picked = _slack_selection(alert, cfg or config.get(), force)
+    if picked is None:
         return ""
-    data = shared(alert)
-    rows = data["people"] + data["homes"] + data["places"]
-    if not rows and not data["fcc_count"]:
-        return ""
-    limit = cfg["alert_slack_max"]
     base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
-    lines = [f"*Inside now* (as of {_local(data['as_of'])}):"]
-    lines += [slack_line(r, base_url) for r in rows[:limit]]
-    if len(rows) > limit:
-        lines.append(f"…and {len(rows) - limit} more (open the alert on the map to see them all)")
-    # Warnings: FCC licensees by name and call too, in the lines left (owner request
-    # 2026-12-19); otherwise, and past the limit, a count.
-    fcc = data["fcc"][: max(0, limit - len(rows))] if is_warning(alert) else []
-    lines += [slack_line(r, base_url) for r in fcc]
-    rest = data["fcc_count"] - len(fcc)
-    if rest:
-        where = "their licence addresses" if rest != 1 else "their licence address"
-        also = "…and" if fcc else "Also"
-        more = " more" if fcc else ""
-        lines.append(f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}.")
+    lines = [f"*Inside now* (as of {_local(picked['as_of'])}):"]
+    lines += [slack_line(r, base_url, mentions) for r in picked["rows"]]
+    if picked["more"]:
+        lines.append(f"…and {picked['more']} more (open the alert on the map to see them all)")
+    lines += [slack_line(r, base_url) for r in picked["fcc"]]
+    if picked["fcc_rest"]:
+        lines.append(_fcc_rest_line(picked["fcc"], picked["fcc_rest"]))
     text = "\n".join(lines)
     return text if len(text) <= 2900 else text[:2899].rsplit("\n", 1)[0] + "\n…"
+
+
+def _md(text):
+    """Text safe in a Markdown table cell."""
+    out = str(text or "").replace("\\", "\\\\").replace("|", "\\|")
+    for ch in "*_[]`<>":
+        out = out.replace(ch, "\\" + ch)
+    return " ".join(out.split()) or "—"
+
+
+def slack_table(alert, cfg=None, force=False):
+    """The same as slack_text, as a Markdown table for Slack's markdown block (owner request
+    2026-12-19): Name, Callsigns, Location from, As of. "" when there's nothing to list."""
+    from django.conf import settings
+
+    picked = _slack_selection(alert, cfg or config.get(), force)
+    if picked is None:
+        return ""
+    base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
+    lines = [f"**Inside now** (as of {_local(picked['as_of'])})", "",
+             "| Name | Callsigns | Location from | As of |", "|---|---|---|---|"]  # fmt: skip
+    for r in picked["rows"] + picked["fcc"]:
+        name = _md(r["name"])
+        if r["user_id"] and base_url:
+            name = f"[{name}]({base_url}{reverse('person', args=[r['user_id']])})"
+        icon = {"list": "📍 ", "home_place": "🏠 ", "work_place": "💼 "}.get(r["source"], "")
+        if r["source"] == "list":
+            source = f"Place list: {_md(r['where'])}"
+        elif r["kind"] == "place":
+            source = f"{_md(r['where'])} (saved place)"
+        else:
+            source = _md(r["source_label"])
+        when = _local(r["at"]) if r["at"] else "—"
+        lines.append(f"| {icon}{name} | {_md(', '.join(r['calls']))} | {source} | {when} |")
+    tail = []
+    if picked["more"]:
+        tail.append(f"…and {picked['more']} more (open the alert on the map to see them all)")
+    if picked["fcc_rest"]:
+        tail.append(_fcc_rest_line(picked["fcc"], picked["fcc_rest"]))
+    if tail:
+        lines += ["", *tail]
+    text = "\n".join(lines)
+    # Slack allows 12,000 characters of markdown blocks in a message.
+    return text if len(text) <= 11000 else text[:10999].rsplit("\n", 1)[0] + "\n…"

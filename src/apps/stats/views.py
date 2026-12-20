@@ -1,5 +1,5 @@
 """Statistics pages (FR-69 to FR-75). Who sees which tab (owner request 2026-12-18):
-- public (anyone, signed in or not): Nets, Alert relay, Licences;
+- public (anyone, signed in or not): Nets, Alert relay, Licenses;
 - moderators, Net control (and Net Managers) and administrators: User activity and
   Spotter training;
 - moderators and administrators: Moderation.
@@ -58,8 +58,8 @@ def can_see_moderation(user):
     return net_access.can_view(user) and (net_access.is_admin(user) or can_moderate(user))
 
 
-def can_see_licences(user):
-    """Licence counts: public (FCC data), while the FCC ULS data is on."""
+def can_see_licenses(user):
+    """License counts: public (FCC data), while the FCC ULS data is on."""
     from apps.uls import config as uls_config
 
     return _public(user) and bool(uls_config.services())
@@ -76,7 +76,7 @@ def _all_tabs(user):
         ("relay", "Alert relay", "stats-relay", can_see_relay(user)),
         ("moderation", "Moderation", "stats-moderation", can_see_moderation(user)),
         ("training", "Spotter training", "stats-training", can_see_training(user)),
-        ("licences", "Licences", "stats-licences", can_see_licences(user)),
+        ("licenses", "Licenses", "stats-licenses", can_see_licenses(user)),
     ]
 
 
@@ -244,7 +244,7 @@ def training_settings(request):
     return redirect("stats-training")
 
 
-def _licence_query(request):
+def _license_query(request):
     from apps.nets.models import Organization
     from apps.uls import config as uls_config
 
@@ -258,16 +258,16 @@ def _licence_query(request):
     return by, state, org
 
 
-def licences_page(request):
-    """Active amateur and GMRS licences by county and by district (owner request 2026-12-18)."""
-    if not can_see_licences(request.user):
-        return HttpResponseForbidden("Licence counts aren't available to you.")
+def licenses_page(request):
+    """Active amateur and GMRS licenses by county and by district (owner request 2026-12-18)."""
+    if not can_see_licenses(request.user):
+        return HttpResponseForbidden("License counts aren't available to you.")
     from apps.nets.models import Organization
     from apps.uls import boundaries, counts
     from apps.uls import config as uls_config
 
     cfg = uls_config.get()
-    by, state, org = _licence_query(request)
+    by, state, org = _license_query(request)
     rows = counts.by_county(state) if by == "county" else []
     groups = counts.by_district(org) if by == "district" else []
     placed, held = counts.coverage(state if by == "county" else "")
@@ -275,8 +275,8 @@ def licences_page(request):
     admin_url = ""
     if net_access.is_admin(request.user) and settings.ADMIN_BASE_URL:
         admin_url = f"{settings.ADMIN_BASE_URL}/config/uls/#layer"
-    return render(request, "stats/licences.html", _context(
-        request, "licences", by=by, state=state, org=org, rows=rows, groups=groups,
+    return render(request, "stats/licenses.html", _context(
+        request, "licenses", by=by, state=state, org=org, rows=rows, groups=groups,
         totals={k: sum(r[k] for r in rows) for k in ("amateur", "gmrs", "total")},
         placed=placed, held=held, boundaries=boundaries.loaded()["county"],
         amateur="amateur" in services, gmrs="gmrs" in services, admin_url=admin_url,
@@ -289,14 +289,14 @@ def licences_page(request):
     ))  # fmt: skip
 
 
-def licences_csv(request):
-    if not can_see_licences(request.user):
-        return HttpResponseForbidden("Licence counts aren't available to you.")
+def licenses_csv(request):
+    if not can_see_licenses(request.user):
+        return HttpResponseForbidden("License counts aren't available to you.")
     from django.utils import timezone
 
     from apps.uls import counts
 
-    by, state, org = _licence_query(request)
+    by, state, org = _license_query(request)
     stamp = timezone.localdate().isoformat()
-    name = f"licences-by-{by}{'-' + state if state else ''}-{stamp}.csv"
+    name = f"licenses-by-{by}{'-' + state if state else ''}-{stamp}.csv"
     return _csv(counts.to_csv(by, state, org), name)

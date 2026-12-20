@@ -107,7 +107,7 @@ def _street_sql(p):
     return f"btrim(regexp_replace({text}, '\\s+', ' ', 'g'))"
 
 
-# The licence's PO box flag (owner request 2026-12-17: PO boxes never count inside a warning
+# The license's PO box flag (owner request 2026-12-17: PO boxes never count inside a warning
 # polygon, whatever fix is applied), from the FCC record alone: the PO box field with no
 # street, or a street line that is a PO box however it's written. Same answer as is_po_box().
 PO_BOX_SQL = (

@@ -4,11 +4,11 @@ The FCC publishes them only nationally, one set per radio service:
 - amateur: the full file l_amat.zip (about 190 MB, weekly) and daily change files
   l_am_mon.zip .. l_am_sun.zip;
 - GMRS (owner request 2026-12-17): l_gmrs.zip (about 57 MB) and l_gm_mon.zip .. l_gm_sun.zip.
-Daily files (a few KB to a few hundred KB) hold every record of each licence that changed
+Daily files (a few KB to a few hundred KB) hold every record of each license that changed
 that day; a day without changes has only its "counts" file. GMRS files have no AM records.
 
 Each zip holds pipe-separated .dat files; we read three:
-- HD (licence header): 2 USI, 5 callsign, 6 status (A active), 7 radio service (HA, HV),
+- HD (license header): 2 USI, 5 callsign, 6 status (A active), 7 radio service (HA, HV),
   8 grant date, 9 expiry, 43 effective date, 44 last action (dates MM/DD/YYYY);
 - EN (entity): 6 entity type (L licensee), 8 name, 9 first, 11 last, 16 street, 17 city,
   18 state, 19 ZIP, 20 PO box, 24 applicant type (I individual, B club ...);
@@ -146,7 +146,7 @@ def download(url):
 
 
 def open_zip(fileobj, full=True):
-    """The full file must have licence headers and entities. A daily file for a day with no
+    """The full file must have license headers and entities. A daily file for a day with no
     changes holds only its "counts" file: that's an empty change set, not an error."""
     try:
         archive = zipfile.ZipFile(fileobj)

@@ -1,13 +1,13 @@
 {% extends "allauth/layouts/base.html" %}
 {% load static %}
-{% block head_title %}Licence counts{% endblock %}
+{% block head_title %}License counts{% endblock %}
 {% block main_class %}auth manage{% endblock %}
 {% block extra_body %}<script src="{% static 'js/sortable-table.js' %}" defer></script>{% endblock %}
 {% block content %}
 <section class="panel">
   <h1>Statistics</h1>
   {% include "stats/_head.html" %}
-  <p class="muted small">Active FCC licences{% if amateur and gmrs %}, amateur and GMRS,{% elif gmrs %} (GMRS){% else %} (amateur){% endif %} counted by the county their mailing address is placed in. Only placed licences count: those in the geocoded states. PO boxes count in their ZIP code centre's county. Districts add up their counties. Click a column heading to sort.</p>
+  <p class="muted small">Active FCC licenses{% if amateur and gmrs %}, amateur and GMRS,{% elif gmrs %} (GMRS){% else %} (amateur){% endif %} counted by the county their mailing address is placed in. Only placed licenses count: those in the geocoded states. PO boxes count in their ZIP code centre's county. Districts add up their counties. Click a column heading to sort.</p>
 
   <form method="get" class="report-log-filter row">
     <label><span>By</span><select name="by" onchange="this.form.submit()">
@@ -24,7 +24,7 @@
   </form>
 
   {% if not boundaries %}
-  <p class="result err">The county boundaries aren't loaded yet, so no licence has a county.{% if admin_url %} Load them in <a href="{{ admin_url }}">Config → FCC ULS Data → Map layer</a>.{% endif %}</p>
+  <p class="result err">The county boundaries aren't loaded yet, so no license has a county.{% if admin_url %} Load them in <a href="{{ admin_url }}">Config → FCC ULS Data → Map layer</a>.{% endif %}</p>
   {% endif %}
 
   {% if by == "county" %}
@@ -32,7 +32,7 @@
     <span><b>{{ rows|length|floatformat:"0g" }}</b> count{{ rows|length|pluralize:"y,ies" }}</span>
     {% if amateur %}<span><b>{{ totals.amateur|floatformat:"0g" }}</b> amateur</span>{% endif %}
     {% if gmrs %}<span><b>{{ totals.gmrs|floatformat:"0g" }}</b> GMRS</span>{% endif %}
-    <span class="muted">{{ placed|floatformat:"0g" }} of {{ held|floatformat:"0g" }} licences{% if state %} filed in {{ state }}{% endif %} placed in a county</span>
+    <span class="muted">{{ placed|floatformat:"0g" }} of {{ held|floatformat:"0g" }} licenses{% if state %} filed in {{ state }}{% endif %} placed in a county</span>
   </p>
   {% if rows %}
   <div class="table-scroll">
@@ -46,7 +46,7 @@
     <tfoot><tr class="stats-total"><th colspan="2">Total</th>{% if amateur %}<th class="num">{{ totals.amateur|floatformat:"0g" }}</th>{% endif %}{% if gmrs %}<th class="num">{{ totals.gmrs|floatformat:"0g" }}</th>{% endif %}<th class="num">{{ totals.total|floatformat:"0g" }}</th></tr></tfoot>
   </table>
   </div>
-  {% else %}<p class="muted">No licences placed in a county{% if state %} in {{ state }}{% endif %} yet.</p>{% endif %}
+  {% else %}<p class="muted">No licenses placed in a county{% if state %} in {{ state }}{% endif %} yet.</p>{% endif %}
   {% else %}
   {% for g in groups %}
   <h2>{{ g.organization.name }}</h2>

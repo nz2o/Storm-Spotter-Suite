@@ -940,7 +940,7 @@
         '<div class="small muted">' + esc([o.city, o.state].filter(Boolean).join(", ")) +
         (o.expires ? " · expires " + esc(o.expires) : "") +
         ' · <a href="https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=' + encodeURIComponent(o.usi) +
-        '" target="_blank" rel="noopener">FCC licence</a></div></div>';
+        '" target="_blank" rel="noopener">FCC license</a></div></div>';
     }).join("");
     var more = g.ops.length > ULS_SHOWN ? '<div class="small muted">and ' + (g.ops.length - ULS_SHOWN) + " more here</div>" : "";
     return '<div class="aprs-pop uls-pop">' + (g.approx ? '<div class="small muted">Approximate: ZIP code centre</div>' : "") +
@@ -2158,6 +2158,7 @@
       var b = cwas.getBounds();
       if (b.isValid()) map.fitBounds(b, { padding: [10, 10] });
     }
+    showLinked();
     var n = data.alerts.features.length, r = data.reports.features.length;
     var w = data.wideAlerts ? data.wideAlerts.features.length : 0;
     annotateDistances();
@@ -2280,6 +2281,29 @@
     var r = ev.target.closest("[data-report-id]");
     var id = a ? a.getAttribute("data-alert-id") : r ? r.getAttribute("data-report-id") : null;
     if (id === null) return;
+    showOnMap(!!a, id);
+  });
+  // A link to one alert (Slack's "Open on map" / "Who's inside" buttons): /?alert=ID, and
+  // &detail=1 to open its full pop-up too (owner request 2026-12-19).
+  var linked = (function () {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      return q.get("alert") ? { id: q.get("alert"), detail: q.get("detail") === "1" } : null;
+    } catch (e) { return null; }
+  })();
+  function showLinked() {
+    if (!linked || !lastData) return;
+    var want = linked; linked = null;
+    showOnMap(true, want.id);
+    if (want.detail && cfg.alertDetailUrl) {
+      var b = document.createElement("button");
+      b.type = "button"; b.hidden = true;
+      b.setAttribute("data-report-detail", cfg.alertDetailUrl.replace("/0/", "/" + encodeURIComponent(want.id) + "/"));
+      document.body.appendChild(b); b.click(); b.remove();
+    }
+  }
+  function showOnMap(isAlert, id) {
+    var a = isAlert, r = !isAlert;
     var layer = a ? alertLayers[id] : reportLayers[id];
     if (!layer && lastData) {
       // Its type is hidden in the legend: show that type again.
@@ -2299,7 +2323,7 @@
     else map.setView(layer.getLatLng(), Math.max(map.getZoom(), 11));
     layer.openPopup();
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  });
+  }
   function syncControls() {
     var root = controlBox || el;
     root.querySelectorAll("input[data-pref]").forEach(function (i) { i.checked = !!prefs[i.getAttribute("data-pref")]; });

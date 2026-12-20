@@ -73,18 +73,21 @@ class User(AbstractUser):
     zip_location = gis.PointField(srid=4326, spatial_index=False, null=True, blank=True)
     # People positions (owner request 2026-12-18): with no current position, the layer (for
     # administrators) may show this person at their saved Home place (else their ZIP code
-    # centre), only if they opt in here. Off: their FCC licence address, if any.
+    # centre), only if they opt in here. Off: their FCC license address, if any.
     home_in_positions = models.BooleanField(default=False)
     # My Alerts (owner requests 2026-12-19), set in Places → Location tracking:
     # - Slack direct messages when their position is inside an alert of these event types
     #   (EventType names); Tornado Warning unless they change it.
     dm_events = ArrayField(models.CharField(max_length=100), default=default_dm_events, blank=True)
-    # - a position older than this (minutes) gives way to their FCC licence address, else
+    # - a position older than this (minutes) gives way to their FCC license address, else
     #   their Home or Work (whichever was set last).
     my_alerts_stale_minutes = models.PositiveSmallIntegerField(default=60)
     # - pop-up notices in the app: new My Alerts, and APRS messages received.
     toast_my_alerts = models.BooleanField(default=False)
     toast_aprs = models.BooleanField(default=False)
+    # @-mention me in Slack alert posts when I'm inside (if Config → Slack Streams → Alert
+    # cards allows mentions; owner request 2026-12-19).
+    slack_mention_inside = models.BooleanField(default=False)
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)

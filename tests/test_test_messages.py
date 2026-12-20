@@ -19,6 +19,17 @@ from apps.slack.models import RelayStream, SlackConfig, SlackPost
 from tests.conftest import load_fixture
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def classic_cards(monkeypatch):
+    """Maps here are uploaded files, as in the Classic layout (cards link theirs by URL:
+    test_slack_cards)."""
+    from apps.slack import cards
+
+    monkeypatch.setattr(cards, "get", lambda: {**cards.DEFAULTS, "layout": "classic"})
+
+
 API = "https://api.weather.gov"
 
 
@@ -251,8 +262,11 @@ def test_ftm_relayed_only_when_ticked(setup):
 def _report_link(post):
     for block in post["blocks"]:
         for element in block.get("elements", []):
-            if "Report what you see" in element.get("text", ""):
-                return element["text"]
+            text = element.get("text", "")
+            if isinstance(text, dict) and "Report" in text.get("text", ""):
+                return f"{element['url']}|"  # the card's button
+            if isinstance(text, str) and "Report what you see" in text:
+                return text
     return None
 
 

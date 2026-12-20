@@ -38,6 +38,7 @@ urlpatterns = [
     ),
     path("test-messages/", views.test_messages_page, name="test-messages"),
     path("test-messages/send/", views.test_messages_send, name="test-messages-send"),
+    path("streams-alert-cards/", views.alert_cards_save, name="alert-cards-save"),
     path("test-warnings/", views.test_warning_create, name="test-warning-create"),
     path("test-warnings/list/", views.test_warning_list, name="test-warning-list"),
     path("test-warnings/lookup/", views.test_warning_lookup, name="test-warning-lookup"),

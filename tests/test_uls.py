@@ -169,7 +169,7 @@ def test_a_line_break_inside_a_field_is_rejoined():
 # --- loading ------------------------------------------------------------------------------
 
 
-def test_full_load_keeps_active_amateur_licences_only():
+def test_full_load_keeps_active_amateur_licenses_only():
     counts = load_bytes(base_file())
     assert counts["added"] == 4 and counts["active"] == 4
     assert set(License.objects.values_list("callsign", flat=True)) == {
@@ -200,7 +200,7 @@ def test_reload_rewrites_nothing_unchanged_and_requeues_moved_addresses():
     assert a.location is not None and a.geocode_due is None  # kept: same address
 
 
-def test_full_load_removes_licences_gone_from_the_file_but_refuses_a_truncated_one():
+def test_full_load_removes_licenses_gone_from_the_file_but_refuses_a_truncated_one():
     load_bytes(base_file())
     fewer = make_zip(
         [hd(1, "K4AAA"), hd(2, "K4BBB"), hd(3, "W4CLB", service="HV")],
@@ -274,7 +274,7 @@ def test_geocoding_uses_census_then_zip_centres_and_caches(zips):
     assert box.precision == Precision.ZIP and box.geocode_source == "po_box"
     assert counts["census_found"] == 2 and counts["po_box"] == 1
     assert Geocode.objects.filter(location__isnull=False).count() == 2
-    # The same address spelled differently, from another licence: from the cache.
+    # The same address spelled differently, from another license: from the cache.
     daily = make_zip([hd(8, "K4CCC")],
                      [en(8, "K4CCC", "C", "123 N Main St", "NASHVILLE", "TN", "37201")],
                      [am(8, "K4CCC", "G")])  # fmt: skip
@@ -548,7 +548,7 @@ def test_layer_for_signed_in_users_by_default(client, django_user_model, placed)
     user = django_user_model.objects.create_user("viewer", password="x")
     client.force_login(user)
     data = client.get("/map/operators/" + BOX).json()
-    assert len(data["groups"]) == 1  # one spot, two licences; the ZIP one hidden
+    assert len(data["groups"]) == 1  # one spot, two licenses; the ZIP one hidden
     assert {o["call"] for o in data["groups"][0]["ops"]} == {"K4AAA", "W4CLB"}
     assert data["groups"][0]["fix"] == ""
     assert "clusters" in client.get("/map/operators/?bbox=-95,30,-80,40").json()
@@ -582,7 +582,7 @@ def test_map_config_only_when_visible(django_user_model):
 @pytest.mark.urls("spotter.urls_admin")
 def test_config_page_and_settings(admin_client):
     page = admin_client.get("/config/uls/").content.decode()
-    assert "Keep FCC licences" in page and "GMRS" in page
+    assert "Keep FCC licenses" in page and "GMRS" in page
     admin_client.post("/config/uls/save/", {
         "enabled": "on", "amateur": "on", "states": ["TN", "XX"], "geocoders": "census",
         "daily": "on", "full_every": "14", "retry_days": "0", "audience": "everyone",
@@ -694,7 +694,7 @@ def test_gmrs_and_amateur_loads_leave_each_other_alone():
     load_bytes(base_file())
     counts = load.load(fcc.open_zip(io.BytesIO(gmrs_file())), full=True, service="gmrs")
     assert counts["added"] == 2 and counts["removed"] == 0 and counts["active"] == 2
-    # An amateur file never lists GMRS licences: they stay.
+    # An amateur file never lists GMRS licenses: they stay.
     assert load_bytes(base_file())["removed"] == 0
     assert License.objects.filter(service="gmrs").count() == 2
     assert License.objects.filter(service="amateur").count() == 4
@@ -857,7 +857,7 @@ def test_problems_can_be_sorted(zips):
     assert order("city") == ["Athens", "Bristol", "Memphis"]
     assert order("-city") == ["Memphis", "Bristol", "Athens"]
     assert order("zip") == ["Athens", "Bristol", "Memphis"]
-    assert order("-licences")[0] == "Bristol"  # two licences there
+    assert order("-licenses")[0] == "Bristol"  # two licenses there
     assert order("callsign") == ["Memphis", "Bristol", "Athens"]  # K4AAA, KB4QQQ, W4ZZZ
     assert order("bogus") == order("address")
 
@@ -865,9 +865,9 @@ def test_problems_can_be_sorted(zips):
 @pytest.mark.urls("spotter.urls_admin")
 def test_sort_links_on_the_page(admin_client, zips):
     three_problems()
-    page = admin_client.get("/config/uls/problems/?sort=-licences").content.decode()
+    page = admin_client.get("/config/uls/problems/?sort=-licenses").content.decode()
     assert page.index("3 Nowhere Rd") < page.index("1 Nowhere Rd")
-    assert "sort=licences" in page  # the active column's link flips the direction
+    assert "sort=licenses" in page  # the active column's link flips the direction
 
 
 @pytest.mark.urls("spotter.urls_admin")
@@ -1022,7 +1022,7 @@ def test_fixes_import_policies_and_errors(zips, admin_user):
     ))  # fmt: skip
     assert report["added"] == 2  # K4AAA's pin, KK4BOX ignored
     assert [n for n, _ in report["errors"]] == [3, 4, 5, 7]
-    assert "no active licence for W9NONE" in report["errors"][0][1]
+    assert "no active license for W9NONE" in report["errors"][0][1]
     assert (
         AddressOverride.objects.get(raw_key=License.objects.get(callsign="KK4BOX").raw_key).action
         == "ignore"
@@ -1373,7 +1373,7 @@ def areas(tmp_path):
     return boundaries
 
 
-def test_boundaries_load_and_place_licences(areas, placed):
+def test_boundaries_load_and_place_licenses(areas, placed):
     from apps.uls.models import Area
 
     assert areas.loaded() == {"county": 2, "zip": 2} and areas.ready()
@@ -1458,10 +1458,10 @@ def test_zoomed_out_shapes_are_simplified_more(areas):
     assert areas._tolerance("zip", 3) > areas._tolerance("zip", 6) > 0
 
 
-# --- licence counts by county and district (owner request 2026-12-18) -----------------------
+# --- license counts by county and district (owner request 2026-12-18) -----------------------
 
 
-def test_licence_counts_by_county_and_district(client, django_user_model, areas, placed):
+def test_license_counts_by_county_and_district(client, django_user_model, areas, placed):
     from apps.alerts.models import Zone
     from apps.nets.models import District, DistrictCounty, Organization
     from apps.uls import counts
@@ -1489,24 +1489,24 @@ def test_licence_counts_by_county_and_district(client, django_user_model, areas,
     assert counts._zone_key("TNZ037") is None
 
     # On the public site, under Statistics: public (owner request 2026-12-18), sortable.
-    page = client.get("/stats/licences/").content.decode()
+    page = client.get("/stats/licenses/").content.decode()
     assert "Davidson County</td><td>TN" in page and "sortable" in page
     assert "sortable-table.js" in page
     user = django_user_model.objects.create_user("viewer", password="x")
     client.force_login(user)
-    page = client.get("/stats/licences/").content.decode()
-    assert "Davidson County</td><td>TN" in page and ">Licences</a>" in page
+    page = client.get("/stats/licenses/").content.decode()
+    assert "Davidson County</td><td>TN" in page and ">Licenses</a>" in page
     assert client.get("/stats/").url.endswith("/stats/nets/")  # the first public tab
-    page = client.get("/stats/licences/?by=district").content.decode()
+    page = client.get("/stats/licenses/?by=district").content.decode()
     assert "D5 · Middle" in page and "1 unmatched" in page
-    csv_text = client.get("/stats/licences.csv?by=district").content.decode()
+    csv_text = client.get("/stats/licenses.csv?by=district").content.decode()
     assert "State ARES,Middle,(all),,2,1,3" in csv_text
-    csv_text = client.get("/stats/licences.csv?state=TN").content.decode()
+    csv_text = client.get("/stats/licenses.csv?state=TN").content.decode()
     assert "Davidson County,TN,47037,2,1,3" in csv_text
     config.save(audience="admins")  # the map layer's audience doesn't matter here
-    assert client.get("/stats/licences/").status_code == 200
+    assert client.get("/stats/licenses/").status_code == 200
     config.save(enabled=False)  # but with the FCC data off there's nothing to show
-    assert client.get("/stats/licences/").status_code == 403
+    assert client.get("/stats/licenses/").status_code == 403
 
 
 def test_areas_fall_back_to_bubbles_until_loaded(client, django_user_model, placed):

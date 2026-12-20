@@ -29,7 +29,7 @@ def run_now(kind, user_id=None):
 
 @shared_task
 def apply_fixes(raw_keys):
-    """Re-place the licences whose fixes were just imported (in the background: there can be
+    """Re-place the licenses whose fixes were just imported (in the background: there can be
     thousands)."""
     import uuid
 

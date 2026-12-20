@@ -2,7 +2,7 @@
 stored in core_site_setting "uls.settings". Off by default (owner decision 2026-12-14): an
 administrator turns it on.
 
-Every licence in the country is kept (owner decision 2026-12-17: it saves a second download
+Every license in the country is kept (owner decision 2026-12-17: it saves a second download
 when states change, and callsign checks work for anyone); only the chosen states are
 geocoded, unless "geocode every state" is on.
 """
@@ -86,7 +86,7 @@ AUDIENCES = {
 }
 DEFAULTS = {
     "enabled": False,
-    # Which licences (owner request 2026-12-17: GMRS too, as a choice; off by default).
+    # Which licenses (owner request 2026-12-17: GMRS too, as a choice; off by default).
     "amateur": True,
     "gmrs": False,
     # None: not chosen yet, so the selected NWS offices' states are suggested and used.

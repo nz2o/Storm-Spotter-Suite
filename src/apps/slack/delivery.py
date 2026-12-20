@@ -45,6 +45,26 @@ def _raise(exc):
     raise DeliveryError(f"Slack API error: {error}") from exc
 
 
+def _without_card(kwargs):
+    """A card's blocks sent as an ordinary message (no attachment), or None if it wasn't a
+    card."""
+    attachments = kwargs.get("attachments") or []
+    if not attachments or not attachments[0].get("blocks"):
+        return None
+    inner = [b for b in attachments[0]["blocks"] if b.get("type") != "header"]
+    title = attachments[0].get("fallback") or kwargs.get("text") or ""
+    lead = kwargs.get("text") or ""
+    head = [{"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*"}}]
+    if lead:
+        head.insert(0, {"type": "section", "text": {"type": "mrkdwn", "text": lead}})
+    out = {**kwargs, "text": title, "blocks": head + inner}
+    if "ts" in kwargs:
+        out["attachments"] = []
+    else:
+        out.pop("attachments", None)
+    return out
+
+
 class SlackBot:
     def __init__(self, token, client=None, sleep=time.sleep):
         self.client = client or WebClient(token=token)
@@ -77,7 +97,7 @@ class SlackBot:
             if exc.response.get("error") not in ("file_not_found", "file_deleted"):
                 logger.warning("Couldn't delete Slack file %s: %s", file_id, exc)
 
-    def _send_blocks(self, method, kwargs):
+    def _send_blocks(self, method, kwargs, plain=None):
         """Call chat.postMessage / chat.update, tolerating a just-uploaded map image.
 
         Slack answers invalid_blocks while an image uploaded moments ago (files_upload_v2) is
@@ -89,37 +109,72 @@ class SlackBot:
             try:
                 return method(**kwargs)
             except SlackApiError as exc:
-                if exc.response.get("error") != "invalid_blocks" or not kwargs.get("blocks"):
+                from .cards import strip_images
+
+                bad = exc.response.get("error") in ("invalid_blocks", "invalid_attachments")
+                if not bad or not (kwargs.get("blocks") or kwargs.get("attachments")):
                     _raise(exc)
+                if plain is not None:
+                    # Slack may not take a markdown table inside the card: the list instead
+                    # (then the usual image retries, on that).
+                    logger.info("Slack refused the card's table; using the list")
+                    kwargs, plain = {**kwargs, "attachments": plain}, None
+                    continue
                 if delay is not None:
                     self._sleep(delay)
                     continue
-                stripped = [b for b in kwargs["blocks"] if b.get("type") != "image"]
-                if stripped == kwargs["blocks"]:
+                stripped = strip_images(kwargs)
+                if stripped is not None:
+                    logger.warning("Slack rejected blocks with the map image; sending without it")
+                    try:
+                        return method(**stripped)
+                    except SlackApiError as retry_exc:
+                        exc = retry_exc
+                        if exc.response.get("error") not in (
+                            "invalid_blocks",
+                            "invalid_attachments",
+                        ):
+                            _raise(exc)
+                plain = _without_card(stripped or kwargs)
+                if plain is None:
                     _raise(exc)
-                logger.warning("Slack rejected blocks with the map image; sending without it")
+                # The card itself was refused: the same blocks without the coloured bar, so
+                # the alert still goes out.
+                logger.warning("Slack refused the alert card; sending it without the colour bar")
                 try:
-                    return method(**{**kwargs, "blocks": stripped})
-                except SlackApiError as retry_exc:
-                    _raise(retry_exc)
+                    return method(**plain)
+                except SlackApiError as last_exc:
+                    _raise(last_exc)
 
     IMAGE_RETRY_DELAYS = (1, 2, 4)
 
     def post(self, channel, text, blocks, thread_ts=None, reply_broadcast=False):
-        kwargs = {"channel": channel, "text": text, "unfurl_links": False}
-        if blocks:
-            kwargs["blocks"] = blocks
+        from .cards import to_message
+
+        kwargs = {"channel": channel, "unfurl_links": False}
+        message = to_message(text, blocks)
+        plain = message.pop("_plain", None)
+        kwargs.update({k: v for k, v in message.items() if v})
         if thread_ts:
             kwargs.update(thread_ts=thread_ts, reply_broadcast=reply_broadcast)
-        response = self._send_blocks(self.client.chat_postMessage, kwargs)
+        response = self._send_blocks(self.client.chat_postMessage, kwargs, plain)
         _record("ok")
         return Posted(channel_id=response["channel"], ts=response["ts"])
 
     def update(self, channel, ts, text, blocks):
-        kwargs = {"channel": channel, "ts": ts, "text": text}
-        if blocks:
+        from .cards import to_message
+
+        message = to_message(text, blocks)
+        plain = message.pop("_plain", None)
+        kwargs = {"channel": channel, "ts": ts, "text": message["text"]}
+        if "attachments" in message:
+            # A card: its blocks move into the coloured attachment (an empty list clears
+            # the blocks of a post made before the layout changed).
+            kwargs.update(blocks=[], attachments=message["attachments"])
+        elif blocks:
             kwargs["blocks"] = blocks
-        self._send_blocks(self.client.chat_update, kwargs)
+            kwargs["attachments"] = []  # back to Classic: drop an earlier card's attachment
+        self._send_blocks(self.client.chat_update, kwargs, plain)
         _record("ok")
 
     def delete(self, channel, ts):
@@ -138,7 +193,13 @@ class Webhook:
         self.client = client or WebhookClient(url)
 
     def post(self, text, blocks):
-        response = self.client.send(text=text, blocks=blocks, unfurl_links=False)
+        from .cards import to_message
+
+        message = to_message(text, blocks)
+        if message.get("_plain"):  # a webhook can't retry: the list, which Slack surely takes
+            message["attachments"] = message["_plain"]
+        message = {k: v for k, v in message.items() if v and k != "_plain"}
+        response = self.client.send(**message, unfurl_links=False)
         if response.status_code == 429:
             retry = int(response.headers.get("Retry-After", "5"))
             _record("rate_limited", retry_after=retry, detail="Slack webhook")

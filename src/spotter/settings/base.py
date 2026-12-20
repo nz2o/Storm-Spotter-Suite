@@ -82,7 +82,7 @@ INSTALLED_APPS = [
     "apps.placefiles",
     "apps.stats",
     "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
-    "apps.uls",  # FCC ULS amateur licences, their geocoding and the operators map layer
+    "apps.uls",  # FCC ULS amateur licenses, their geocoding and the operators map layer
     "apps.whereabouts",  # people positions: best-known position per person (no tables)
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
@@ -349,6 +349,11 @@ CELERY_BEAT_SCHEDULE.update(
         "alert-dms": {"task": "apps.whereabouts.tasks.alert_dms", "schedule": 30},
         # Suspensions that have run out (FR-109): the account comes back within a minute.
         # Location history past each person's limit (5 days to the site's, default 30).
+        # Map images published for Slack by URL (webhook posts, alert cards): 60 days.
+        "purge-relay-maps": {
+            "task": "apps.slack.tasks.purge_relay_maps",
+            "schedule": crontab(hour=4, minute=17),
+        },
         "purge-location-history": {
             "task": "apps.accounts.tasks.purge_location_history",
             "schedule": crontab(hour=4, minute=7),
@@ -362,7 +367,7 @@ CELERY_BEAT_SCHEDULE.update(
         # Data; then the full file weekly, daily changes and geocoding.
         "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
         # Census data: loads the ZIP code centres if they're missing (they're the fallback
-        # location for reports, people and FCC licences).
+        # location for reports, people and FCC licenses).
         "census-check": {"task": "apps.core.tasks.census_check", "schedule": crontab(minute=11)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",

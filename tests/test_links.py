@@ -13,6 +13,14 @@ from apps.slack import blocks
 from apps.slack.decide import Action
 
 
+@pytest.fixture(autouse=True)
+def classic_layout(monkeypatch):
+    """These check the link row of the Classic layout (the card's: test_slack_cards)."""
+    from apps.slack import cards
+
+    monkeypatch.setattr(cards, "get", lambda: {**cards.DEFAULTS, "layout": "classic"})
+
+
 def version(wmo, awips, sent, vtec=()):
     return SimpleNamespace(
         raw={"properties": {"parameters": {"WMOidentifier": [wmo], "AWIPSidentifier": [awips]}}},

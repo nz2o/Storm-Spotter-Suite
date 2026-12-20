@@ -138,13 +138,23 @@ def _log(stream, method, action, succeeded, now, error="", posted=None, thread_t
     )
 
 
-def _image(transport, method, png, title):
+def _image(transport, method, png, title, card=False):
+    """card: an NWS alert map, which goes by URL while the card layout is on."""
     if not png:
         return None
-    if method == DeliveryMethod.BOT:
+    if method == DeliveryMethod.BOT and not (card and _card_images_by_url()):
         file_id = transport.upload_png(png, title)
         return {"slack_file_id": file_id} if file_id else None
     return {"image_url": maps.publish_png(png)}
+
+
+def _card_images_by_url():
+    """Cards (Config → Slack Streams → Alert cards) carry their map inside Slack's coloured
+    attachment, which shows a linked image (the site's public URL, as webhook posts use) but
+    not an uploaded Slack file; so with the card layout, maps go by URL."""
+    from . import cards
+
+    return cards.get()["layout"] == "card" and bool(settings.PUBLIC_BASE_URL)
 
 
 def _send(stream, method, transport, text, blocks_, thread_ts=None, reply_broadcast=False):
@@ -203,13 +213,35 @@ def _city_temperatures(alert, version):
         return []
 
 
-def _inside_text(alert, force=False):
+def _inside_table(alert, force=False):
+    """Who and what is inside, as a Markdown table for the card ("" if off or failing)."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_table(alert, force=force)
+    except Exception:  # noqa: BLE001  the list (or nothing) stands in
+        logger.exception("Couldn't tabulate who is inside alert %s", alert.pk)
+        return ""
+
+
+def _inside_mentions(alert):
+    """{user_id: Slack ID} of members inside who asked to be @-mentioned ({} if off)."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_mentions(alert)
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't work out mentions for alert %s", alert.pk)
+        return {}
+
+
+def _inside_text(alert, force=False, mentions=None):
     """Who and what is inside the alert now (owner request 2026-12-19), or "" if Config
     says not to; a failure leaves the list out rather than holding up the alert."""
     from apps.whereabouts import inside
 
     try:
-        return inside.slack_text(alert, force=force)
+        return inside.slack_text(alert, force=force, mentions=mentions)
     except Exception:  # noqa: BLE001  the alert goes out regardless
         logger.exception("Couldn't list who is inside alert %s", alert.pk)
         return ""
@@ -318,7 +350,8 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             storm_based = bool((version.raw or {}).get("geometry"))
             temperatures = _city_temperatures(alert, version)
             source = msg.source_note(alert, version)
-            inside = _inside_text(alert)
+            mentions = _inside_mentions(alert)
+            inside = _inside_text(alert, mentions=mentions)
             points = _inside_points(alert) if inside else []
 
             def map_image():
@@ -328,13 +361,14 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                     radar=radar, temps=temperatures, placefiles=_slack_placefiles(),
                     points=points,
                 )  # fmt: skip
-                return _image(transport, method, png, alert.event_type.name)
+                return _image(transport, method, png, alert.event_type.name, card=True)
 
             def message(image):
                 return msg.alert_message(
                     alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                     temperatures=temperatures, report_url=_report_url(stream, alert),
-                    source=source, inside=inside,
+                    source=source, inside=inside, mentions=list(mentions.values()),
+                    inside_table=_inside_table(alert) if inside else "",
                 )  # fmt: skip
 
             threads = list(
@@ -462,12 +496,14 @@ def upgrade_alert_map(alert_id, now=None):
             radar=layer, placefiles=_slack_placefiles(),
             points=_inside_points(alert) if alert.status == Alert.Status.ACTIVE else [],
         )  # fmt: skip
-        image = _image(transport, method, png, alert.event_type.name)
+        image = _image(transport, method, png, alert.event_type.name, card=True)
         shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW
+        mentions = _inside_mentions(alert)
         text, blocks_ = msg.alert_message(
             alert, version, shown, image, nws_url=_nws_hazards_url(alert),
             report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
-            inside=_inside_text(alert),
+            inside=_inside_text(alert, mentions=mentions), mentions=list(mentions.values()),
+            inside_table=_inside_table(alert),
         )  # fmt: skip
         edited, stale = _edit_copies(transport, threads, text, blocks_)
         if stale:
@@ -645,7 +681,7 @@ def repost_from_history(alert_id, now=None):
         png = maps.render_alert_png(
             alert.geom, alert.event_type.name, storm_based, alert.event_type.color_hex
         )
-        image = _image(transport, method, png, alert.event_type.name)
+        image = _image(transport, method, png, alert.event_type.name, card=True)
         text, blocks_ = msg.alert_message(alert, version, Action.MANUAL, image)
         how = "was cancelled" if alert.status == Alert.Status.CANCELLED else "ended"
         ended = alert.ends_at or alert.expires_at or alert.last_sent_at
