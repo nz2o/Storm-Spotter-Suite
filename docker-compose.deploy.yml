@@ -163,7 +163,7 @@ services:
 
   # --- Local TIGER geocoder (owner request 2026-12-18), optional: COMPOSE_PROFILES=tiger --
   # Same image and Postgres server, its own database ("tiger", TIGER_DB_NAME): the Census
-  # Bureau's TIGER/Line street data, loaded from Config → FCC ULS Data, for geocoding licence
+  # Bureau's TIGER/Line street data, loaded from Config → FCC ULS Data, for geocoding license
   # addresses here instead of (or before) the US Census service. Leave it out on small
   # servers: a state takes 1-8 GB.
   tiger-setup:
