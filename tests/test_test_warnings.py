@@ -297,3 +297,82 @@ def test_points_are_drawn_on_the_map():
     finally:
         maps._px = original
     assert image.getpixel((50, 50))[:3] == (0x22, 0xC5, 0x5E)
+
+
+def test_alert_map_styles(members, settings, monkeypatch):
+    from PIL import Image
+
+    from apps.core import basemaps
+    from apps.slack import maps
+
+    settings.MAP_TILE_URL = "https://roads.example/{z}/{x}/{y}.png"
+    settings.MAP_TILE_URL_DARK = ""
+    assert basemaps.alert_style() == "roads"
+    sources, _ = basemaps.alert_map_sources("roads_dark")
+    assert sources[0]["darken"] and sources[0]["url"] == settings.MAP_TILE_URL
+    sources, label = basemaps.alert_map_sources("satellite_roads")
+    assert label == "Satellite with roads"
+    assert [s["url"].split("/")[2] for s in sources] == [
+        "basemap.nationalmap.gov",
+        "server.arcgisonline.com",
+        "roads.example",
+    ]
+    assert sources[0]["overlays"] == basemaps.ROAD_OVERLAYS and sources[-1]["overlays"] == []
+    with pytest.raises(ValueError):
+        basemaps.save_alert_style("nope")
+    basemaps.save_alert_style("topo_roads")
+    assert basemaps.alert_style() == "topo_roads"
+
+    # Rendering: the first source fails, the fallback draws; roads overlaid with credit.
+    tried, overlays = [], []
+
+    class FakeMap:
+        def __init__(self, url):
+            self.url = url
+
+        def add_polygon(self, p):
+            pass
+
+        def _calculate_zoom(self):
+            return 18
+
+        def render(self, zoom, center):
+            tried.append((self.url, zoom))
+            if "nationalmap" in self.url:
+                raise RuntimeError("could not download tiles")
+            return Image.new("RGB", (maps.WIDTH, maps.HEIGHT), (10, 120, 10))
+
+    monkeypatch.setattr(maps, "_map", lambda url=None: FakeMap(url))
+    monkeypatch.setattr(
+        maps,
+        "_overlay_tiles",
+        lambda m, url, what="": (
+            overlays.append(url) or Image.new("RGBA", (maps.WIDTH, maps.HEIGHT), (0, 0, 0, 0))
+        ),
+    )
+    monkeypatch.setattr(maps, "_fill_polygons", lambda m, image, geom, fill: image)
+    monkeypatch.setattr(maps, "_draw_rings", lambda *a, **k: None)
+    captions = []
+    monkeypatch.setattr(maps, "_draw_caption", lambda image, text: captions.append(text))
+    png = maps.render_alert_png(testwarn.polygon(33.5, -86.5, 5), "Tornado Warning", True)
+    assert png and "opentopomap" in tried[-1][0] and tried[-1][1] == 17  # capped at native
+    assert overlays == basemaps.ROAD_OVERLAYS and "Esri" in captions[-1]
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_alert_map_style_console(admin_client):
+    from apps.core import basemaps
+
+    page = admin_client.get(reverse("console:map")).content.decode()
+    assert "Slack alert maps" in page and "Satellite with roads" in page
+    admin_client.post(reverse("console:alert-map-settings"), {"style": "roads_dark"})
+    assert basemaps.alert_style() == "roads_dark"
+
+
+def test_darken_makes_light_tiles_dark():
+    from PIL import Image
+
+    from apps.slack import maps
+
+    out = maps._darken(Image.new("RGBA", (4, 4), (245, 245, 240, 255)))
+    assert sum(out.getpixel((0, 0))[:3]) < 120

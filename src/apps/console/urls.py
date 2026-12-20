@@ -65,6 +65,7 @@ urlpatterns = [
     path("map/", views.map_page, name="map"),
     path("map/location/", views.location_settings, name="location-settings"),
     path("map/base-maps/", views.basemap_settings, name="basemap-settings"),
+    path("map/alert-map/", views.alert_map_settings, name="alert-map-settings"),
     path("map/observations/", views.obs_settings, name="obs-settings"),
     path("map/playback/", views.playback_settings, name="playback-settings"),
     path("map/radar-colours/", views.radar_colours, name="radar-colours"),

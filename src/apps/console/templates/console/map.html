@@ -34,6 +34,15 @@
     <p class="muted small">A custom URL must be https and contain {z}, {x} and {y}; check the provider's terms allow your use.</p>
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
+  <form method="post" action="{% url 'console:alert-map-settings' %}" class="stack">{% csrf_token %}
+    <fieldset><legend>Slack alert maps</legend>
+      <p class="muted small">The base map under the map image on Slack alert posts (warnings, watches, advisories and statements). The hybrids draw road and place-name tiles (Esri, credited on the image) over the Topographic or Satellite source chosen above, falling back to its fallback, then to Roads, if tiles won't load. Roads (dark) uses the dark tile server when one is set, otherwise darkens the light tiles.</p>
+      <label>Map style
+        <select name="style">{% for v, label in alert_map.styles %}<option value="{{ v }}"{% if v == alert_map.style %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+    </fieldset>
+    <div class="row"><button class="btn primary" type="submit">Save map style</button></div>
+  </form>
 </details>
 <details class="panel fold" id="observations"{% if open == "observations" %} open{% endif %}>
   <summary><h2>Surface observations and river gauges</h2>

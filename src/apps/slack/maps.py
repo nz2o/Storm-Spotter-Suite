@@ -66,11 +66,57 @@ def hazard_style(event_name, storm_based, color=None):
     return HazardStyle(fill=color + "77", outline=color, width=2, dashed=False)
 
 
-def _map():
+def _map(url_template=None):
     return StaticMap(
         WIDTH, HEIGHT, padding_x=40, padding_y=40,
-        url_template=settings.MAP_TILE_URL, headers=TILE_HEADERS, tile_request_timeout=10,
+        url_template=url_template or settings.MAP_TILE_URL, headers=TILE_HEADERS,
+        tile_request_timeout=10,
     )  # fmt: skip
+
+
+def _darken(image):
+    """Light road tiles made dark, like the live map's dark mode (invert, turn the hues back,
+    then a little dimmer, flatter and greyer)."""
+    from PIL import ImageEnhance, ImageOps
+
+    rgb = ImageOps.invert(image.convert("RGB"))
+    h, s, v = rgb.convert("HSV").split()
+    h = h.point(lambda x: (x + 128) % 256)
+    rgb = Image.merge("HSV", (h, s, v)).convert("RGB")
+    rgb = ImageEnhance.Brightness(rgb).enhance(0.92)
+    rgb = ImageEnhance.Contrast(rgb).enhance(0.88)
+    rgb = ImageEnhance.Color(rgb).enhance(0.55)
+    out = rgb.convert("RGBA")
+    out.putalpha(image.getchannel("A") if image.mode == "RGBA" else 255)
+    return out
+
+
+def _alert_base(frame):
+    """(static_map, image, source) for the Slack alert map in the chosen style (Config → Map
+    → Base maps), trying each source in turn; raises if none would draw."""
+    from apps.core import basemaps
+
+    try:
+        sources, _label = basemaps.alert_map_sources()
+    except Exception:  # noqa: BLE001  the setting can't be read: plain Roads still goes out
+        logger.warning("Alert map style unavailable; using Roads", exc_info=True)
+        sources = [{**basemaps._roads(), "overlays": []}]
+    last = None
+    for source in sources:
+        static_map = _map(source["url"])
+        static_map.add_polygon(Polygon(list(frame.exterior_ring.coords), None, None))
+        zoom = min(static_map._calculate_zoom(), source["native"])
+        center = ((frame.extent[0] + frame.extent[2]) / 2, (frame.extent[1] + frame.extent[3]) / 2)
+        try:
+            image = static_map.render(zoom=zoom, center=center).convert("RGBA")
+        except Exception as exc:  # noqa: BLE001  tiles that won't load: the next source
+            logger.info("Alert map base %s unavailable: %s", source["url"], exc)
+            last = exc
+            continue
+        if source["darken"]:
+            image = _darken(image)
+        return static_map, image, source
+    raise last or RuntimeError("no base map")
 
 
 def _png(static_map):
@@ -97,12 +143,8 @@ def render_alert_png(
         return None
     style = hazard_style(event_name, storm_based, color)
     try:
-        static_map = _map()
         frame = _frame(geom, temps)
-        static_map.add_polygon(Polygon(list(frame.exterior_ring.coords), None, None))
-        zoom = static_map._calculate_zoom()
-        center = ((frame.extent[0] + frame.extent[2]) / 2, (frame.extent[1] + frame.extent[3]) / 2)
-        image = static_map.render(zoom=zoom, center=center).convert("RGBA")
+        static_map, image, base = _alert_base(frame)
 
         caption = None
         layer = radar
@@ -120,6 +162,20 @@ def render_alert_png(
                 caption = f"{layer.caption} · {layer.attribution}"
                 break
             layer = layer.fallback
+
+        # Hybrids: roads and place names over the topographic or satellite tiles (and the
+        # radar), so the towns and roads stay readable.
+        credits = []
+        if base["overlays"]:
+            from apps.core import basemaps
+
+            for url in base["overlays"]:
+                overlay = _overlay_tiles(static_map, url, what="road tile")
+                if overlay is not None:
+                    image = Image.alpha_composite(image, overlay)
+                    if basemaps.ROAD_OVERLAY_CREDIT not in credits:
+                        credits.append(basemaps.ROAD_OVERLAY_CREDIT)
+            credits.insert(0, base["attribution"])
 
         drawn = []
         if placefiles:
@@ -141,6 +197,8 @@ def render_alert_png(
             _draw_points(static_map, image, points)
         if drawn:
             caption = (caption + " · " if caption else "") + "Placefiles: " + ", ".join(drawn)
+        if credits:
+            caption = (caption + " · " if caption else "") + " · ".join(c for c in credits if c)
         if caption:
             _draw_caption(image, caption)
         return _png_image(image.convert("RGB"))
@@ -174,7 +232,7 @@ def _tile_bbox(z, x, y):
     return f"{-half + x * size},{half - (y + 1) * size},{-half + (x + 1) * size},{half - y * size}"
 
 
-def _overlay_tiles(static_map, url_template):
+def _overlay_tiles(static_map, url_template, what="radar tile"):
     """Fetch XYZ tiles covering the rendered map and assemble them into an RGBA layer
     aligned with it. None if no tile could be fetched. A WMS template takes {bbox} (Web
     Mercator metres) in place of {z}/{x}/{y}."""
@@ -194,7 +252,7 @@ def _overlay_tiles(static_map, url_template):
     fetched = 0
     host = httpx.URL(url_template.format(z=0, x=0, y=0, bbox="0,0,0,0")).host
     if upstream.cooldown_remaining(host):
-        logger.info("Radar tiles skipped: %s is cooling down after a rate limit", host)
+        logger.info("%s skipped: %s is cooling down after a rate limit", what, host)
         return None
     with httpx.Client(headers=TILE_HEADERS, timeout=10, follow_redirects=True) as client:
         for tx in range(x_min, x_max):
@@ -210,14 +268,14 @@ def _overlay_tiles(static_map, url_template):
                 try:
                     response = client.get(url)
                 except httpx.TransportError as exc:
-                    upstream.record(host, "timeout", detail="radar tile")
-                    logger.info("Radar tile %s unavailable: %s", url, exc)
+                    upstream.record(host, "timeout", detail=what)
+                    logger.info("%s %s unavailable: %s", what, url, exc)
                     continue
                 upstream.record(
                     host,
                     upstream.outcome_for_status(response.status_code),
                     retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
-                    detail="radar tile",
+                    detail=what,
                 )
                 if response.status_code == 429:
                     break  # stop hammering; the map goes out with what we have
@@ -225,7 +283,7 @@ def _overlay_tiles(static_map, url_template):
                     response.raise_for_status()
                     piece = Image.open(io.BytesIO(response.content)).convert("RGBA")
                 except Exception as exc:
-                    logger.info("Radar tile %s unavailable: %s", url, exc)
+                    logger.info("%s %s unavailable: %s", what, url, exc)
                     continue
                 position = (round(static_map._x_to_px(tx)), round(static_map._y_to_px(ty)))
                 layer.paste(piece, position, piece)

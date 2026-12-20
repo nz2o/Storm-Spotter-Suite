@@ -529,6 +529,7 @@ def map_page(request):
             "open": request.GET.get("open", ""),
             "location": _location_context(),
             "basemap_rows": _basemap_rows(),
+            "alert_map": _alert_map_context(),
             "obs": _obs_context(),
             "playback": _playback_context(),
             "radar_colours": _radar_colours_context(),
@@ -669,6 +670,27 @@ def _basemap_rows():
         {"kind": k, "name": n, "value": saved[k], "choices": basemaps.choices(k)}
         for k, n in basemaps.NAMES.items()
     ]
+
+
+def _alert_map_context():
+    from apps.core import basemaps
+
+    return {"style": basemaps.alert_style(), "styles": basemaps.ALERT_STYLES.items()}
+
+
+@staff_member_required
+@require_POST
+def alert_map_settings(request):
+    """Config → Map → Base maps → Slack alert maps (owner request 2026-12-19)."""
+    from apps.core import basemaps
+
+    try:
+        basemaps.save_alert_style(request.POST.get("style", ""), by=request.user)
+    except ValueError:
+        messages.error(request, "Pick a map style from the list.")
+    else:
+        messages.success(request, "Slack alert map style saved; the next alert map uses it.")
+    return _map_section("base-maps")
 
 
 @staff_member_required
