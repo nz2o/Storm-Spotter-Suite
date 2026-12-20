@@ -117,6 +117,7 @@ def places_home(request):
 def places_tracking(request):
     """Places → Location tracking (owner request 2026-12-16; was on the profile)."""
     from apps.placefiles import hub
+    from apps.slack import cards
     from apps.whereabouts import mine
 
     from .adapters import slack_link
@@ -130,6 +131,7 @@ def places_tracking(request):
         + [(n, False) for n in names if n not in chosen],
         "where": mine.my_position(request.user),
         "slack_why_not": slack_link(request.user)[1],
+        "mentions_allowed": cards.get()["mention_inside"],
     }
     return render(
         request,
@@ -841,8 +843,13 @@ def tracking_settings(request):
             user.my_alerts_stale_minutes = stale
         user.toast_my_alerts = bool(request.POST.get("toast_my_alerts"))
         user.toast_aprs = bool(request.POST.get("toast_aprs"))
-        user.save(update_fields=["dm_events", "my_alerts_stale_minutes", "toast_my_alerts",
-                                 "toast_aprs", "modified_at"])  # fmt: skip
+        fields = ["dm_events", "my_alerts_stale_minutes", "toast_my_alerts", "toast_aprs"]
+        from apps.slack import cards
+
+        if cards.get()["mention_inside"]:  # the box is only there when mentions are on
+            user.slack_mention_inside = bool(request.POST.get("slack_mention_inside"))
+            fields.append("slack_mention_inside")
+        user.save(update_fields=[*fields, "modified_at"])
     try:
         current = presence.get(request.user)
         before = (presence.aprs_calls(request.user, current),

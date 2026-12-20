@@ -53,6 +53,13 @@ def _truncate(text, limit):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _image_element(image, alt):
+    """An image as a section's accessory (a thumbnail beside it)."""
+    if image.get("slack_file_id"):
+        return {"type": "image", "slack_file": {"id": image["slack_file_id"]}, "alt_text": alt}
+    return {"type": "image", "image_url": image["image_url"], "alt_text": alt}
+
+
 def _image_block(image, alt):
     if not image:
         return []
@@ -122,17 +129,216 @@ def source_note(alert, version):
 
 def alert_message(
     alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
-    source=None, inside="",
+    source=None, inside="", mentions=(),
 ):  # fmt: skip
-    """(fallback text, blocks) for an alert post or root-message edit. `source`: the
-    source_note line, or None to leave it out. `inside`: who and what is inside it now
-    (apps.whereabouts.inside.slack_text), left out once it's over."""
+    """(fallback text, blocks) for an alert post or root-message edit, in the layout chosen
+    in Config → Slack Streams → Alert cards (apps.slack.cards). `source`: the source_note
+    line, or None to leave it out. `inside`: who and what is inside it now
+    (apps.whereabouts.inside.slack_text), left out once it's over. `mentions`: Slack user
+    IDs of members inside who asked to be @-mentioned."""
+    from . import cards
+
+    cfg = cards.get()
+    ended = action in (Action.CANCELLED, Action.EXPIRED)
+    here = not ended and alert.event_type.name in cfg["here_types"]
+    shout = " ".join(f"<@{m}>" for m in mentions) if mentions and not ended else ""
+    thumb = cfg["small_maps"] == "thumbnail" and not _is_warning(alert)
+    kwargs = {"nws_url": nws_url, "temperatures": temperatures, "report_url": report_url,
+              "source": source, "inside": inside, "thumb": thumb}  # fmt: skip
+    if cfg["layout"] == "classic":
+        text, blocks = _classic_alert_message(alert, version, action, image, **kwargs)
+        lead = _lead(here, shout, alert)
+        if lead:
+            blocks.insert(0, {"type": "section", "text": {"type": "mrkdwn", "text": lead}})
+        return text, blocks
+    return _card_alert_message(alert, version, action, image, here=here, shout=shout, **kwargs)
+
+
+def _is_warning(alert):
+    et = alert.event_type
+    return getattr(et, "significance", "") == "W" or et.name.endswith(" Warning")
+
+
+def _lead(here, shout, alert):
+    """The line above a post that notifies: @here (Config, per alert type) and the members
+    inside who asked to be mentioned."""
+    parts = []
+    if here:
+        parts.append(f"<!here> {alert.event_type.emoji or FALLBACK_EMOJI} {alert.event_type.name}")
+    if shout:
+        parts.append(f"📍 Inside: {shout}")
+    return " · ".join(parts)
+
+
+def _alert_links(alert, version, report_url, nws_url):
+    """[(label, url)] for an alert post, most useful first."""
+    from apps.alerts.links import iem_cow_url, iem_product_url
+
+    links = []
+    if report_url:
+        links.append(("📝 Report what you see", report_url))
+    if nws_url:
+        links.append(("NWS hazard page", nws_url))
+    product_url = iem_product_url(version)
+    if product_url:
+        links.append(("IEM product text", product_url))
+    primary = vtec_mod.primary(vtec_mod.parse_all(version.vtec))
+    if primary and alert.vtec_year:
+        links.append(("IEM event page", primary.iem_url(alert.vtec_year)))
+    cow_url = iem_cow_url(primary, version.sent_at, alert.ends_at or alert.expires_at)
+    if cow_url:
+        links.append(("IEM Cow verification", cow_url))
+    if not version.cap_id.startswith(("nwws:", "urn:test:")):
+        links.append(("NWS alert data", f"https://api.weather.gov/alerts/{version.cap_id}"))
+    return links
+
+
+COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
+def alert_facts(alert, version):
+    """[(label, value)] for the card's grid: times, then what the NWS says about the hazard
+    (tornado, hail, wind, damage threat, motion), only those it gives."""
+    from apps.alerts.radar import storm_motion
+
+    end = alert.ends_at or alert.expires_at
+    facts = [("Until", _z(end)), ("Issued", _z(version.sent_at))]
+    params = (version.raw or {}).get("properties", {}).get("parameters", {}) or {}
+
+    def first(key):
+        values = params.get(key) or []
+        return str(values[0]).strip() if values else ""
+
+    detection = {
+        "tornadoDetection": "Tornado",
+        "waterspoutDetection": "Waterspout",
+        "flashFloodDetection": "Flash flood",
+        "snowSquallDetection": "Snow squall",
+    }
+    for key, label in detection.items():
+        if first(key):
+            facts.append((label, first(key).capitalize()))
+    hail = first("maxHailSize")
+    try:
+        if hail and float(hail.split()[0]) > 0:
+            facts.append(("Hail", f"{hail.split()[0]} in"))
+    except ValueError:
+        pass
+    wind = first("maxWindGust")
+    if wind and not wind.startswith("0"):
+        facts.append(("Wind", wind.lower()))
+    for key in ("tornadoDamageThreat", "flashFloodDamageThreat", "thunderstormDamageThreat"):
+        if first(key):
+            facts.append(("Damage threat", first(key).capitalize()))
+            break
+    motion = storm_motion(version)
+    if motion:
+        deg_from, knots = motion
+        toward = COMPASS[round(((deg_from + 180) % 360) / 45) % 8]
+        facts.append(("Moving", f"{toward} at {round(knots * 1.15078)} mph"))
+    return facts[:10]
+
+
+def _card_alert_message(
+    alert, version, action, image, nws_url=None, temperatures=None, report_url=None,
+    source=None, inside="", thumb=False, here=False, shout="",
+):  # fmt: skip
+    """The card layout: a coloured bar (the alert type's colour; grey once it's over), a
+    large title, the key facts in two columns, who's inside, the map, buttons."""
+    from apps.slack.maps import hazard_style
+
+    from . import cards
+
+    title = alert_title(alert, version)
+    ended = action in (Action.CANCELLED, Action.EXPIRED)
+    color = "#9CA3AF" if ended else hazard_style(
+        alert.event_type.name, True, getattr(alert.event_type, "color_hex", None)
+    ).outline  # fmt: skip
+    blocks = [cards.color_block(color, _lead(here, shout, alert))]
+    if action in BANNERS:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": BANNERS[action]}})
+    heading = title.split(" — ", 1)[0]
+    blocks.append({"type": "header", "text": {"type": "plain_text", "emoji": True,
+                                              "text": _truncate(heading, 150)}})  # fmt: skip
+    where = _esc(_truncate(alert.area_desc, 280)) or "—"
+    if alert.office_id:
+        where += f" · NWS {alert.office_id}"
+    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": where}]})
+    facts = alert_facts(alert, version)
+    fields = [{"type": "mrkdwn", "text": f"*{_esc(k)}*\n{_esc(v)}"} for k, v in facts]
+    grid = {"type": "section", "fields": fields}
+    if thumb and image:
+        grid["accessory"] = _image_element(image, f"Map of {alert.event_type.name}")
+    blocks.append(grid)
+    if version.headline and not _is_warning(alert):
+        blocks.append({"type": "section", "text": {
+            "type": "plain_text", "text": _truncate(version.headline, 600)}})  # fmt: skip
+    conditions = temperatures_text(temperatures)
+    if conditions:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
+    if inside and not ended:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
+    if not (thumb and image):
+        blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
+    links = _alert_links(alert, version, None if ended else report_url, nws_url)
+    buttons = _buttons(alert, links, ended)
+    if buttons:
+        blocks.append({"type": "actions", "elements": buttons})
+    shown = {b["url"] for b in buttons}
+    info = [f"ID `{alert.warning_id}`"] if getattr(alert, "warning_id", "") else []
+    info.append(f"{version.severity or '?'}/{version.urgency or '?'}")
+    info += [f"<{url}|{label}>" for label, url in links if url not in shown]
+    elements = [{"type": "mrkdwn", "text": " · ".join(info)}]
+    if source:
+        elements.append({"type": "mrkdwn", "text": source})
+    blocks.append({"type": "context", "elements": elements})
+    prefix = {Action.CANCELLED: "CANCELLED: ", Action.EXPIRED: "EXPIRED: ",
+              Action.UPDATED: "UPDATED: "}  # fmt: skip
+    return prefix.get(action, "") + title, blocks
+
+
+def _button(action_id, text, url, style=None):
+    out = {"type": "button", "action_id": action_id, "url": url,
+           "text": {"type": "plain_text", "text": text, "emoji": True}}  # fmt: skip
+    if style:
+        out["style"] = style
+    return out
+
+
+def _buttons(alert, links, ended):
+    """Open on map and Who's inside (this site), Report, and the NWS text: link buttons,
+    which need no interactivity set up in the Slack app."""
+    base = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
+    out = []
+    if base and getattr(alert, "pk", None) and not ended:
+        et = alert.event_type
+        danger = (getattr(et, "phenomenon", ""), getattr(et, "significance", "")) == ("TO", "W")
+        url = f"{base}/?alert={alert.pk}"
+        out.append(_button("open_map", "🗺️ Open on map", url, "danger" if danger else "primary"))
+        out.append(_button("inside", "👥 Who's inside", f"{url}&detail=1"))
+    by_label = dict(links)
+    if by_label.get("📝 Report what you see"):
+        out.append(_button("report", "📝 Report", by_label["📝 Report what you see"]))
+    text_url = by_label.get("IEM product text") or by_label.get("NWS alert data")
+    if text_url:
+        out.append(_button("nws_text", "📄 NWS text", text_url))
+    return out
+
+
+def _classic_alert_message(
+    alert, version, action, image=None, nws_url=None, temperatures=None, report_url=None,
+    source=None, inside="", thumb=False,
+):  # fmt: skip
+    """The earlier single-column post (Config → Slack Streams → Alert cards → Classic)."""
     title = alert_title(alert, version)
     shown_title = f"~{title}~" if action in (Action.CANCELLED, Action.EXPIRED) else title
     blocks = []
     if action in BANNERS:
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": BANNERS[action]}})
-    blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{shown_title}*"}})
+    heading = {"type": "section", "text": {"type": "mrkdwn", "text": f"*{shown_title}*"}}
+    if thumb and image:  # Config → Alert cards: a thumbnail for watches and advisories
+        heading["accessory"] = _image_element(image, f"Map of {alert.event_type.name}")
+    blocks.append(heading)
     if version.headline:
         blocks.append(
             {
@@ -162,7 +368,8 @@ def alert_message(
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": conditions}})
     if inside and action not in (Action.CANCELLED, Action.EXPIRED):
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": inside}})
-    blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
+    if not (thumb and image):
+        blocks.extend(_image_block(image, f"Map of {alert.event_type.name}"))
     from apps.alerts.links import iem_cow_url, iem_product_url
 
     links = []

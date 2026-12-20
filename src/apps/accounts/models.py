@@ -85,6 +85,9 @@ class User(AbstractUser):
     # - pop-up notices in the app: new My Alerts, and APRS messages received.
     toast_my_alerts = models.BooleanField(default=False)
     toast_aprs = models.BooleanField(default=False)
+    # @-mention me in Slack alert posts when I'm inside (if Config → Slack Streams → Alert
+    # cards allows mentions; owner request 2026-12-19).
+    slack_mention_inside = models.BooleanField(default=False)
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)

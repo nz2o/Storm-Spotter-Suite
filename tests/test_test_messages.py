@@ -251,8 +251,11 @@ def test_ftm_relayed_only_when_ticked(setup):
 def _report_link(post):
     for block in post["blocks"]:
         for element in block.get("elements", []):
-            if "Report what you see" in element.get("text", ""):
-                return element["text"]
+            text = element.get("text", "")
+            if isinstance(text, dict) and "Report" in text.get("text", ""):
+                return f"{element['url']}|"  # the card's button
+            if isinstance(text, str) and "Report what you see" in text:
+                return text
     return None
 
 

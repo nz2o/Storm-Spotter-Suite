@@ -42,6 +42,7 @@
       </label>
       <label class="check"><input type="checkbox" name="toast_my_alerts"{% if request.user.toast_my_alerts %} checked{% endif %}> <span>Pop up a notice in the app for each new alert (and Mesoscale Discussion) where I am</span></label>
       <label class="check"><input type="checkbox" name="toast_aprs"{% if request.user.toast_aprs %} checked{% endif %}> <span>Pop up a notice in the app when I receive an APRS message</span></label>
+      {% if my_alerts.mentions_allowed %}<label class="check"><input type="checkbox" name="slack_mention_inside"{% if request.user.slack_mention_inside %} checked{% endif %}> <span>@-mention me in the Slack alert channel's posts when I'm inside an alert</span></label>{% endif %}
       <p class="small muted">Pop-ups show in the corner of this site's pages while one is open. <span data-notify-row hidden>To also get them as system notifications (seen while the tab is in the background), <button type="button" class="btn small" data-notify-allow>Allow browser notifications</button></span><span data-notify-state></span></p>
       <details class="small"{% if not request.user.dm_events %} open{% endif %}>
         <summary>Slack direct messages when I'm inside: {% if request.user.dm_events %}{{ request.user.dm_events|join:", " }}{% else %}none{% endif %}</summary>

@@ -280,6 +280,7 @@ def _streams_render(request, slack_form=None, open_section=""):
         **_slack_context(slack_form),
         **_test_messages_context(),
         **_test_warnings_context(user=request.user),
+        "cards": _cards_context(),
         "cwa_cards": [cards[s.code] for s in streams if s.code in CWA_STREAMS],
         "national_cards": [cards[s.code] for s in streams if s.code not in CWA_STREAMS],
         "cwa_streams": [s for s in streams if s.code in CWA_STREAMS],
@@ -959,6 +960,48 @@ def test_messages_send(request):
         office=form.cleaned_data.get("office") or None,
     )
     return render(request, "console/_result.html", {"ok": ok, "detail": detail})
+
+
+# --- Alert cards (owner request 2026-12-19) ------------------------------------------------
+
+
+def _cards_context():
+    from apps.slack import cards
+
+    cfg = cards.get()
+    names = list(
+        EventType.objects.filter(is_active=True).order_by("priority", "name")
+        .values_list("name", flat=True)
+    )  # fmt: skip
+    chosen = set(cfg["here_types"])
+    return {
+        "cfg": cfg,
+        "layouts": cards.LAYOUTS.items(),
+        "small_maps": cards.SMALL_MAPS.items(),
+        "types": [(n, n in chosen) for n in names if n in chosen]
+        + [(n, False) for n in names if n not in chosen],
+    }
+
+
+@staff_member_required
+@require_POST
+def alert_cards_save(request):
+    """Config → Slack Streams → Alert cards: layout, small maps, mentions, @here."""
+    from apps.slack import cards
+
+    layout = request.POST.get("layout", "")
+    small = request.POST.get("small_maps", "")
+    if layout not in cards.LAYOUTS or small not in cards.SMALL_MAPS:
+        messages.error(request, "Pick the layout and map size from the lists.")
+        return _streams_section("alert-cards")
+    known = set(EventType.objects.values_list("name", flat=True))
+    cards.save({
+        "layout": layout, "small_maps": small,
+        "mention_inside": bool(request.POST.get("mention_inside")),
+        "here_types": [n for n in request.POST.getlist("here_types") if n in known],
+    }, by=request.user)  # fmt: skip
+    messages.success(request, "Alert card settings saved; the next alert post uses them.")
+    return _streams_section("alert-cards")
 
 
 # --- Test warnings (owner request 2026-12-19) ----------------------------------------------

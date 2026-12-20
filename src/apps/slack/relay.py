@@ -203,13 +203,24 @@ def _city_temperatures(alert, version):
         return []
 
 
-def _inside_text(alert, force=False):
+def _inside_mentions(alert):
+    """{user_id: Slack ID} of members inside who asked to be @-mentioned ({} if off)."""
+    from apps.whereabouts import inside
+
+    try:
+        return inside.slack_mentions(alert)
+    except Exception:  # noqa: BLE001
+        logger.exception("Couldn't work out mentions for alert %s", alert.pk)
+        return {}
+
+
+def _inside_text(alert, force=False, mentions=None):
     """Who and what is inside the alert now (owner request 2026-12-19), or "" if Config
     says not to; a failure leaves the list out rather than holding up the alert."""
     from apps.whereabouts import inside
 
     try:
-        return inside.slack_text(alert, force=force)
+        return inside.slack_text(alert, force=force, mentions=mentions)
     except Exception:  # noqa: BLE001  the alert goes out regardless
         logger.exception("Couldn't list who is inside alert %s", alert.pk)
         return ""
@@ -318,7 +329,8 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
             storm_based = bool((version.raw or {}).get("geometry"))
             temperatures = _city_temperatures(alert, version)
             source = msg.source_note(alert, version)
-            inside = _inside_text(alert)
+            mentions = _inside_mentions(alert)
+            inside = _inside_text(alert, mentions=mentions)
             points = _inside_points(alert) if inside else []
 
             def map_image():
@@ -334,7 +346,7 @@ def relay_alert(alert_id, expiring=False, force=False, refire=False, now=None, t
                 return msg.alert_message(
                     alert, version, shown, image, nws_url=_nws_hazards_url(alert),
                     temperatures=temperatures, report_url=_report_url(stream, alert),
-                    source=source, inside=inside,
+                    source=source, inside=inside, mentions=list(mentions.values()),
                 )  # fmt: skip
 
             threads = list(
@@ -464,10 +476,11 @@ def upgrade_alert_map(alert_id, now=None):
         )  # fmt: skip
         image = _image(transport, method, png, alert.event_type.name)
         shown = Action.UPDATED if last.action == Action.UPDATED else Action.NEW
+        mentions = _inside_mentions(alert)
         text, blocks_ = msg.alert_message(
             alert, version, shown, image, nws_url=_nws_hazards_url(alert),
             report_url=_report_url(stream, alert), source=msg.source_note(alert, version),
-            inside=_inside_text(alert),
+            inside=_inside_text(alert, mentions=mentions), mentions=list(mentions.values()),
         )  # fmt: skip
         edited, stale = _edit_copies(transport, threads, text, blocks_)
         if stale:

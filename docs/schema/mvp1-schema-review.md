@@ -639,6 +639,16 @@ Each active NWS alert lists who and what is inside its area now (owner request 2
 
 `accounts_user.home_in_positions` now also covers listing the member's Home and Work with alerts they're inside (owner decision 2026-12-19: reuse the People positions opt-in).
 
+## 55. Round 50: Slack alert cards (2026-12-19, MVP3 backlog)
+
+NWS alert posts in Slack get a card layout (owner request 2026-12-19): a bar in the alert type's colour (Slack's attachment colour, so the blocks travel inside one attachment), a large title, the key facts in two columns, and link buttons. Administrators can go back to the Classic layout, shrink the map on watches and advisories to a thumbnail, allow @-mentions of members inside, and start chosen alert types with @here.
+
+| Change | Why |
+|---|---|
+| `accounts_user.slack_mention_inside` boolean NOT NULL, default false (`accounts/0026`) | A member's own choice to be @-mentioned in the alert channel's posts when they're inside, offered only while administrators allow mentions. Off by default: a mention notifies loudly |
+| `core_site_setting` key `slack.alert_cards`: `layout` (`card`/`classic`, default card), `small_maps` (`large`/`thumbnail`, default large), `mention_inside` (default off), `here_types` (event type names, default none) | Config → Slack Streams → Alert cards. Names, not ids, for @here, as for direct message choices |
+| `core_site_setting` key `map.alert_map`: `style` (default `roads`) | Config → Map → Base maps → Slack alert maps (Round 49 follow-up): the base map under Slack alert map images |
+
 ## Regenerating the DDL
 
 ```

@@ -341,7 +341,7 @@ def _with_image(blocks_, image):
         return blocks_
     image_blocks = msg._image_block(image, "Test map")
     tail = len(blocks_)
-    while tail > 0 and blocks_[tail - 1].get("type") == "context":
+    while tail > 0 and blocks_[tail - 1].get("type") in ("context", "actions"):
         tail -= 1
     return [*blocks_[:tail], *image_blocks, *blocks_[tail:]]
 
@@ -372,7 +372,8 @@ def send_test_warning(alert, sent_by, now=None):
     temperatures = relay._city_temperatures(alert, version)
     # A test is posted on purpose to see the whole thing: the list and its dots go in even
     # when real posts leave them out (People positions → Alert lists).
-    inside = relay._inside_text(alert, force=True)
+    mentions = relay._inside_mentions(alert)
+    inside = relay._inside_text(alert, force=True, mentions=mentions)
     png = maps.render_alert_png(
         alert.geom, alert.event_type.name, True, alert.event_type.color_hex,
         radar=relay._radar_layer(alert, True), temps=temperatures,
@@ -381,7 +382,7 @@ def send_test_warning(alert, sent_by, now=None):
     text, blocks_ = msg.alert_message(
         alert, version, Action.NEW, None, temperatures=temperatures,
         report_url=_test_report_url(alert.event_type), source="🧪 Test warning made in the app",
-        inside=inside or _nobody_inside(),
+        inside=inside or _nobody_inside(), mentions=list(mentions.values()),
     )  # fmt: skip
     message = TestMessage(text, blocks_, png, alert.event_type.name)
     return _send(message, stream, _primary_office().code, sent_by, now)

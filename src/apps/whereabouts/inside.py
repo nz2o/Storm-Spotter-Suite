@@ -201,11 +201,32 @@ def _local(when):
     return f"{when.astimezone(zone):%H:%M %Z}" if zone else f"{when:%H:%M %Z}"
 
 
-def slack_line(row, base_url):
+def slack_mentions(alert):
+    """{user_id: Slack user ID} of members inside who asked to be @-mentioned in Slack alert
+    posts, when Config → Slack Streams → Alert cards allows it."""
+    from apps.accounts.models import User
+    from apps.slack import cards
+
+    if not cards.get()["mention_inside"] or alert.geom is None:
+        return {}
+    data = shared(alert)
+    ids = {r["user_id"] for r in data["people"] + data["homes"] if r["user_id"]}
+    if not ids:
+        return {}
+    return dict(
+        User.objects.filter(pk__in=ids, slack_mention_inside=True, is_active=True)
+        .exclude(slack_user_id__isnull=True).exclude(slack_user_id="")
+        .values_list("pk", "slack_user_id")
+    )  # fmt: skip
+
+
+def slack_line(row, base_url, mentions=None):
     from apps.slack.blocks import _esc
 
     name = _esc(row["name"] or "—")
-    if row["user_id"] and base_url:
+    if mentions and row["user_id"] in mentions:
+        name = f"<@{mentions[row['user_id']]}>"  # they asked to be mentioned
+    elif row["user_id"] and base_url:
         name = f"<{base_url}{reverse('person', args=[row['user_id']])}|{name}>"
     calls = f" ({', '.join(row['calls'])})" if row["calls"] else ""
     if row["source"] == "list":
@@ -233,7 +254,7 @@ def slack_points(alert, cfg=None, force=False):
     ]  # fmt: skip
 
 
-def slack_text(alert, cfg=None, force=False):
+def slack_text(alert, cfg=None, force=False, mentions=None):
     """The alert post's "Inside now" lines (mrkdwn), or "" when Config says not to or
     there's nothing to list. force: list them anyway (a test warning posted on purpose)."""
     from django.conf import settings
@@ -248,7 +269,7 @@ def slack_text(alert, cfg=None, force=False):
     limit = cfg["alert_slack_max"]
     base_url = getattr(settings, "PUBLIC_BASE_URL", "").rstrip("/")
     lines = [f"*Inside now* (as of {_local(data['as_of'])}):"]
-    lines += [slack_line(r, base_url) for r in rows[:limit]]
+    lines += [slack_line(r, base_url, mentions) for r in rows[:limit]]
     if len(rows) > limit:
         lines.append(f"…and {len(rows) - limit} more (open the alert on the map to see them all)")
     # Warnings: FCC licensees by name and call too, in the lines left (owner request
