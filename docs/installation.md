@@ -177,7 +177,7 @@ A person can **ask for a list to be made public**, with a note. Requests show in
 
 ## Times and time zones
 
-Times are stored in UTC but always **shown in local time**, marked with the zone (`14:05 CDT`): the zone on the person's profile, or else the site's **Default time zone** (Config → Reports), which signed-out visitors see too. That covers the top-bar clock (hover it for UTC), the map, report lists and popups, net pages and logs, and the admin console. Slack posts, which have no single viewer, show UTC and the site's default zone together: `01:34Z Dec 03 (19:34 CST Dec 02)` (the local date only when it differs), plus the reporter's own zone on a spotter report when it's a different one.
+Times are stored in UTC but always **shown in local time**, marked with the zone (`14:05 CDT`): the zone on the person's profile, or else the site's **Default time zone** (Config → Reports), which signed-out visitors see too. That covers the top-bar clock (hover it for UTC), the map, report lists and popups, net pages and logs, and the admin console. Slack posts, which have no single viewer, show the site's default zone: `19:34 CST Dec 02` (UTC only if no default zone is set), plus the reporter's own zone on a spotter report when it's a different one.
 
 ## Live map
 

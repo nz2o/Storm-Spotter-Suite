@@ -34,22 +34,18 @@ def site_zone():
 
 
 def _z(dt, with_date=True):
-    """UTC and the site's local time (owner decision 2026-12-03): "01:34Z Dec 03 (19:34 CST
-    Dec 02)". The local date only appears when it differs from the UTC one."""
+    """The site's local time (owner request 2026-12-19, replacing UTC-and-local from
+    2026-12-03): "19:34 CST Dec 02". UTC ("01:34Z Dec 03") only if no site zone is set."""
     if not dt:
         return "—"
     from datetime import UTC
 
-    utc = dt.astimezone(UTC)
-    text = utc.strftime("%H:%MZ %b %d") if with_date else utc.strftime("%H:%MZ")
     zone = site_zone()
-    if zone is not None:
-        local = dt.astimezone(zone)
-        text += f" ({local:%H:%M %Z}"
-        if with_date and local.date() != utc.date():
-            text += f" {local:%b %d}"
-        text += ")"
-    return text
+    if zone is None:
+        utc = dt.astimezone(UTC)
+        return utc.strftime("%H:%MZ %b %d") if with_date else utc.strftime("%H:%MZ")
+    local = dt.astimezone(zone)
+    return f"{local:%H:%M %Z %b %d}" if with_date else f"{local:%H:%M %Z}"
 
 
 def _truncate(text, limit):

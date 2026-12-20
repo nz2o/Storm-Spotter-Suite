@@ -159,6 +159,25 @@ def test_slack_list_only_when_turned_on(members, settings):
     assert not any("Inside now" in str(b) for b in out)
 
 
+def test_slack_lists_fcc_licensees_for_warnings(members):
+    uls_on()
+    load_bytes(base_file())
+    License.objects.filter(callsign="K4AAA").update(location=IN, precision="address")
+    people_on(alert_slack=True, alert_slack_max=10)
+    text = inside.slack_text(make_alert("Tornado Warning", "W"))
+    assert "K4AAA" in text and "FCC" in text and "Also" not in text
+    points = inside.slack_points(make_alert("Tornado Warning", "X"))
+    assert [p["kind"] for p in points] == ["fcc"]
+    text = inside.slack_text(make_alert("Tornado Watch", "T"))
+    assert "K4AAA" not in text and "Also 1 FCC licensee at their licence address." in text
+    config.save(alert_slack=True, alert_slack_max=10)
+    for i in range(10):
+        tracked(members(f"p{i}", first_name=f"P{i:02d}"), IN)
+    cache.clear()
+    text = inside.slack_text(make_alert("Tornado Warning", "Y"))
+    assert "K4AAA" not in text and "Also 1 FCC licensee" in text  # no lines left
+
+
 def test_slack_list_is_capped(members):
     people_on(alert_slack=True, alert_slack_max=10)
     for i in range(12):

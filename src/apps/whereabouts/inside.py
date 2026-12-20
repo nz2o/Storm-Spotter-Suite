@@ -224,11 +224,13 @@ def slack_points(alert, cfg=None, force=False):
     if not (cfg["alert_slack"] or force) or alert.geom is None:
         return []
     data = shared(alert)
+    fcc = data["fcc"][: cfg["alert_slack_max"]] if is_warning(alert) else []
     return [
-        {"lat": r["lat"], "lon": r["lon"], "kind": "person" if r["kind"] == "person" else "place"}
-        for r in data["people"] + data["homes"] + data["places"]
+        {"lat": r["lat"], "lon": r["lon"],
+         "kind": r["kind"] if r["kind"] in ("person", "fcc") else "place"}
+        for r in data["people"] + data["homes"] + data["places"] + fcc
         if r["lat"] is not None and r["lon"] is not None
-    ]
+    ]  # fmt: skip
 
 
 def slack_text(alert, cfg=None, force=False):
@@ -249,9 +251,15 @@ def slack_text(alert, cfg=None, force=False):
     lines += [slack_line(r, base_url) for r in rows[:limit]]
     if len(rows) > limit:
         lines.append(f"…and {len(rows) - limit} more (open the alert on the map to see them all)")
-    if data["fcc_count"]:
-        n = data["fcc_count"]
-        where = "their licence addresses" if n != 1 else "their licence address"
-        lines.append(f"Also {n:,} FCC licensee{'s' if n != 1 else ''} at {where}.")
+    # Warnings: FCC licensees by name and call too, in the lines left (owner request
+    # 2026-12-19); otherwise, and past the limit, a count.
+    fcc = data["fcc"][: max(0, limit - len(rows))] if is_warning(alert) else []
+    lines += [slack_line(r, base_url) for r in fcc]
+    rest = data["fcc_count"] - len(fcc)
+    if rest:
+        where = "their licence addresses" if rest != 1 else "their licence address"
+        also = "…and" if fcc else "Also"
+        more = " more" if fcc else ""
+        lines.append(f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}.")
     text = "\n".join(lines)
     return text if len(text) <= 2900 else text[:2899].rsplit("\n", 1)[0] + "\n…"

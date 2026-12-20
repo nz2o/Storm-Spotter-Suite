@@ -206,13 +206,14 @@ def test_check_says_why_not(members, monkeypatch):
 def test_small_warnings_fill_the_slack_map():
     from apps.slack import maps
 
-    small = testwarn.polygon(33.5, -86.5, 5)
-    x0, y0, x1, y1 = maps._frame(small).extent
-    assert 0.15 <= x1 - x0 < 0.3 and 0.15 <= y1 - y0 < 0.3  # was at least 0.5 degrees
-    big = testwarn.polygon(33.5, -86.5, 80)
-    bx0, _, bx1, _ = maps._frame(big).extent
-    gx0, _, gx1, _ = big.extent
-    assert abs((bx1 - bx0) - (gx1 - gx0) * 1.3) < 0.01
+    for km in (1, 2, 5, 80):  # padded in proportion, however small
+        shape = testwarn.polygon(33.5, -86.5, km)
+        fx0, _, fx1, _ = maps._frame(shape).extent
+        gx0, _, gx1, _ = shape.extent
+        assert abs((fx1 - fx0) - (gx1 - gx0) * 1.4) < 0.001
+    dot = testwarn.polygon(33.5, -86.5, 0.05)  # a pinpoint: about 2 km shown
+    fx0, fy0, fx1, fy1 = maps._frame(dot).extent
+    assert abs((fx1 - fx0) - 0.02) < 0.001 and abs((fy1 - fy0) - 0.02) < 0.001
 
 
 @pytest.mark.urls("spotter.urls_admin")

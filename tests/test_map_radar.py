@@ -101,7 +101,7 @@ def test_map_radar_tiles(sites, settings):
     srv = radar.map_radar("N0S", "bmx", now=NOW)
     assert srv["url"].startswith("https://tiles.example/ridge::BMX-N0S-0/{z}/{x}/{y}.png")
     # No request zone here: UTC and the site's local time.
-    assert srv["caption"] == "KBMX storm-relative velocity 01:36Z (19:36 CST)"
+    assert srv["caption"] == "KBMX storm-relative velocity 19:36 CST"
     assert srv["sourceLabel"] == "Level III · Iowa Environmental Mesonet · its own colours"
     assert srv["scan"] == "2026-12-01T01:36:00Z"  # the map shows its age
     assert radar.map_radar("N0S", None) == {"error": "Pick a radar site."}
@@ -132,7 +132,7 @@ def test_map_radar_correlation_coefficient(sites, monkeypatch, settings):
     info = radar.map_radar("N0C", "BMX", now=now)  # no Level II: the Level III file
     assert info["kind"] == "image", info
     assert info["url"] == "/map/radar/image/BMX_N0C_2026_12_01_01_34_49.png"
-    assert info["caption"] == ("KBMX correlation coefficient 01:34Z (19:34 CST)")
+    assert info["caption"] == ("KBMX correlation coefficient 19:34 CST")
     assert info["scale"][0][0] == 0.2 and info["scale"][-1][0] == 1.05
     (south, west), (north, east) = info["bounds"]
     assert south < 33.172 < north
@@ -188,7 +188,7 @@ def test_level2_is_preferred(sites, monkeypatch):
     info = radar.map_radar("N0B", "BMX", now=NOW)
     assert info["source"] == "l2" and info["kind"] == "tiles"
     assert info["url"] == "/map/radar/l2/BMX/20261201-013805/REF/{z}/{x}/{y}.png"
-    assert info["caption"] == "KBMX reflectivity 0.5° 01:38Z (19:38 CST)"
+    assert info["caption"] == "KBMX reflectivity 0.5° 19:38 CST"
     assert info["sourceLabel"] == "Level II · NOAA real-time feed"
     assert info["scan"] == "2026-12-01T01:38:05Z"
     assert info["scale"][0][0] == 5  # dBZ colour bar

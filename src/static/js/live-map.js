@@ -2295,7 +2295,7 @@
     if (!layer) return;
     if (a && !prefs.alerts) { prefs.alerts = true; syncControls(); applyLayers(); }
     if (r && !prefs.reports) { prefs.reports = true; syncControls(); applyLayers(); }
-    if (layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [30, 30], maxZoom: 13 });
+    if (layer.getBounds) map.fitBounds(layer.getBounds(), { padding: [30, 30], maxZoom: 16 });
     else map.setView(layer.getLatLng(), Math.max(map.getZoom(), 11));
     layer.openPopup();
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });

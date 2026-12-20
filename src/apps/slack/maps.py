@@ -90,7 +90,7 @@ def render_alert_png(
     radar: apps.alerts.radar.RadarLayer or None. temps: list from temps.city_temperatures.
     placefiles: site-wide placefiles to draw over the radar (apps.placefiles.draw).
     points: who and what is inside ([{"lat", "lon", "kind"}], apps.whereabouts.inside), drawn
-    as dots: people green, places white.
+    as dots: people green, FCC licensees amber, places white.
     Radar or label problems degrade to a plain map; only a base-map failure returns None.
     """
     if geom is None:
@@ -149,10 +149,10 @@ def render_alert_png(
         return None
 
 
-def _frame(geom, temps=None, pad_fraction=0.15, min_pad=0.02, min_span=0.15):
+def _frame(geom, temps=None, pad_fraction=0.2, min_pad=0.002, min_span=0.02):
     """Map frame: the alert area (plus temperature-label points), padded in proportion, so
-    a small warning fills the map (owner request 2026-12-19); at least min_span degrees
-    each way (about 15 km) so a tiny one still shows the towns around it."""
+    any warning, however small, fills the map (owner requests 2026-12-19); at least
+    min_span degrees each way (about 2 km) so a pinpoint one doesn't zoom to rooftops."""
     from django.contrib.gis.geos import MultiPoint
     from django.contrib.gis.geos import Point as GeosPoint
     from django.contrib.gis.geos import Polygon as GeosPolygon
@@ -275,12 +275,15 @@ def _draw_caption(image, text):
 
 
 def _draw_points(static_map, image, points):
-    """Dots for who and what is inside the alert: people green, places white."""
+    """Dots for who and what is inside the alert: people green, FCC licensees (at their
+    licence address) amber and smaller, places white."""
     draw = ImageDraw.Draw(image)
-    for p in sorted(points, key=lambda p: p["kind"] == "person"):  # people on top
+    order = {"fcc": 0, "place": 1, "person": 2}  # people on top
+    for p in sorted(points, key=lambda p: order.get(p["kind"], 1)):
         x, y = _px(static_map, p["lon"], p["lat"])
-        fill = "#22C55E" if p["kind"] == "person" else "#FFFFFF"
-        draw.ellipse((x - 7, y - 7, x + 7, y + 7), fill=fill, outline="#101010", width=2)
+        fill = {"person": "#22C55E", "fcc": "#F59E0B"}.get(p["kind"], "#FFFFFF")
+        r = 5 if p["kind"] == "fcc" else 7
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=fill, outline="#101010", width=2)
 
 
 def _draw_temperature_labels(static_map, image, temps):
