@@ -7,7 +7,7 @@ Who:
   objects, weather stations, digipeaters or iGates), by callsign without the SSID;
 - Spotter Network spotters (apps.whereabouts.spotternet), matched to a member by callsign,
   then email, then phone, then name (only when exactly one member has it);
-- every FCC licensee, at their licence address, as the last resort (added by the map and
+- every FCC licensee, at their license address, as the last resort (added by the map and
   placefile near where they look: there are over a million); those whose address isn't
   located (states not geocoded, not reached yet, or not found) at their ZIP code centre.
 
@@ -18,8 +18,8 @@ Which position, by what's shown:
 A member whose app status is Home or Work (their saved place, shared on arriving there)
 counts as there as of when the app last saw them (owner request 2026-12-18).
 - "licensed" (amateur and GMRS) and "amateur": the newest of APRS, Spotter Network and the
-  app (live tracking) within the window; else Home; else the FCC licence address.
-- "gmrs" and "spotters" (no licence): the same without APRS.
+  app (live tracking) within the window; else Home; else the FCC license address.
+- "gmrs" and "spotters" (no license): the same without APRS.
 Home is the member's saved Home place (else their ZIP code centre), only if they opted in
 (Places → Home & Work).
 """
@@ -39,7 +39,7 @@ SHOWS = {
     "licensed": "Licensed (amateur and GMRS)",
     "amateur": "Amateur radio",
     "gmrs": "GMRS",
-    "spotters": "Storm spotters with no licence",
+    "spotters": "Storm spotters with no license",
 }
 SOURCES = {
     "aprs": "APRS",
@@ -48,8 +48,8 @@ SOURCES = {
     "place": "The app: at their Home or Work (as of when the app last saw them)",
     "home": "Home (their saved place)",
     "zip": "Home (their ZIP code centre)",
-    "uls": "FCC licence address",
-    "ulszip": "FCC licence ZIP code centre (address not located)",
+    "uls": "FCC license address",
+    "ulszip": "FCC license ZIP code centre (address not located)",
 }
 CURRENT = ("aprs", "sn", "app", "place")
 RECENT_MINUTES = 24 * 60  # the "recent" show's window
@@ -107,7 +107,7 @@ def _parse(text):
         return None
 
 
-def _licence_services(calls):
+def _license_services(calls):
     """{callsign: "amateur" / "gmrs"} for those the FCC data holds."""
     from apps.uls.models import License
 
@@ -233,7 +233,7 @@ def gather(now=None, window=None):
             p.name = s["name"]
         p.positions.append((s["at"], "sn", s["lat"], s["lon"]))
     # Not members: which service their callsign is (the FCC data), else by its form.
-    services = _licence_services(unknown)
+    services = _license_services(unknown)
     for p in people.values():
         if p.user_id is None and p.amateur and services.get(p.amateur) == "gmrs":
             p.gmrs, p.amateur = p.amateur, ""
@@ -298,10 +298,10 @@ def placed(show, now=None):
 def fcc_fallback(show, box, covered, limit, members=None):
     """Licensees in the box (west, south, east, north) at their FCC address, for those not
     placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more
-    (limit None: no limit). Licences with no location (their state isn't geocoded, or not
+    (limit None: no limit). Licenses with no location (their state isn't geocoded, or not
     yet, or the address wasn't found) come at their ZIP code centre ("ulszip") when that
     centre is in the box. Those an administrator left off the map stay off. A household's
-    two licences (amateur and GMRS, same name and address) show once."""
+    two licenses (amateur and GMRS, same name and address) show once."""
     from django.contrib.gis.geos import Polygon
     from django.db.models.functions import Substr
 

@@ -34,7 +34,7 @@ def _when(text):
 
 
 def state_table(cfg):
-    """Per chosen state: licences, located, approximate, not found, left off, waiting."""
+    """Per chosen state: licenses, located, approximate, not found, left off, waiting."""
     query = License.objects.all()
     if not cfg["geocode_all"]:
         query = query.filter(state__in=cfg["states"])
@@ -101,7 +101,7 @@ def _status(cfg):
         "tiger_wanted": _tiger_wanted(cfg),
         "placed": placed.count(),
         "placed_areas": placed.filter(_Q(area_county__isnull=False) & ~_Q(area_county="")).count(),
-        "licences": sum(held.values()),
+        "licenses": sum(held.values()),
         "services": [x for x in services if x["on"] or x["held"]],
         "loaded": any(x["full_loaded_at"] for x in services if x["on"]),
         "cache": Geocode.objects.count(),
@@ -214,7 +214,7 @@ def save(request):
         )
     for key, label in config.SERVICE_LABELS.items():
         if before["enabled"] and before[key] and not (cfg["enabled"] and cfg[key]):
-            messages.info(request, f"{label} licences are removed at the next hourly run.")
+            messages.info(request, f"{label} licenses are removed at the next hourly run.")
     return redirect(reverse("console:uls"))
 
 
@@ -290,7 +290,7 @@ def problems_page(request):
         found, _total = problems.rows(cfg, state, reason, search, limit=100000)
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow(["Address as filed", "Reason", "Licences", "Callsigns"])
+        writer.writerow(["Address as filed", "Reason", "Licenses", "Callsigns"])
         for r in found:
             writer.writerow([r["address"], r["reason_label"], r["n"], " ".join(r["calls"])])
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
@@ -305,7 +305,7 @@ def problems_page(request):
     base_query.pop("sort", None)
     columns = []
     for key, label in (("address", "Address as filed"), ("why", "Why"),
-                       ("licences", "Licences"), ("zip", "ZIP"), ("city", "City"),
+                       ("licenses", "Licenses"), ("zip", "ZIP"), ("city", "City"),
                        ("callsign", "Callsign")):  # fmt: skip
         current = sort.lstrip("-") == key
         flip = "" if current and sort.startswith("-") else "-" if current else ""
@@ -358,26 +358,26 @@ def _parse_key(text):
 
 
 def _address_context(raw_key):
-    licences = list(License.objects.filter(raw_key=raw_key).order_by("callsign"))
-    for lic in licences:
+    licenses = list(License.objects.filter(raw_key=raw_key).order_by("callsign"))
+    for lic in licenses:
         lic.class_label = "GMRS" if lic.service == "gmrs" else CLASSES.get(lic.operator_class, "")
     fix = AddressOverride.objects.filter(raw_key=raw_key).first()
-    if not licences and fix is None:
+    if not licenses and fix is None:
         raise Http404
-    first = licences[0] if licences else None
+    first = licenses[0] if licenses else None
     filed = (
         format_address(first.street, first.po_box, first.city, first.state, first.zip_code)
         if first
         else fix.address
     )
     centre = ZipCentroid.objects.filter(zip_code=zip5(first.zip_code)).first() if first else None
-    here = next((x.location for x in licences if x.location is not None), None)
+    here = next((x.location for x in licenses if x.location is not None), None)
     from apps.core import basemaps
 
     point = here or (centre.location if centre else None) or (fix.location if fix else None)
     return {
         "raw_key": raw_key,
-        "licences": licences,
+        "licenses": licenses,
         "fix": fix,
         "filed": filed,
         "maps": first.maps_link if first else None,
@@ -664,7 +664,7 @@ def fixes_import(request):
         f"{report['unchanged']} unchanged, {report['skipped']} kept as they were here."
     )
     if report["keys"]:
-        summary += " The licences at those addresses are being placed again in the background."
+        summary += " The licenses at those addresses are being placed again in the background."
     (messages.success if not report["errors"] else messages.warning)(request, summary)
     if report["errors"]:
         shown = "; ".join((f"row {n}: {why}" if n else why) for n, why in report["errors"][:10])
@@ -690,10 +690,10 @@ def lookup(request):
 
 @staff_member_required
 def callsign(request):
-    """Find a licence by callsign and go to its address."""
+    """Find a license by callsign and go to its address."""
     call = request.GET.get("call", "").strip().upper()[:10]
     lic = License.objects.filter(Q(callsign=call)).first() if call else None
     if lic is None:
-        messages.error(request, f"No active licence for {call or 'that callsign'}.")
+        messages.error(request, f"No active license for {call or 'that callsign'}.")
         return redirect(reverse("console:uls-problems"))
     return redirect(reverse("console:uls-address", args=[lic.raw_key]))

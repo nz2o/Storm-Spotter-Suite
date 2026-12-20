@@ -12,7 +12,7 @@ outside it is listed. What counts:
   app, the viewer's own, always.
 - **Place lists**: public lists an administrator includes in alerts (Config → Place
   lists), and, in the app, the viewer's own lists they include.
-- **FCC licensees** placed only at their licence address (or its ZIP code centre) are
+- **FCC licensees** placed only at their license address (or its ZIP code centre) are
   counted, not listed (there can be tens of thousands in a watch); the app lists them for
   warnings, up to FCC_LISTED (owner decision 2026-12-19).
 
@@ -245,33 +245,42 @@ def slack_points(alert, cfg=None, force=False):
     if not (cfg["alert_slack"] or force) or alert.geom is None:
         return []
     data = shared(alert)
-    fcc = data["fcc"][: cfg["alert_slack_max"]] if is_warning(alert) else []
     return [
-        {"lat": r["lat"], "lon": r["lon"],
-         "kind": r["kind"] if r["kind"] in ("person", "fcc") else "place"}
-        for r in data["people"] + data["homes"] + data["places"] + fcc
+        {"lat": r["lat"], "lon": r["lon"], "kind": "person" if r["kind"] == "person" else "place"}
+        for r in _slack_rows(data)[: cfg["alert_slack_max"]]
         if r["lat"] is not None and r["lon"] is not None
-    ]  # fmt: skip
+    ]
+
+
+# What the Slack post lists (owner decision 2026-12-19): people placed by APRS, Spotter
+# Network or the app's live tracking (or their Home/Work status), and members' Home and
+# Work; not place-list places or ZIP-code guesses, and FCC licensees only as a count. The
+# app's pop-up still lists everything.
+SLACK_PEOPLE_SOURCES = ("aprs", "sn", "app", "place", "home")
+
+
+def _slack_rows(data):
+    people = [r for r in data["people"] if r["source"] in SLACK_PEOPLE_SOURCES]
+    return people + data["homes"]
 
 
 def _slack_selection(alert, cfg, force):
     """What the Slack post lists: {"as_of", "rows", "more", "fcc", "fcc_rest"}, or None when
     Config says not to (force: list anyway, for a test posted on purpose) or there's
-    nothing. Warnings list FCC licensees in the lines left (owner request 2026-12-19)."""
+    nothing."""
     if not (cfg["alert_slack"] or force) or alert.geom is None:
         return None
     data = shared(alert)
-    rows = data["people"] + data["homes"] + data["places"]
+    rows = _slack_rows(data)
     if not rows and not data["fcc_count"]:
         return None
     limit = cfg["alert_slack_max"]
-    fcc = data["fcc"][: max(0, limit - len(rows))] if is_warning(alert) else []
     return {"as_of": data["as_of"], "rows": rows[:limit], "more": max(0, len(rows) - limit),
-            "fcc": fcc, "fcc_rest": data["fcc_count"] - len(fcc)}  # fmt: skip
+            "fcc": [], "fcc_rest": data["fcc_count"]}  # fmt: skip
 
 
 def _fcc_rest_line(listed, rest):
-    where = "their licence addresses" if rest != 1 else "their licence address"
+    where = "their license addresses" if rest != 1 else "their license address"
     also, more = ("…and", " more") if listed else ("Also", "")
     return f"{also} {rest:,}{more} FCC licensee{'s' if rest != 1 else ''} at {where}."
 

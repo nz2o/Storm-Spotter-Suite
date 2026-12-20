@@ -1,4 +1,4 @@
-"""FCC ULS amateur licences (FR-24), their map locations (FR-25), the address fixes
+"""FCC ULS amateur licenses (FR-24), their map locations (FR-25), the address fixes
 administrators make, and the record of each refresh (FR-26).
 
 All of it is public FCC data (owner decision 2026-12-17): no part is private, so there's no
@@ -34,10 +34,10 @@ class Service(models.TextChoices):
 
 
 class License(models.Model):
-    """One active licence (HD status A): amateur (radio service HA or HV) or GMRS (ZA), with
+    """One active license (HD status A): amateur (radio service HA or HV) or GMRS (ZA), with
     its licensee's name and mailing address (EN, entity type L) and, for amateur, operator
     class (AM). Rows are replaced from each full file and each daily change file of their
-    service; licences that leave the file are deleted."""
+    service; licenses that leave the file are deleted."""
 
     usi = models.BigIntegerField(primary_key=True, help_text="FCC unique system identifier")
     service = models.CharField(max_length=8, choices=Service.choices, default=Service.AMATEUR)
@@ -89,7 +89,7 @@ class License(models.Model):
                 name="uls_license_due",
                 condition=Q(geocode_due__isnull=False),
             ),
-            # Licences with no location, by ZIP code: People positions puts them at their ZIP
+            # Licenses with no location, by ZIP code: People positions puts them at their ZIP
             # code centre (apps.whereabouts.resolve.fcc_fallback).
             models.Index(
                 Substr("zip_code", 1, 5),

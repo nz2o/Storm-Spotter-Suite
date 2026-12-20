@@ -18,7 +18,7 @@ RADII = {25: "25 miles", 50: "50 miles (recommended)", 100: "100 miles", 200: "2
 FEED_MAX = {1000: "1,000", 2500: "2,500", 5000: "5,000 (recommended)", 10000: "10,000",
             0: "No limit"}  # fmt: skip
 MAP_MAX = {25000: "25,000", 50000: "50,000", 100000: "100,000 (recommended)",
-           250000: "250,000", 0: "No limit (over a million licences: slow)"}  # fmt: skip
+           250000: "250,000", 0: "No limit (over a million licenses: slow)"}  # fmt: skip
 ALERT_SLACK_MAX = {10: "10", 25: "25 (recommended)", 50: "50"}
 
 DEFAULTS = {

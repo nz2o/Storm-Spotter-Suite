@@ -1,16 +1,16 @@
-"""Active licences counted by county and by district (owner request 2026-12-18): amateur and
+"""Active licenses counted by county and by district (owner request 2026-12-18): amateur and
 GMRS in separate columns.
 
-- A licence counts in the county its location falls in (area_county, set when the boundaries
-  are loaded and after each geocoding run). So only licences that have been placed count: the
+- A license counts in the county its location falls in (area_county, set when the boundaries
+  are loaded and after each geocoding run). So only licenses that have been placed count: the
   geocoded states. PO boxes count in their ZIP code centre's county.
 - Districts are made of NWS county zones (UGC "TNC037": state, "C", the county's 3-digit FIPS
   code); a Census county's GEOID is the state's FIPS code and the same 3 digits, and its
   boundary row has the state's letters. So a zone matches the county with the same state
   letters and last 3 digits. (Connecticut's NWS zones are its old counties, while the Census
   now uses planning regions: those don't match, and are reported as unmatched.)
-- Only active licences are held (the FCC's status A), so counting what's held is counting
-  active licences.
+- Only active licenses are held (the FCC's status A), so counting what's held is counting
+  active licenses.
 """
 
 import csv
@@ -32,7 +32,7 @@ GROUP BY a.code, a.name, a.state
 
 
 def by_county(state=""):
-    """[{code, name, state, amateur, gmrs, total}] for counties with any licences placed in
+    """[{code, name, state, amateur, gmrs, total}] for counties with any licenses placed in
     them, by state then name."""
     where, params = "", {}
     if state:

@@ -1,7 +1,7 @@
 """The ULS refresh and geocoding jobs (FR-24 to FR-26), with a record of each run.
 
 tick() runs every hour while the sync is on, for each service that's on (amateur, and GMRS
-if chosen; a service turned off has its licences removed):
+if chosen; a service turned off has its licenses removed):
 - the full file when none has been loaded yet, or the last one is older than Config's
   period (weekly by default) and the FCC has a newer one;
 - then the daily change files published since the last file applied (after a full load,
@@ -334,7 +334,7 @@ def refresh_service(service, cfg, force_full=False, by=None, scheduled=False):
 
 
 def purge(service):
-    """A service turned off: its licences go (its fixes and the geocode cache stay)."""
+    """A service turned off: its licenses go (its fixes and the geocode cache stay)."""
     removed, _ = License.objects.filter(service=service).delete()
     config.set_state(**{service: {}})
     return removed
@@ -342,7 +342,7 @@ def purge(service):
 
 def refresh(cfg=None, force_full=False, by=None, scheduled=False):
     """The download part of a tick, for each service that's on; a service turned off has
-    its licences removed. One service failing doesn't stop the other."""
+    its licenses removed. One service failing doesn't stop the other."""
     cfg = cfg or config.get()
     failed = None
     for service in fcc.SERVICES:
@@ -362,7 +362,7 @@ def refresh(cfg=None, force_full=False, by=None, scheduled=False):
 def notice_zip_centres():
     """The ZIP code centres are the fallback for addresses the geocoders can't place, and
     for PO boxes; they're loaded by the Census job (apps.core.tasks.census_check), not here.
-    When they've been (re)loaded since we last looked, queue the licences left unplaced, so
+    When they've been (re)loaded since we last looked, queue the licenses left unplaced, so
     they go to their ZIP centre. Returns how many were queued."""
     from apps.core import zipcodes
 
@@ -419,7 +419,7 @@ def geocode_due(cfg=None, by=None, budget=None):
 
 
 def load_areas(by=None):
-    """Download and load the county and ZIP boundaries, then place every licence in them."""
+    """Download and load the county and ZIP boundaries, then place every license in them."""
     from . import boundaries
 
     with _Lock(AREAS_LOCK):

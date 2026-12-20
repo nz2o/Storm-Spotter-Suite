@@ -151,7 +151,8 @@ def test_slack_list_only_when_turned_on(members, settings):
     cache.clear()
     text = inside.slack_text(alert)
     assert text.startswith("*Inside now*") and "Alice" in text and "(K4AAA)" in text
-    assert f"<https://sss.example/people/{alice.pk}/|Alice>" in text and "📍 County EOC" in text
+    assert f"<https://sss.example/people/{alice.pk}/|Alice>" in text
+    assert "County EOC" not in text  # place lists stay in the app (owner decision 2026-12-19)
     _fallback, out = blocks.alert_message(alert, alert.latest_version, Action.NEW, inside=text)
     assert any("Inside now" in str(b) for b in out)
     _fallback, out = blocks.alert_message(alert, alert.latest_version, Action.CANCELLED,
@@ -159,23 +160,20 @@ def test_slack_list_only_when_turned_on(members, settings):
     assert not any("Inside now" in str(b) for b in out)
 
 
-def test_slack_lists_fcc_licensees_for_warnings(members):
+def test_slack_counts_fcc_licensees_and_lists_only_live_and_home_work(members):
     uls_on()
     load_bytes(base_file())
     License.objects.filter(callsign="K4AAA").update(location=IN, precision="address")
     people_on(alert_slack=True, alert_slack_max=10)
-    text = inside.slack_text(make_alert("Tornado Warning", "W"))
-    assert "K4AAA" in text and "FCC" in text and "Also" not in text
-    points = inside.slack_points(make_alert("Tornado Warning", "X"))
-    assert [p["kind"] for p in points] == ["fcc"]
-    text = inside.slack_text(make_alert("Tornado Watch", "T"))
-    assert "K4AAA" not in text and "Also 1 FCC licensee at their licence address." in text
-    config.save(alert_slack=True, alert_slack_max=10)
-    for i in range(10):
-        tracked(members(f"p{i}", first_name=f"P{i:02d}"), IN)
-    cache.clear()
-    text = inside.slack_text(make_alert("Tornado Warning", "Y"))
-    assert "K4AAA" not in text and "Also 1 FCC licensee" in text  # no lines left
+    carol = members("carol", first_name="Carol", home_in_positions=True)
+    SavedPlace.objects.create(user=carol, kind="work", location=IN)
+    place_list("EOCs", [("County EOC", IN)])
+    alert = make_alert("Tornado Warning", "W")
+    text = inside.slack_text(alert)
+    assert "K4AAA" not in text and "Also 1 FCC licensee at their license address." in text
+    assert "Carol" in text and "County EOC" not in text
+    assert [p["kind"] for p in inside.slack_points(alert)] == ["place"]  # Carol's Work
+    assert "County EOC" in str(inside.for_viewer(alert, carol)["rows"])  # still in the app
 
 
 def test_slack_list_is_capped(members):
@@ -211,7 +209,7 @@ def test_position_newest_then_fcc_then_last_set_place(members, monkeypatch):
                                                       IN.y, IN.x)])  # fmt: skip
     where = mine.my_position(me, NOW)
     assert (where["source"], where["lat"]) == ("aprs", IN.y)  # the newest
-    # All over an hour old: the FCC licence address.
+    # All over an hour old: the FCC license address.
     cache.clear()
     monkeypatch.setattr(resolve, "_aprs", lambda m: [])
     UserPresence.objects.filter(user=me).update(located_at=NOW - timedelta(minutes=90))
@@ -222,7 +220,7 @@ def test_position_newest_then_fcc_then_last_set_place(members, monkeypatch):
     # Their own limit: 2 hours keeps the app's position.
     me.my_alerts_stale_minutes = 120
     assert mine.my_position(me, NOW)["source"] == "app"
-    # No licence: Home or Work, whichever was set last; nothing at all: the old position.
+    # No license: Home or Work, whichever was set last; nothing at all: the old position.
     me.my_alerts_stale_minutes = 60
     License.objects.filter(callsign="K4AAA").update(location=None)
     assert mine.my_position(me, NOW)["old"]
@@ -363,3 +361,9 @@ def test_admin_pages_with_notices_on(admin_client, admin_user):
     User.objects.filter(pk=admin_user.pk).update(toast_my_alerts=True, toast_aprs=True)
     page = admin_client.get(reverse("console:streams"))
     assert page.status_code == 200 and b"notices.js" not in page.content
+
+
+def test_old_license_addresses_redirect(client):
+    response = client.get("/stats/licences/?tab=x")
+    assert response.status_code == 301 and response["Location"] == "/stats/licenses/?tab=x"
+    assert client.get("/stats/licences.csv")["Location"] == "/stats/licenses.csv"

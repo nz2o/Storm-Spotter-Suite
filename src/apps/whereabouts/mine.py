@@ -5,7 +5,7 @@ choose, and pop-up notices in the app.
 **Where they are**: the newest of their live dot (the app or APRS), their Home or Work
 status (as of when the app last saw them), and APRS or Spotter Network positions from
 People positions. Older than their own limit (1 hour unless they change it, Places →
-Location tracking), it gives way to their FCC licence address; with none, their Home or
+Location tracking), it gives way to their FCC license address; with none, their Home or
 Work, whichever was set last; with neither, the old position, marked as old. Only they see
 it (on their map, and in My Alerts).
 """
@@ -34,7 +34,7 @@ def _label(source, status=""):
     if source == "place":
         return f"Your {status} (your status)"
     if source == "uls":
-        return "Your FCC licence address"
+        return "Your FCC license address"
     if source in ("home_place", "work_place"):
         return f"Your {'Home' if source == 'home_place' else 'Work'} (saved place)"
     return resolve.SOURCES.get(source, source)
@@ -62,7 +62,7 @@ def _current(user, now, stale_minutes):
     return out
 
 
-def _licence(user):
+def _license(user):
     from apps.uls.models import License, Precision
 
     calls = [c.upper() for c in (user.callsign, user.gmrs_callsign) if c]
@@ -88,9 +88,9 @@ def my_position(user, now=None):
 
     if newest is not None and now - newest[0] <= timedelta(minutes=stale):
         return result(*newest)
-    licence = _licence(user)
-    if licence is not None:
-        return result(None, "uls", licence.y, licence.x, _label("uls"))
+    license = _license(user)
+    if license is not None:
+        return result(None, "uls", license.y, license.x, _label("uls"))
     place = SavedPlace.objects.filter(user=user).order_by("-updated_at").first()
     if place is not None:
         source = f"{place.kind}_place"

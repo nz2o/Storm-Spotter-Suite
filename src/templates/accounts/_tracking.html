@@ -36,7 +36,7 @@
     <fieldset class="stack" id="my-alerts">
       <legend>My Alerts</legend>
       <input type="hidden" name="alerts_form" value="1">
-      <p class="muted small">My Alerts, on the home page, shows the alerts and outlooks where we think you are: the newest of your live tracking, your Home or Work status, APRS and Spotter Network. If that's older than the time below, it's your FCC licence address instead; with none, your Home or Work place, whichever you set last. Only you see it, on your map too.{% if my_alerts.where %} Right now: <b>{{ my_alerts.where.label }}</b>{% if my_alerts.where.old %} (old){% endif %}.{% else %} Right now we don't know.{% endif %}</p>
+      <p class="muted small">My Alerts, on the home page, shows the alerts and outlooks where we think you are: the newest of your live tracking, your Home or Work status, APRS and Spotter Network. If that's older than the time below, it's your FCC license address instead; with none, your Home or Work place, whichever you set last. Only you see it, on your map too.{% if my_alerts.where %} Right now: <b>{{ my_alerts.where.label }}</b>{% if my_alerts.where.old %} (old){% endif %}.{% else %} Right now we don't know.{% endif %}</p>
       <label>Use my FCC address or Home/Work when my position is older than
         <select name="my_alerts_stale_minutes">{% for v, l in my_alerts.stale %}<option value="{{ v }}"{% if v == request.user.my_alerts_stale_minutes %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
       </label>

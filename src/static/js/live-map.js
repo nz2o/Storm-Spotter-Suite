@@ -940,7 +940,7 @@
         '<div class="small muted">' + esc([o.city, o.state].filter(Boolean).join(", ")) +
         (o.expires ? " · expires " + esc(o.expires) : "") +
         ' · <a href="https://wireless2.fcc.gov/UlsApp/UlsSearch/license.jsp?licKey=' + encodeURIComponent(o.usi) +
-        '" target="_blank" rel="noopener">FCC licence</a></div></div>';
+        '" target="_blank" rel="noopener">FCC license</a></div></div>';
     }).join("");
     var more = g.ops.length > ULS_SHOWN ? '<div class="small muted">and ' + (g.ops.length - ULS_SHOWN) + " more here</div>" : "";
     return '<div class="aprs-pop uls-pop">' + (g.approx ? '<div class="small muted">Approximate: ZIP code centre</div>' : "") +

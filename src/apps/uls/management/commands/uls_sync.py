@@ -13,7 +13,7 @@ from apps.uls import fcc, jobs, load
 
 
 class Command(BaseCommand):
-    help = "Refresh FCC ULS amateur licences and geocode them."
+    help = "Refresh FCC ULS amateur licenses and geocode them."
 
     def add_arguments(self, parser):
         group = parser.add_mutually_exclusive_group()

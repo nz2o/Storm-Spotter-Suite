@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from . import views
 
@@ -14,7 +15,16 @@ urlpatterns = [
     path("stats/moderation.csv", views.moderation_csv, name="stats-moderation-csv"),
     path("stats/training/", views.training_page, name="stats-training"),
     path("stats/training.csv", views.training_csv, name="stats-training-csv"),
-    path("stats/licences/", views.licences_page, name="stats-licences"),
-    path("stats/licences.csv", views.licences_csv, name="stats-licences-csv"),
+    path("stats/licenses/", views.licenses_page, name="stats-licenses"),
+    path("stats/licenses.csv", views.licenses_csv, name="stats-licenses-csv"),
+    # The old British spelling's addresses (bookmarks), before 2026-12-19.
+    path(
+        "stats/licences/",
+        RedirectView.as_view(pattern_name="stats-licenses", query_string=True, permanent=True),
+    ),
+    path(
+        "stats/licences.csv",
+        RedirectView.as_view(pattern_name="stats-licenses-csv", query_string=True, permanent=True),
+    ),
     path("stats/training/settings/", views.training_settings, name="stats-training-settings"),
 ]

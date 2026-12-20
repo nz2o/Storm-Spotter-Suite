@@ -35,8 +35,8 @@
     {% else %}
     <p class="muted small">No one and nothing we know of{% if not inside.people_shown %} on the place lists you can see{% endif %}.</p>
     {% endif %}
-    {% if inside.fcc_more %}<p class="muted small">…and {{ inside.fcc_more }} more FCC licensees at their licence addresses.</p>
-    {% elif inside.fcc_count and not inside.fcc %}<p class="muted small">Also {{ inside.fcc_count }} FCC licensee{{ inside.fcc_count|pluralize }} at {{ inside.fcc_count|pluralize:"their licence address,their licence addresses" }} (listed for warnings only).</p>{% endif %}
+    {% if inside.fcc_more %}<p class="muted small">…and {{ inside.fcc_more }} more FCC licensees at their license addresses.</p>
+    {% elif inside.fcc_count and not inside.fcc %}<p class="muted small">Also {{ inside.fcc_count }} FCC licensee{{ inside.fcc_count|pluralize }} at {{ inside.fcc_count|pluralize:"their license address,their license addresses" }} (listed for warnings only).</p>{% endif %}
     <p class="muted small">{% if inside.people_shown %}People from the People positions layer (Everyone), Home and Work of those who allow it, {% else %}Your Home and Work, {% endif %}and places from place lists included in alerts{% if user.is_authenticated %} (yours: <a href="{% url 'place-lists' %}">Place lists</a>){% endif %}. Only what's inside the alert's area.</p>
   </section>
   {% endif %}

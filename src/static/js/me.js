@@ -433,7 +433,7 @@
     if (tracking) post({});
 
     // Where My Alerts thinks you are (home page; owner request 2026-12-19), when it isn't
-    // where your own dot is: e.g. your FCC licence address once your position is old.
+    // where your own dot is: e.g. your FCC license address once your position is old.
     // Only you see it.
     var alertsMarker = null;
     function drawAlertsSpot() {

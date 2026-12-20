@@ -99,7 +99,7 @@ def test_newest_current_position_wins_then_home_then_fcc(members, monkeypatch):
     placed, covered = resolve.placed("licensed")
     [(person, source, at, lat, lon)] = placed
     assert (person.name, source, lat) == ("Alice Able", "aprs", 36.5) and "K4AAA" in covered
-    # GMRS and no-licence views never use APRS; Alice isn't GMRS, so isn't shown there.
+    # GMRS and no-license views never use APRS; Alice isn't GMRS, so isn't shown there.
     assert resolve.best(person, "gmrs")[0] == "app"
     assert resolve.best(person, "everyone")[0] == "aprs"  # Everyone: the newest of the three
     # Nothing current: Home only if she allows it, else her FCC address (added by the map).
@@ -219,7 +219,7 @@ def test_home_or_work_status_is_current_as_of_last_seen(members):
     assert resolve.placed("recent")[0][0][1] == "place"  # but heard from today
 
 
-def test_unlocated_licences_at_their_zip_code_centre(client, admin_user):
+def test_unlocated_licenses_at_their_zip_code_centre(client, admin_user):
     from apps.core.models import ZipCentroid
     from apps.uls.models import Precision
 

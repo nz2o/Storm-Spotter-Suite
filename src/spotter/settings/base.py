@@ -82,7 +82,7 @@ INSTALLED_APPS = [
     "apps.placefiles",
     "apps.stats",
     "apps.aprs",  # the app side of APRS; the monitor itself is apps.aprsmon
-    "apps.uls",  # FCC ULS amateur licences, their geocoding and the operators map layer
+    "apps.uls",  # FCC ULS amateur licenses, their geocoding and the operators map layer
     "apps.whereabouts",  # people positions: best-known position per person (no tables)
     "apps.slack",
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
@@ -367,7 +367,7 @@ CELERY_BEAT_SCHEDULE.update(
         # Data; then the full file weekly, daily changes and geocoding.
         "uls-tick": {"task": "apps.uls.tasks.tick", "schedule": crontab(minute=23)},
         # Census data: loads the ZIP code centres if they're missing (they're the fallback
-        # location for reports, people and FCC licences).
+        # location for reports, people and FCC licenses).
         "census-check": {"task": "apps.core.tasks.census_check", "schedule": crontab(minute=11)},
         "lift-expired-suspensions": {
             "task": "apps.accounts.tasks.lift_expired_suspensions",

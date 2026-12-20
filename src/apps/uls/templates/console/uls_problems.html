@@ -14,7 +14,7 @@
   <a class="btn small" href="?state={{ state }}&amp;reason={{ reason }}&amp;q={{ q|urlencode }}&amp;format=csv">CSV</a>
 </form>
 <form method="get" action="{% url 'console:uls-callsign' %}" class="row">
-  <label>Any licence by callsign <input type="text" name="call" maxlength="10" class="mono" placeholder="e.g. K4ABC"></label>
+  <label>Any license by callsign <input type="text" name="call" maxlength="10" class="mono" placeholder="e.g. K4ABC"></label>
   <button class="btn small" type="submit">Open</button>
   <span class="muted small">to correct or pin an address that was found but put in the wrong place.</span>
 </form>
@@ -39,7 +39,7 @@
       <th><a href="{{ columns.address.url }}">Address as filed{{ columns.address.arrow }}</a>
         <span class="muted small">· <a href="{{ columns.city.url }}">city{{ columns.city.arrow }}</a> · <a href="{{ columns.zip.url }}">ZIP{{ columns.zip.arrow }}</a></span></th>
       <th><a href="{{ columns.why.url }}">Why{{ columns.why.arrow }}</a></th>
-      <th><a href="{{ columns.licences.url }}">Licences{{ columns.licences.arrow }}</a>
+      <th><a href="{{ columns.licenses.url }}">Licenses{{ columns.licenses.arrow }}</a>
         <span class="muted small">· <a href="{{ columns.callsign.url }}">callsign{{ columns.callsign.arrow }}</a></span></th>
       <th></th></tr></thead>
     <tbody>
@@ -79,10 +79,10 @@
       <button class="btn small" type="submit">Import</button>
     </form>
   </div>
-  <p class="muted small">Exports are JSON (made for moving between sites); the CSV is for editing in a spreadsheet; the import takes either. Moves fixes between sites: they're matched by the address exactly as filed with the FCC, which every site sees the same, so a fix lands on the same licences anywhere. The export includes pins, corrections, ZIP centres, hidden and ignored addresses. Rows you write by hand can give a <code>callsign</code> instead of an <code>address_key</code>, with <code>fix</code> (correct, pin, zip, hide or ignore), and <code>corrected_address</code> or <code>latitude</code> and <code>longitude</code>.</p>
+  <p class="muted small">Exports are JSON (made for moving between sites); the CSV is for editing in a spreadsheet; the import takes either. Moves fixes between sites: they're matched by the address exactly as filed with the FCC, which every site sees the same, so a fix lands on the same licenses anywhere. The export includes pins, corrections, ZIP centres, hidden and ignored addresses. Rows you write by hand can give a <code>callsign</code> instead of an <code>address_key</code>, with <code>fix</code> (correct, pin, zip, hide or ignore), and <code>corrected_address</code> or <code>latitude</code> and <code>longitude</code>.</p>
   {% if fixes %}
   <table class="data uls-table">
-    <thead><tr><th>Address as filed</th><th>Fix</th><th>Licences now</th><th>By</th><th></th></tr></thead>
+    <thead><tr><th>Address as filed</th><th>Fix</th><th>Licenses now</th><th>By</th><th></th></tr></thead>
     <tbody>
     {% for f in fixes %}
       <tr>

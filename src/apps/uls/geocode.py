@@ -16,7 +16,7 @@
 PO boxes (however they're written: is_po_box) are never sent to a geocoder: they go straight
 to their ZIP centre, and aren't listed as problems unless their ZIP has no centre.
 
-Only licences in the chosen states (or all, if set) whose geocode_due has come are done, in
+Only licenses in the chosen states (or all, if set) whose geocode_due has come are done, in
 chunks, until the run's time budget is used; the rest wait for the next run.
 """
 
@@ -204,18 +204,18 @@ class Pass:
             self.counts["errors"] += 1
             self.errors.append(f"A corrected address wasn't found: {fix.corrected[:80]}")
 
-    def chunk(self, licences):
+    def chunk(self, licenses):
         zips = {
             z.zip_code: z.location
-            for z in ZipCentroid.objects.filter(zip_code__in={zip5(x.zip_code) for x in licences})
+            for z in ZipCentroid.objects.filter(zip_code__in={zip5(x.zip_code) for x in licenses})
         }
         overrides = {
             o.raw_key: o
-            for o in AddressOverride.objects.filter(raw_key__in={x.raw_key for x in licences})
+            for o in AddressOverride.objects.filter(raw_key__in={x.raw_key for x in licenses})
         }
         wanted = {}  # norm_key -> (normalized, street, city, state, zip) to look up
-        waiting = {}  # norm_key -> [licences]
-        for lic in licences:
+        waiting = {}  # norm_key -> [licenses]
+        for lic in licenses:
             fix = overrides.get(lic.raw_key)
             if fix is not None and fix.action == AddressOverride.Action.IGNORE:
                 fix = None  # only off the problems list: located as usual
@@ -307,7 +307,7 @@ class Pass:
             else:
                 for lic in waiting[nk]:  # no geocoder set: ZIP centres only
                     self._zip(lic, zips, "zip")
-        License.objects.bulk_update(licences, FIELDS, batch_size=2000)
+        License.objects.bulk_update(licenses, FIELDS, batch_size=2000)
 
     def _look_up(self, ask, cached):
         """{norm_key: (lat, lon, provider, matched)}; self.asked: keys a geocoder answered
@@ -409,7 +409,7 @@ def scope(cfg, now):
 
 
 def fixes_due(cfg, now):
-    """Due licences whose address has a fix: the fix is applied, no geocoder asked."""
+    """Due licenses whose address has a fix: the fix is applied, no geocoder asked."""
     return due(cfg, now).filter(raw_key__in=_fixed())
 
 
@@ -429,11 +429,11 @@ def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None, s
     for query in queries:
         last = 0
         while not work.out_of_time():
-            licences = list(query.filter(usi__gt=last).order_by("usi")[:CHUNK])
-            if not licences:
+            licenses = list(query.filter(usi__gt=last).order_by("usi")[:CHUNK])
+            if not licenses:
                 break
-            work.chunk(licences)
-            last = licences[-1].usi
+            work.chunk(licenses)
+            last = licenses[-1].usi
             if progress is not None:
                 progress(dict(work.counts))
             if work.halted():
@@ -448,7 +448,7 @@ def run(budget_seconds=1200, cfg=None, now=None, raw_keys=None, progress=None, s
 
 
 def relocate(*raw_keys):
-    """Geocode every licence filed at these addresses now (after an administrator's fix)."""
+    """Geocode every license filed at these addresses now (after an administrator's fix)."""
     from . import boundaries
 
     License.objects.filter(raw_key__in=raw_keys).update(geocode_due=timezone.now())

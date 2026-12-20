@@ -60,7 +60,7 @@ def test_deny_list_and_trustee():
     entry(club, b)
     assert callsigns.may_use(a, "W4CLB") and "W4CLB" in callsigns.amateur_choices(a)
     assert not callsigns.may_use(b, "W4CLB") and "W4CLB" not in callsigns.amateur_choices(b)
-    assert not callsigns.may_use(person("nocall", None), "W4CLB")  # needs a licence
+    assert not callsigns.may_use(person("nocall", None), "W4CLB")  # needs a license
     entry(club, trustee)  # the trustee may always use it
     assert callsigns.may_use(trustee, "W4CLB")
 

@@ -42,7 +42,7 @@ def load_zip_centroids():
 def census_check():
     """The Census job (owner request 2026-12-17: kept apart from the FCC ULS jobs): load the
     ZIP code centres if they're missing. They're the fallback location for reports, people
-    and licences alike; a 1 MB Census file. Status and errors show in Config → Reports."""
+    and licenses alike; a 1 MB Census file. Status and errors show in Config → Reports."""
     from .models import ZipCentroid
 
     if ZipCentroid.objects.exists():

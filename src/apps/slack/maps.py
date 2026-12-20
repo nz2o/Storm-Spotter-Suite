@@ -334,7 +334,7 @@ def _draw_caption(image, text):
 
 def _draw_points(static_map, image, points):
     """Dots for who and what is inside the alert: people green, FCC licensees (at their
-    licence address) amber and smaller, places white."""
+    license address) amber and smaller, places white."""
     draw = ImageDraw.Draw(image)
     order = {"fcc": 0, "place": 1, "person": 2}  # people on top
     for p in sorted(points, key=lambda p: order.get(p["kind"], 1)):
