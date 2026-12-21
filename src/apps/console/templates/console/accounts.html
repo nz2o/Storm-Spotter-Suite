@@ -96,17 +96,17 @@
   </section>
 
   <section class="panel wide" id="trained">
-    <h2>People and roles <span class="chip">{{ trained_count }} trained</span> <span class="chip">{{ net_control_count }} net control</span> <span class="chip">{{ public_safety_count }} public safety</span> <span class="chip">{{ admin_count }} administrator{{ admin_count|pluralize }}</span></h2>
+    <h2>People and roles <span class="chip">{{ trained_count }} trained</span> <span class="chip">{{ net_control_count }} net control</span> <span class="chip">{{ public_safety_count }} public safety</span> <span class="chip">{{ developer_count }} developer{{ developer_count|pluralize }}</span> <span class="chip">{{ admin_count }} administrator{{ admin_count|pluralize }}</span></h2>
     <p class="muted">Mark the people you know have completed spotter training (e.g. NWS SKYWARN). Their reports show 🎓 <b>Trained spotter</b> on the site and in Slack, and the public view can filter to them. The training dates are what the person entered on their profile; only an administrator can mark someone. Each report keeps whether its sender was marked when it was sent.</p>
     <p class="muted">Click a name to edit that person's profile on the site (details, phones, CWAs, who sees it, photo).</p>
     <p class="muted"><b>Net control</b> lets someone start a net at any time and take over as net control station (NCS) from whoever is acting. Without it, people can start a net only as Config → Nets allows. Acting as NCS needs a callsign.</p>
-    <p class="muted"><b>Public safety / EMA / NWS</b> is for emergency management, public safety and National Weather Service staff: they (with net control and administrators) see the injuries and fatalities section and the sender's phone on storm reports, and can open the <b>Report log</b> with CSV / GeoJSON export. It gives no moderation, net control or admin powers. <b>Role</b> sets the site role: <i>administrator</i> gets the admin panel and Config (you can't remove your own, or the last one); <i>moderator</i> and <i>standard</i> don't.</p>
+    <p class="muted"><b>Public safety / EMA / NWS</b> is for emergency management, public safety and National Weather Service staff: they (with net control and administrators) see the injuries and fatalities section and the sender's phone on storm reports, and can open the <b>Report log</b> with CSV / GeoJSON export. It gives no moderation, net control or admin powers. <b>Developer</b> lets someone make API keys so scripts and other systems can read storm reports and nets as them (Config → API turns the API on and sets its limits); it gives no other powers. <b>Role</b> sets the site role: <i>administrator</i> gets the admin panel and Config (you can't remove your own, or the last one); <i>moderator</i> and <i>standard</i> don't.</p>
     <form method="get" action="{% url 'console:accounts' %}#trained" class="row">
       <input type="search" name="q" value="{{ query }}" placeholder="Name, callsign or email" aria-label="Search people">
       <button class="btn small" type="submit">Search</button>{% if query %} <a class="btn small" href="{% url 'console:accounts' %}#trained">Clear</a>{% endif %}
     </form>
     <table class="data">
-      <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th><th>Net control</th><th>Public safety</th><th>Role</th></tr>
+      <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th><th>Net control</th><th>Public safety</th><th>Developer</th><th>Role</th></tr>
       {% for p in people %}
       <tr>
         <td><a href="{{ public_base }}/people/{{ p.pk }}/edit/" title="Edit their profile">{{ p.get_full_name|default:p.username }}</a>{% if p.callsign %} <span class="chip">{{ p.callsign }}</span>{% endif %}</td>
@@ -134,6 +134,13 @@
           </form>
         </td>
         <td>
+          <form method="post" action="{% url 'console:account-developer' p.pk %}">{% csrf_token %}
+            <input type="hidden" name="q" value="{{ query }}">
+            {% if p.is_developer %}<span class="chip ok">Developer</span> <input type="hidden" name="on" value="0"><button class="btn small" type="submit">Remove</button>
+            {% else %}<input type="hidden" name="on" value="1"><button class="btn small" type="submit">Give role</button>{% endif %}
+          </form>
+        </td>
+        <td>
           <form method="post" action="{% url 'console:account-role' p.pk %}" class="row nowrap" onsubmit="return this.role.value !== 'administrator' || this.role.dataset.was === 'administrator' || confirm('Make this person an administrator? They get the admin panel and every Config page.')">{% csrf_token %}
             <input type="hidden" name="q" value="{{ query }}">
             <select name="role" data-was="{{ p.site_role }}" aria-label="Site role for {{ p.get_full_name|default:p.username }}">{% for value, label in site_roles %}<option value="{{ value }}"{% if value == p.site_role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
@@ -142,7 +149,7 @@
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="7" class="muted">No one found.</td></tr>
+      <tr><td colspan="8" class="muted">No one found.</td></tr>
       {% endfor %}
     </table>
     {% if people|length == 50 %}<p class="muted small">Showing 50; search to find someone else.</p>{% endif %}

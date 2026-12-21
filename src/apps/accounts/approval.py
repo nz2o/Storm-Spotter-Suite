@@ -302,6 +302,22 @@ def set_net_manager(user, by, on):
     user.save(update_fields=["modified_by", "modified_at"])
 
 
+DEVELOPER_ROLE = "developer"
+
+
+def set_developer(user, by, on):
+    """An administrator grants (or removes) the Developer role: may make API keys to read
+    storm reports and nets from scripts and other systems (FR-123; owner decision
+    2026-12-21). Removing it stops their keys working (they stay listed)."""
+    group, _ = Group.objects.get_or_create(name=DEVELOPER_ROLE)
+    if on:
+        user.groups.add(group)
+    else:
+        user.groups.remove(group)
+    user.modified_by = by
+    user.save(update_fields=["modified_by", "modified_at"])
+
+
 # --- roles ------------------------------------------------------------------------------------
 
 SITE_ROLES = {

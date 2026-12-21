@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}API keys · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<h1>API keys</h1>
+<p class="muted">An API key lets a script or another system (a dispatch system, a spreadsheet, ARES reporting) read storm reports and nets <b>as you</b>: it sees what you can see here, read-only. Treat a key like a password. See <a href="{% url 'api-docs' %}">how to use the API</a>.</p>
+{% if problem %}<p class="result warn">{{ problem }}{% if keys %} Your keys below don't work while this is so.{% endif %}</p>{% endif %}
+
+{% if new_key %}
+<section class="panel" id="new-key">
+  <h2>Your new key: “{{ new_key.name }}”</h2>
+  <p class="result warn">Copy it now: it's shown <b>only this once</b>. If you lose it, revoke it and make another.</p>
+  <div class="row"><input type="text" readonly value="{{ new_key.key }}" class="mono" style="width:100%" aria-label="Your new API key" onclick="this.select()"></div>
+  <p class="muted small">Try it: <code class="mono">curl -H "Authorization: Bearer {{ new_key.key }}" {{ base }}</code></p>
+</section>
+{% endif %}
+
+{% if not problem %}
+<details class="panel fold" id="make"{% if not keys %} open{% endif %}>
+  <summary><h2>Make a key</h2></summary>
+  <form method="post" action="{% url 'api-key-create' %}" class="stack">{% csrf_token %}
+    <label>Name <input type="text" name="name" maxlength="80" required placeholder="What will use it, e.g. County EOC dispatch"></label>
+    <fieldset><legend>It may read</legend>
+      {% for value, label in scopes %}<label class="check"><input type="checkbox" name="scopes" value="{{ value }}" checked> <span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <label>Expires <select name="days">{% for days, label in expiry %}<option value="{{ days }}">{{ label }}</option>{% endfor %}</select></label>
+    <p class="muted small">You can have up to {{ cfg.max_keys }} working keys. Each is limited to {{ cfg.per_minute }} requests a minute{% if cfg.per_day %} and {{ cfg.per_day }} a day{% endif %}.</p>
+    <div class="row"><button class="btn primary" type="submit">Make key</button></div>
+  </form>
+</details>
+{% endif %}
+
+<section class="panel" id="keys">
+  <h2>Your keys</h2>
+  <table class="data">
+    <tr><th>Name</th><th>Key</th><th>May read</th><th>Made</th><th>Last used</th><th>Expires</th><th></th></tr>
+    {% for k in keys %}
+    <tr>
+      <td>{{ k.name }}</td>
+      <td class="mono">{{ k.prefix }}…</td>
+      <td>{{ k.scope_labels|join:", " }}</td>
+      <td>{{ k.created_at|local:"M j, Y H:i" }}</td>
+      <td>{% if k.last_used_at %}{{ k.last_used_at|local:"M j, Y H:i" }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{% if k.expires_at %}{{ k.expires_at|local:"M j, Y" }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{% if k.revoked_at %}<span class="chip">revoked {{ k.revoked_at|local:"M j" }}{% if k.revoked_by and k.revoked_by != request.user %} by an administrator{% endif %}</span>
+        {% else %}<form method="post" action="{% url 'api-key-revoke' k.pk %}" onsubmit="return confirm('Revoke this key? Anything using it stops working.')">{% csrf_token %}<button class="btn small danger" type="submit">Revoke</button></form>{% endif %}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="7" class="muted">No keys yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

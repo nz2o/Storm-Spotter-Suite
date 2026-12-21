@@ -1,6 +1,7 @@
 from django.urls import path
 
 from apps.accounts import distress_console
+from apps.api import console as api_console
 from apps.aprs import console as aprs_console
 from apps.nets import district_console
 from apps.placefiles import console as placefile_console
@@ -50,6 +51,9 @@ urlpatterns = [
     path("polling/<str:key>/run/", views.polling_run, name="polling-run"),
     path("accounts/", views.accounts_page, name="accounts"),
     path("distress/", distress_console.page, name="distress"),
+    path("api/", api_console.page, name="api"),
+    path("api/settings/", api_console.save, name="api-settings"),
+    path("api/keys/<int:pk>/revoke/", api_console.revoke, name="api-key-revoke"),
     path("distress/settings/", distress_console.settings_save, name="distress-settings"),
     path("distress/<int:pk>/close/", distress_console.close, name="distress-close"),
     path("reports/", views.reports_page, name="reports"),
@@ -123,6 +127,7 @@ urlpatterns = [
         views.account_public_safety_auto,
         name="account-public-safety-auto",
     ),
+    path("accounts/<int:pk>/developer/", views.account_developer, name="account-developer"),
     path(
         "accounts/<int:pk>/public-safety/",
         views.account_public_safety,
