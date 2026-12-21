@@ -11,6 +11,7 @@ urlpatterns = [
     path("v1/stations", views.stations),
     path("v1/station/<str:callsign>", views.station),
     path("v1/followed", views.followed),
+    path("v1/voice", views.voice),
     path("v1/messages", views.messages),
     path("v1/emergencies", views.emergencies),
     path("v1/weather", views.weather),

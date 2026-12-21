@@ -54,6 +54,8 @@ class Station(models.Model):
     freq = models.CharField(max_length=10, blank=True, default="")
     tone = models.CharField(max_length=5, blank=True, default="")
     offset_khz = models.SmallIntegerField(null=True, blank=True)
+    # When the station last gave a voice frequency (FR-62: repeaters' "last used").
+    freq_at = models.DateTimeField(null=True, blank=True)
     mice_status = models.CharField(max_length=12, blank=True, default="")
     device = models.CharField(max_length=40, blank=True, default="")
     via_rf = models.BooleanField(default=False)

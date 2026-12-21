@@ -97,8 +97,12 @@ class RepeaterAdmin(AuditAdmin):
         "state",
         "organization",
         "on_map",
+        "last_used_at",
+        "last_used_via",
+        "last_used_by",
         "is_active",
     ]
+    readonly_fields = ["last_used_at", "last_used_via", "last_used_by"]
     list_filter = ["is_active", "organization", "state"]
     search_fields = ["callsign", "city", "notes"]
 

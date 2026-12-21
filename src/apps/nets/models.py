@@ -42,6 +42,11 @@ class Repeater(AuditModel):
         CTCSS = "ctcss", "CTCSS (PL)"
         DCS = "dcs", "DCS"
 
+    class Via(models.TextChoices):
+        NONE = "", "—"
+        NET = "net", "Net check-in"
+        APRS = "aprs", "APRS"
+
     callsign = models.CharField(max_length=10)
     frequency_mhz = models.DecimalField(max_digits=8, decimal_places=4)
     offset_khz = models.IntegerField(default=0, help_text="e.g. -600 or +5000; 0 = simplex")
@@ -55,6 +60,11 @@ class Repeater(AuditModel):
     )
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
+    # Last used (FR-62): the newest of a check-in to a net on it and an APRS station nearby
+    # beaconing its frequency (apps.nets.lastused); how it was seen, and by whom.
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    last_used_via = models.CharField(max_length=4, choices=Via.choices, blank=True, default="")
+    last_used_by = models.CharField(max_length=150, blank=True, default="")
 
     class Meta:
         db_table = "nets_repeater"
@@ -75,6 +85,10 @@ class Repeater(AuditModel):
             ),
             models.CheckConstraint(
                 condition=Q(callsign__regex=CALLSIGN_RE), name="nets_repeater_callsign_format"
+            ),
+            models.CheckConstraint(
+                condition=Q(last_used_via__in=["", "net", "aprs"]),
+                name="nets_repeater_last_used_via",
             ),
         ]
 

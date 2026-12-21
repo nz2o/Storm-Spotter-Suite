@@ -429,6 +429,10 @@ def check_in(net, by, callsign, kind="fixed", location_text="", name="", lat=Non
             entry = _log(net, K.CHECK_IN, text, who, by=by)
         if source == Station.LocationSource.PINNED:
             _trail_pin(station, where)
+        if not chat:  # heard on the air: the net's repeaters were just used (FR-62)
+            from . import lastused
+
+            lastused.record(net.repeaters.all(), entry.at, "net", call)
     if location_text and station.location is None:
         from .tasks import locate_station
 
@@ -738,6 +742,10 @@ def off_frequency(net, by, text, station_id=None):
         now = timezone.now()
         station.off_freq_to, station.off_freq_mhz, station.off_freq_since = label, mhz, now
         station.save(update_fields=["off_freq_to", "off_freq_mhz", "off_freq_since"])
+        if mhz is not None:  # FR-62: the repeater(s) on that frequency
+            from . import lastused
+
+            lastused.record(lastused.on_frequency(mhz), now, "net", station.label)
         return _log(net, K.OFF_FREQUENCY, f"to {label}", station.label, by=by, at=now)
 
 

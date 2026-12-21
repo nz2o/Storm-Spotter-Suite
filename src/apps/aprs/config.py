@@ -38,6 +38,13 @@ AUDIENCES = {
 MESSAGE_DAYS = (1, 365)
 MAX_WATCHED = 50
 BULLETIN_DEFAULTS = {"on": False, "show": True, "slack_channel": "", "keep": "", "ignore": ""}
+# Repeaters' "last used" from APRS (FR-62): which stations' beaconed voice frequency counts.
+REPEATER_KINDS = {
+    "moving": "Mobile stations only (default: a home station parked on a repeater all day "
+    "would make it look always in use)",
+    "all": "Mobile, fixed and other stations",
+}
+REPEATER_KM = (5, 300)
 MARGIN_KM = (0, 500)
 RETENTION_HOURS = (1, 72)
 IDLE_SECONDS = (5, 300)
@@ -66,6 +73,10 @@ DEFAULTS = {
     "weather_layer_default_on": False,
     # Possible power-outage and coverage signs (FR-179).
     "power": {},
+    # Repeaters' "last used" (FR-62): also from stations nearby beaconing its frequency.
+    "repeater_use": True,
+    "repeater_kinds": "moving",
+    "repeater_km": 80,
 }
 POWER_SIGNALS = {
     "low_voltage": "Low voltage (below the station's learned normal)",
@@ -199,8 +210,10 @@ def get():
     out["retention_hours"] = _clamp(
         out["retention_hours"], RETENTION_HOURS, DEFAULTS["retention_hours"]
     )
+    out["repeater_use"] = bool(out["repeater_use"])
+    out["repeater_km"] = _clamp(out["repeater_km"], REPEATER_KM, DEFAULTS["repeater_km"])
     for key, choices in (("history", HISTORY), ("who_shows", WHO_SHOWS),
-                         ("emergency", EMERGENCY)):  # fmt: skip
+                         ("emergency", EMERGENCY), ("repeater_kinds", REPEATER_KINDS)):  # fmt: skip
         if out[key] not in choices:
             out[key] = DEFAULTS[key]
     return out

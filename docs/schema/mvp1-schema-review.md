@@ -649,6 +649,16 @@ NWS alert posts in Slack get a card layout (owner request 2026-12-19): a bar in 
 | `core_site_setting` key `slack.alert_cards`: `layout` (`card`/`classic`, default card), `small_maps` (`large`/`thumbnail`, default large), `mention_inside` (default off), `here_types` (event type names, default none) | Config → Slack Streams → Alert cards. Names, not ids, for @here, as for direct message choices |
 | `core_site_setting` key `map.alert_map`: `style` (default `roads`) | Config → Map → Base maps → Slack alert maps (Round 49 follow-up): the base map under Slack alert map images |
 
+## 56. Round 51: repeaters last used (2026-12-20, MVP3 backlog)
+
+Each repeater shows when it was last used (FR-62; owner decision 2026-12-20): the newest of a check-in on the air to a net on it and an APRS station near it beaconing its frequency (radios that send the voice frequency they're tuned to). Net use is written as it happens, by the check-in and Off net frequency code (one UPDATE of the net's repeaters, in the same transaction; done in the app rather than a trigger so it stays with the rest of the net logic and its tests). The APRS monitor has its own database, so it can't be a trigger there either (and that table takes every beacon): a worker job asks the monitor every 5 minutes for beacons since its last run (Config → Polling, *Repeaters last used*) and matches them in memory.
+
+| Change | Why |
+|---|---|
+| `nets_repeater.last_used_at` timestamptz (nullable), `last_used_via` varchar(4) NOT NULL default '' (CHECK: '' / net / aprs), `last_used_by` varchar(150) NOT NULL default '' (`nets/0019`) | Kept on the repeater and only ever moved forward, so it outlives the APRS monitor's retention and doesn't need the nets' rows. *By* is the station's callsign (a name on a chat net); the public map shows only the time and how, net control's repeater list shows who. No index: read with the repeater, and written by primary key |
+| `aprsmon_station.freq_at` timestamptz (nullable) (APRS monitor, `aprsmon/0006`) | When the station last gave a voice frequency. `freq` is kept from earlier beacons, so without it a station would look like it was on that frequency whenever it was last heard. No index, as for the table's other columns: an index on a column every beacon rewrites would end in-place (HOT) updates. `GET /v1/voice` reads it over the site's area (people's stations only, not objects or infrastructure) |
+| `core_site_setting` key `aprs.settings`: `repeater_use` (default on), `repeater_kinds` (`moving` / `all`, default moving), `repeater_km` (5–300, default 80) | Config → APRS → *Repeaters last used*: whether APRS counts, which stations (a home station parked on a repeater all day would make it look always in use), and how near the repeater (the same frequency is reused farther away) |
+
 ## Regenerating the DDL
 
 ```

@@ -137,6 +137,14 @@ FEEDS = [
         15,
     ),  # fmt: skip
     Feed(
+        "repeater_use",
+        "Repeaters last used, from APRS beacons (net check-ins count at once)",
+        "apps.nets.tasks.update_repeater_use",
+        None,
+        300,
+        60,
+    ),  # fmt: skip
+    Feed(
         "placefiles",
         "Placefile refresh check (live placefile URLs, each at its own Refresh)",
         "apps.placefiles.tasks.refresh_placefiles",

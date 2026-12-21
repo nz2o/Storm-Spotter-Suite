@@ -119,6 +119,7 @@ def page(request):
             "audience_choices": list(config.AUDIENCES.items()),
             "weather_choices": list(config.WEATHER.items()),
             "power_choices": list(config.POWER_SIGNALS.items()),
+            "repeater_kind_choices": list(config.REPEATER_KINDS.items()),
             "kinds": [(k, label, cfg["store"][k]) for k, label in config.KIND_LABELS],
             "followed": len(live.followers()),
         },
@@ -186,6 +187,9 @@ def save(request):
             "slack_channel": post.get("bln_channel", ""),
         },
         "message_days": _int(post.get("message_days"), config.DEFAULTS["message_days"]),
+        "repeater_use": post.get("repeater_use") == "on",
+        "repeater_kinds": post.get("repeater_kinds", ""),
+        "repeater_km": _int(post.get("repeater_km"), config.DEFAULTS["repeater_km"]),
     }
     config.save(values, by=request.user)
     result = sync.sync()
