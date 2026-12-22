@@ -13,9 +13,9 @@ liability, forfeitures) aren't in the license data; L and X are what the data sh
 
 Only services whose FCC data is loaded (Config → FCC ULS Data) give a verdict: an amateur-
 looking callsign with no amateur data, or a GMRS one with no GMRS data, gets no mark. The
-part checked is the base callsign: APRS SSIDs (-9), GMRS unit numbers (/2) and portable
-prefixes or suffixes (VE3/W4ABC, W4ABC/P) are set aside. Special event 1x1 callsigns aren't
-in ULS, so they show ❌.
+part checked is the base callsign: APRS SSIDs (-9), GMRS unit numbers (/2), portable
+prefixes or suffixes (VE3/W4ABC, W4ABC/P) and D-STAR module letters (KD4SAM B, W4ABC  G)
+are set aside. Special event 1x1 callsigns aren't in ULS, so they show ❌.
 
 Verdicts are cached for an hour per callsign; ``prime`` looks a list up at once.
 
@@ -58,9 +58,10 @@ NONE = Verdict("")
 
 def base(callsign):
     """The callsign to look up: "kd4sam-9" → "KD4SAM", "VE3/W4ABC" → "W4ABC",
-    "WRQB638/2" → "WRQB638"; "" when nothing in it looks like a callsign."""
-    text = (callsign or "").strip().upper().split("-")[0]
-    for part in sorted(text.split("/"), key=len, reverse=True):
+    "WRQB638/2" → "WRQB638", D-STAR's "KD4SAM B" (padded to 8, module letter last) →
+    "KD4SAM"; "" when nothing in it looks like a callsign."""
+    parts = re.split(r"[^A-Z0-9]+", (callsign or "").upper())
+    for part in sorted(parts, key=len, reverse=True):
         if AMATEUR.match(part) or GMRS.match(part):
             return part
     return ""

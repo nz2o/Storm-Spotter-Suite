@@ -53,7 +53,8 @@ def gone(call, status, usi=99, service="amateur"):
     "text, want",
     [("kd4sam-9", "KD4SAM"), ("VE3/W4ABC", "W4ABC"), ("W4ABC/P", "W4ABC"),
      ("WRQB638/2", "WRQB638"), ("KAB1234", "KAB1234"), ("", ""), ("NOCALL", ""),
-     ("W1AW", "W1AW"), ("K4", "")],
+     ("W1AW", "W1AW"), ("K4", ""), ("KD4SAM B", "KD4SAM"), ("W4ABC  G", "W4ABC"),
+     ("KD4SAM-B", "KD4SAM"), (" kd4sam  ", "KD4SAM"), ("KD4SAM/ID51", "KD4SAM")],
 )  # fmt: skip
 def test_base_callsign(text, want):
     assert verify.base(text) == want
@@ -163,6 +164,9 @@ def test_map_endpoint(client):
     data = client.get("/map/callsigns/?c=KD4SAM-9,W9ZZZ,junk").json()
     assert data["KD4SAM-9"]["state"] == "ok" and data["KD4SAM-9"]["mark"] == "✅"
     assert data["W9ZZZ"]["state"] == "bad" and data["junk"] is None
+    dstar = client.get("/map/callsigns/", {"c": "KD4SAM B,W4ABC  G"}).json()
+    assert dstar["KD4SAM B"]["state"] == "ok"  # keys come back as sent, for the map's cache
+    assert dstar["W4ABC  G"]["state"] == "bad"
     many = ",".join(f"W9A{chr(65 + i % 26)}{chr(65 + i // 26)}" for i in range(150))
     assert len(client.get("/map/callsigns/?c=" + many).json()) == verify_max()
 

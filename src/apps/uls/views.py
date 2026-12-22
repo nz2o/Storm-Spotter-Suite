@@ -254,7 +254,7 @@ def callsign_checks(request):
     mark} or null}. Public, like the license data itself (apps.uls.verify)."""
     from .verify import prime
 
-    calls = [c.strip()[:12] for c in request.GET.get("c", "").split(",") if c.strip()]
+    calls = [c[:12] for c in request.GET.get("c", "").split(",") if c.strip()]
     found = prime(calls[:MAX_CHECKS])
     response = JsonResponse({c: v.as_dict() for c, v in found.items()})
     response["Cache-Control"] = "public, max-age=300"
