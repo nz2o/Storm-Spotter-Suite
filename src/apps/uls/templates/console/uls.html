@@ -91,6 +91,16 @@
     <p class="muted small">Operators at the same address share one marker. With grouping on, a view wider than about 3° or with more than 3,000 operators shows count bubbles, so "Any zoom" works even with every state geocoded. With GMRS kept, the layer has Amateur and GMRS filters.</p>
   </div>
 </details>
+<details class="panel fold" id="checks" open>
+  <summary><h2>Callsign checks</h2><span class="muted">✅ ❌ ‼️ ⏳</span></summary>
+  <div class="stack">
+    <p class="muted small">Every callsign the app shows gets a mark from this data: ✅ an active license, ❌ cancelled, expired, terminated or not on record, ‼️ pending legal status or termination pending.</p>
+    <label>Show ⏳ instead of ✅ when a license expires within
+      <select name="expiring_days">{% for v, label in expiring_choices %}<option value="{{ v }}"{% if v == cfg.expiring_days %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <p class="muted small">The license is still valid; ⏳ is a reminder to renew (the FCC allows renewal in the last 90 days). It shows beside callsigns and in map pop-ups, not as a map marker badge. Changes show within the hour.</p>
+  </div>
+</details>
 <div class="row"><button class="btn primary" type="submit">Save</button></div>
 </form>
 {% if status.tiger %}{% with t=status.tiger %}

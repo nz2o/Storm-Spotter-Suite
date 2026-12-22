@@ -678,7 +678,7 @@ A mark beside every callsign for what the FCC's license data says (FR-186; owner
 |---|---|
 | New **`uls_inactive`** (`uls/0009`): `id`, `callsign` varchar(10), `service` varchar(8) (CHECK: amateur / gmrs, `uls_inactive_service`), `status` varchar(1), `usi` bigint, `granted`, `expires`, `last_action` date (nullable), `loaded_at`; UNIQUE (`callsign`, `service`) (`uls_inactive_call`) | The newest non-active license (HD status other than A) per callsign and service, from the same files as `uls_license`. One row per callsign rather than per license: only the latest status is shown. A full load upserts from every inactive HD record (only rows that changed are rewritten) and deletes callsigns no longer in the file; a daily load upserts its own records. A callsign with an active license is left out, and removed when one appears. Looked up by callsign through the unique index, whose first column it is; no other index |
 | No change to `uls_license` | The check reads `callsign` (already indexed), status, class and expiry; the profile's name note reads `first_name`, `last_name` and `name` by callsign |
-| No new settings | The mark follows whether each service's FCC data is loaded (`uls.state`). Verdicts are cached for an hour in the Django cache, not the database |
+| `core_site_setting` key `uls.settings`: `expiring_days` (0 / 30 / 60 / 90, default 30) | ⏳ for a license expiring within that many days. Otherwise the mark follows whether each service's FCC data is loaded (`uls.state`). Verdicts are cached for an hour in the Django cache, not the database |
 
 ## Regenerating the DDL
 

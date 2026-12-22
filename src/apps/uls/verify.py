@@ -6,7 +6,9 @@ and the map), a mark says what the FCC's ULS data says about it:
 - ✅ an active license (status A) not past its expiry date;
 - ❌ no active license: cancelled, expired, terminated (where revocations end), parent
   station cancelled, or no license on record at all;
-- ‼️ pending legal status (L) or termination pending (X): the FCC is acting on it.
+- ‼️ pending legal status (L) or termination pending (X): the FCC is acting on it;
+- ⏳ in place of ✅ for an active license expiring within Config's window (30 days by
+  default, or 60, 90 or off): still valid, a reminder to renew. Not a map marker badge.
 
 The FCC has no "suspended" status, and its enforcement actions (notices of apparent
 liability, forfeitures) aren't in the license data; L and X are what the data shows.
@@ -36,13 +38,13 @@ CACHE_SECONDS = 3600
 CACHE_KEY = "uls:verify:{}"
 AMATEUR = re.compile(r"^[AKNW][A-Z]?[0-9][A-Z]{1,3}$")
 GMRS = re.compile(r"^(W[A-Z]{3}[0-9]{3}|K[A-Z]{2}[0-9]{4})$")
-MARKS = {"ok": "✅", "bad": "❌", "flag": "‼️"}
+MARKS = {"ok": "✅", "soon": "⏳", "bad": "❌", "flag": "‼️"}
 FLAG_STATUSES = ("L", "X")
 
 
 @dataclass(frozen=True)
 class Verdict:
-    state: str  # "ok", "bad", "flag", or "" (no verdict: not a callsign, or no data)
+    state: str  # "ok", "soon" (expiring), "bad", "flag", or "" (no verdict)
     title: str = ""  # what the mark's tooltip says
 
     @property
@@ -78,7 +80,7 @@ def loaded_services():
     return {s for s in ("amateur", "gmrs") if config.service_state(s).get("full_loaded_at")}
 
 
-def _verdicts(calls, services):
+def _verdicts(calls, services, soon_days=0):
     from .models import Inactive, License
     from .views import CLASSES
 
@@ -90,6 +92,11 @@ def _verdicts(calls, services):
         label = "GMRS" if lic.service == "gmrs" else CLASSES.get(lic.operator_class, "")
         if lic.expires and lic.expires < today:
             out[lic.callsign] = Verdict("bad", f"FCC license expired {lic.expires:%b %-d, %Y}")
+        elif lic.expires and soon_days and (lic.expires - today).days <= soon_days:
+            days = (lic.expires - today).days
+            when = "today" if days == 0 else "in 1 day" if days == 1 else f"in {days} days"
+            words = ", ".join(w for w in (label, f"expires {lic.expires:%b %-d, %Y}, {when}") if w)
+            out[lic.callsign] = Verdict("soon", f"FCC license active ({words})")
         else:
             words = ", ".join(w for w in (label, f"expires {lic.expires:%b %-d, %Y}"
                                           if lic.expires else "") if w)  # fmt: skip
@@ -109,6 +116,12 @@ def _verdicts(calls, services):
     return out
 
 
+def _soon_days():
+    from . import config
+
+    return config.get()["expiring_days"]
+
+
 def prime(callsigns):
     """{original callsign: Verdict} for many at once (cached per base callsign)."""
     bases = {c: base(c) for c in callsigns if c}
@@ -124,7 +137,7 @@ def prime(callsigns):
         if missing:
             services = loaded_services()
             if services:
-                fresh = _verdicts(sorted(missing), services)
+                fresh = _verdicts(sorted(missing), services, _soon_days())
             else:
                 fresh = dict.fromkeys(missing, NONE)
             cache.set_many(
