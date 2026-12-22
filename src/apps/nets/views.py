@@ -23,6 +23,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.accounts import callsigns
 from apps.alerts.models import Office
 from apps.aprs.views import map_config as aprs_map_config
+from apps.uls.views import check_config as callsign_check_config
 from apps.uls.views import map_config as uls_map_config
 from apps.whereabouts.views import map_config as people_map_config
 
@@ -285,6 +286,9 @@ def _panels(request, net):
             : settings_["recent_checkouts"]
         ]
     )
+    from apps.uls.verify import prime
+
+    prime([s.callsign for s in stations + recent_out if s.callsign])  # FCC marks, one lookup
     queue = list(
         NetReport.objects.filter(net=net)
         .select_related("report__hazard", "reason")
@@ -419,6 +423,7 @@ def _map_config(net, user=None, request=None):
         "nwrUrl": reverse("map-nwr"),
         **aprs_map_config(user),
         **uls_map_config(user),
+        **callsign_check_config(),
         **people_map_config(user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),

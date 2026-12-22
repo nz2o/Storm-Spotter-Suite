@@ -126,6 +126,41 @@ class License(models.Model):
         return self.maps_link[0]
 
 
+class Inactive(models.Model):
+    """The latest license of a callsign that has no active one (callsign checks; owner
+    request 2026-12-21): cancelled, expired, terminated (revocations end here), pending legal
+    status... From the same FCC files as uls_license; just the header, no name or address."""
+
+    class Status(models.TextChoices):
+        CANCELLED = "C", "Cancelled"
+        EXPIRED = "E", "Expired"
+        LEGAL = "L", "Pending legal status"
+        PARENT = "P", "Parent station cancelled"
+        TERMINATED = "T", "Terminated"
+        TERM_PENDING = "X", "Termination pending"
+
+    callsign = models.CharField(max_length=10)
+    service = models.CharField(max_length=8, choices=Service.choices)
+    status = models.CharField(max_length=1)
+    usi = models.BigIntegerField()
+    granted = models.DateField(null=True, blank=True)
+    expires = models.DateField(null=True, blank=True)
+    last_action = models.DateField(null=True, blank=True)
+    loaded_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "uls_inactive"
+        constraints = [
+            models.UniqueConstraint(fields=["callsign", "service"], name="uls_inactive_call"),
+            models.CheckConstraint(
+                condition=Q(service__in=["amateur", "gmrs"]), name="uls_inactive_service"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.callsign} ({self.status})"
+
+
 def maps_url(address):
     """A Google Maps search for an address (owner request 2026-12-17): a plain link, no key."""
     from urllib.parse import quote

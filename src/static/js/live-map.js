@@ -80,6 +80,41 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  // A callsign in a pop-up; its FCC license mark (✅ ❌ ‼️, apps.uls.verify) is added after
+  // it when the pop-up opens (fillChecks).
+  function csSpan(call, cls) {
+    return '<span class="' + (cls || "mono") + '" data-cs="' + esc(call) + '">' + esc(call) + "</span>";
+  }
+  var csCache = {};
+  function fillChecks(root) {
+    if (!cfg.csCheckUrl || !root) return;
+    var els = Array.prototype.slice.call(root.querySelectorAll("[data-cs]:not([data-cs-done])"));
+    if (!els.length) return;
+    var need = [];
+    els.forEach(function (el) {
+      var c = el.getAttribute("data-cs");
+      if (!(c in csCache) && need.indexOf(c) < 0) need.push(c);
+    });
+    function apply() {
+      els.forEach(function (el) {
+        if (el.hasAttribute("data-cs-done")) return;
+        el.setAttribute("data-cs-done", "1");
+        var v = csCache[el.getAttribute("data-cs")];
+        if (!v || !v.mark) return;
+        var mark = document.createElement("span");
+        mark.className = "cs-check cs-" + v.state;
+        mark.title = v.title;
+        mark.setAttribute("aria-label", v.title);
+        mark.textContent = v.mark;
+        el.after(" ", mark);
+      });
+    }
+    if (!need.length) return apply();
+    fetch(cfg.csCheckUrl + "?c=" + encodeURIComponent(need.slice(0, 100).join(",")), { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) { need.forEach(function (c) { csCache[c] = d[c] || null; }); apply(); })
+      .catch(function () {});
+  }
   // Times in the viewer's zone (base.html's sssTime): "14:05Z" or "09:05 CDT".
   function hhmmz(iso) { return window.sssTime.hm(iso); }
   function dayHhmmz(iso) { return window.sssTime.dayHm(iso); }
@@ -88,8 +123,8 @@
   function reporterHtml(r) {
     if (!r) return "";
     var ids = [];
-    if (r.callsign) ids.push('<span class="mono">' + esc(r.callsign) + "</span>");
-    if (r.gmrs) ids.push('GMRS <span class="mono">' + esc(r.gmrs) + "</span>");
+    if (r.callsign) ids.push(csSpan(r.callsign));
+    if (r.gmrs) ids.push("GMRS " + csSpan(r.gmrs));
     if (r.dmr_id) ids.push('DMR <span class="mono">' + esc(r.dmr_id) + "</span>");
     if (r.radio_id) ids.push('Radio ID <span class="mono">' + esc(r.radio_id) + "</span>");
     return '<div class="small popup-reporter">' + (r.name ? esc(r.name) : "") +
@@ -114,6 +149,7 @@
   }
 
   var map = L.map(el, { zoomControl: true, preferCanvas: false }).setView(cfg.center, 8);
+  map.on("popupopen", function (ev) { fillChecks(ev.popup.getElement()); });
   // Placefiles (placefiles.js): the viewer's site-wide and own GR-style placefiles.
   var placefiles = window.sssPlacefiles
     ? window.sssPlacefiles.create(map, cfg.placefiles, prefs, savePrefs, { manageUrl: cfg.placefilesManageUrl })
@@ -698,7 +734,8 @@
     return "📻 " + esc(s.freq) + " MHz" + (tone ? " " + esc(tone) : "") + (off ? " " + off : "");
   }
   function aprsPopup(s) {
-    var head = '<b class="mono">' + esc(s.call) + "</b>" + (s.symbol ? " · " + esc(s.symbol) : "");
+    var head = (s.owner ? '<b class="mono">' + esc(s.call) + "</b>" : "<b>" + csSpan(s.call) + "</b>") +
+      (s.symbol ? " · " + esc(s.symbol) : "");
     var lines = [];
     if (s.owner) lines.push("Object sent by " + esc(s.owner));
     if (s.emergency) lines.push('<span class="aprs-alarm">⚠ Mic-E ' + (s.emergency === "emergency" ? "EMERGENCY" : "Priority") + "</span>");
@@ -1057,7 +1094,7 @@
     var calls = [p.amateur, p.gmrs].filter(Boolean);
     var src = (cfg.peopleSources || {})[p.source] || p.source;
     var who = p.url ? '<a href="' + esc(p.url) + '">' + esc(p.name || calls[0] || "Unknown") + "</a>" : esc(p.name || calls[0] || "Unknown");
-    return "<div><b>" + who + "</b>" + (calls.length ? ' <span class="mono">' + calls.map(esc).join(" · ") + "</span>" : "") + "</div>" +
+    return "<div><b>" + who + "</b>" + (calls.length ? " " + calls.map(function (c) { return csSpan(c); }).join(" · ") : "") + "</div>" +
       '<div class="small"><span class="age-dot" style="background:' + (PEOPLE_COLORS[p.source] || "#e5e7eb") + '"></span> ' + esc(src) +
       (p.at ? ", " + esc(dayHhmmz(p.at)) : "") + "</div>";
   }
@@ -1268,7 +1305,7 @@
           '<b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
           (p.kind !== "lsr" && p.source ? '<div class="small muted">' + esc(p.source) + '</div>' : '') +
-          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + csSpan(p.callsign, "") : '') + '</div>' +
           reporterHtml(p.reporter) +
           (p.kind === "lsr"
             ? '<div class="small"><span class="chip nws-chip">NWS Local Storm Report</span>' + (p.source ? ' <span class="muted">' + esc(p.source) + '</span>' : '') + '</div>' +
@@ -1348,7 +1385,7 @@
       layer.bindPopup(
         '<div class="map-popup"><b>' + esc(p.label) + (p.magnitude ? ' ' + esc(p.magnitude) : '') + '</b>' +
           (p.place ? '<div class="small">' + esc(p.place) + (p.approximate ? ' <span class="muted">(approx. location)</span>' : '') + '</div>' : '') +
-          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + esc(p.callsign) : '') + '</div>' +
+          '<div class="small mono">' + esc(dayHhmmz(p.observed)) + (p.callsign && !p.reporter ? ' · ' + csSpan(p.callsign, "") : '') + '</div>' +
           reporterHtml(p.reporter) +
           '<div class="small"><span class="chip">' + esc(STATE_TEXT[p.state] || "") + '</span></div>' +
           detailButton(p) +
@@ -1376,7 +1413,7 @@
       var p = f.properties;
       var kind = p.kind || p.status;
       layer.bindTooltip(esc(p.callsign) + " · " + esc(kind), { direction: "top", permanent: false });
-      layer.bindPopup('<div class="map-popup"><b class="mono">' + esc(p.callsign) + '</b> <span class="chip">' + esc(kind) + '</span>' +
+      layer.bindPopup('<div class="map-popup"><b>' + csSpan(p.callsign) + '</b> <span class="chip">' + esc(kind) + '</span>' +
         (p.place ? '<div class="small">' + esc(p.place) + (p.located === "geocoded" ? ' <span class="muted">(approx.)</span>' : '') + '</div>' : '') +
         (p.self ? '<div class="small">Status: <b>' + esc(p.self) + '</b></div>' : '') +
         (p.enRoute ? '<div class="small">→ On the way to <b>' + esc(p.enRoute) + '</b>' + (p.eta ? ', ETA ' + esc(hhmmz(p.eta)) : '') + '</div>' : '') +
@@ -2483,7 +2520,7 @@
             }).join("");
             marker.bindTooltip(esc(p.label) + ": " + esc(p.name), { direction: "top" });
             marker.bindPopup('<div class="map-popup"><b class="' + (p.kind === "mayday" ? "warn-text" : "") + '">🆘 ' + esc(p.label) + "</b>" +
-              "<div><b>" + esc(p.name) + "</b>" + (p.callsign && p.name.indexOf(p.callsign) < 0 ? ' <span class="mono">' + esc(p.callsign) + "</span>" : "") + "</div>" +
+              "<div><b>" + esc(p.name) + "</b>" + (p.callsign && p.name.indexOf(p.callsign) < 0 ? " " + csSpan(p.callsign) : "") + "</div>" +
               (p.reason ? "<div>" + esc(p.reason) + "</div>" : "") +
               '<div class="small mono">Raised ' + esc(dayHhmmz(p.raised)) + "</div>" +
               '<div class="small">Position: ' + esc(p.source) + (p.located ? " · " + esc(dayHhmmz(p.located)) : "") + "</div>" +

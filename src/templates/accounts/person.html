@@ -5,7 +5,8 @@
 <div class="person-page">
 <section class="panel">
   <div class="person-head">{% avatar p.user 96 photo_shown %}
-  <h1>{{ p.name }}{% if p.callsign %} <span class="mono muted">{{ p.callsign }}</span>{% endif %}</h1></div>
+  <h1>{{ p.name }}{% if p.callsign %} <span class="mono muted">{{ p.callsign }}</span> {{ p.callsign|cs_check }}{% endif %}</h1></div>
+  {% for call, fcc_name in fcc_names %}<p class="muted small fcc-name-note" title="The FCC license is in a different name than the one registered here. That can be normal (a nickname, a married name); worth a look.">Name on the FCC license for <span class="mono">{{ call }}</span>: {{ fcc_name }}</p>{% endfor %}
   {% if p.trained %}<p><span class="trained-badge small">🎓 Trained spotter</span></p>{% endif %}
   {% if p.deactivated %}<p class="result warn">This account is deactivated.{% if admin %} Contact details are shown because you're an administrator; reactivate it in Config → Accounts.{% endif %}</p>{% endif %}
   {% if is_me %}<p class="muted small">This is your own profile: you see everything. Others see what you chose in <a href="{% url 'account_profile' %}#sharing">Who sees my profile</a>.</p>{% endif %}
@@ -15,7 +16,7 @@
     <p class="muted">{{ p.name }} keeps their profile private.</p>
   {% else %}
   <dl class="report-ids person-fields">
-    {% if p.gmrs %}<dt>GMRS</dt><dd class="mono">{{ p.gmrs }}</dd>{% endif %}
+    {% if p.gmrs %}<dt>GMRS</dt><dd><span class="mono">{{ p.gmrs }}</span> {{ p.gmrs|cs_check }}</dd>{% endif %}
     {% if p.dmr_id %}<dt>DMR ID</dt><dd class="mono">{{ p.dmr_id }}</dd>{% endif %}
     {% if p.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ p.radio_id }}</dd>{% endif %}
     {% if p.training_first or p.training_latest %}<dt>Spotter training</dt><dd>{% if p.training_first %}first {{ p.training_first|date:"Y-m-d" }}{% endif %}{% if p.training_first and p.training_latest %} · {% endif %}{% if p.training_latest %}latest {{ p.training_latest|date:"Y-m-d" }}{% endif %}</dd>{% endif %}

@@ -66,8 +66,8 @@
     <p>{% if who.profile_id %}<a href="{% url 'person' who.profile_id %}">{{ who.name|default:"(name not given)" }}</a>{% else %}{{ who.name|default:"(name not given)" }}{% endif %}{% if r.reporter_trained %} <span class="trained-badge small">🎓 Trained spotter</span>{% endif %}</p>
     {% if who.callsign or who.gmrs or who.dmr_id or who.radio_id %}
     <dl class="report-ids">
-      {% if who.callsign %}<dt>Amateur radio</dt><dd class="mono">{{ who.callsign }}</dd>{% endif %}
-      {% if who.gmrs %}<dt>GMRS</dt><dd class="mono">{{ who.gmrs }}</dd>{% endif %}
+      {% if who.callsign %}<dt>Amateur radio</dt><dd><span class="mono">{{ who.callsign }}</span> {{ who.callsign|cs_check }}</dd>{% endif %}
+      {% if who.gmrs %}<dt>GMRS</dt><dd><span class="mono">{{ who.gmrs }}</span> {{ who.gmrs|cs_check }}</dd>{% endif %}
       {% if who.dmr_id %}<dt>DMR ID</dt><dd class="mono">{{ who.dmr_id }}</dd>{% endif %}
       {% if who.radio_id %}<dt>Public safety radio ID</dt><dd class="mono">{{ who.radio_id }}</dd>{% endif %}
     </dl>
@@ -81,7 +81,7 @@
     <p>{{ source }}</p>
     {% if r.source != "self" %}
     <p class="small">
-      {% if r.source_name %}{{ r.source_name }}{% endif %}{% if r.source_callsign %} <span class="mono">{{ r.source_callsign }}</span>{% endif %}
+      {% if r.source_name %}{{ r.source_name }}{% endif %}{% if r.source_callsign %} <span class="mono">{{ r.source_callsign }}</span> {{ r.source_callsign|cs_check }}{% endif %}
       {% if phones_ok and r.source_phone %} · <span class="mono">{{ r.source_phone }}</span>{% endif %}
     </p>
     {% if r.source_url %}<p class="small"><a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">{{ r.source_url|truncatechars:60 }}</a></p>{% endif %}

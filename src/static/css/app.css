@@ -317,6 +317,7 @@ fieldset.hazards { border: 0; padding: 0; margin: 0; }
 .chip.hazard-other { color: #cbd5e1; border-color: #94a3b8; }
 .chip.nws-chip { color: #93c5fd; border-color: #3b82f6; font-weight: 600; }
 .trained-badge { color: #fcd34d; }
+.cs-check { cursor: help; font-size: .85em; }
 .report-filter { margin: 0 0 6px; font-size: 0.9em; }
 .report-filter summary { cursor: pointer; color: var(--muted, #9aa4b2); }
 .report-filter form { display: grid; gap: 6px; padding: 6px 0; }

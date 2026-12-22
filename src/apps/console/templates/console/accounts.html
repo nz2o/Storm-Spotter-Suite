@@ -10,7 +10,7 @@
       <tr><th>Name</th><th>Email</th><th>Phone</th><th>Signed up with</th><th>Requested</th><th></th></tr>
       {% for row in rows %}
       <tr>
-        <td><a href="{{ public_base }}/people/{{ row.user.pk }}/edit/" title="Edit their profile">{{ row.user.get_full_name|default:row.user.username }}</a>{% if row.user.callsign %} <span class="chip">{{ row.user.callsign }}</span>{% endif %}</td>
+        <td><a href="{{ public_base }}/people/{{ row.user.pk }}/edit/" title="Edit their profile">{{ row.user.get_full_name|default:row.user.username }}</a>{% if row.user.callsign %} <span class="chip">{{ row.user.callsign }}</span> {{ row.user.callsign|cs_check }}{% endif %}</td>
         <td>{% for e in row.emails %}<div>{{ e }}</div>{% endfor %}{% if row.public_safety_email %}<div><span class="chip ok" title="Verified address in a trusted public safety domain">Public safety{% if gov_auto.mode != "off" %} · role given{% endif %}</span></div>{% endif %}</td>
         <td class="mono">{% for p in row.phones %}<div>{{ p }}</div>{% empty %}—{% endfor %}</td>
         <td>{{ row.via }}</td>
@@ -109,7 +109,7 @@
       <tr><th>Person</th><th>Training (self-reported)</th><th>Status</th><th></th><th>Net control</th><th>Public safety</th><th>Developer</th><th>Role</th></tr>
       {% for p in people %}
       <tr>
-        <td><a href="{{ public_base }}/people/{{ p.pk }}/edit/" title="Edit their profile">{{ p.get_full_name|default:p.username }}</a>{% if p.callsign %} <span class="chip">{{ p.callsign }}</span>{% endif %}</td>
+        <td><a href="{{ public_base }}/people/{{ p.pk }}/edit/" title="Edit their profile">{{ p.get_full_name|default:p.username }}</a>{% if p.callsign %} <span class="chip">{{ p.callsign }}</span> {{ p.callsign|cs_check }}{% endif %}</td>
         <td class="mono small">{% if p.spotter_training_first or p.spotter_training_latest %}first {{ p.spotter_training_first|date:"Y-m-d"|default:"?" }} · latest {{ p.spotter_training_latest|date:"Y-m-d"|default:"?" }}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td>{% if p.is_trained_spotter %}<span class="chip ok">🎓 trained</span> <span class="muted small">by {{ p.trained_spotter_by|person:"(removed account)" }}, {{ p.trained_spotter_at|date:"Y-m-d" }}</span>{% else %}<span class="muted">not marked</span>{% endif %}</td>
         <td>

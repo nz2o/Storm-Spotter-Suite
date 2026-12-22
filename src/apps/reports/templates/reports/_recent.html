@@ -7,7 +7,7 @@
   {% if r.kind == "lsr" %}
   <div class="small"><span class="chip nws-chip">NWS LSR</span> <span class="muted">{{ r.office }}{% if r.source %} · {{ r.source }}{% endif %}</span></div>
   {% else %}
-  <div class="muted small">{% if r.source %}{{ r.source }} · {% endif %}{{ r.callsign|default:"" }}{% if r.trained %} <span class="trained-badge">🎓 trained spotter</span>{% endif %}{% if r.relayed %} <span class="chip relayed-chip">✓ relayed to NWS</span>{% else %} · spotter report{% endif %}</div>
+  <div class="muted small">{% if r.source %}{{ r.source }} · {% endif %}{{ r.callsign|default:"" }}{% if r.callsign %} {{ r.callsign|cs_check }}{% endif %}{% if r.trained %} <span class="trained-badge">🎓 trained spotter</span>{% endif %}{% if r.relayed %} <span class="chip relayed-chip">✓ relayed to NWS</span>{% else %} · spotter report{% endif %}</div>
   {% endif %}
 </div>
 {% empty %}

@@ -18,8 +18,8 @@
     {% for row in rows %}
       <tr>
         <td class="person-cell">{% avatar row.u 28 row.photo %}<a href="{% url 'person' row.u.pk %}">{{ row.u.get_full_name|default:row.u.username }}</a>{% if row.u.is_trained_spotter %} <span title="Trained spotter">🎓</span>{% endif %}</td>
-        <td class="mono">{{ row.u.callsign|default:"" }}</td>
-        <td class="mono">{{ row.gmrs }}</td>
+        <td><span class="mono">{{ row.u.callsign|default:"" }}</span> {{ row.u.callsign|cs_check }}</td>
+        <td><span class="mono">{{ row.gmrs }}</span> {{ row.gmrs|cs_check }}</td>
         <td class="mono">{{ row.cwas|join:" " }}</td>
       </tr>
     {% empty %}

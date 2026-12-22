@@ -42,7 +42,7 @@
   <table class="data">
     <thead><tr><th>From</th><th>To</th><th>NCS</th><th>Operator</th><th>How</th><th>Length</th></tr></thead>
     <tbody>{% for s in shifts %}
-      <tr><td class="mono">{{ s.started_at|local:t }}</td><td class="mono">{% if s.ended_at %}{{ s.ended_at|local:t }}{% else %}—{% endif %}</td><td class="mono">{{ s.callsign }}</td><td>{{ s.user|person }}</td><td>{{ s.get_how_display }}</td><td>{{ s.duration }}</td></tr>
+      <tr><td class="mono">{{ s.started_at|local:t }}</td><td class="mono">{% if s.ended_at %}{{ s.ended_at|local:t }}{% else %}—{% endif %}</td><td><span class="mono">{{ s.callsign }}</span> {{ s.callsign|cs_check }}</td><td>{{ s.user|person }}</td><td>{{ s.get_how_display }}</td><td>{{ s.duration }}</td></tr>
     {% endfor %}</tbody>
   </table>
   {% endif %}
@@ -52,7 +52,7 @@
   <table class="data">
     <thead><tr><th>In</th><th>Out</th><th>Station</th><th>Type</th><th>Place</th><th>Time in net</th></tr></thead>
     <tbody>{% for st in stations %}
-      <tr><td class="mono">{{ st.checked_in_at|local:t }}</td><td class="mono">{% if st.checked_out_at %}{{ st.checked_out_at|local:t }}{% else %}—{% endif %}</td><td><span class="mono">{{ st.label }}</span>{% if st.callsign and st.name %} <span class="muted">{{ st.name }}</span>{% endif %}{% if st.online %} <span class="chip">online</span>{% endif %}</td><td>{{ st.kind_label }}</td><td>{{ st.location_text }}</td><td>{{ st.duration }}</td></tr>
+      <tr><td class="mono">{{ st.checked_in_at|local:t }}</td><td class="mono">{% if st.checked_out_at %}{{ st.checked_out_at|local:t }}{% else %}—{% endif %}</td><td><span class="mono">{{ st.label }}</span>{% if st.callsign %} {{ st.callsign|cs_check }}{% endif %}{% if st.callsign and st.name %} <span class="muted">{{ st.name }}</span>{% endif %}{% if st.online %} <span class="chip">online</span>{% endif %}</td><td>{{ st.kind_label }}</td><td>{{ st.location_text }}</td><td>{{ st.duration }}</td></tr>
     {% endfor %}</tbody>
   </table>
   {% else %}<p class="muted">No stations checked in.</p>{% endif %}
@@ -67,7 +67,7 @@
         <td class="mono">{{ row.report_id }}</td>
         <td>{{ item.label }}{% if item.magnitude %} {{ item.magnitude }}{% endif %}{% if item.test %} <span class="chip">TEST</span>{% endif %}</td>
         <td>{{ item.place|default:"" }}{% if item.approximate %} <span class="muted">(approximate)</span>{% endif %}</td>
-        <td class="mono">{{ item.callsign|default:"—" }}</td>
+        <td><span class="mono">{{ item.callsign|default:"—" }}</span> {{ item.callsign|cs_check }}</td>
         <td>{% if row.disposition %}{{ row.get_disposition_display }}{% if row.reason %} <span class="muted">· {{ row.reason.label }}{% if row.disposition_note %}: {{ row.disposition_note }}{% endif %}</span>{% endif %}{% if row.disposition_at %} <span class="muted mono">{{ row.disposition_at|local:t }}{% if row.disposition_by %} {{ row.disposition_by|person }}{% endif %}</span>{% endif %}{% else %}<strong>Not dispositioned</strong>{% endif %}</td>
         {% if casualties_ok %}<td>{% if r.casualties %}{{ r.casualties.injuries }} / {{ r.casualties.fatalities }}{% endif %}</td>{% endif %}
       </tr>
