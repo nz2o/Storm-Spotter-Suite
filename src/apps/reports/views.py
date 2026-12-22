@@ -381,14 +381,14 @@ def _relay(report_id):
 def recent(request):
     """Home page "Recent reports" panel (htmx partial): spotter reports and NWS LSRs,
     filtered like the map."""
+    from apps.uls.verify import prime
+
     from .feed import ReportFilter, items
 
     report_filter = ReportFilter.from_query(request.GET)
-    return render(
-        request,
-        "reports/_recent.html",
-        {"items": items(report_filter, limit=50), "filter": report_filter},
-    )
+    rows = items(report_filter, limit=50)
+    prime([r.get("callsign") for r in rows if r.get("callsign")])  # FCC marks, one lookup
+    return render(request, "reports/_recent.html", {"items": rows, "filter": report_filter})
 
 
 @login_required
@@ -613,6 +613,9 @@ def report_log(request):
     viewer = Viewer(request.user)
     cas = access.can_see_casualties(request.user)  # moderators: the log without them
     rows = [log.row(r, zone, viewer, cas) for r in qs[: log.PAGE_ROWS]]
+    from apps.uls.verify import prime
+
+    prime([r["callsign"] for r in rows if r["callsign"]])  # FCC marks, one lookup
     return render(
         request,
         "reports/log.html",

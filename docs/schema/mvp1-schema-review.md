@@ -670,6 +670,16 @@ A read-only API for storm reports and nets (FR-123, FR-124; owner decisions 2026
 | `core_site_setting` key `api.settings`: `mode` (off / admins / developers, default off), `per_minute` (60), `per_day` (5,000; 0 none), `max_keys` (5), `max_days` (0: no limit), `key_in_url` (off) | Config → People → API. Rate limits are counted in Redis (a key per API key per minute and per day), not the database; refusals are recorded in `core_rate_limit_hit` (name `api`) like the site's other limits |
 | No change to `reports_*` / `nets_*` | The API reads the Report log's and the after-action report's queries. `?since=` filters storm reports on `created_at` (received since) and also on `observed_at` no more than 3 days before it: reports are only accepted for the last 48 hours, so none are missed, and the existing `reports_report_observed_idx` finds them; no index on `created_at` is needed |
 
+## 58. Round 53: callsign checks (2026-12-21, MVP3 backlog)
+
+A mark beside every callsign for what the FCC's license data says (FR-186; owner request 2026-12-21): ✅ active, ❌ cancelled, expired, terminated or not on record, ‼️ pending legal status or termination pending. `uls_license` holds active licenses only, so "not active" and "never licensed" couldn't be told apart.
+
+| Change | Why |
+|---|---|
+| New **`uls_inactive`** (`uls/0009`): `id`, `callsign` varchar(10), `service` varchar(8) (CHECK: amateur / gmrs, `uls_inactive_service`), `status` varchar(1), `usi` bigint, `granted`, `expires`, `last_action` date (nullable), `loaded_at`; UNIQUE (`callsign`, `service`) (`uls_inactive_call`) | The newest non-active license (HD status other than A) per callsign and service, from the same files as `uls_license`. One row per callsign rather than per license: only the latest status is shown. A full load upserts from every inactive HD record (only rows that changed are rewritten) and deletes callsigns no longer in the file; a daily load upserts its own records. A callsign with an active license is left out, and removed when one appears. Looked up by callsign through the unique index, whose first column it is; no other index |
+| No change to `uls_license` | The check reads `callsign` (already indexed), status, class and expiry; the profile's name note reads `first_name`, `last_name` and `name` by callsign |
+| No new settings | The mark follows whether each service's FCC data is loaded (`uls.state`). Verdicts are cached for an hour in the Django cache, not the database |
+
 ## Regenerating the DDL
 
 ```

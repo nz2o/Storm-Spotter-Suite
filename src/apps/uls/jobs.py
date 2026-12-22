@@ -335,7 +335,10 @@ def refresh_service(service, cfg, force_full=False, by=None, scheduled=False):
 
 def purge(service):
     """A service turned off: its licenses go (its fixes and the geocode cache stay)."""
+    from .models import Inactive
+
     removed, _ = License.objects.filter(service=service).delete()
+    Inactive.objects.filter(service=service).delete()
     config.set_state(**{service: {}})
     return removed
 

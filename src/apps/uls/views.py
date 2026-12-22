@@ -78,6 +78,15 @@ def map_config(user=None):
     }
 
 
+def check_config():
+    """Map pop-ups' callsign marks (apps.uls.verify), once some FCC data is loaded."""
+    from django.urls import reverse
+
+    from .verify import loaded_services
+
+    return {"csCheckUrl": reverse("map-callsign-checks")} if loaded_services() else {}
+
+
 def _bbox(text):
     try:
         west, south, east, north = (float(x) for x in text.split(","))
@@ -233,4 +242,20 @@ def _clusters(box, shown, services):
         cache.set(key, data, CLUSTER_CACHE)
     response = JsonResponse(data)
     response["Cache-Control"] = "no-store"
+    return response
+
+
+MAX_CHECKS = 100
+
+
+@require_GET
+def callsign_checks(request):
+    """FCC marks for callsigns in map pop-ups (?c=KD4SAM,W4ABC-9): {callsign: {state, title,
+    mark} or null}. Public, like the license data itself (apps.uls.verify)."""
+    from .verify import prime
+
+    calls = [c[:12] for c in request.GET.get("c", "").split(",") if c.strip()]
+    found = prime(calls[:MAX_CHECKS])
+    response = JsonResponse({c: v.as_dict() for c, v in found.items()})
+    response["Cache-Control"] = "public, max-age=300"
     return response

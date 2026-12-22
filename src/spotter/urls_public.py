@@ -24,6 +24,7 @@ urlpatterns = [
         name="map-aprs-weather-history",
     ),
     path("map/operators/", uls_views.map_operators, name="map-operators"),
+    path("map/callsigns/", uls_views.callsign_checks, name="map-callsign-checks"),
     path("map/people/", whereabouts_views.map_people, name="map-people"),
     path("aprs/messages/", aprs_views.messages_page, name="aprs-messages"),
     path("aprs/messages/recent/", aprs_views.messages_recent, name="aprs-messages-recent"),

@@ -10,6 +10,12 @@ license table:
 
 A full file with far fewer active licenses than we already hold (under half) is refused as
 truncated rather than deleting most of the table.
+
+Callsign checks (owner request 2026-12-21) also need to know about callsigns with no active
+license: uls_inactive keeps the latest inactive license header of each such callsign
+(cancelled, expired, terminated, pending legal status...). A full file replaces the
+service's rows; a daily file updates the callsigns it lists. A callsign with an active
+license has no row there.
 """
 
 from django.db import connection, transaction
@@ -29,7 +35,9 @@ COLUMNS = [
     "granted", "expires", "last_action",
 ]  # fmt: skip
 TEMP = """
-DROP TABLE IF EXISTS pg_temp.uls_t_hd, pg_temp.uls_t_en, pg_temp.uls_t_am;
+DROP TABLE IF EXISTS pg_temp.uls_t_hd, pg_temp.uls_t_hx, pg_temp.uls_t_en, pg_temp.uls_t_am;
+CREATE TEMP TABLE uls_t_hx (usi bigint, callsign text, status text, service text,
+    granted date, expires date, last_action date) ON COMMIT DROP;
 CREATE TEMP TABLE uls_t_hd (usi bigint, callsign text, status text, service text,
     granted date, expires date, last_action date) ON COMMIT DROP;
 CREATE TEMP TABLE uls_t_en (usi bigint, name text, first_name text, last_name text,
@@ -89,6 +97,43 @@ DELETE_DAILY = f"""
 DELETE FROM uls_license l USING uls_t_hd h
 WHERE h.usi = l.usi AND l.service = %(service)s AND NOT ({ACTIVE})
 """  # noqa: S608
+# The latest inactive license per callsign of this service, from a temp table of headers
+# ({table}: uls_t_hx in a full load, uls_t_hd in a daily one), unless the callsign has an
+# active license.
+INACTIVE_UPSERT = """
+WITH src AS (
+    SELECT DISTINCT ON (h.callsign) h.callsign, h.status, h.usi, h.granted, h.expires,
+        h.last_action
+    FROM {table} h
+    WHERE h.status <> 'A' AND h.status <> '' AND h.callsign <> ''
+        AND h.service = ANY(%(codes)s)
+    ORDER BY h.callsign, coalesce(h.last_action, h.expires, h.granted) DESC NULLS LAST,
+        h.usi DESC
+)
+INSERT INTO uls_inactive AS i (callsign, service, status, usi, granted, expires,
+    last_action, loaded_at)
+SELECT callsign, %(service)s, left(status, 1), usi, granted, expires, last_action, %(now)s
+FROM src
+WHERE NOT EXISTS (SELECT 1 FROM uls_license l WHERE l.callsign = src.callsign)
+ON CONFLICT (callsign, service) DO UPDATE SET
+    status = EXCLUDED.status, usi = EXCLUDED.usi, granted = EXCLUDED.granted,
+    expires = EXCLUDED.expires, last_action = EXCLUDED.last_action,
+    loaded_at = EXCLUDED.loaded_at
+WHERE (i.status, i.usi, i.granted, i.expires, i.last_action)
+    IS DISTINCT FROM (EXCLUDED.status, EXCLUDED.usi, EXCLUDED.granted, EXCLUDED.expires,
+        EXCLUDED.last_action)
+"""
+# Full: rows the file no longer lists as inactive. Both: callsigns that are active again.
+INACTIVE_DELETE_FULL = """
+DELETE FROM uls_inactive i WHERE i.service = %(service)s AND NOT EXISTS (
+    SELECT 1 FROM uls_t_hx h WHERE h.callsign = i.callsign)
+"""
+INACTIVE_DELETE_ACTIVE = """
+DELETE FROM uls_inactive i WHERE i.service = %(service)s
+    AND EXISTS (SELECT 1 FROM uls_license l WHERE l.callsign = i.callsign)
+    AND i.callsign IN (SELECT callsign FROM {table})
+"""
+HEADER_COLUMNS = ["usi", "callsign", "status", "service", "granted", "expires", "last_action"]
 
 
 def _copy(cursor, table, columns, rows):
@@ -123,26 +168,20 @@ def load(archive, full, now=None, service="amateur"):
                         active.add(row[0])
                         yield row
 
-            hd = _copy(
-                cursor,
-                "uls_t_hd",
-                ["usi", "callsign", "status", "service", "granted", "expires", "last_action"],
-                wanted_headers(),
-            )
+            hd = _copy(cursor, "uls_t_hd", HEADER_COLUMNS, wanted_headers())
             if held and hd < held / 2:
                 raise LoadError(
                     f"The file lists {hd:,} active licenses against {held:,} held now: it "
                     "looks truncated, so nothing was changed."
                 )
+            # A second pass for the inactive ones (callsign checks): headers only.
+            inactive = (r for r in fcc.headers(archive) if r[2] != "A" and r[3] in codes)
+            _copy(cursor, "uls_t_hx", HEADER_COLUMNS, inactive)
+            cursor.execute("CREATE INDEX ON uls_t_hx (callsign)")
             en = (r for r in fcc.entities(archive) if r[0] in active)
             am = (r for r in fcc.amateurs(archive) if r[0] in active)
         else:
-            hd = _copy(
-                cursor,
-                "uls_t_hd",
-                ["usi", "callsign", "status", "service", "granted", "expires", "last_action"],
-                fcc.headers(archive),
-            )
+            hd = _copy(cursor, "uls_t_hd", HEADER_COLUMNS, fcc.headers(archive))
             en, am = fcc.entities(archive), fcc.amateurs(archive)
         en_n = _copy(
             cursor,
@@ -157,11 +196,16 @@ def load(archive, full, now=None, service="amateur"):
             ["usi", "operator_class", "trustee_callsign", "previous_callsign"],
             am,
         )
-        cursor.execute("ANALYZE uls_t_hd; ANALYZE uls_t_en; ANALYZE uls_t_am")
+        cursor.execute("ANALYZE uls_t_hd; ANALYZE uls_t_hx; ANALYZE uls_t_en; ANALYZE uls_t_am")
         cursor.execute(UPSERT, params)
         added, updated = cursor.fetchone()
         cursor.execute(DELETE_FULL if full else DELETE_DAILY, params)
         removed = cursor.rowcount
+        headers = "uls_t_hx" if full else "uls_t_hd"
+        cursor.execute(INACTIVE_UPSERT.format(table=headers), params)
+        if full:
+            cursor.execute(INACTIVE_DELETE_FULL, params)
+        cursor.execute(INACTIVE_DELETE_ACTIVE.format(table="uls_t_hd"), params)
     return {
         "records": hd,
         "entities": en_n,

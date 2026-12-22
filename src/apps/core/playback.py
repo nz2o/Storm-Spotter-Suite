@@ -212,6 +212,7 @@ def alert_intervals(start, end):
 
 def reports(start, end, report_filter=None, viewer=None):
     from apps.reports import feed
+    from apps.uls.verify import flag_bad
 
     from .mapdata import add_reporters, item_feature
 
@@ -224,6 +225,7 @@ def reports(start, end, report_filter=None, viewer=None):
         from apps.accounts.sharing import Viewer
 
         add_reporters(features, Viewer(viewer))
+    flag_bad([f["properties"] for f in features])
     features.sort(key=lambda f: f["properties"]["observed"] or "")
     return {"type": "FeatureCollection", "features": features}
 

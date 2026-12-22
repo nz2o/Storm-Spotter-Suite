@@ -516,6 +516,11 @@ def person(request, pk):
                "trail_ok": trail.scope(request.user, subject) is not None,
                "photo_shown": "photo" in data["shown"],
                "can_edit": acting == "admin" and subject.pk != request.user.pk}  # fmt: skip
+    if data and not data["inactive"]:
+        from apps.uls.verify import name_notes
+
+        shown_calls = {data["callsign"], data.get("gmrs", "")} - {""}
+        context["fcc_names"] = [n for n in name_notes(subject) if n[0] in shown_calls]
     if acting:
         open_ = susp.current(subject)
         context["standing"] = {
@@ -699,6 +704,9 @@ def people(request):
             "gmrs": (u.gmrs_callsign or "") if "gmrs" in shown else "",
             "cwas": sorted(o.code for o in u.offices.all()) if "cwas" in shown else [],
         })  # fmt: skip
+    from apps.uls.verify import prime
+
+    prime([c for r in rows for c in (r["u"].callsign, r["gmrs"]) if c])  # one lookup, cached
     return render(request, "accounts/people.html", {"rows": rows, "query": query, "total": total})
 
 
