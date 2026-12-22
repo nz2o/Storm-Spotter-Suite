@@ -37,7 +37,7 @@
     {% endif %}
     {% if ignored %}<a class="small" href="{% url 'console:uls-problems' %}">← Waiting for a fix</a>
     {% elif ignored_count %}<a class="small" href="?ignored=1">Show ignored ({{ ignored_count|floatformat:"0g" }})</a>{% endif %}
-    <span class="muted small">Ignoring only takes an address off this list: it stays where it is (or off the map), and is looked up as usual if the licensee changes it. <i>Look up</i> sends up to 500 ticked addresses to another geocoder in the background (Geocodio needs its key in Config); what's found is cached, moves on the map and leaves this list, and a miss changes nothing.</span>
+    <span class="muted small">Ignoring only takes an address off this list: it stays where it is (or off the map), and is looked up as usual if the licensee changes it. <i>Look up</i> sends up to 500 ticked addresses to another geocoder in the background (Geocodio and Geoapify need their keys in Config); what's found is cached, moves on the map and leaves this list, and a miss changes nothing.</span>
   </form>
   {% if rows %}
   <table class="data uls-table">

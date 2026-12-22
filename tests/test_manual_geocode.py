@@ -17,6 +17,7 @@ from .test_uls import CENSUS, base_file, census_reply, load_bytes, on, zips  # n
 pytestmark = pytest.mark.django_db
 GEOCODIO = f"{settings.GEOCODER_GEOCODIO_URL}/geocode"
 PHOTON = f"{settings.GEOCODER_PHOTON_URL}/api"
+GEOAPIFY = f"{settings.GEOCODER_GEOAPIFY_URL}/geocode/search"
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +27,10 @@ def no_photon_spacing(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fresh_quota():
-    manual._redis().delete(manual.QUOTA_KEY.format(manual._today()))
+    keys = [manual.QUOTA_KEY.format(n, manual._today()) for n in config.KEYED]
+    manual._redis().delete(*keys)
     yield
-    manual._redis().delete(manual.QUOTA_KEY.format(manual._today()))
+    manual._redis().delete(*keys)
 
 
 @pytest.fixture
@@ -75,16 +77,16 @@ def test_geocodio_errors_say_why():
 
 
 def test_key_is_stored_encrypted():
-    config.set_geocodio_key("abc123")
-    row = SiteSetting.objects.get(key=config.GEOCODIO_KEY)
+    config.set_api_key("geocodio", "abc123")
+    row = SiteSetting.objects.get(key=config.API_KEY_ROWS["geocodio"])
     assert row.is_secret and "abc123" not in json.dumps(row.value)
-    assert config.geocodio_key() == "abc123"
-    config.set_geocodio_key("")
-    assert config.geocodio_key() == ""
+    assert config.api_key("geocodio") == "abc123"
+    config.set_api_key("geocodio", "")
+    assert config.api_key("geocodio") == ""
 
 
 def test_lookup_caches_and_moves_the_licenses(waiting):
-    config.set_geocodio_key("k")
+    config.set_api_key("geocodio", "k")
     with respx.mock:
         route = respx.post(GEOCODIO).respond(json=answer([hit()]))
         counts = manual.look_up([waiting.raw_key], "geocodio")
@@ -94,7 +96,7 @@ def test_lookup_caches_and_moves_the_licenses(waiting):
     assert round(waiting.location.y, 2) == 35.14 and waiting.geocode_due is None
     g = Geocode.objects.get(norm_key=waiting.norm_key)
     assert g.provider == "geocodio" and g.retry_after is None and g.matched.startswith("9 Elm")
-    assert manual.geocodio_used() == 1
+    assert manual.used("geocodio") == 1
     # Asked again: answered from the cache, Geocodio isn't asked.
     with respx.mock:
         again = manual.look_up([waiting.raw_key], "geocodio")
@@ -119,10 +121,10 @@ def test_a_miss_changes_nothing(waiting):
 
 
 def test_the_daily_limit_stops_geocodio(waiting):
-    config.set_geocodio_key("k")
+    config.set_api_key("geocodio", "k")
     config.save(geocodio_daily=100)
-    manual._use_geocodio(100)
-    assert manual.geocodio_left() == 0
+    manual._use("geocodio", 100)
+    assert manual.left("geocodio") == 0
     with pytest.raises(manual.ManualLookupError, match="limit"):
         manual.look_up([waiting.raw_key], "geocodio")
 
@@ -135,14 +137,14 @@ def test_po_boxes_and_fixed_addresses_arent_sent(waiting):
 
 def test_providers_offered():
     assert [v for v, _ in manual.providers()] == ["census", "photon", "nominatim"]
-    config.set_geocodio_key("k")
+    config.set_api_key("geocodio", "k")
     labels = dict(manual.providers())
     assert "2,500 left today" in labels["geocodio"]
 
 
 @pytest.mark.urls("spotter.urls_admin")
 def test_ticked_addresses_are_looked_up_from_the_page(admin_client, waiting):
-    config.set_geocodio_key("k")
+    config.set_api_key("geocodio", "k")
     page = admin_client.get("/config/uls/problems/").content.decode()
     assert "Look up ticked with" in page and "Geocodio (2,500 left today)" in page
     with respx.mock:
@@ -161,7 +163,7 @@ def test_ticked_addresses_are_looked_up_from_the_page(admin_client, waiting):
 
 @pytest.mark.urls("spotter.urls_admin")
 def test_a_failed_lookup_is_recorded(admin_client, waiting):
-    config.set_geocodio_key("k")
+    config.set_api_key("geocodio", "k")
     with respx.mock:
         respx.post(GEOCODIO).mock(side_effect=httpx.ConnectError("down"))
         admin_client.post("/config/uls/problems/bulk/", {
@@ -176,15 +178,15 @@ def test_config_saves_the_key_and_limit(admin_client):
     admin_client.post("/config/uls/save/", {
         "enabled": "on", "amateur": "on", "geocodio_key": " newkey ", "geocodio_daily": "500",
     })  # fmt: skip
-    assert config.geocodio_key() == "newkey" and config.get()["geocodio_daily"] == 500
+    assert config.api_key("geocodio") == "newkey" and config.get()["geocodio_daily"] == 500
     page = admin_client.get("/config/uls/").content.decode()
     assert "newkey" not in page and "leave blank to keep it" in page
     admin_client.post("/config/uls/save/", {"enabled": "on", "amateur": "on"})
-    assert config.geocodio_key() == "newkey"  # blank keeps it
+    assert config.api_key("geocodio") == "newkey"  # blank keeps it
     admin_client.post(
         "/config/uls/save/", {"enabled": "on", "amateur": "on", "geocodio_clear": "on"}
     )
-    assert config.geocodio_key() == ""
+    assert config.api_key("geocodio") == ""
 
 
 # --- Photon (no key) ----------------------------------------------------------------------
@@ -234,3 +236,74 @@ def test_one_by_one_keeps_what_it_found_when_it_fails():
     assert matches == {"0": (1.0, 2.0, "")} and sent == rows[:1] and calls == ["0", "1"]
     with pytest.raises(manual.ManualLookupError, match="Photon: ConnectError"):
         manual._one_by_one("Photon", rows[1:], lookup)
+
+
+# --- Geoapify (free key) ------------------------------------------------------------------
+
+
+def geoapify(kind="building", confidence=1, postcode="38103"):
+    return {"results": [{"lat": 35.14, "lon": -90.04, "result_type": kind, "country_code": "us",
+                         "postcode": postcode, "formatted": "9 Elm Road, Memphis, TN 38103",
+                         "rank": {"confidence": confidence}}]}  # fmt: skip
+
+
+def test_geoapify_takes_building_matches_only():
+    with respx.mock:
+        route = respx.get(GEOAPIFY).respond(json=geoapify())
+        assert geocode.geoapify_one("9 Elm Rd", "Memphis", "TN", "38103", "k") == (
+            35.14, -90.04, "9 Elm Road, Memphis, TN 38103")  # fmt: skip
+        assert route.calls[0].request.url.params["filter"] == "countrycode:us"
+        for bad in (geoapify(kind="street"), geoapify(confidence=0.5),
+                    geoapify(postcode="90210")):  # fmt: skip
+            route.respond(json=bad)
+            assert geocode.geoapify_one("9 Elm Rd", "Memphis", "TN", "38103", "k") is None
+
+
+def test_geoapify_errors_never_show_the_key():
+    with respx.mock:
+        respx.get(GEOAPIFY).respond(401, json={"message": "Invalid apiKey secret-k"})
+        with pytest.raises(geocode.GeocoderDown) as err:
+            geocode.geoapify_one("9 Elm Rd", "Memphis", "TN", "38103", "secret-k")
+    assert "HTTP 401" in str(err.value) and "secret-k" not in str(err.value)
+
+
+def test_geoapify_lookup_counts_against_its_day(waiting):
+    config.set_api_key("geoapify", "k")
+    assert "Geoapify (3,000 left today)" in dict(manual.providers()).values()
+    with respx.mock:
+        respx.get(GEOAPIFY).respond(json=geoapify())
+        counts = manual.look_up([waiting.raw_key], "geoapify")
+    assert counts["found"] == 1 and manual.used("geoapify") == 1
+    waiting.refresh_from_db()
+    assert waiting.geocode_source == "geoapify"
+    config.save(geoapify_daily=500)
+    manual._use("geoapify", 499)
+    assert manual.left("geoapify") == 0
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_geoapify_key_in_config(admin_client):
+    admin_client.post("/config/uls/save/", {
+        "enabled": "on", "amateur": "on", "geoapify_key": "gk-123", "geoapify_daily": "1000",
+    })  # fmt: skip
+    assert config.api_key("geoapify") == "gk-123" and config.get()["geoapify_daily"] == 1000
+    assert config.api_key("geocodio") == ""
+    page = admin_client.get("/config/uls/").content.decode()
+    assert "Geoapify API key" in page and "gk-123" not in page
+
+
+def test_map_pop_ups_credit_geoapify(client, django_user_model):
+    from django.contrib.gis.geos import Point
+
+    on()
+    load_bytes(base_file())
+    License.objects.filter(callsign="K4AAA").update(
+        location=Point(-86.78, 36.16, srid=4326), precision="address", geocode_source="geoapify"
+    )
+    License.objects.filter(callsign="K4BBB").update(
+        location=Point(-86.5, 36.0, srid=4326), precision="address", geocode_source="census"
+    )
+    client.force_login(django_user_model.objects.create_user("viewer", password="x"))
+    groups = client.get("/map/operators/?bbox=-87.5,35.5,-86,36.5").json()["groups"]
+    credit = {g["ops"][0]["call"]: g.get("credit") for g in groups}
+    assert credit == {"K4AAA": "geoapify", "K4BBB": None}

@@ -69,7 +69,16 @@ GEOCODIO_DAILY = {
     1000: "1,000 a day",
     2500: "2,500 a day (the free tier)",
 }
-GEOCODIO_KEY = "uls.geocodio"
+# Geoapify's free plan is 3,000 credits a day (a lookup is one), with attribution.
+GEOAPIFY_DAILY = {
+    500: "500 a day",
+    1000: "1,000 a day",
+    3000: "3,000 a day (the free plan)",
+}
+# Keyed geocoders for manual lookups: their own secret rows (core_site_setting), and how
+# many a day.
+KEYED = {"geocodio": GEOCODIO_DAILY, "geoapify": GEOAPIFY_DAILY}
+API_KEY_ROWS = {"geocodio": "uls.geocodio", "geoapify": "uls.geoapify"}
 RETRY_DAYS = {
     30: "After 30 days",
     90: "After 90 days (recommended)",
@@ -130,6 +139,7 @@ DEFAULTS = {
     "marker_zoom": 10,
     "expiring_days": 30,
     "geocodio_daily": 2500,
+    "geoapify_daily": 3000,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -156,8 +166,9 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
-    if value["geocodio_daily"] not in GEOCODIO_DAILY:
-        value["geocodio_daily"] = DEFAULTS["geocodio_daily"]
+    for name, choices in KEYED.items():
+        if value[f"{name}_daily"] not in choices:
+            value[f"{name}_daily"] = DEFAULTS[f"{name}_daily"]
     if value["expiring_days"] not in EXPIRING_DAYS:
         value["expiring_days"] = DEFAULTS["expiring_days"]
     if value["grouping"] is True or value["grouping"] is False:  # the earlier on/off setting
@@ -233,11 +244,11 @@ def set_service_state(service, **changes):
     return set_state(**{service: value})
 
 
-def geocodio_key():
-    """The Geocodio API key ("" if none, or it can't be decrypted)."""
+def api_key(name):
+    """A keyed geocoder's API key ("" if none, or it can't be decrypted)."""
     from apps.core.crypto import SecretUnavailable, decrypt
 
-    row = SiteSetting.objects.filter(key=GEOCODIO_KEY).first()
+    row = SiteSetting.objects.filter(key=API_KEY_ROWS[name]).first()
     if not row or not isinstance(row.value, dict):
         return ""
     try:
@@ -246,14 +257,14 @@ def geocodio_key():
         return ""
 
 
-def set_geocodio_key(text, by=None):
+def set_api_key(name, text, by=None):
     """Store a new key (encrypted), or remove it with ""."""
     from apps.core.crypto import encrypt
 
     if not text:
-        SiteSetting.objects.filter(key=GEOCODIO_KEY).delete()
+        SiteSetting.objects.filter(key=API_KEY_ROWS[name]).delete()
         return
     SiteSetting.objects.update_or_create(
-        key=GEOCODIO_KEY,
+        key=API_KEY_ROWS[name],
         defaults={"value": {"key_encrypted": encrypt(text)}, "is_secret": True, "updated_by": by},
     )

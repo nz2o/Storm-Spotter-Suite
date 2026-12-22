@@ -141,9 +141,7 @@ def page(request):
             "full_choices": list(config.FULL_EVERY.items()),
             "retry_choices": list(config.RETRY_DAYS.items()),
             "expiring_choices": list(config.EXPIRING_DAYS.items()),
-            "geocodio_choices": list(config.GEOCODIO_DAILY.items()),
-            "geocodio_set": bool(config.geocodio_key()),
-            "geocodio_left": _geocodio_left(cfg),
+            "keyed": _keyed(cfg),
             "audience_choices": list(config.AUDIENCES.items()),
             "zoom_choices": list(config.MIN_ZOOM.items()),
             "grouping_choices": list(config.GROUPING.items()),
@@ -156,11 +154,34 @@ def page(request):
     )
 
 
-def _geocodio_left(cfg):
-    try:
-        return manual.geocodio_left(cfg)
-    except redis.RedisError:  # Redis unreachable: the page still shows
-        return None
+KEYED_INFO = {
+    "geocodio": {
+        "url": "https://www.geocod.io/",
+        "about": "US addresses, rooftop-level from county and state address points; free for "
+        "2,500 lookups a day, and its terms let you keep the results.",
+    },
+    "geoapify": {
+        "url": "https://www.geoapify.com/",
+        "about": "OpenStreetMap plus other address data; free for 3,000 lookups a day for "
+        "commercial use too, with credit: the map's operator pop-ups say \"Powered by "
+        'Geoapify" for addresses it found.',
+    },
+}
+
+
+def _keyed(cfg):
+    """The keyed geocoders' rows for Config: key set, daily limit choices, left today."""
+    out = []
+    for name, choices in config.KEYED.items():
+        is_set = bool(config.api_key(name))
+        try:
+            remaining = manual.left(name, cfg) if is_set else None
+        except redis.RedisError:  # Redis unreachable: the page still shows
+            remaining = None
+        out.append({"name": name, "label": manual.LABELS[name], "set": is_set,
+                    "daily": cfg[f"{name}_daily"], "choices": list(choices.items()),
+                    "left": remaining, **KEYED_INFO[name]})  # fmt: skip
+    return out
 
 
 def _lookup_choices(cfg):
@@ -208,6 +229,7 @@ def save(request):
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         expiring_days=pick("expiring_days", config.EXPIRING_DAYS, int),
         geocodio_daily=pick("geocodio_daily", config.GEOCODIO_DAILY, int),
+        geoapify_daily=pick("geoapify_daily", config.GEOAPIFY_DAILY, int),
         audience=pick("audience", config.AUDIENCES),
         min_zoom=pick("min_zoom", config.MIN_ZOOM, int),
         geocode_minutes=pick("geocode_minutes", config.GEOCODE_MINUTES, int),
@@ -222,10 +244,11 @@ def save(request):
         License.objects.filter(geocode_source="zip", precision=Precision.ZIP).update(
             geocode_due=timezone.now()
         )
-    if post.get("geocodio_clear") == "on":
-        config.set_geocodio_key("", by=request.user)
-    elif post.get("geocodio_key", "").strip():
-        config.set_geocodio_key(post["geocodio_key"].strip()[:200], by=request.user)
+    for name in config.KEYED:
+        if post.get(f"{name}_clear") == "on":
+            config.set_api_key(name, "", by=request.user)
+        elif post.get(f"{name}_key", "").strip():
+            config.set_api_key(name, post[f"{name}_key"].strip()[:200], by=request.user)
     problems.forget_count()
     messages.success(request, "Amateur operator settings saved.")
     if cfg["enabled"] and (

@@ -1,19 +1,20 @@
 """Manual lookups from Address problems (owner request 2026-12-22): an administrator ticks
-addresses the usual geocoders didn't find and sends them to another one, such as Geocodio
-(free tier, API key in Config) or one that isn't in the regular order (Nominatim, the local
-TIGER geocoder, the US Census).
+addresses the usual geocoders didn't find and sends them to another one: Geocodio or Geoapify
+(free tiers, API keys in Config), Photon (OpenStreetMap, no key), or one that isn't in the
+regular order (Nominatim, the local TIGER geocoder, the US Census).
 
 What's found goes into the geocode cache (uls_geocode) like any other answer, so it's never
 asked again, and the licenses filed at those addresses move there at once. A miss changes
 nothing: the address keeps its place on Address problems and its usual retry schedule.
 
-Addresses with a fix, and PO boxes, aren't sent. Geocodio lookups are counted per UTC day in
-Redis and stop at Config's limit (2,500 by default, the free tier). Nominatim and Photon
-(OpenStreetMap, no key) allow one request a second, so each takes at most NOMINATIM_MAX a
-lookup; if one fails partway, what it found so far is kept.
+Addresses with a fix, and PO boxes, aren't sent. Geocodio and Geoapify lookups are counted
+per UTC day in Redis and stop at Config's limits (their free tiers by default). Nominatim
+and Photon allow one request a second, so each takes at most NOMINATIM_MAX a lookup. If a
+one-at-a-time geocoder fails partway, what it found so far is kept.
 """
 
 import logging
+import time
 from datetime import UTC
 
 import httpx
@@ -21,16 +22,19 @@ from django.contrib.gis.geos import Point
 from django.utils import timezone
 
 from . import config
+from .geocode import GeocoderDown
 from .models import Geocode, License, Precision
 from .normalize import is_po_box, key, normalized, street_line, zip5
 
 logger = logging.getLogger(__name__)
 
 MAX_ADDRESSES = 500  # ticked at once
+GEOAPIFY_PAUSE = 0.25  # its free plan allows 5 requests a second
 NOMINATIM_MAX = 100  # Nominatim and Photon: one request a second, so this many a lookup
-QUOTA_KEY = "sss:uls:geocodio:{}"
+QUOTA_KEY = "sss:uls:{}:{}"  # geocoder, UTC date
 LABELS = {
     "geocodio": "Geocodio",
+    "geoapify": "Geoapify",
     "tiger": "Local TIGER geocoder",
     "census": "US Census",
     "nominatim": "OpenStreetMap Nominatim",
@@ -52,20 +56,21 @@ def _today():
     return timezone.now().astimezone(UTC).date().isoformat()
 
 
-def geocodio_used():
+def used(name):
+    """Lookups a keyed geocoder has had today (UTC)."""
     try:
-        return int(_redis().get(QUOTA_KEY.format(_today())) or 0)
+        return int(_redis().get(QUOTA_KEY.format(name, _today())) or 0)
     except (TypeError, ValueError):
         return 0
 
 
-def geocodio_left(cfg=None):
+def left(name, cfg=None):
     cfg = cfg or config.get()
-    return max(0, cfg["geocodio_daily"] - geocodio_used())
+    return max(0, cfg[f"{name}_daily"] - used(name))
 
 
-def _use_geocodio(n):
-    k = QUOTA_KEY.format(_today())
+def _use(name, n):
+    k = QUOTA_KEY.format(name, _today())
     client = _redis()
     client.incrby(k, n)
     client.expire(k, 2 * 86400)
@@ -77,8 +82,9 @@ def providers(cfg=None):
 
     cfg = cfg or config.get()
     out = []
-    if config.geocodio_key():
-        out.append(("geocodio", f"Geocodio ({geocodio_left(cfg):,} left today)"))
+    for name in config.KEYED:
+        if config.api_key(name):
+            out.append((name, f"{LABELS[name]} ({left(name, cfg):,} left today)"))
     if tiger.installed() and tiger.loaded_states():
         out.append(("tiger", LABELS["tiger"]))
     out.append(("census", LABELS["census"]))
@@ -106,16 +112,19 @@ def _wanted(raw_keys):
     return wanted, raw_for, skipped
 
 
-def _one_by_one(name, rows, lookup):
+def _one_by_one(name, rows, lookup, pause=0):
     """Single lookups in turn: ({id: (lat, lon, matched)}, rows sent). A failure stops it,
-    keeping what was found; with nothing found it's raised."""
+    keeping what was found; with nothing found it's raised. pause: seconds between them."""
     matches = {}
     for n, row in enumerate(rows):
+        if pause and n:
+            time.sleep(pause)
         try:
             hit = lookup(*row)
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
+        except (httpx.HTTPError, GeocoderDown, ValueError, KeyError) as exc:
             if not matches:
-                raise ManualLookupError(f"{name}: {type(exc).__name__}") from exc
+                why = str(exc) if isinstance(exc, GeocoderDown) else f"{name}: {type(exc).__name__}"
+                raise ManualLookupError(why) from exc
             logger.info("Manual lookup with %s stopped: %s", name, exc)
             return matches, rows[:n]
         if hit:
@@ -129,18 +138,31 @@ def _ask(provider, ask, wanted, cfg):
 
     keys = list(ask)
     rows = [(str(i), *wanted[nk][1:]) for i, nk in enumerate(keys)]
-    if provider == "geocodio":
-        api_key = config.geocodio_key()
+    if provider in config.KEYED:
+        api_key = config.api_key(provider)
         if not api_key:
-            raise ManualLookupError("No Geocodio API key is set (Config → FCC ULS Data).")
-        left = geocodio_left(cfg)
-        if not left:
-            raise ManualLookupError("Today's Geocodio limit is used up; it resets at midnight UTC.")
-        rows = rows[:left]
-        try:
-            matches = geocode.geocodio_batch(rows, api_key)
-        finally:
-            _use_geocodio(len(rows))
+            raise ManualLookupError(
+                f"No {LABELS[provider]} API key is set (Config → FCC ULS Data)."
+            )
+        allowed = left(provider, cfg)
+        if not allowed:
+            raise ManualLookupError(
+                f"Today's {LABELS[provider]} limit is used up; it resets at midnight UTC."
+            )
+        rows = rows[:allowed]
+        if provider == "geocodio":
+            try:
+                matches = geocode.geocodio_batch(rows, api_key)
+            finally:
+                _use(provider, len(rows))
+        else:
+            matches, rows = _one_by_one(
+                "Geoapify",
+                rows,
+                lambda rid, *row: geocode.geoapify_one(*row, api_key),
+                pause=GEOAPIFY_PAUSE,
+            )
+            _use(provider, len(rows))
     elif provider == "census":
         matches = geocode.census_batch(rows)
     elif provider == "tiger":

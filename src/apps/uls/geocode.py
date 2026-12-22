@@ -162,6 +162,65 @@ def geocodio_batch(rows, api_key):
     return found
 
 
+GEOAPIFY_MIN_CONFIDENCE = 0.8
+GEOAPIFY_TIMEOUT = httpx.Timeout(10, read=30)
+
+
+def geoapify_one(street, city, state, zip_code, api_key):
+    """(lat, lon, matched) for a building-level US match from Geoapify, else None. Raises
+    GeocoderDown (a bad key, the day's credits used, the service down). The key goes in the
+    query string (Geoapify takes it no other way), so it's never put in an error message."""
+    url = f"{settings.GEOCODER_GEOAPIFY_URL}/geocode/search"
+    host = httpx.URL(url).host
+    if upstream.cooldown_remaining(host):
+        raise GeocoderDown(f"{host} is cooling down after a rate limit")
+    params = {
+        "text": f"{street}, {city}, {state} {zip_code}".strip(),
+        "filter": "countrycode:us",
+        "format": "json",
+        "limit": 1,
+        "apiKey": api_key,
+    }
+    try:
+        response = httpx.get(
+            url,
+            params=params,
+            headers={"User-Agent": f"storm-spotter-suite (+{settings.PUBLIC_BASE_URL})"},
+            timeout=GEOAPIFY_TIMEOUT,
+        )
+    except httpx.TransportError as exc:
+        upstream.record(host, "timeout", detail="uls manual lookup")
+        raise GeocoderDown(f"Geoapify: {type(exc).__name__}") from None
+    upstream.record(
+        host,
+        upstream.outcome_for_status(response.status_code),
+        retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
+        detail="uls manual lookup",
+    )
+    if response.status_code != 200:
+        try:
+            why = str(response.json().get("message") or "")[:160].replace(api_key, "…")
+        except ValueError:
+            why = ""
+        raise GeocoderDown(f"Geoapify: HTTP {response.status_code}" + (f": {why}" if why else ""))
+    try:
+        results = response.json().get("results") or []
+    except ValueError:
+        raise GeocoderDown("Geoapify: the answer wasn't JSON") from None
+    for r in results:
+        rank = r.get("rank") or {}
+        if r.get("result_type") != "building" or (rank.get("confidence") or 0) < (
+            GEOAPIFY_MIN_CONFIDENCE
+        ):
+            continue  # a street, a town or a ZIP: no better than the ZIP centre
+        if (r.get("country_code") or "us").lower() != "us" or r.get("lat") is None:
+            continue
+        if zip_code and r.get("postcode") and not str(r["postcode"]).startswith(zip_code[:3]):
+            continue
+        return float(r["lat"]), float(r["lon"]), str(r.get("formatted") or "")[:250]
+    return None
+
+
 def _photon_turn():
     """At most one Photon request a second across all workers (its public server asks for
     fair use)."""

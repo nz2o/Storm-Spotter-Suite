@@ -326,6 +326,7 @@ GEOCODER_NOMINATIM_URL = env(
 ).rstrip("/")
 # Geocodio, for administrators' manual lookups on Address problems (the key is set in Config).
 GEOCODER_GEOCODIO_URL = env("GEOCODER_GEOCODIO_URL", "https://api.geocod.io/v2.2").rstrip("/")
+GEOCODER_GEOAPIFY_URL = env("GEOCODER_GEOAPIFY_URL", "https://api.geoapify.com/v1").rstrip("/")
 # Photon (OpenStreetMap, no key), also for manual lookups; komoot's public server by default.
 GEOCODER_PHOTON_URL = env("GEOCODER_PHOTON_URL", "https://photon.komoot.io").rstrip("/")
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
