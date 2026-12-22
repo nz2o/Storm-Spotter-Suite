@@ -259,3 +259,39 @@ def test_report_features_badge_unlicensed_reporters():
     lic("KD4PAT", 9)
     cache.clear()
     assert "cs" not in mapdata.map_payload()["reports"]["features"][0]["properties"]
+
+
+# --- expiring soon ------------------------------------------------------------------------
+
+
+def test_expiring_soon_shows_an_hourglass():
+    loaded("amateur")
+    lic("KD4SAM", 1, expires=date.today() + timedelta(days=12))
+    lic("KD4FAR", 2, expires=date.today() + timedelta(days=45))
+    lic("KD4NOW", 3, expires=date.today())
+    got = verify.prime(["KD4SAM", "KD4FAR", "KD4NOW"])
+    assert got["KD4SAM"].state == "soon" and got["KD4SAM"].mark == "⏳"
+    assert "in 12 days" in got["KD4SAM"].title
+    assert got["KD4FAR"].state == "ok"
+    assert got["KD4NOW"].state == "soon" and "today" in got["KD4NOW"].title
+    rows = [{"callsign": "KD4SAM"}]
+    verify.flag_bad(rows)
+    assert "cs" not in rows[0]  # still licensed: no map marker badge
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_expiring_window_is_a_setting(admin_client):
+    loaded("amateur")
+    lic("KD4FAR", 2, expires=date.today() + timedelta(days=45))
+    config.save(expiring_days=60)
+    assert verify.check("KD4FAR").state == "soon"
+    cache.clear()
+    config.save(expiring_days=0)
+    assert verify.check("KD4FAR").state == "ok"
+    config.save(expiring_days=7)  # not a choice: back to the default
+    assert config.get()["expiring_days"] == 30
+    assert "Callsign checks" in admin_client.get("/config/uls/").content.decode()
+    admin_client.post(
+        "/config/uls/save/", {"enabled": "on", "amateur": "on", "expiring_days": "90"}
+    )
+    assert config.get()["expiring_days"] == 90

@@ -53,6 +53,14 @@ def geocoder_choices():
 
 
 FULL_EVERY = {7: "Every week (recommended)", 14: "Every 2 weeks", 30: "Every 30 days"}
+# Callsign checks (FR-186): ⏳ for a license expiring within this many days (owner request
+# 2026-12-21); 0: off, ✅ until it expires. Licenses can be renewed in the last 90 days.
+EXPIRING_DAYS = {
+    0: "Off",
+    30: "30 days (recommended)",
+    60: "60 days",
+    90: "90 days (when renewal opens)",
+}
 RETRY_DAYS = {
     30: "After 30 days",
     90: "After 90 days (recommended)",
@@ -111,6 +119,7 @@ DEFAULTS = {
     # How long each geocoding run may take (owner request 2026-12-17: it shouldn't run away).
     "geocode_minutes": 20,
     "marker_zoom": 10,
+    "expiring_days": 30,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -137,6 +146,8 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
+    if value["expiring_days"] not in EXPIRING_DAYS:
+        value["expiring_days"] = DEFAULTS["expiring_days"]
     if value["grouping"] is True or value["grouping"] is False:  # the earlier on/off setting
         value["grouping"] = "areas" if value["grouping"] else "off"
     if value["grouping"] not in GROUPING:
