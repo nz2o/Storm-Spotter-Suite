@@ -61,6 +61,15 @@ EXPIRING_DAYS = {
     60: "60 days",
     90: "90 days (when renewal opens)",
 }
+# Geocodio's free tier is 2,500 lookups a day (it resets at midnight UTC); manual lookups
+# stop at the limit chosen here, so the free tier isn't exceeded.
+GEOCODIO_DAILY = {
+    100: "100 a day",
+    500: "500 a day",
+    1000: "1,000 a day",
+    2500: "2,500 a day (the free tier)",
+}
+GEOCODIO_KEY = "uls.geocodio"
 RETRY_DAYS = {
     30: "After 30 days",
     90: "After 90 days (recommended)",
@@ -120,6 +129,7 @@ DEFAULTS = {
     "geocode_minutes": 20,
     "marker_zoom": 10,
     "expiring_days": 30,
+    "geocodio_daily": 2500,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -146,6 +156,8 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
+    if value["geocodio_daily"] not in GEOCODIO_DAILY:
+        value["geocodio_daily"] = DEFAULTS["geocodio_daily"]
     if value["expiring_days"] not in EXPIRING_DAYS:
         value["expiring_days"] = DEFAULTS["expiring_days"]
     if value["grouping"] is True or value["grouping"] is False:  # the earlier on/off setting
@@ -219,3 +231,29 @@ def set_service_state(service, **changes):
     value = service_state(service)
     value.update(changes)
     return set_state(**{service: value})
+
+
+def geocodio_key():
+    """The Geocodio API key ("" if none, or it can't be decrypted)."""
+    from apps.core.crypto import SecretUnavailable, decrypt
+
+    row = SiteSetting.objects.filter(key=GEOCODIO_KEY).first()
+    if not row or not isinstance(row.value, dict):
+        return ""
+    try:
+        return decrypt(row.value.get("key_encrypted", ""))
+    except SecretUnavailable:
+        return ""
+
+
+def set_geocodio_key(text, by=None):
+    """Store a new key (encrypted), or remove it with ""."""
+    from apps.core.crypto import encrypt
+
+    if not text:
+        SiteSetting.objects.filter(key=GEOCODIO_KEY).delete()
+        return
+    SiteSetting.objects.update_or_create(
+        key=GEOCODIO_KEY,
+        defaults={"value": {"key_encrypted": encrypt(text)}, "is_secret": True, "updated_by": by},
+    )

@@ -267,6 +267,7 @@ class Run(models.Model):
         GEOCODE = "geocode", "Geocoding"
         AREAS = "areas", "Boundaries"
         TIGER = "tiger", "Local geocoder data"
+        LOOKUP = "lookup", "Manual lookup"
 
     class Status(models.TextChoices):
         RUNNING = "running", "Running"
@@ -292,7 +293,7 @@ class Run(models.Model):
         indexes = [models.Index(fields=["-started_at"], name="uls_run_started")]
         constraints = [
             models.CheckConstraint(
-                condition=Q(kind__in=["full", "daily", "geocode", "areas", "tiger"]),
+                condition=Q(kind__in=["full", "daily", "geocode", "areas", "tiger", "lookup"]),
                 name="uls_run_kind",
             ),
             models.CheckConstraint(

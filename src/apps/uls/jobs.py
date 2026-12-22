@@ -50,9 +50,14 @@ STOP = "sss:uls:stop"
 # loading the local TIGER geocoder's data (hours for a big state), with its own Stop flag.
 AREAS_LOCK = "sss:uls:areas-lock"
 TIGER_LOCK = "sss:uls:tiger-lock"
+LOOKUP_LOCK = "sss:uls:lookup-lock"  # manual lookups from Address problems: one at a time
 TIGER_STOP = "sss:uls:tiger-stop"
 # The run kinds each separate lock covers; the main lock covers the rest.
-OWN_LOCK_KINDS = {AREAS_LOCK: [Run.Kind.AREAS], TIGER_LOCK: [Run.Kind.TIGER]}
+OWN_LOCK_KINDS = {
+    AREAS_LOCK: [Run.Kind.AREAS],
+    TIGER_LOCK: [Run.Kind.TIGER],
+    LOOKUP_LOCK: [Run.Kind.LOOKUP],
+}
 SEPARATE_KINDS = [k for kinds in OWN_LOCK_KINDS.values() for k in kinds]
 
 
@@ -511,6 +516,24 @@ def tick():
         logger.info("ULS tick skipped: a job is already running")
     except Stopped:
         logger.info("ULS tick stopped by an administrator")
+
+
+def manual_lookup(raw_keys, provider, by=None):
+    """Ticked Address problems sent to one geocoder (apps.uls.manual), recorded as a run."""
+    from . import geocode, manual
+
+    with _Lock(LOOKUP_LOCK):
+        run = _record(Run.Kind.LOOKUP, manual.LABELS.get(provider, provider), by)
+        try:
+            counts = manual.look_up(raw_keys, provider)
+        except (manual.ManualLookupError, geocode.GeocoderDown) as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            return None
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+        _finish(run, Run.Status.OK, counts)
+        return counts
 
 
 def run_now(kind, by=None):

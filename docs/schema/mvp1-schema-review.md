@@ -680,6 +680,17 @@ A mark beside every callsign for what the FCC's license data says (FR-186; owner
 | No change to `uls_license` | The check reads `callsign` (already indexed), status, class and expiry; the profile's name note reads `first_name`, `last_name` and `name` by callsign |
 | `core_site_setting` key `uls.settings`: `expiring_days` (0 / 30 / 60 / 90, default 30) | ⏳ for a license expiring within that many days. Otherwise the mark follows whether each service's FCC data is loaded (`uls.state`). Verdicts are cached for an hour in the Django cache, not the database |
 
+## 59. Round 54: manual lookups with another geocoder (2026-12-22, MVP3 backlog)
+
+Administrators send ticked Address problems to another geocoder (FR-25; owner request 2026-12-22): Geocodio (free tier), Photon (no key), the US Census, Nominatim or the local TIGER geocoder. Answers go into the existing geocode cache.
+
+| Change | Why |
+|---|---|
+| `uls_run.kind` CHECK (`uls_run_kind`) gains `lookup` (`uls/0010`) | Each manual lookup is recorded on the Jobs panel like the other jobs. It has its own Redis lock, so it neither waits for nor blocks a geocoding run |
+| `core_site_setting` key `uls.geocodio` (`is_secret`): `key_encrypted` | The Geocodio API key, Fernet-encrypted like the site's other secrets; its own row so the main `uls.settings` row stays plain |
+| `core_site_setting` key `uls.settings`: `geocodio_daily` (100 / 500 / 1,000 / 2,500, default 2,500) | Where manual Geocodio lookups stop each UTC day, so the free tier isn't exceeded. The day's count is in Redis (`sss:uls:geocodio:<date>`, kept 2 days), not the database |
+| No change to `uls_geocode` / `uls_license` | A found address is a `uls_geocode` row with `provider` = the geocoder, `retry_after` NULL; its licenses get `geocode_source` = the geocoder. A miss writes nothing, so the address keeps its retry schedule |
+
 ## Regenerating the DDL
 
 ```

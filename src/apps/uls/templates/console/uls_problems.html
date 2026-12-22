@@ -28,10 +28,16 @@
     {% if ignored %}<button class="btn small" type="submit" name="do" value="unignore">Put ticked back on the list</button>
     {% else %}<button class="btn small" type="submit" name="do" value="ignore">Ignore ticked</button>{% endif %}
     <button class="btn small" type="submit" name="do" value="pin">Pin ticked to one place…</button>
+    {% if not ignored and lookup_choices %}
+    <span class="row">
+      <button class="btn small" type="submit" name="do" value="lookup">Look up ticked with</button>
+      <select name="geocoder" aria-label="Geocoder">{% for v, label in lookup_choices %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select>
+    </span>
+    {% endif %}
     {% endif %}
     {% if ignored %}<a class="small" href="{% url 'console:uls-problems' %}">← Waiting for a fix</a>
     {% elif ignored_count %}<a class="small" href="?ignored=1">Show ignored ({{ ignored_count|floatformat:"0g" }})</a>{% endif %}
-    <span class="muted small">Ignoring only takes an address off this list: it stays where it is (or off the map), and is looked up as usual if the licensee changes it.</span>
+    <span class="muted small">Ignoring only takes an address off this list: it stays where it is (or off the map), and is looked up as usual if the licensee changes it. <i>Look up</i> sends up to 500 ticked addresses to another geocoder in the background (Geocodio needs its key in Config); what's found is cached, moves on the map and leaves this list, and a miss changes nothing.</span>
   </form>
   {% if rows %}
   <table class="data uls-table">

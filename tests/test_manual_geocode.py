@@ -1,0 +1,236 @@
+"""Manual lookups from Address problems: ticked addresses sent to another geocoder (Geocodio,
+Census, Nominatim, TIGER), cached like any other answer (owner request 2026-12-22)."""
+
+import json
+
+import httpx
+import pytest
+import respx
+from django.conf import settings
+
+from apps.core.models import SiteSetting
+from apps.uls import config, geocode, manual
+from apps.uls.models import Geocode, License, Precision, Run
+
+from .test_uls import CENSUS, base_file, census_reply, load_bytes, on, zips  # noqa: F401
+
+pytestmark = pytest.mark.django_db
+GEOCODIO = f"{settings.GEOCODER_GEOCODIO_URL}/geocode"
+PHOTON = f"{settings.GEOCODER_PHOTON_URL}/api"
+
+
+@pytest.fixture(autouse=True)
+def no_photon_spacing(monkeypatch):
+    monkeypatch.setattr(geocode, "_photon_turn", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def fresh_quota():
+    manual._redis().delete(manual.QUOTA_KEY.format(manual._today()))
+    yield
+    manual._redis().delete(manual.QUOTA_KEY.format(manual._today()))
+
+
+@pytest.fixture
+def waiting(zips):  # noqa: F811
+    """K4BBB's "9 Elm Rd" wasn't found by Census: on Address problems at its ZIP centre."""
+    on()
+    load_bytes(base_file())
+    with respx.mock:
+        respx.post(CENSUS).mock(side_effect=census_reply)
+        geocode.run()
+    b = License.objects.get(callsign="K4BBB")
+    assert b.precision == Precision.ZIP
+    return b
+
+
+def answer(*results):
+    return {"results": [{"query": "x", "response": {"results": list(r)}} for r in results]}
+
+
+def hit(lat=35.14, lng=-90.04, kind="rooftop", accuracy=1):
+    return {"location": {"lat": lat, "lng": lng}, "accuracy": accuracy,
+            "accuracy_type": kind, "formatted_address": "9 Elm Rd, Memphis, TN 38103"}  # fmt: skip
+
+
+def test_geocodio_batch_keeps_good_matches_only():
+    rows = [("0", "9 Elm Rd", "Memphis", "TN", "38103"), ("1", "1 X St", "Y", "TN", "37201"),
+            ("2", "2 Z St", "Y", "TN", "37201"), ("3", "3 Q St", "Y", "TN", "37201")]  # fmt: skip
+    with respx.mock:
+        route = respx.post(GEOCODIO).respond(json=answer(
+            [hit()], [hit(kind="place")], [hit(accuracy=0.5)], []))  # fmt: skip
+        found = geocode.geocodio_batch(rows, "secret-key")
+    assert found == {"0": (35.14, -90.04, "9 Elm Rd, Memphis, TN 38103")}
+    sent = route.calls[0].request
+    assert sent.headers["Authorization"] == "Bearer secret-key"
+    assert "secret-key" not in str(sent.url)  # never in a URL (logs)
+    assert json.loads(sent.content)[0] == "9 Elm Rd, Memphis, TN 38103"
+
+
+def test_geocodio_errors_say_why():
+    with respx.mock:
+        respx.post(GEOCODIO).respond(403, json={"error": "Invalid API key"})
+        with pytest.raises(geocode.GeocoderDown, match="HTTP 403: Invalid API key"):
+            geocode.geocodio_batch([("0", "1 St", "X", "TN", "37201")], "bad")
+
+
+def test_key_is_stored_encrypted():
+    config.set_geocodio_key("abc123")
+    row = SiteSetting.objects.get(key=config.GEOCODIO_KEY)
+    assert row.is_secret and "abc123" not in json.dumps(row.value)
+    assert config.geocodio_key() == "abc123"
+    config.set_geocodio_key("")
+    assert config.geocodio_key() == ""
+
+
+def test_lookup_caches_and_moves_the_licenses(waiting):
+    config.set_geocodio_key("k")
+    with respx.mock:
+        route = respx.post(GEOCODIO).respond(json=answer([hit()]))
+        counts = manual.look_up([waiting.raw_key], "geocodio")
+    assert counts["sent"] == 1 and counts["found"] == 1 and route.call_count == 1
+    waiting.refresh_from_db()
+    assert waiting.precision == Precision.ADDRESS and waiting.geocode_source == "geocodio"
+    assert round(waiting.location.y, 2) == 35.14 and waiting.geocode_due is None
+    g = Geocode.objects.get(norm_key=waiting.norm_key)
+    assert g.provider == "geocodio" and g.retry_after is None and g.matched.startswith("9 Elm")
+    assert manual.geocodio_used() == 1
+    # Asked again: answered from the cache, Geocodio isn't asked.
+    with respx.mock:
+        again = manual.look_up([waiting.raw_key], "geocodio")
+    assert again["sent"] == 0 and again["cached"] == 1
+    # And the regular geocoding pass keeps it.
+    License.objects.filter(pk=waiting.pk).update(geocode_due="2000-01-01T00:00Z")
+    geocode.run()
+    waiting.refresh_from_db()
+    assert waiting.precision == Precision.ADDRESS
+
+
+def test_a_miss_changes_nothing(waiting):
+    before = Geocode.objects.get(norm_key=waiting.norm_key)
+    with respx.mock:
+        respx.post(CENSUS).respond(text='"0","x","No_Match"')
+        counts = manual.look_up([waiting.raw_key], "census")
+    assert counts["found"] == 0 and counts["sent"] == 1
+    after = Geocode.objects.get(norm_key=waiting.norm_key)
+    assert after.location is None and after.retry_after == before.retry_after
+    waiting.refresh_from_db()
+    assert waiting.precision == Precision.ZIP
+
+
+def test_the_daily_limit_stops_geocodio(waiting):
+    config.set_geocodio_key("k")
+    config.save(geocodio_daily=100)
+    manual._use_geocodio(100)
+    assert manual.geocodio_left() == 0
+    with pytest.raises(manual.ManualLookupError, match="limit"):
+        manual.look_up([waiting.raw_key], "geocodio")
+
+
+def test_po_boxes_and_fixed_addresses_arent_sent(waiting):
+    box = License.objects.get(callsign="KK4BOX")
+    counts = manual.look_up([box.raw_key], "census")
+    assert counts["skipped"] == 1 and counts["addresses"] == 0 and counts["sent"] == 0
+
+
+def test_providers_offered():
+    assert [v for v, _ in manual.providers()] == ["census", "photon", "nominatim"]
+    config.set_geocodio_key("k")
+    labels = dict(manual.providers())
+    assert "2,500 left today" in labels["geocodio"]
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_ticked_addresses_are_looked_up_from_the_page(admin_client, waiting):
+    config.set_geocodio_key("k")
+    page = admin_client.get("/config/uls/problems/").content.decode()
+    assert "Look up ticked with" in page and "Geocodio (2,500 left today)" in page
+    with respx.mock:
+        respx.post(GEOCODIO).respond(json=answer([hit()]))
+        admin_client.post("/config/uls/problems/bulk/", {
+            "do": "lookup", "geocoder": "geocodio", "keys": [str(waiting.raw_key)],
+        })  # fmt: skip
+    run = Run.objects.get(kind=Run.Kind.LOOKUP)
+    assert run.status == Run.Status.OK and run.counts["found"] == 1
+    waiting.refresh_from_db()
+    assert waiting.geocode_source == "geocodio"
+    assert "9 Elm Rd" not in admin_client.get("/config/uls/problems/").content.decode()
+    jobs_panel = admin_client.get("/config/uls/").content.decode()
+    assert "Manual lookup" in jobs_panel and "1 of 1 sent found" in jobs_panel
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_a_failed_lookup_is_recorded(admin_client, waiting):
+    config.set_geocodio_key("k")
+    with respx.mock:
+        respx.post(GEOCODIO).mock(side_effect=httpx.ConnectError("down"))
+        admin_client.post("/config/uls/problems/bulk/", {
+            "do": "lookup", "geocoder": "geocodio", "keys": [str(waiting.raw_key)],
+        })  # fmt: skip
+    run = Run.objects.get(kind=Run.Kind.LOOKUP)
+    assert run.status == Run.Status.FAILED and "Geocodio: ConnectError" in run.error
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_config_saves_the_key_and_limit(admin_client):
+    admin_client.post("/config/uls/save/", {
+        "enabled": "on", "amateur": "on", "geocodio_key": " newkey ", "geocodio_daily": "500",
+    })  # fmt: skip
+    assert config.geocodio_key() == "newkey" and config.get()["geocodio_daily"] == 500
+    page = admin_client.get("/config/uls/").content.decode()
+    assert "newkey" not in page and "leave blank to keep it" in page
+    admin_client.post("/config/uls/save/", {"enabled": "on", "amateur": "on"})
+    assert config.geocodio_key() == "newkey"  # blank keeps it
+    admin_client.post(
+        "/config/uls/save/", {"enabled": "on", "amateur": "on", "geocodio_clear": "on"}
+    )
+    assert config.geocodio_key() == ""
+
+
+# --- Photon (no key) ----------------------------------------------------------------------
+
+
+def photon(house="9", postcode="38103", country="US", lon=-90.04, lat=35.14):
+    return {"features": [{"geometry": {"coordinates": [lon, lat]}, "properties": {
+        "countrycode": country, "housenumber": house, "street": "Elm Road", "city": "Memphis",
+        "state": "Tennessee", "postcode": postcode}}]}  # fmt: skip
+
+
+def test_photon_takes_house_level_us_matches_only():
+    with respx.mock:
+        route = respx.get(PHOTON).respond(json=photon())
+        assert geocode.photon_one("9 Elm Rd", "Memphis", "TN", "38103") == (
+            35.14, -90.04, "9 Elm Road Memphis Tennessee 38103")  # fmt: skip
+        assert route.calls[0].request.url.params["layer"] == "house"
+        route.respond(json=photon(house=""))
+        assert geocode.photon_one("9 Elm Rd", "Memphis", "TN", "38103") is None  # a street
+        route.respond(json=photon(postcode="90210"))
+        assert geocode.photon_one("9 Elm Rd", "Memphis", "TN", "38103") is None  # elsewhere
+        route.respond(json=photon(country="CA"))
+        assert geocode.photon_one("9 Elm Rd", "Memphis", "TN", "38103") is None
+
+
+def test_photon_lookup_caches_and_moves(waiting):
+    with respx.mock:
+        respx.get(PHOTON).respond(json=photon())
+        counts = manual.look_up([waiting.raw_key], "photon")
+    assert counts["found"] == 1
+    waiting.refresh_from_db()
+    assert waiting.geocode_source == "photon" and waiting.precision == Precision.ADDRESS
+    assert Geocode.objects.get(norm_key=waiting.norm_key).provider == "photon"
+
+
+def test_one_by_one_keeps_what_it_found_when_it_fails():
+    calls = []
+
+    def lookup(rid, *_row):
+        calls.append(rid)
+        if rid == "1":
+            raise httpx.ConnectError("down")
+        return (1.0, 2.0, "")
+
+    rows = [("0", "a"), ("1", "b"), ("2", "c")]
+    matches, sent = manual._one_by_one("Photon", rows, lookup)
+    assert matches == {"0": (1.0, 2.0, "")} and sent == rows[:1] and calls == ["0", "1"]
+    with pytest.raises(manual.ManualLookupError, match="Photon: ConnectError"):
+        manual._one_by_one("Photon", rows[1:], lookup)

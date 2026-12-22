@@ -324,6 +324,10 @@ GEOCODER_CENSUS_URL = env("GEOCODER_CENSUS_URL", "https://geocoding.geo.census.g
 GEOCODER_NOMINATIM_URL = env(
     "GEOCODER_NOMINATIM_URL", "https://nominatim.openstreetmap.org"
 ).rstrip("/")
+# Geocodio, for administrators' manual lookups on Address problems (the key is set in Config).
+GEOCODER_GEOCODIO_URL = env("GEOCODER_GEOCODIO_URL", "https://api.geocod.io/v2.2").rstrip("/")
+# Photon (OpenStreetMap, no key), also for manual lookups; komoot's public server by default.
+GEOCODER_PHOTON_URL = env("GEOCODER_PHOTON_URL", "https://photon.komoot.io").rstrip("/")
 MAP_TILE_URL = env("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 # Credit line shown on the interactive maps; match it to MAP_TILE_URL's provider.
 MAP_TILE_ATTRIBUTION = env("MAP_TILE_ATTRIBUTION", "") or "© OpenStreetMap contributors"

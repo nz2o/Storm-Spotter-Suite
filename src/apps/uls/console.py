@@ -5,6 +5,7 @@ import csv
 import io
 import uuid
 
+import redis
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -18,7 +19,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core.models import ZipCentroid
 
-from . import boundaries, config, coords, geocode, jobs, problems, transfer
+from . import boundaries, config, coords, geocode, jobs, manual, problems, transfer
 from .models import AddressOverride, Geocode, License, Precision, Run, format_address
 from .normalize import zip5
 from .views import CLASSES
@@ -140,6 +141,9 @@ def page(request):
             "full_choices": list(config.FULL_EVERY.items()),
             "retry_choices": list(config.RETRY_DAYS.items()),
             "expiring_choices": list(config.EXPIRING_DAYS.items()),
+            "geocodio_choices": list(config.GEOCODIO_DAILY.items()),
+            "geocodio_set": bool(config.geocodio_key()),
+            "geocodio_left": _geocodio_left(cfg),
             "audience_choices": list(config.AUDIENCES.items()),
             "zoom_choices": list(config.MIN_ZOOM.items()),
             "grouping_choices": list(config.GROUPING.items()),
@@ -150,6 +154,20 @@ def page(request):
             "nominatim_per_run": config.NOMINATIM_PER_RUN,
         },
     )
+
+
+def _geocodio_left(cfg):
+    try:
+        return manual.geocodio_left(cfg)
+    except redis.RedisError:  # Redis unreachable: the page still shows
+        return None
+
+
+def _lookup_choices(cfg):
+    try:
+        return manual.providers(cfg)
+    except redis.RedisError:  # Redis unreachable (Geocodio's count): the page still shows
+        return []
 
 
 @staff_member_required
@@ -189,6 +207,7 @@ def save(request):
         full_every=pick("full_every", config.FULL_EVERY, int),
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         expiring_days=pick("expiring_days", config.EXPIRING_DAYS, int),
+        geocodio_daily=pick("geocodio_daily", config.GEOCODIO_DAILY, int),
         audience=pick("audience", config.AUDIENCES),
         min_zoom=pick("min_zoom", config.MIN_ZOOM, int),
         geocode_minutes=pick("geocode_minutes", config.GEOCODE_MINUTES, int),
@@ -203,6 +222,10 @@ def save(request):
         License.objects.filter(geocode_source="zip", precision=Precision.ZIP).update(
             geocode_due=timezone.now()
         )
+    if post.get("geocodio_clear") == "on":
+        config.set_geocodio_key("", by=request.user)
+    elif post.get("geocodio_key", "").strip():
+        config.set_geocodio_key(post["geocodio_key"].strip()[:200], by=request.user)
     problems.forget_count()
     messages.success(request, "Amateur operator settings saved.")
     if cfg["enabled"] and (
@@ -337,6 +360,7 @@ def problems_page(request):
                 if cfg["geocode_all"] or code in cfg["states"]
             ],
             "fixes": problems.overrides(),
+            "lookup_choices": _lookup_choices(cfg),
             "all_fixes": AddressOverride.objects.count(),
             "policies": list(transfer.POLICIES.items()),
         },
@@ -498,10 +522,12 @@ def problems_bulk(request):
     """Ignore (or stop ignoring) the ticked addresses (owner request 2026-12-17). Ignoring
     only takes them off the problems list; their location and geocoding don't change."""
     do = request.POST.get("do", "")
-    if do not in ("ignore", "unignore", "pin"):
+    if do not in ("ignore", "unignore", "pin", "lookup"):
         raise Http404
     if do == "pin":
         return _pin_page(request, request.POST.getlist("keys")[:500])
+    if do == "lookup":
+        return _lookup(request)
     keys = set()
     for text in request.POST.getlist("keys")[:500]:
         try:
@@ -541,6 +567,40 @@ def problems_bulk(request):
     back = request.POST.get("next", "")
     if not back.startswith("/config/uls/problems/"):
         back = reverse("console:uls-problems")
+    return redirect(back)
+
+
+def _lookup(request):
+    """Send the ticked addresses to the chosen geocoder, in the background (owner request
+    2026-12-22): what it finds is cached and the licenses move at once."""
+    from .tasks import manual_lookup
+
+    back = request.POST.get("next", "")
+    if not back.startswith("/config/uls/problems/"):
+        back = reverse("console:uls-problems")
+    provider = request.POST.get("geocoder", "")
+    if provider not in dict(manual.providers()):
+        messages.error(request, "Choose a geocoder.")
+        return redirect(back)
+    keys = set()
+    for text in request.POST.getlist("keys")[: manual.MAX_ADDRESSES]:
+        try:
+            keys.update(spellings(uuid.UUID(text)))
+        except ValueError:
+            continue
+    keys.discard(None)
+    if not keys:
+        messages.error(request, "Tick the addresses first.")
+        return redirect(back)
+    if jobs.running(jobs.LOOKUP_LOCK):
+        messages.error(request, "A lookup is already running; try again when it's finished.")
+        return redirect(back)
+    manual_lookup.delay([str(k) for k in keys], provider, request.user.pk)
+    messages.success(
+        request,
+        f"Looking up the ticked addresses with {manual.LABELS[provider]}. What's found moves "
+        "on the map and leaves this list; the result is under Jobs on the FCC ULS Data page.",
+    )
     return redirect(back)
 
 

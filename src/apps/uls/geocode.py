@@ -95,6 +95,115 @@ def census_batch(rows):
     return found
 
 
+# Geocodio answers kept: on the parcel, or interpolated along the street. "place", "county"
+# and the like are no better than the ZIP centre.
+GEOCODIO_TYPES = {
+    "rooftop", "point", "range_interpolation", "nearest_rooftop_match", "intersection",
+    "street_center",
+}  # fmt: skip
+GEOCODIO_MIN_ACCURACY = 0.8
+GEOCODIO_TIMEOUT = httpx.Timeout(30, read=600)
+
+
+def geocodio_batch(rows, api_key):
+    """rows: [(id, street, city, state, zip)] -> {id: (lat, lon, matched)} for good matches,
+    from Geocodio's batch endpoint (one request, answers in order). Raises GeocoderDown."""
+    if not rows:
+        return {}
+    url = f"{settings.GEOCODER_GEOCODIO_URL}/geocode"
+    host = httpx.URL(url).host
+    if upstream.cooldown_remaining(host):
+        raise GeocoderDown(f"{host} is cooling down after a rate limit")
+    body = [f"{street}, {city}, {state} {z}".strip() for _id, street, city, state, z in rows]
+    try:
+        response = httpx.post(
+            url,
+            json=body,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": f"storm-spotter-suite (+{settings.PUBLIC_BASE_URL})",
+            },
+            timeout=GEOCODIO_TIMEOUT,
+        )
+    except httpx.TransportError as exc:
+        upstream.record(host, "timeout", detail="uls manual lookup")
+        raise GeocoderDown(f"Geocodio: {type(exc).__name__}") from exc
+    upstream.record(
+        host,
+        upstream.outcome_for_status(response.status_code),
+        retry_after=upstream.parse_retry_after(response.headers.get("retry-after")),
+        detail="uls manual lookup",
+    )
+    if response.status_code != 200:
+        try:
+            why = str(response.json().get("error") or "")[:160]
+        except ValueError:
+            why = ""
+        raise GeocoderDown(f"Geocodio: HTTP {response.status_code}" + (f": {why}" if why else ""))
+    try:
+        results = response.json().get("results") or []
+    except ValueError as exc:
+        raise GeocoderDown("Geocodio: the answer wasn't JSON") from exc
+    found = {}
+    for row, item in zip(rows, results, strict=False):
+        best = ((item or {}).get("response") or {}).get("results") or []
+        if not best:
+            continue
+        best = best[0]
+        loc = best.get("location") or {}
+        if (
+            best.get("accuracy_type") in GEOCODIO_TYPES
+            and (best.get("accuracy") or 0) >= GEOCODIO_MIN_ACCURACY
+            and loc.get("lat") is not None
+            and loc.get("lng") is not None
+        ):
+            found[row[0]] = (float(loc["lat"]), float(loc["lng"]),
+                             str(best.get("formatted_address") or "")[:250])  # fmt: skip
+    return found
+
+
+def _photon_turn():
+    """At most one Photon request a second across all workers (its public server asks for
+    fair use)."""
+    import redis
+
+    try:
+        client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3)
+        for _ in range(30):
+            if client.set("sss:geocode:photon", "1", nx=True, px=1100):
+                return
+            time.sleep(0.2)
+    except redis.RedisError:
+        time.sleep(1.1)
+
+
+def photon_one(street, city, state, zip_code):
+    """(lat, lon, matched) for a house-level US match from Photon, else None. Photon
+    searches OpenStreetMap like Nominatim but forgives typos and loose spellings.
+    Raises httpx.HTTPError."""
+    from apps.reports.geocode import _get
+
+    _photon_turn()
+    data = _get(
+        f"{settings.GEOCODER_PHOTON_URL}/api",
+        {"q": f"{street}, {city}, {state} {zip_code}".strip(), "limit": 1, "layer": "house"},
+    )
+    for feature in (data or {}).get("features") or []:
+        p = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if p.get("countrycode", "").upper() != "US" or len(coords) != 2:
+            continue
+        if not p.get("housenumber"):
+            continue  # a street or a town: no better than the ZIP centre
+        if zip_code and p.get("postcode") and not p["postcode"].startswith(zip_code[:3]):
+            continue  # another place with that street name
+        matched = " ".join(
+            str(p.get(k) or "") for k in ("housenumber", "street", "city", "state", "postcode")
+        )
+        return float(coords[1]), float(coords[0]), " ".join(matched.split())[:250]
+    return None
+
+
 def lookup_one(text):
     """One typed address (an administrator's correction): (lat, lon, provider) or None,
     from the cache or the configured geocoders (single lookups)."""
