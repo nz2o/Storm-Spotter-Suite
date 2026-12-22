@@ -10,6 +10,7 @@
   <label>Find <input type="search" name="q" value="{{ q }}" placeholder="Callsign, name, street or city"></label>
   {% if ignored %}<input type="hidden" name="ignored" value="1">{% endif %}
   <input type="hidden" name="sort" value="{{ sort }}">
+  <label>Per page <select name="per">{% for n in per_choices %}<option value="{{ n }}"{% if n == per %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
   <button class="btn small" type="submit">Show</button>
   <a class="btn small" href="?state={{ state }}&amp;reason={{ reason }}&amp;q={{ q|urlencode }}&amp;format=csv">CSV</a>
 </form>
@@ -20,11 +21,11 @@
 </form>
 
 <details class="panel fold" open>
-  <summary><h2>{% if ignored %}Ignored{% else %}Waiting for a fix{% endif %}</h2><span class="muted">{{ total|floatformat:"0g" }} address{{ total|pluralize:"es" }}{% if total > rows|length %}, first {{ rows|length }} shown{% endif %}</span></summary>
+  <summary><h2>{% if ignored %}Ignored{% else %}Waiting for a fix{% endif %}</h2><span class="muted">{{ total|floatformat:"0g" }} address{{ total|pluralize:"es" }}{% if pager.pages > 1 %}, {{ first_shown|floatformat:"0g" }}–{{ last_shown|floatformat:"0g" }} shown{% endif %}</span></summary>
   <form method="post" action="{% url 'console:uls-problems-bulk' %}" id="bulk" class="row wrap">{% csrf_token %}
     <input type="hidden" name="next" value="{{ here }}">
     {% if rows %}
-    <label class="check small"><input type="checkbox" data-tick-all> All shown</label>
+    <label class="check small"><input type="checkbox" data-tick-all> All on this page</label>
     {% if ignored %}<button class="btn small" type="submit" name="do" value="unignore">Put ticked back on the list</button>
     {% else %}<button class="btn small" type="submit" name="do" value="ignore">Ignore ticked</button>{% endif %}
     <button class="btn small" type="submit" name="do" value="pin">Pin ticked to one place…</button>
@@ -39,6 +40,14 @@
     {% elif ignored_count %}<a class="small" href="?ignored=1">Show ignored ({{ ignored_count|floatformat:"0g" }})</a>{% endif %}
     <span class="muted small">Ignoring only takes an address off this list: it stays where it is (or off the map), and is looked up as usual if the licensee changes it. <i>Look up</i> sends up to 500 ticked addresses to another geocoder in the background (Geocodio and Geoapify need their keys in Config); what's found is cached, moves on the map and leaves this list, and a miss changes nothing.</span>
   </form>
+  {% if pager.pages > 1 %}
+  <nav class="row wrap pager" aria-label="Pages">
+    {% if pager.prev %}<a class="btn small" href="{{ pager.prev }}" rel="prev">‹ Previous</a>{% endif %}
+    {% for l in pager.links %}{% if l.gap %}<span class="muted">…</span>{% elif l.current %}<b aria-current="page">{{ l.n }}</b>{% else %}<a href="{{ l.url }}">{{ l.n }}</a>{% endif %}{% endfor %}
+    {% if pager.next %}<a class="btn small" href="{{ pager.next }}" rel="next">Next ›</a>{% endif %}
+    <span class="muted small">page {{ pager.page }} of {{ pager.pages|floatformat:"0g" }}</span>
+  </nav>
+  {% endif %}
   {% if rows %}
   <table class="data uls-table">
     <thead><tr><th></th>
@@ -67,6 +76,14 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if pager.pages > 1 %}
+  <nav class="row wrap pager" aria-label="Pages">
+    {% if pager.prev %}<a class="btn small" href="{{ pager.prev }}" rel="prev">‹ Previous</a>{% endif %}
+    {% for l in pager.links %}{% if l.gap %}<span class="muted">…</span>{% elif l.current %}<b aria-current="page">{{ l.n }}</b>{% else %}<a href="{{ l.url }}">{{ l.n }}</a>{% endif %}{% endfor %}
+    {% if pager.next %}<a class="btn small" href="{{ pager.next }}" rel="next">Next ›</a>{% endif %}
+    <span class="muted small">page {{ pager.page }} of {{ pager.pages|floatformat:"0g" }}</span>
+  </nav>
+  {% endif %}
   {% else %}
   <p class="muted">{% if ignored %}Nothing ignored{% else %}Nothing waiting{% endif %}{% if state or reason or q %} for that filter{% endif %}.</p>
   {% endif %}

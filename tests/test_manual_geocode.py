@@ -307,3 +307,44 @@ def test_map_pop_ups_credit_geoapify(client, django_user_model):
     groups = client.get("/map/operators/?bbox=-87.5,35.5,-86,36.5").json()["groups"]
     credit = {g["ops"][0]["call"]: g.get("credit") for g in groups}
     assert credit == {"K4AAA": "geoapify", "K4BBB": None}
+
+
+# --- Address problems pages ---------------------------------------------------------------
+
+
+def many_problems(n):
+    import uuid
+
+    on()
+    load_bytes(base_file())
+    lic = License.objects.get(callsign="K4AAA")
+    for i in range(n):
+        lic.usi, lic.raw_key, lic.norm_key = 1000 + i, uuid.uuid4(), None
+        lic.callsign, lic.street = f"K4X{i:03d}"[:10], f"{i:03d} Test St"
+        lic.precision, lic.geocode_source, lic.location = Precision.ZIP, "not_found", None
+        lic.save(force_insert=True)
+
+
+def test_rows_take_an_offset():
+    from apps.uls import problems
+
+    many_problems(5)
+    first, total = problems.rows(limit=2)
+    second, _ = problems.rows(limit=2, offset=2)
+    assert total >= 5 and len(first) == 2 and not {r["raw_key"] for r in first} & {
+        r["raw_key"] for r in second}  # fmt: skip
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_problems_page_has_pages(admin_client):
+    many_problems(120)
+    page = admin_client.get("/config/uls/problems/?per=50&sort=address").content.decode()
+    assert "1–50 shown" in page and "page 1 of 3" in page and "Next ›" in page
+    assert page.count('name="keys" value=') == 50 + 50  # tick box and single-row form
+    third = admin_client.get("/config/uls/problems/?per=50&page=3").content.decode()
+    assert "page 3 of 3" in third and "‹ Previous" in third and "Next ›" not in third
+    past = admin_client.get("/config/uls/problems/?per=50&page=99").content.decode()
+    assert "page 3 of 3" in past  # past the end: the last page
+    assert "page 1 of 1" not in admin_client.get("/config/uls/problems/?per=500").content.decode()
+    bad = admin_client.get("/config/uls/problems/?per=7&page=x").content.decode()
+    assert "1–200 shown" not in bad and "Per page" in bad  # 200 a page: all on one

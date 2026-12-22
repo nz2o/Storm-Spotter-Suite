@@ -54,9 +54,10 @@ SORTS = {
 }
 
 
-def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sort="address"):
+def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sort="address",
+         offset=0):  # fmt: skip
     """(rows, total addresses): each row an address with its licenses' callsigns. sort is a
-    SORTS key, "-" first for descending."""
+    SORTS key, "-" first for descending; offset and limit pick a page."""
     query = base(cfg, ignored)
     if state:
         query = query.filter(state=state)
@@ -97,7 +98,7 @@ def rows(cfg=None, state="", reason="", search="", limit=200, ignored=False, sor
     )
     total = grouped.count()
     out = []
-    for r in grouped[:limit]:
+    for r in grouped[offset : offset + limit]:
         r["state"] = r.pop("st")
         r["raw_key"] = r["raws"][0]
         r["spellings"] = len(r["raws"])

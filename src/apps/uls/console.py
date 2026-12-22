@@ -328,6 +328,38 @@ def stop(request):
     return redirect(reverse("console:uls") + "#jobs")
 
 
+PER_PAGE = (50, 100, 200, 500)  # 500: as many as a bulk action takes
+PER_PAGE_DEFAULT = 200
+
+
+def _int(text, default):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pager(query, page, pages):
+    """Links for Address problems' pages, keeping the filters and sort."""
+
+    def url(n):
+        q = query.copy()
+        q["page"] = n
+        return "?" + q.urlencode()
+
+    nearby = sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})
+    links, last = [], 0
+    for n in nearby:
+        if n - last > 1:
+            links.append({"gap": True})
+        links.append({"n": n, "url": url(n), "current": n == page})
+        last = n
+    return {
+        "page": page, "pages": pages, "links": links,
+        "prev": url(page - 1) if page > 1 else "", "next": url(page + 1) if page < pages else "",
+    }  # fmt: skip
+
+
 @staff_member_required
 def problems_page(request):
     cfg = config.get()
@@ -348,9 +380,24 @@ def problems_page(request):
     sort = request.GET.get("sort", "address")
     if sort.lstrip("-") not in problems.SORTS:
         sort = "address"
-    found, total = problems.rows(cfg, state, reason, search, ignored=ignored, sort=sort)
+    per = _int(request.GET.get("per"), PER_PAGE_DEFAULT)
+    if per not in PER_PAGE:
+        per = PER_PAGE_DEFAULT
+    page = max(1, _int(request.GET.get("page"), 1))
+
+    def fetch(page):
+        return problems.rows(cfg, state, reason, search, ignored=ignored, sort=sort,
+                             limit=per, offset=(page - 1) * per)  # fmt: skip
+
+    found, total = fetch(page)
+    pages = max(1, -(-total // per))
+    if page > pages:  # past the end (fixes shortened the list): the last page
+        page = pages
+        found, total = fetch(page)
+    pager = _pager(request.GET, page, pages)
     base_query = request.GET.copy()
     base_query.pop("sort", None)
+    base_query.pop("page", None)  # a new sort starts at page 1
     columns = []
     for key, label in (("address", "Address as filed"), ("why", "Why"),
                        ("licenses", "Licenses"), ("zip", "ZIP"), ("city", "City"),
@@ -376,6 +423,11 @@ def problems_page(request):
             "sort": sort,
             "columns": {c["key"]: c for c in columns},
             "ignored_count": problems.count(cfg, ignored=True),
+            "pager": pager,
+            "per": per,
+            "per_choices": PER_PAGE,
+            "first_shown": (page - 1) * per + 1 if found else 0,
+            "last_shown": (page - 1) * per + len(found),
             "here": request.get_full_path(),
             "state_options": [
                 (code, name)
