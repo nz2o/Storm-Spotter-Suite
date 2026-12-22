@@ -57,6 +57,22 @@
     <label>Try addresses that weren't found again
       <select name="retry_days">{% for v, label in retry_choices %}<option value="{{ v }}"{% if v == cfg.retry_days %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
+    <h3>Keyed geocoders, for manual lookups</h3>
+    <p class="muted small">On <a href="{% url 'console:uls-problems' %}">Address problems</a> you can tick addresses the geocoders above didn't find and send them to another geocoder: Photon, Nominatim, the US Census, the local TIGER geocoder, or these two, which need a free account and API key (paste it here; it's stored encrypted). What's found is cached like any other answer.</p>
+    {% for k in keyed %}
+    <fieldset class="stack">
+      <legend><a href="{{ k.url }}" target="_blank" rel="noopener">{{ k.label }}</a></legend>
+      <p class="muted small">{{ k.about }}</p>
+      <label>{{ k.label }} API key
+        <input type="password" name="{{ k.name }}_key" autocomplete="off" maxlength="200" placeholder="{% if k.set %}Set: leave blank to keep it{% else %}Not set{% endif %}">
+      </label>
+      {% if k.set %}<label class="check small"><input type="checkbox" name="{{ k.name }}_clear"> Remove the key</label>{% endif %}
+      <label>Stop manual {{ k.label }} lookups at
+        <select name="{{ k.name }}_daily">{% for v, label in k.choices %}<option value="{{ v }}"{% if v == k.daily %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      {% if k.set and k.left is not None %}<p class="muted small">{{ k.left|floatformat:"0g" }} left today (it resets at midnight UTC).</p>{% endif %}
+    </fieldset>
+    {% endfor %}
   </div>
 </details>
 

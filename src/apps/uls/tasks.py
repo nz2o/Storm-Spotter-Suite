@@ -28,6 +28,20 @@ def run_now(kind, user_id=None):
 
 
 @shared_task
+def manual_lookup(raw_keys, provider, user_id=None):
+    """Address problems → Look up ticked with… (owner request 2026-12-22)."""
+    import uuid
+
+    from django.contrib.auth import get_user_model
+
+    by = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    try:
+        jobs.manual_lookup([uuid.UUID(k) for k in raw_keys], provider, by=by)
+    except jobs.Busy:
+        logger.info("ULS manual lookup not started: one is already running")
+
+
+@shared_task
 def apply_fixes(raw_keys):
     """Re-place the licenses whose fixes were just imported (in the background: there can be
     thousands)."""

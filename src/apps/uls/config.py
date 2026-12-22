@@ -61,6 +61,24 @@ EXPIRING_DAYS = {
     60: "60 days",
     90: "90 days (when renewal opens)",
 }
+# Geocodio's free tier is 2,500 lookups a day (it resets at midnight UTC); manual lookups
+# stop at the limit chosen here, so the free tier isn't exceeded.
+GEOCODIO_DAILY = {
+    100: "100 a day",
+    500: "500 a day",
+    1000: "1,000 a day",
+    2500: "2,500 a day (the free tier)",
+}
+# Geoapify's free plan is 3,000 credits a day (a lookup is one), with attribution.
+GEOAPIFY_DAILY = {
+    500: "500 a day",
+    1000: "1,000 a day",
+    3000: "3,000 a day (the free plan)",
+}
+# Keyed geocoders for manual lookups: their own secret rows (core_site_setting), and how
+# many a day.
+KEYED = {"geocodio": GEOCODIO_DAILY, "geoapify": GEOAPIFY_DAILY}
+API_KEY_ROWS = {"geocodio": "uls.geocodio", "geoapify": "uls.geoapify"}
 RETRY_DAYS = {
     30: "After 30 days",
     90: "After 90 days (recommended)",
@@ -120,6 +138,8 @@ DEFAULTS = {
     "geocode_minutes": 20,
     "marker_zoom": 10,
     "expiring_days": 30,
+    "geocodio_daily": 2500,
+    "geoapify_daily": 3000,
 }
 # Nominatim allows one request a second, so it only gets the Census misses, this many a run.
 NOMINATIM_PER_RUN = 300
@@ -146,6 +166,9 @@ def get():
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:
         value["retry_days"] = DEFAULTS["retry_days"]
+    for name, choices in KEYED.items():
+        if value[f"{name}_daily"] not in choices:
+            value[f"{name}_daily"] = DEFAULTS[f"{name}_daily"]
     if value["expiring_days"] not in EXPIRING_DAYS:
         value["expiring_days"] = DEFAULTS["expiring_days"]
     if value["grouping"] is True or value["grouping"] is False:  # the earlier on/off setting
@@ -219,3 +242,29 @@ def set_service_state(service, **changes):
     value = service_state(service)
     value.update(changes)
     return set_state(**{service: value})
+
+
+def api_key(name):
+    """A keyed geocoder's API key ("" if none, or it can't be decrypted)."""
+    from apps.core.crypto import SecretUnavailable, decrypt
+
+    row = SiteSetting.objects.filter(key=API_KEY_ROWS[name]).first()
+    if not row or not isinstance(row.value, dict):
+        return ""
+    try:
+        return decrypt(row.value.get("key_encrypted", ""))
+    except SecretUnavailable:
+        return ""
+
+
+def set_api_key(name, text, by=None):
+    """Store a new key (encrypted), or remove it with ""."""
+    from apps.core.crypto import encrypt
+
+    if not text:
+        SiteSetting.objects.filter(key=API_KEY_ROWS[name]).delete()
+        return
+    SiteSetting.objects.update_or_create(
+        key=API_KEY_ROWS[name],
+        defaults={"value": {"key_encrypted": encrypt(text)}, "is_secret": True, "updated_by": by},
+    )

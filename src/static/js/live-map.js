@@ -987,7 +987,8 @@
     var more = g.ops.length > ULS_SHOWN ? '<div class="small muted">and ' + (g.ops.length - ULS_SHOWN) + " more here</div>" : "";
     return '<div class="aprs-pop uls-pop">' + (g.approx ? '<div class="small muted">Approximate: ZIP code centre</div>' : "") +
       ops + more + '<div class="small muted">FCC mailing address' + (g.ops.length > 1 ? "es" : "") + " (public ULS data)" +
-      (g.fix ? ' · <a href="' + esc(g.fix) + '" target="_blank" rel="noopener">Correct location</a>' : "") + "</div></div>";
+      (g.fix ? ' · <a href="' + esc(g.fix) + '" target="_blank" rel="noopener">Correct location</a>' : "") + "</div>" +
+      (g.credit === "geoapify" ? '<div class="small muted">Location: <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a> · © OpenStreetMap contributors</div>' : "") + "</div>";
   }
   function showUlsNote(text) {
     ulsNote = text || "";

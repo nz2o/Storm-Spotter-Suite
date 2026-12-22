@@ -177,7 +177,7 @@ def map_operators(request):
             "usi", "service", "callsign", "name", "operator_class", "applicant_type",
             "trustee_callsign", "street", "po_box", "po_box_address", "city", "state", "zip_code",
             "expires",
-            "location", "precision", "raw_key",
+            "location", "precision", "raw_key", "geocode_source",
         )[: limit + 1]  # unordered: the database can stop at the limit
     )  # fmt: skip
     fix = ""
@@ -197,6 +197,8 @@ def map_operators(request):
             },
         )
         g["ops"].append(operator_json(lic))
+        if lic.geocode_source == "geoapify":
+            g["credit"] = "geoapify"  # its free plan asks for credit where results show
     for g in groups.values():
         g["ops"].sort(key=lambda o: o["call"])
     return _no_store({
