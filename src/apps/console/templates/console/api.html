@@ -1,0 +1,48 @@
+{% extends "console/page.html" %}
+{% block page_title %}API{% endblock %}
+{% block page %}
+<p class="muted">The read-only API lets scripts and other systems read <b>storm reports</b> (e.g. into a county EOC's dispatch system or a spreadsheet) and <b>nets with their rosters and logs</b> (e.g. for ARES reporting). People make their own keys (their menu → <b>API keys</b>); a key reads as its owner, so it sees only what they'd see on the site, and nothing can be changed through it. Give the <b>Developer</b> role in People → Accounts. Documentation: <a href="{{ public_base }}/api/" target="_blank" rel="noopener">{{ public_base }}/api/</a>.</p>
+
+<details class="panel fold" id="settings" open>
+  <summary><h2>Settings</h2> <span class="muted">{% for v, l in modes %}{% if v == cfg.mode %}{{ l }}{% endif %}{% endfor %}</span></summary>
+  <form method="post" action="{% url 'console:api-settings' %}" class="stack">{% csrf_token %}
+    <fieldset><legend>Who can use the API</legend>
+      {% for value, label in modes %}<label class="check"><input type="radio" name="mode" value="{{ value }}"{% if cfg.mode == value %} checked{% endif %}> <span>{{ label }}</span></label>{% endfor %}
+      <p class="muted small">Turning it off or narrowing it stops the keys of people it leaves out at once (they aren't revoked, and work again if it's widened).</p>
+    </fieldset>
+    <div class="row wrap">
+      <label>Requests a minute, per key <input type="number" name="per_minute" value="{{ cfg.per_minute }}" min="1" max="600" style="width:6em"></label>
+      <label>Requests a day, per key <input type="number" name="per_day" value="{{ cfg.per_day }}" min="0" max="1000000" style="width:8em"> <span class="muted small">0: no daily limit</span></label>
+    </div>
+    <div class="row wrap">
+      <label>Keys per person <input type="number" name="max_keys" value="{{ cfg.max_keys }}" min="1" max="20" style="width:5em"></label>
+      <label>Longest a key may last <select name="max_days">{% for d, l in expiry_days %}<option value="{{ d }}"{% if d == cfg.max_days %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="key_in_url"{% if cfg.key_in_url %} checked{% endif %}> <span>Also accept the key in the address (<code>?key=…</code>), for tools that can't send headers, such as Google Sheets' IMPORTDATA. Addresses end up in logs and browser history, so the header is safer.</span></label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
+
+<details class="panel fold" id="keys" open>
+  <summary><h2>Keys</h2> <span class="muted">{{ keys|length }}</span></summary>
+  <p class="muted small">Developers: {% for u in developers %}{{ u.display_name }}{% if u.callsign %} ({{ u.callsign }}){% endif %}{% if not forloop.last %}, {% endif %}{% empty %}none yet{% endfor %}.</p>
+  <table class="data">
+    <tr><th>Person</th><th>Name</th><th>Key</th><th>May read</th><th>Made</th><th>Last used</th><th>Expires</th><th>Works</th><th></th></tr>
+    {% for k in keys %}
+    <tr>
+      <td>{{ k.user.display_name }}{% if k.user.callsign %} <span class="chip">{{ k.user.callsign }}</span>{% endif %}</td>
+      <td>{{ k.name }}</td>
+      <td class="mono">{{ k.prefix }}…</td>
+      <td>{{ k.scope_labels|join:", " }}</td>
+      <td>{{ k.created_at|local:"M j, Y H:i" }}</td>
+      <td>{% if k.last_used_at %}{{ k.last_used_at|local:"M j, Y H:i" }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{% if k.expires_at %}{{ k.expires_at|local:"M j, Y" }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{% if k.revoked_at %}<span class="chip">revoked {{ k.revoked_at|local:"M j" }}{% if k.revoked_by %} by {{ k.revoked_by.display_name }}{% endif %}</span>{% elif k.works %}<span class="chip ok">yes</span>{% else %}<span class="chip warn">no</span>{% endif %}</td>
+      <td>{% if not k.revoked_at %}<form method="post" action="{% url 'console:api-key-revoke' k.pk %}" onsubmit="return confirm('Revoke this key? Anything using it stops working.')">{% csrf_token %}<button class="btn small danger" type="submit">Revoke</button></form>{% endif %}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="9" class="muted">No keys yet.</td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% endblock %}

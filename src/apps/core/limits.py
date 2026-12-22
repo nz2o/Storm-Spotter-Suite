@@ -21,6 +21,7 @@ SITE_LIMITS = {
     "report_locate": "Report form: location look-ups per person per minute",
     "places_lookup": "Places → Home & Work: address look-ups per person per minute",
     "report_submit": "Reports sent per person per hour",
+    "api": "API requests per key (Config → API)",
 }
 WINDOWS = (("day", timedelta(days=1)), ("week", timedelta(days=7)), ("month", timedelta(days=30)))
 

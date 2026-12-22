@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "apps.uls",  # FCC ULS amateur licenses, their geocoding and the operators map layer
     "apps.whereabouts",  # people positions: best-known position per person (no tables)
     "apps.slack",
+    "apps.api",  # the read-only API and API keys (FR-123, FR-124)
     "apps.console",  # admin-service pages; its URLs are only mounted in urls_admin
 ]
 

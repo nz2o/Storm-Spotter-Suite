@@ -659,6 +659,17 @@ Each repeater shows when it was last used (FR-62; owner decision 2026-12-20): th
 | `aprsmon_station.freq_at` timestamptz (nullable) (APRS monitor, `aprsmon/0006`) | When the station last gave a voice frequency. `freq` is kept from earlier beacons, so without it a station would look like it was on that frequency whenever it was last heard. No index, as for the table's other columns: an index on a column every beacon rewrites would end in-place (HOT) updates. `GET /v1/voice` reads it over the site's area (people's stations only, not objects or infrastructure) |
 | `core_site_setting` key `aprs.settings`: `repeater_use` (default on), `repeater_kinds` (`moving` / `all`, default moving), `repeater_km` (5–300, default 80) | Config → APRS → *Repeaters last used*: whether APRS counts, which stations (a home station parked on a repeater all day would make it look always in use), and how near the repeater (the same frequency is reused farther away) |
 
+## 57. Round 52: read-only API and API keys (2026-12-21, MVP3 backlog)
+
+A read-only API for storm reports and nets (FR-123, FR-124; owner decisions 2026-12-21): per-person keys, a new Developer role, and Config → API to turn it off, limit it to administrators and set rate limits.
+
+| Change | Why |
+|---|---|
+| New **`api_key`** (`api/0001`): `id`, `user_id` → `accounts_user` (CASCADE, indexed), `name` varchar(80), `prefix` varchar(16), `key_hash` varchar(64) UNIQUE (`api_key_key_hash_uniq`), `scopes` varchar(10)[] (CHECK: within reports / nets, at least one), `created_at`, `expires_at`, `last_used_at`, `revoked_at` (nullable), `revoked_by_id` → `accounts_user` (SET NULL, indexed) | One row per key. Only the key's sha256 is stored (the key is shown once); every request looks it up by equality on `key_hash`, so the uniqueness is a constraint rather than `unique=True`, which would add a `varchar_pattern_ops` index nobody uses. `last_used_at` is written at most once a minute per key. A key is credentials, not a record, so it goes with its account (accounts are never hard-deleted anyway); revoked keys are kept, for the list |
+| `auth_group` row `developer` | The Developer role (owner decision 2026-12-21): may make keys. Created when first given, like the Net control role |
+| `core_site_setting` key `api.settings`: `mode` (off / admins / developers, default off), `per_minute` (60), `per_day` (5,000; 0 none), `max_keys` (5), `max_days` (0: no limit), `key_in_url` (off) | Config → People → API. Rate limits are counted in Redis (a key per API key per minute and per day), not the database; refusals are recorded in `core_rate_limit_hit` (name `api`) like the site's other limits |
+| No change to `reports_*` / `nets_*` | The API reads the Report log's and the after-action report's queries. `?since=` filters storm reports on `created_at` (received since) and also on `observed_at` no more than 3 days before it: reports are only accepted for the last 48 hours, so none are missed, and the existing `reports_report_observed_idx` finds them; no index on `created_at` is needed |
+
 ## Regenerating the DDL
 
 ```
@@ -666,6 +677,7 @@ Each repeater shows when it was last used (FR-62; owner decision 2026-12-20): th
 pg_dump --schema-only --no-owner --no-privileges \
   -t 'accounts_*' -t 'alerts_*' -t 'reports_*' -t 'slack_*' -t 'core_*' -t 'nets_*' \
   -t 'placefiles_*' -t 'aprs_*' -t 'uls_*' -t 'account_*' -t 'socialaccount_*' -t 'mfa_*' \
+  -t 'api_*' \
   -T '*_p2*'
 ```
 

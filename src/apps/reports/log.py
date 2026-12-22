@@ -12,13 +12,14 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from django.db.models import OuterRef, Prefetch, Subquery
+from django.db.models import OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 
 from .models import CasualtyReport, SpotterReport
 
 DEFAULT_DAYS = 7
 MAX_DAYS = 366
+SINCE_OBSERVED = timedelta(days=3)
 PAGE_ROWS = 500  # on screen; the exports have no row limit within the date range
 
 STATUSES = {
@@ -46,6 +47,8 @@ class LogFilter:
     hazard: str = ""
     status: str = ""
     tests: bool = False
+    # Received at or after (the API's ?since=): replaces the observed-date range.
+    since: datetime | None = None
 
     @classmethod
     def from_query(cls, query, zone):
@@ -105,8 +108,11 @@ def reports(f):
 
     qs = (
         SpotterReport.objects.filter(
-            observed_at__gte=f.start,
-            observed_at__lt=f.end,
+            # Reports are only accepted for the last 48 hours (validation.MAX_AGE), so the
+            # observed bound lets the observed_at index find them (created_at has none).
+            Q(created_at__gte=f.since, observed_at__gte=f.since - SINCE_OBSERVED)
+            if f.since
+            else Q(observed_at__gte=f.start, observed_at__lt=f.end),
             moderation_status__in=["published", "approved"],
         )
         .annotate(
@@ -280,8 +286,11 @@ safe_cell = _cell  # for other CSV exports (stats)
 CASUALTY_FIELDS = ("injuries", "fatalities", "casualty_notes")
 
 
-def to_csv(rows, casualties_ok=True):
+def to_csv(rows, casualties_ok=True, only=None):
+    """only: the fields to include (the API's public fields), else all."""
     fields = [f for f in CSV_FIELDS if casualties_ok or f[0] not in CASUALTY_FIELDS]
+    if only is not None:
+        fields = [f for f in fields if f[0] in only]
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow([label for _, label in fields])

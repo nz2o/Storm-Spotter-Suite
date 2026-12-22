@@ -1506,6 +1506,7 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         p.has_net_control = p.pk in ncs_ids
         p.site_role = approval.site_role(p)
         p.is_public_safety = any(g.name == approval.PUBLIC_SAFETY_ROLE for g in p.groups.all())
+        p.is_developer = any(g.name == approval.DEVELOPER_ROLE for g in p.groups.all())
     from django.conf import settings
 
     from apps.accounts.deactivation import deactivated_users
@@ -1526,6 +1527,7 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
             groups__name=approval.PUBLIC_SAFETY_ROLE
         ).count(),
         "net_control_count": len(ncs_ids),
+        "developer_count": User.objects.filter(groups__name=approval.DEVELOPER_ROLE).count(),
         "trained_count": User.objects.filter(trained_spotter_at__isnull=False).count(),
         "rows": rows,
         "decided": decided,
@@ -1683,6 +1685,21 @@ def account_public_safety_auto(request):
     approval.save_public_safety_auto(mode, domains, request.user)
     messages.success(request, "Public safety role settings saved.")
     return redirect(reverse("console:accounts") + "#public-safety-auto")
+
+
+@staff_member_required
+@require_POST
+def account_developer(request, pk):
+    """Grant or remove the Developer role (API keys, FR-123)."""
+    from apps.accounts import approval
+    from apps.accounts.models import User
+
+    user = get_object_or_404(User, pk=pk, approval_status=User.Approval.APPROVED)
+    on = request.POST.get("on") == "1"
+    approval.set_developer(user, request.user, on)
+    name = user.get_full_name() or user.username
+    messages.success(request, f"{name} {'now has' if on else 'no longer has'} the Developer role.")
+    return _back_to_people(request)
 
 
 @staff_member_required

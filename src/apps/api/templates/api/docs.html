@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}API · Storm Spotter Suite{% endblock %}
+{% block main_class %}auth manage{% endblock %}
+{% block content %}
+<h1>Read-only API</h1>
+{% if cfg.mode == "off" %}<p class="result warn">The API is turned off on this site.</p>{% endif %}
+<p>Scripts and other systems can read <b>storm reports</b> (e.g. into a county EOC's dispatch system or a spreadsheet) and <b>nets with their rosters and logs</b> (e.g. for ARES reporting). Nothing can be changed through it.</p>
+<p>{% if cfg.mode == "admins" %}On this site only administrators can use it.{% else %}It's for people with the <b>Developer</b> role (an administrator gives it) and administrators.{% endif %}
+  {% if can_use %}Make a key on your <a href="{% url 'api-keys' %}">API keys</a> page.{% endif %}</p>
+
+<section class="panel">
+  <h2>Keys</h2>
+  <p>Send your key with every request:</p>
+  <pre class="mono small">Authorization: Bearer sss_…</pre>
+  {% if cfg.key_in_url %}<p>Or, for tools that can't send headers (e.g. Google Sheets' <code>IMPORTDATA</code>), add <code>?key=sss_…</code> to the address. Anyone who sees that address can use the key, so prefer the header.</p>{% endif %}
+  <p>A key reads <b>as the person who made it</b>: it sees what they see here. It stops working if it's revoked or expires, or if they can't use the API any more. Limits: {{ cfg.per_minute }} requests a minute{% if cfg.per_day %} and {{ cfg.per_day }} a day{% endif %} per key; over that the answer is <code>429</code> with <code>Retry-After</code> (seconds). Each answer has <code>X-RateLimit-Remaining</code>.</p>
+  <p>Times are in the key owner's time zone (their profile's, else the site's), written like <code>2026-12-20T14:05:00-06:00</code>. Dates in queries are whole local days.</p>
+  <p>Errors are JSON, <code>{"error": "…"}</code>: <code>401</code> no good key, <code>403</code> the key can't read that, <code>404</code> not found (or the API is off), <code>429</code> too many requests.</p>
+</section>
+
+<section class="panel">
+  <h2>Endpoints</h2>
+  <table class="data">
+    <tr><th>Address</th><th>What</th></tr>
+    <tr><td class="mono">{{ base }}</td><td>The key itself: its name, what it may read, your time zone and the limits. A quick test.</td></tr>
+    <tr><td class="mono">{{ base }}reports</td><td>Storm reports, newest first (JSON). Also <span class="mono">reports.csv</span> and <span class="mono">reports.geojson</span>. Query: <code>from</code>, <code>to</code> (local dates, default the last 7 days, at most a year), or <code>since</code> (an ISO time: reports <i>received</i> since then, for picking up new ones every few minutes), <code>hazard</code>, <code>status</code> (<code>relayed</code>, <code>not_relayed</code>, <code>none</code>; <code>rejected</code> and <code>all</code> for those who can open the Report log), <code>tests=1</code> to include test reports. At most 10,000 (<code>truncated</code> says so).</td></tr>
+    <tr><td class="mono">{{ base }}reports/&lt;id&gt;</td><td>One storm report.</td></tr>
+    <tr><td class="mono">{{ base }}nets</td><td>Nets started in <code>from</code>–<code>to</code> (local dates, default the last 30 days), or <code>status=open</code> for those open now: name, type, organization, times, frequency, repeaters, check-ins.</td></tr>
+    <tr><td class="mono">{{ base }}nets/&lt;id&gt;</td><td>One net: NCS shifts, the roster (check-in and check-out times), storm reports with what became of them, and the whole log.</td></tr>
+    <tr><td class="mono">{{ base }}nets/&lt;id&gt;/roster.csv</td><td>The roster as CSV.</td></tr>
+    <tr><td class="mono">{{ base }}nets/&lt;id&gt;/log.csv</td><td>The log as CSV.</td></tr>
+  </table>
+  <p class="muted small">What a storm report includes depends on who the key belongs to. Net control, public safety / EMA / NWS staff, moderators and administrators (who can open the Report log) get the sender's contact details, what net control did with it, and (except moderators) injuries and fatalities. Others get what members see on the map.</p>
+</section>
+
+<section class="panel">
+  <h2>Examples</h2>
+  <pre class="mono small">curl -H "Authorization: Bearer $KEY" "{{ base }}reports?since=2026-12-20T14:00:00-06:00"
+curl -H "Authorization: Bearer $KEY" -o reports.csv "{{ base }}reports.csv?from=2026-12-01&amp;to=2026-12-20"
+curl -H "Authorization: Bearer $KEY" "{{ base }}nets?status=open"</pre>
+  <p class="muted small">Excel: Data → Get Data → From Web → Advanced, with the address and a header <code>Authorization</code> = <code>Bearer sss_…</code>.</p>
+</section>
+{% endblock %}
