@@ -85,6 +85,11 @@
   function csSpan(call, cls) {
     return '<span class="' + (cls || "mono") + '" data-cs="' + esc(call) + '">' + esc(call) + "</span>";
   }
+  // A ❌ / ‼️ badge on a map marker whose callsign isn't licensed (the feeds add "cs" only
+  // for those; apps.uls.verify.flag_bad).
+  function csBadge(cs) {
+    return cs && cs.mark ? '<span class="map-cs map-cs-' + esc(cs.state) + '" title="' + esc(cs.title) + '">' + esc(cs.mark) + "</span>" : "";
+  }
   var csCache = {};
   function fillChecks(root) {
     if (!cfg.csCheckUrl || !root) return;
@@ -763,7 +768,7 @@
       : '<span class="aprs-glyph">' + esc(s.icon || "•") + "</span>";
     return L.divIcon({
       className: cls, iconSize: null, iconAnchor: s.photo ? [13, 13] : [9, 9],
-      html: glyph + '<span class="aprs-label mono">' + esc(s.call) + "</span>",
+      html: glyph + csBadge(s.cs) + '<span class="aprs-label mono">' + esc(s.call) + "</span>",
     });
   }
   function aprsLabels() {
@@ -803,7 +808,7 @@
         var seen = {};
         (data.stations || []).forEach(function (s) {
           seen[s.call] = true;
-          var sig = [s.lat, s.lon, s.icon, s.kind, s.emergency, s.rf, s.photo || ""].join("|");
+          var sig = [s.lat, s.lon, s.icon, s.kind, s.emergency, s.rf, s.photo || "", s.cs ? s.cs.state : ""].join("|");
           var m = aprsMarkers[s.call];
           if (!m) {
             m = aprsMarkers[s.call] = L.marker([s.lat, s.lon], { pane: "aprsPane", icon: aprsIcon(s), keyboard: false });
@@ -1268,7 +1273,7 @@
   function reportIcon(p, extra) {
     return L.divIcon({
       className: "report-icon" + (extra || ""), iconSize: [26, 26],
-      html: '<b style="border-color:' + esc(p.color) + '">' + iconInner(p.icon) + "</b>",
+      html: '<b style="border-color:' + esc(p.color) + '">' + iconInner(p.icon) + "</b>" + csBadge(p.cs),
     });
   }
 
@@ -1402,10 +1407,10 @@
         // station's status colour; otherwise the status square.
         icon: p.photo ? L.divIcon({
           className: "station-icon station-photo" + (p.age ? " live-age age-ring-" + p.age : ""), iconSize: [30, 30],
-          html: '<span style="border-color:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"><img src="' + esc(p.photo) + '" alt=""></span>',
+          html: '<span style="border-color:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"><img src="' + esc(p.photo) + '" alt=""></span>' + csBadge(p.cs),
         }) : L.divIcon({
           className: "station-icon" + (p.age ? " live-age age-ring-" + p.age : ""), iconSize: [14, 14],
-          html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>',
+          html: '<span style="background:' + (STATUS_COLOR[p.status] || "#e5e7eb") + '"></span>' + csBadge(p.cs),
         }),
       });
     },

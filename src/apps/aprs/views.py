@@ -168,6 +168,9 @@ def map_aprs(request):
     if data is None:
         return JsonResponse({"stations": [], "error": "APRS isn't available right now"})
     add_photos(request.user, data["stations"])
+    from apps.uls.verify import flag_bad
+
+    flag_bad([s for s in data["stations"] if not s["owner"]], key="call")  # objects: no badge
     response = JsonResponse(data)
     response["Cache-Control"] = "no-store"
     return response

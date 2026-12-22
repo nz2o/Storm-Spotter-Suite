@@ -791,6 +791,9 @@ def net_map(request, pk):
                 "since": s.checked_in_at.isoformat().replace("+00:00", "Z"),
             },
         })  # fmt: skip
+    from apps.uls.verify import flag_bad
+
+    flag_bad([f["properties"] for f in reports + stations])  # ❌ / ‼️ marker badges (FR-186)
     notes = [
         {
             "type": "Feature",

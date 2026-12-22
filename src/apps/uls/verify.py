@@ -195,3 +195,16 @@ def name_notes(user):
         if fcc_name:
             notes.append((calls[lic.callsign], fcc_name))
     return notes
+
+
+def flag_bad(rows, key="callsign"):
+    """Add "cs" (the verdict's dict) to each row (a dict) whose callsign is ❌ or ‼️, for a
+    badge on its map marker; good and unknown callsigns get nothing. One cached lookup."""
+    rows = [r for r in rows if r.get(key)]
+    if not rows:
+        return
+    verdicts = prime({r[key] for r in rows})
+    for r in rows:
+        v = verdicts.get(r[key], NONE)
+        if v.state in ("bad", "flag"):
+            r["cs"] = v.as_dict()

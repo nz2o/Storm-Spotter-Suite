@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.uls import config, verify
 from apps.uls.models import Inactive, License
 
+from .test_aprs_app import monitor  # noqa: F401  (fixture)
 from .test_nets import person
 from .test_uls import am, en, hd, load_bytes, make_zip
 
@@ -212,3 +213,49 @@ def test_profile_shows_the_fcc_name_when_it_differs(client):
     assert page.count("fcc-name-note") == 1  # the GMRS license matches
     License.objects.filter(callsign="KD4SAM").update(first_name="SAM")
     assert "fcc-name-note" not in client.get(f"/people/{sam.pk}/").content.decode()
+
+
+# --- map marker badges --------------------------------------------------------------------
+
+
+def test_flag_bad_marks_only_bad_and_flagged():
+    loaded("amateur")
+    lic("KD4SAM", 1)
+    gone("N4LEG", "L")
+    rows = [{"callsign": "KD4SAM-9"}, {"callsign": "W9ZZZ"}, {"callsign": "N4LEG"},
+            {"callsign": ""}, {"callsign": "Net control"}]  # fmt: skip
+    verify.flag_bad(rows)
+    assert [r.get("cs", {}).get("state") for r in rows] == [None, "bad", "flag", None, None]
+    assert rows[1]["cs"]["mark"] == "❌"
+
+
+def test_aprs_feed_badges_people_not_objects(client, monitor):  # noqa: F811
+    import respx
+
+    from apps.aprs import config as aprs_config
+
+    from .test_aprs_app import MON, station
+
+    loaded("amateur")
+    lic("KD4SAM", 1)
+    aprs_config.save({"enabled": True, "who_shows": "all"})
+    rows = [station("KD4SAM-9"), station("W9ZZZ-7"), station("NET-1", kind="object", owner="W9ZZZ")]
+    with respx.mock() as mock:
+        mock.get(f"{MON}/v1/stations").respond(json={"stations": rows, "truncated": False})
+        data = client.get("/map/aprs/?bbox=-87.3,33.1,-86.2,34.0").json()
+    got = {s["call"]: s.get("cs", {}).get("state") for s in data["stations"]}
+    assert got == {"KD4SAM-9": None, "W9ZZZ-7": "bad", "NET-1": None}
+
+
+def test_report_features_badge_unlicensed_reporters():
+    from apps.core import mapdata
+
+    from .test_nets import make_report
+
+    loaded("amateur")
+    make_report()  # reporter_callsign KD4PAT, not licensed here
+    feature = mapdata.map_payload()["reports"]["features"][0]
+    assert feature["properties"]["cs"]["state"] == "bad"
+    lic("KD4PAT", 9)
+    cache.clear()
+    assert "cs" not in mapdata.map_payload()["reports"]["features"][0]["properties"]

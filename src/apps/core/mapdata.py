@@ -265,6 +265,9 @@ def map_payload(report_filter=None, now=None, reporters=False, bbox=None, viewer
 
         # reporters: True (no profile sharing applied) or the viewing user.
         add_reporters(report_features, None if reporters is True else Viewer(reporters))
+    from apps.uls.verify import flag_bad
+
+    flag_bad([f["properties"] for f in report_features])  # ❌ / ‼️ marker badges (FR-186)
     reach = wide.reach()
     return {
         "generated": _iso(now),
