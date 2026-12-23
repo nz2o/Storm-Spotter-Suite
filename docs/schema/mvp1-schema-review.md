@@ -691,6 +691,15 @@ Administrators send ticked Address problems to another geocoder (FR-25; owner re
 | `core_site_setting` key `uls.settings`: `geocodio_daily` (100 / 500 / 1,000 / 2,500, default 2,500), `geoapify_daily` (500 / 1,000 / 3,000, default 3,000) | Where manual lookups stop each UTC day, so the free tiers aren't exceeded. The day's count is in Redis (`sss:uls:<geocoder>:<date>`, kept 2 days), not the database |
 | No change to `uls_geocode` / `uls_license` | A found address is a `uls_geocode` row with `provider` = the geocoder, `retry_after` NULL; its licenses get `geocode_source` = the geocoder. A miss writes nothing, so the address keeps its retry schedule |
 
+## 60. Round 55: Address problems on a full page (2026-12-22, MVP3 backlog)
+
+Sending a full page (500) of Address problems to a geocoder, ignoring or pinning them gave *Internal Server Error* (owner report 2026-12-22): each ticked address's other spellings were found by `norm_key`, which had no index, so every one was a scan of `uls_license` (over a million rows), and 500 of them outlasted the web server's 30 s worker timeout.
+
+| Change | Why |
+|---|---|
+| New index **`uls_license_norm`** on `uls_license (norm_key) WHERE norm_key IS NOT NULL` (`uls/0011`, built `CONCURRENTLY` so the FCC loads and geocoding aren't blocked while it builds) | The filed spellings of an address, for its Fix page and the bulk actions. About as large as `uls_license_raw_key` (a uuid per geocoded license). Partial: licenses never geocoded have no `norm_key` |
+| No other schema change | The bulk actions now look all ticked addresses up in two queries rather than two each, and a bulk pin moves the licenses in the background (the `apply_fixes` task, which now also works out their counties and ZIP areas) |
+
 ## Regenerating the DDL
 
 ```

@@ -84,6 +84,11 @@ class License(models.Model):
     class Meta:
         db_table = "uls_license"
         indexes = [
+            # Every filed spelling of one address (Address problems' fixes and bulk actions
+            # look them up by normalized address; without it each was a full scan).
+            models.Index(
+                fields=["norm_key"], name="uls_license_norm", condition=Q(norm_key__isnull=False)
+            ),
             models.Index(
                 fields=["geocode_due"],
                 name="uls_license_due",
