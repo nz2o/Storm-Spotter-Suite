@@ -131,6 +131,15 @@ def _spc_setup(feed):
     return SpcClient(), boundaries
 
 
+def _spc_sources():
+    """Config → Polling → SPC source: the order to try SPC and IEM in."""
+    from . import spc_source
+    from .nws import IemSpcClient
+
+    sources = spc_source.order()
+    return {"sources": sources, "iem": IemSpcClient() if "iem" in sources else None}
+
+
 @shared_task
 def ingest_spc_outlooks():
     from apps.slack.tasks import relay_spc_product
@@ -139,7 +148,7 @@ def ingest_spc_outlooks():
         client, boundaries = _spc_setup("spc:outlooks") if go else (None, None)
         if not client:
             return 0
-        new_ids = spc.ingest_outlooks(client, boundaries)
+        new_ids = spc.ingest_outlooks(client, boundaries, **_spc_sources())
         for product_id in new_ids:
             relay_spc_product.delay(product_id)
         return len(new_ids)
@@ -154,7 +163,7 @@ def ingest_spc_mds():
         if not client:
             return 0
         try:
-            new_ids = spc.ingest_mds(client, boundaries)
+            new_ids = spc.ingest_mds(client, boundaries, **_spc_sources())
         except Exception as exc:
             status.set_feed("spc:md", False, str(exc)[:200])
             raise

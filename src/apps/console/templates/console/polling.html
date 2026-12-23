@@ -6,6 +6,20 @@
   <p class="muted">Changes apply within a few seconds, no redeploy. Unchanged polls are cheap (ETag / 304). Minimums protect NWS and SPC from over-polling; the default comes from the env file.</p>
   {% include "console/_polling_rows.html" %}
 </section>
+<section class="panel" id="spc-source">
+  <h2>SPC outlooks and Mesoscale Discussions: where they come from</h2>
+  <p class="muted">SPC's own site is the source. The Iowa Environmental Mesonet republishes the same outlooks and MDs, so it can stand in when SPC can't be reached (for example when SPC refuses this server's address). The fallback is used only when the preferred source fails. Links in posts and popups still go to SPC's pages. From IEM, outlooks arrive a few minutes after SPC issues them and have no forecaster name.</p>
+  <form method="post" action="{% url 'console:spc-source' %}" class="row">{% csrf_token %}
+    <label><span>Preferred</span>
+      <select name="primary">{% for value, label in spc_src_choices %}<option value="{{ value }}"{% if value == spc_src.primary %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label><span>Fallback</span>
+      <select name="fallback"><option value=""{% if not spc_src.fallback %} selected{% endif %}>None</option>{% for value, label in spc_src_choices %}<option value="{{ value }}"{% if value == spc_src.fallback %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <button type="submit" class="btn primary">Save</button>
+  </form>
+  {% for name, seconds, why in spc_src_paused %}<p class="small"><span class="err">{{ name }} {% if why == "blocked" %}is refusing this server (HTTP 403){% else %}rate-limited us{% endif %}: paused, {% widthratio seconds 60 1 %} min left.</span></p>{% endfor %}
+</section>
 <details class="panel fold" id="nwws"{% if nwws_open %} open{% endif %}>
   <summary><h2>NWWS-OI: warnings pushed within seconds</h2>
     <span class="muted">{% if nwws.config.is_enabled %}On{% if nwws.feed %} · {% if nwws.feed.ok %}<span class="ok">OK</span>{% else %}<span class="err">Problem</span>{% endif %}{% endif %}{% else %}Off{% endif %}</span>

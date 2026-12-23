@@ -1,0 +1,46 @@
+597 
+ACUS11 KWNS 231851
+SWOMCD
+SPC MCD 231851 
+GAZ000-FLZ000-ALZ000-232045-
+
+Mesoscale Discussion 2586
+NWS Storm Prediction Center Norman OK
+1251 PM CST Wed Dec 23 2026
+
+Areas affected...Portions of the Florida Panhandle and adjacent
+southeast Alabama and southwest Georgia
+
+Concerning...Tornado Watch 741...
+
+Valid 231851Z - 232045Z
+
+The severe weather threat for Tornado Watch 741 continues.
+
+SUMMARY...The threat for damaging winds and tornadoes will persist
+through the afternoon in the Florida Panhandle into southwest
+Georgia.
+
+DISCUSSION...Low-level warm advection is driving persistent storm
+development within the central/eastern Florida Panhandle. Additional
+storms have also formed closer to the Gulf Coast and are moving
+northeastward. KTLH/KVAX both show ample low-level shear. With the
+continued influx of high theta-e air and favorable wind profiles,
+the tornado/damaging wind threat is likely to last through the
+afternoon. Within the main zone of warm advection, there will be
+some tendency for storm interactions to potentially interrupt
+low-level mesocyclones. Storms closer to the Gulf Coast that remain
+more discrete will have greater tornado potential.
+
+..Wendt.. 12/23/2026
+
+...Please see www.spc.noaa.gov for graphic product...
+
+ATTN...WFO...TAE...
+
+LAT...LON   30188441 30448533 30528577 30588601 30738619 31168563
+            31418423 31508384 31418357 31028352 30688371 30388398
+            30188441 
+
+MOST PROBABLE PEAK TORNADO INTENSITY...100-125 MPH
+MOST PROBABLE PEAK WIND GUST...55-70 MPH

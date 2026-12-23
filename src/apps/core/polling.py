@@ -198,6 +198,16 @@ def last_runs():
     return {key: datetime.fromtimestamp(float(value), UTC) for key, value in raw.items()}
 
 
+def _hosts(feed):
+    """The hosts a feed may use. SPC's feeds can fall back to IEM (Config → Polling), so
+    they wait only while every source they'd use is paused."""
+    if feed.host == SPC:
+        from apps.alerts import spc_source
+
+        return spc_source.hosts()
+    return [feed.host] if feed.host else []
+
+
 def dispatch(now=None, send=None):
     """Start every feed whose interval has elapsed. Returns the feed keys started."""
     from spotter.celery import app
@@ -209,9 +219,9 @@ def dispatch(now=None, send=None):
     from apps.core import upstream
 
     for key, seconds in intervals().items():
-        host = FEEDS_BY_KEY[key].host
-        if host and upstream.cooldown_remaining(host):
-            continue  # rate-limited: wait out the cooldown (it runs as soon as it ends)
+        hosts = _hosts(FEEDS_BY_KEY[key])
+        if hosts and all(upstream.cooldown_remaining(h) for h in hosts):
+            continue  # rate-limited or refused: wait out the pause (runs as soon as it ends)
         last = client.hget("sss:poll:last", key)
         if last is not None and now.timestamp() - float(last) < seconds:
             continue

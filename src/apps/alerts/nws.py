@@ -1,7 +1,9 @@
 """HTTP clients for NOAA sources: api.weather.gov (NWSClient) and spc.noaa.gov (SpcClient).
 
 Both send the deployment's NWS_USER_AGENT (app name + operator contact), cache ETags in
-Redis so unchanged documents cost a 304, and retry 429/5xx with exponential backoff.
+Redis so unchanged documents cost a 304, and retry 429/5xx with exponential backoff. An
+HTTP 403 (the host's CDN refusing this server) isn't retried: the host is paused (see
+apps.core.upstream) and calls fail at once until the pause ends.
 """
 
 import logging
@@ -38,6 +40,15 @@ class NWSRateLimited(NWSError):
         self.retry_after = retry_after
 
 
+class NWSBlocked(NWSError):
+    """The host answered 403 (its CDN refusing this server's address), or is paused after
+    one. Never retried in place."""
+
+    def __init__(self, message, retry_after=None):
+        super().__init__(message, status_code=403)
+        self.retry_after = retry_after
+
+
 # A short Retry-After is waited out in place; anything longer ends the call and the host
 # cools down (see apps.core.upstream), so a whole poll doesn't stall.
 MAX_INLINE_RETRY_AFTER = 10
@@ -45,6 +56,7 @@ MAX_INLINE_RETRY_AFTER = 10
 
 class _NoaaClient:
     accept = "*/*"
+    timeout = httpx.Timeout(15.0, connect=5.0)
 
     def __init__(self, base_url, user_agent=None, transport=None, sleep=time.sleep):
         self.user_agent = user_agent if user_agent is not None else settings.NWS_USER_AGENT
@@ -54,7 +66,7 @@ class _NoaaClient:
         self._http = httpx.Client(
             base_url=self.base_url,
             headers={"User-Agent": self.user_agent, "Accept": self.accept},
-            timeout=httpx.Timeout(15.0, connect=5.0),
+            timeout=self.timeout,
             transport=transport,
             follow_redirects=True,
         )
@@ -81,6 +93,12 @@ class _NoaaClient:
 
         remaining = upstream.cooldown_remaining(self.host)
         if remaining:
+            if upstream.pause_reason(self.host) == "blocked":
+                raise NWSBlocked(
+                    f"{self.host} refused this server (HTTP 403); paused, "
+                    f"{remaining // 60 + 1} min left",
+                    retry_after=remaining,
+                )
             raise NWSRateLimited(
                 f"{self.host} is cooling down after a rate limit ({remaining}s left)",
                 retry_after=remaining,
@@ -124,6 +142,8 @@ class _NoaaClient:
                         )
                     self._sleep(wait)
                     continue
+                if response.status_code == 403:
+                    raise NWSBlocked(f"GET {path} -> HTTP 403 (this server's address is refused)")
                 error = NWSError(
                     f"GET {path} -> HTTP {response.status_code}: {response.text[:200]}",
                     status_code=response.status_code,
@@ -214,3 +234,9 @@ class NwpsClient(_NoaaClient):
 
     def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
         super().__init__(base_url or settings.NWPS_API_BASE, user_agent, transport, sleep)
+
+
+class IemSpcClient(IemClient):
+    """IEM's SPC outlooks and MDs (apps.alerts.spc_source): these can take 20 s or more."""
+
+    timeout = httpx.Timeout(60.0, connect=10.0)

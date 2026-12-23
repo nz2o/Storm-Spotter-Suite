@@ -47,6 +47,7 @@ urlpatterns = [
     path("polling/", views.polling_page, name="polling"),
     path("report-icons/", icon_console.page, name="report-icons"),
     path("nwws/", views.nwws_page, name="nwws"),
+    path("polling/spc-source/", views.spc_source_save, name="spc-source"),
     path("polling/<str:key>/", views.polling_save, name="polling-save"),
     path("polling/<str:key>/run/", views.polling_run, name="polling-run"),
     path("accounts/", views.accounts_page, name="accounts"),

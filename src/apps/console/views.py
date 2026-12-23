@@ -1214,6 +1214,7 @@ def _polling_rows():
             "custom": feed.key in custom,
             "last": last.get(feed.key),
             "cooldown": upstream.cooldown_remaining(feed.host) if feed.host else 0,
+            "blocked": bool(feed.host) and upstream.pause_reason(feed.host) == "blocked",
         }
         for feed in polling.FEEDS
     ]
@@ -1300,8 +1301,40 @@ def polling_page(request):
             "nwws_open": request.GET.get("nwws") == "open",
             "pf": placefile_section(),
             "pf_open": request.GET.get("placefiles") == "open",
+            **_spc_source_context(),
         },
     )
+
+
+def _spc_source_context():
+    from apps.alerts import spc_source
+    from apps.core import upstream
+
+    return {
+        "spc_src": spc_source.config(),
+        "spc_src_choices": list(spc_source.SOURCES.items()),
+        "spc_src_paused": [
+            (upstream.label(h), upstream.cooldown_remaining(h), upstream.pause_reason(h))
+            for h in spc_source.hosts()
+            if upstream.cooldown_remaining(h)
+        ],
+    }
+
+
+@staff_member_required
+@require_POST
+def spc_source_save(request):
+    """Config → Polling → SPC outlooks and MDs: the preferred source and the fallback."""
+    from apps.alerts import spc_source
+
+    primary = request.POST.get("primary", "")
+    fallback = request.POST.get("fallback", "")
+    if primary not in spc_source.SOURCES or fallback not in set(spc_source.SOURCES) | {""}:
+        messages.error(request, "Pick the sources from the lists.")
+    else:
+        spc_source.save_config(primary, "" if fallback == primary else fallback, request.user)
+        messages.success(request, "SPC sources saved; the next poll uses them.")
+    return redirect(reverse("console:polling") + "#spc-source")
 
 
 @staff_member_required
