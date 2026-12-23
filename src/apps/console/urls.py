@@ -118,6 +118,7 @@ urlpatterns = [
     path("accounts/settings/", views.account_settings, name="account-settings"),
     path("accounts/photos/", views.account_photos, name="account-photos"),
     path("accounts/photos/fetch/", views.account_photos_fetch, name="account-photos-fetch"),
+    path("accounts/privacy/", views.account_privacy, name="account-privacy"),
     path("accounts/notify-test/", views.account_notify_test, name="account-notify-test"),
     path("accounts/<int:pk>/approve/", views.account_approve, name="account-approve"),
     path("accounts/<int:pk>/reject/", views.account_reject, name="account-reject"),

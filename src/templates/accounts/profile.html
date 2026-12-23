@@ -69,6 +69,12 @@
       {% if request.user.slack_user_id %}<p class="muted small">Linked to Slack user {{ request.user.slack_user_id }} in this site's workspace.</p>{% endif %}
       <p class="small"><a href="{% url 'account_deactivate' %}">Deactivate my account…</a></p>
     </section>
+    <section class="panel" id="my-data">
+      <h2>My data</h2>
+      <p class="small"><a class="btn" href="{% url 'account_export' %}">Download my data</a></p>
+      <p class="muted small">A ZIP file with everything this site keeps about your account: your profile, sign-ins, places, location history, storm reports and their photos, net check-ins, messages and settings. It leaves out secrets (password, keys) and notes the staff wrote about you.</p>
+      {% include "accounts/_privacy_contact.html" with contact=privacy_contact %}
+    </section>
   </div>
   <div class="row"><button class="btn primary" type="submit">Save profile</button></div>
 </form>

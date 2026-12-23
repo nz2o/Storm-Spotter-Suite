@@ -1,0 +1,3 @@
+<p class="small privacy-contact">Privacy requests (a copy of anything left out, a correction, other questions):
+  {% if contact.email %}{% if contact.name %}{{ contact.name }}, {% endif %}<a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% elif contact.name %}{{ contact.name }}{% else %}<span class="muted">this site hasn't named a contact yet; ask an administrator.</span>{% endif %}
+</p>

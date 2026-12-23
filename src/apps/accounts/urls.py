@@ -15,6 +15,7 @@ urlpatterns = [
     path("accounts/presence/", views.presence_save, name="account_presence"),
     path("accounts/prefs/manage/", views.prefs_manage, name="account_prefs_manage"),
     path("accounts/agree/", views.agree, name="account_agree"),
+    path("accounts/my-data/", views.export_data, name="account_export"),
     path("accounts/deactivate/", views.deactivate, name="account_deactivate"),
     path("people/", views.people, name="people"),
     path("people/<int:pk>/", views.person, name="person"),

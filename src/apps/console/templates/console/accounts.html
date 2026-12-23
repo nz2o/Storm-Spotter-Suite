@@ -64,6 +64,20 @@
     <div id="notify-test"></div>
   </section>
 
+  <section class="panel" id="privacy">
+    <h2>Privacy requests</h2>
+    <p class="muted">Who people contact for privacy requests on this site: "what do you have on me", corrections, and copies of anything a data export leaves out. Shown on the privacy policy page, each person's profile page and in their data export. Leave both blank to show "not set yet".</p>
+    <form method="post" action="{% url 'console:account-privacy' %}" class="stack">{% csrf_token %}
+      {% with f=privacy_form %}
+      {{ f.non_field_errors }}
+      <label><span>{{ f.name.label }}</span>{{ f.name }}{{ f.name.errors }}</label>
+      <small class="muted">{{ f.name.help_text }}</small>
+      <label><span>{{ f.email.label }}</span>{{ f.email }}{{ f.email.errors }}</label>
+      {% endwith %}
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+  </section>
+
   <section class="panel" id="photos">
     <h2>Profile photos</h2>
     <p class="muted">People's photos show in the top bar, the spotter directory and profile pages. Each photo is cropped to a square, stripped of its metadata and kept on this site; who sees it is each person's choice (Who sees my profile). Without one, their initials show.</p>

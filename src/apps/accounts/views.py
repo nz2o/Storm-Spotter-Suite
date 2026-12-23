@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import policies
+from . import policies, privacy
 from .forms import AgreeForm, DeactivateForm, OfficesForm, PhoneFormSet, ProfileForm, SharingForm
 from .models import PolicyDocument
 
@@ -57,6 +57,7 @@ def profile(request):
             "share": share,
             "can_deactivate": not (user.is_staff or user.is_superuser),
             "photo": _photo_context(user),
+            "privacy_contact": privacy.contact(),
             "missing": user.missing_profile_items(),
             "next": request.GET.get("next", ""),
         },
@@ -369,7 +370,12 @@ def policy(request, slug):
     return render(
         request,
         "accounts/policy.html",
-        {"html": policies.render_markdown(text), "doc": doc, "slug": slug},
+        {
+            "html": policies.render_markdown(text),
+            "doc": doc,
+            "slug": slug,
+            "privacy_contact": privacy.contact() if slug == "privacy-policy" else None,
+        },
     )
 
 
@@ -475,6 +481,29 @@ def deactivate(request):
         logout(request)
         return render(request, "accounts/deactivated.html")
     return render(request, "accounts/deactivate.html", {"form": form, "blocked": blocked})
+
+
+@login_required
+def export_data(request):
+    """Download my data: a ZIP of everything kept about my account (apps.accounts.export)."""
+    from django.http import HttpResponse
+    from django.utils import timezone
+
+    from . import export
+
+    if not export.allowed(request.user):
+        messages.error(
+            request,
+            f"You downloaded your data a few minutes ago. Try again in "
+            f"{export.COOLDOWN // 60} minutes.",
+        )
+        return redirect(reverse("account_profile") + "#my-data")
+    content = export.build(request.user)
+    name = f"my-data-{request.user.username}-{timezone.localtime():%Y%m%d-%H%M}.zip"
+    response = HttpResponse(content, content_type="application/zip")
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 # --- FR-96 profiles and the spotter directory ----------------------------------------------
