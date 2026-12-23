@@ -348,3 +348,43 @@ def test_problems_page_has_pages(admin_client):
     assert "page 1 of 1" not in admin_client.get("/config/uls/problems/?per=500").content.decode()
     bad = admin_client.get("/config/uls/problems/?per=7&page=x").content.decode()
     assert "1–200 shown" not in bad and "Per page" in bad  # 200 a page: all on one
+
+
+# --- bulk actions on a full page -----------------------------------------------------------
+
+
+def test_spellings_many_matches_one_by_one():
+    from apps.uls.console import spellings, spellings_many
+
+    many_problems(6)
+    keys = list(
+        License.objects.filter(callsign__startswith="K4X").values_list("raw_key", flat=True)
+    )
+    one_by_one = {}
+    for k in keys:
+        one_by_one.update(spellings(k))
+    assert spellings_many(keys) == one_by_one and len(one_by_one) == 6
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_a_full_page_takes_a_few_queries(admin_client, django_assert_max_num_queries,
+                                         monkeypatch):  # fmt: skip
+    from apps.uls import tasks
+
+    sent = []
+    monkeypatch.setattr(tasks.manual_lookup, "delay", lambda *a: sent.append(a))
+    many_problems(120)
+    keys = [str(k) for k in License.objects.filter(callsign__startswith="K4X")
+            .values_list("raw_key", flat=True)]  # fmt: skip
+    with django_assert_max_num_queries(40):  # not one or two per address
+        admin_client.post("/config/uls/problems/bulk/", {
+            "do": "lookup", "geocoder": "census", "keys": keys, "next": "/config/uls/problems/",
+        })  # fmt: skip
+    assert len(sent[0][0]) == 120 and sent[0][1] == "census"
+    with django_assert_max_num_queries(40):
+        admin_client.post("/config/uls/problems/bulk/", {"do": "pin", "keys": keys})
+    admin_client.post("/config/uls/problems/pin/", {"keys": keys, "lat": "36", "lon": "-86"})
+    assert (
+        License.objects.filter(callsign__startswith="K4X", precision=Precision.PINNED).count()
+        == 120
+    )

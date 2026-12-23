@@ -509,18 +509,41 @@ def address(request, key):
 def spellings(raw_key):
     """{raw_key: address as filed} for every filed spelling of this address: those that
     normalize to the same address (one fix covers them all)."""
+    return spellings_many([raw_key])
+
+
+def spellings_many(raw_keys):
+    """spellings() for many addresses at once: two queries however many are ticked (a full
+    page of 500, one by one, outlasted the web server's 30 s timeout)."""
+    raw_keys = set(raw_keys)
+    if not raw_keys:
+        return {}
     norms = set(
-        License.objects.filter(raw_key=raw_key, norm_key__isnull=False).values_list(
+        License.objects.filter(raw_key__in=raw_keys, norm_key__isnull=False).values_list(
             "norm_key", flat=True
         )
     )
-    query = License.objects.filter(Q(raw_key=raw_key) | Q(norm_key__in=norms))
+    query = License.objects.filter(Q(raw_key__in=raw_keys) | Q(norm_key__in=norms))
     out = {}
     for lic in query.only("raw_key", "street", "po_box", "city", "state", "zip_code"):
         out.setdefault(lic.raw_key, lic.address_text)
-    if raw_key not in out:  # nobody's filed there any more: just the fix itself
-        fix = AddressOverride.objects.filter(raw_key=raw_key).first()
-        out[raw_key] = fix.address if fix else ""
+    gone = raw_keys - set(out)  # nobody's filed there any more: just the fix itself
+    if gone:
+        fixes = dict(
+            AddressOverride.objects.filter(raw_key__in=gone).values_list("raw_key", "address")
+        )
+        out.update({k: fixes.get(k, "") for k in gone})
+    return out
+
+
+def _ticked(post, limit=500):
+    """The ticked addresses' raw keys (bad values dropped)."""
+    out = []
+    for text in post.getlist("keys")[:limit]:
+        try:
+            out.append(uuid.UUID(text))
+        except ValueError:
+            continue
     return out
 
 
@@ -603,22 +626,18 @@ def problems_bulk(request):
         return _pin_page(request, request.POST.getlist("keys")[:500])
     if do == "lookup":
         return _lookup(request)
-    keys = set()
-    for text in request.POST.getlist("keys")[:500]:
-        try:
-            keys.update(spellings(uuid.UUID(text)))
-        except ValueError:
-            continue
-    keys.discard(None)
+    filed = spellings_many(_ticked(request.POST))
+    filed.pop(None, None)
+    keys = set(filed)
     done = 0
     if do == "ignore":
-        filed = {}
+        real = set(
+            AddressOverride.objects.filter(raw_key__in=keys)
+            .exclude(action=AddressOverride.Action.IGNORE)
+            .values_list("raw_key", flat=True)
+        )
         for key in keys:
-            lic = License.objects.filter(raw_key=key).first()
-            filed[key] = lic.address_text if lic else ""
-        for key in keys:
-            fix = AddressOverride.objects.filter(raw_key=key).first()
-            if fix is not None and fix.action != AddressOverride.Action.IGNORE:
+            if key in real:
                 continue  # a real fix stays
             AddressOverride.objects.update_or_create(
                 raw_key=key,
@@ -657,12 +676,7 @@ def _lookup(request):
     if provider not in dict(manual.providers()):
         messages.error(request, "Choose a geocoder.")
         return redirect(back)
-    keys = set()
-    for text in request.POST.getlist("keys")[: manual.MAX_ADDRESSES]:
-        try:
-            keys.update(spellings(uuid.UUID(text)))
-        except ValueError:
-            continue
+    keys = set(spellings_many(_ticked(request.POST, manual.MAX_ADDRESSES)))
     keys.discard(None)
     if not keys:
         messages.error(request, "Tick the addresses first.")
@@ -685,14 +699,14 @@ def _pin_page(request, texts):
     from apps.core import basemaps
 
     chosen = {}
+    raws = []
     for text in texts:
         try:
-            raw = uuid.UUID(text)
+            raws.append(uuid.UUID(text))
         except ValueError:
             continue
-        lic = License.objects.filter(raw_key=raw).first()
-        if lic is not None:
-            chosen[raw] = lic
+    for lic in License.objects.filter(raw_key__in=raws).order_by("usi"):
+        chosen.setdefault(lic.raw_key, lic)
     if not chosen:
         messages.error(request, "Tick the addresses to pin first.")
         return redirect(request.POST.get("next") or reverse("console:uls-problems"))
@@ -741,12 +755,7 @@ def problems_pin(request):
         return _pin_page(request, request.POST.getlist("keys")[:500])
     lat, lon = point
     note = request.POST.get("note", "")[:200]
-    keys = {}
-    for text in request.POST.getlist("keys")[:500]:
-        try:
-            keys.update(spellings(uuid.UUID(text)))
-        except ValueError:
-            continue
+    keys = spellings_many(_ticked(request.POST))
     keys.pop(None, None)
     point = Point(lon, lat, srid=4326)
     for key, filed in keys.items():
@@ -756,10 +765,17 @@ def problems_pin(request):
                       "location": point, "note": note, "created_by": request.user},
         )  # fmt: skip
     if keys:
-        geocode.relocate(*keys)
+        # In the background: moving hundreds of licenses can outlast the web server's 30 s.
+        from .tasks import apply_fixes
+
+        apply_fixes.delay([str(k) for k in keys])
     problems.forget_count()
     n = len(keys)
-    messages.success(request, f"Pinned {n} address spelling{'s' if n != 1 else ''} to one place.")
+    messages.success(
+        request,
+        f"Pinned {n} address spelling{'s' if n != 1 else ''} to one place; the licenses move "
+        "on the map within a minute.",
+    )
     back = request.POST.get("next", "")
     if not back.startswith("/config/uls/problems/"):
         back = reverse("console:uls-problems")

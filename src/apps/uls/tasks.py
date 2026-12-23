@@ -43,15 +43,16 @@ def manual_lookup(raw_keys, provider, user_id=None):
 
 @shared_task
 def apply_fixes(raw_keys):
-    """Re-place the licenses whose fixes were just imported (in the background: there can be
-    thousands)."""
+    """Re-place the licenses whose fixes were just imported or pinned together (in the
+    background: there can be thousands)."""
     import uuid
 
-    from . import geocode, problems
+    from . import boundaries, geocode, problems
 
     keys = [uuid.UUID(k) for k in raw_keys]
     for start in range(0, len(keys), 5000):
         geocode.run(budget_seconds=1200, raw_keys=keys[start : start + 5000])
+    boundaries.assign()  # the moved ones' counties and ZIP areas
     problems.forget_count()
 
 

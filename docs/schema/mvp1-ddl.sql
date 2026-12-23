@@ -4385,6 +4385,10 @@ CREATE INDEX uls_license_callsign_a354e4dc_like ON public.uls_license USING btre
 
 CREATE INDEX uls_license_due ON public.uls_license USING btree (geocode_due) WHERE (geocode_due IS NOT NULL);
 
+-- Name: uls_license_norm; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX uls_license_norm ON public.uls_license USING btree (norm_key) WHERE (norm_key IS NOT NULL);
+
 -- Name: uls_license_unlocated_zip; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX uls_license_unlocated_zip ON public.uls_license USING btree ("substring"((zip_code)::text, 1, 5)) WHERE (location IS NULL);
