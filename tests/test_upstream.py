@@ -64,10 +64,19 @@ def test_short_retry_after_is_waited_out_inline():
 
 
 def test_dispatcher_skips_feeds_of_a_cooling_host_only():
+    from apps.alerts import spc_source
+
+    spc_source.save_config("spc", "")  # no fallback: SPC's pause stops its feeds
     upstream.record("www.spc.noaa.gov", "rate_limited", retry_after=300)
     started = polling.dispatch(now=timezone.now(), send=lambda task: None)
     assert "spc_outlooks" not in started and "spc_mds" not in started
     assert {"alerts", "lsr", "expire"} <= set(started)
+
+
+def test_spc_feeds_still_run_on_their_fallback_while_spc_is_paused():
+    upstream.record("www.spc.noaa.gov", "blocked")  # default: SPC, then IEM
+    started = polling.dispatch(now=timezone.now(), send=lambda task: None)
+    assert {"spc_outlooks", "spc_mds"} <= set(started)
 
 
 def test_slack_webhook_429_is_recorded():

@@ -1,4 +1,4 @@
-"""SPC outlooks and Mesoscale Discussions (FR-57), from spc.noaa.gov.
+"""SPC outlooks and Mesoscale Discussions (FR-57), from spc.noaa.gov (or IEM: spc_source).
 
 Outlooks: one GeoJSON layer per product/hazard (e.g. day1otlk_cat.lyr.geojson). Each
 feature is one risk area with DN (rank), LABEL ("SLGT", "0.05", "SIGN", "CIG1", "CRIT", ...),
@@ -16,6 +16,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from datetime import timezone as dt_timezone
 
+from django.conf import settings
 from django.contrib.gis.db.models import Union
 from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.db import transaction
@@ -24,6 +25,7 @@ from django.utils.dateparse import parse_datetime
 
 from apps.core import status
 
+from . import spc_source
 from .lsr import TZ_OFFSETS
 from .models import Office, SpcProduct, Zone
 from .nws import NWSError
@@ -208,55 +210,108 @@ def _footprint(layers, primary):
     return MultiPolygon(*polygons, srid=4326) if polygons else None
 
 
-def ingest_outlooks(spc_client, boundaries, kinds=None, now=None):
-    """Fetch outlook layers; store new issuances. Returns new SpcProduct ids."""
+def ingest_outlooks(spc_client, boundaries, kinds=None, now=None, sources=None, iem=None):
+    """Fetch outlook layers; store new issuances. Returns new SpcProduct ids.
+
+    sources: where to look, in order ("spc", "iem"; default SPC only). The next source is
+    tried only when one fails, not when it says nothing has changed."""
     now = now or timezone.now()
-    new_ids, notes = [], []
+    sources = sources or ["spc"]
+    new_ids, notes, via_iem = [], [], []
+    iem_allowed = None
     for kind, paths in OUTLOOK_LAYERS.items():
         if kinds and kind not in kinds:
             continue
-        primary = next(iter(paths))
-        try:
-            # The ETag is saved only once this issuance is stored (commit_etag below), so
-            # a crash or a killed worker can't leave it marked as seen but never stored.
-            first = spc_client.get_json(
-                f"/products/{paths[primary]}.lyr.geojson", use_etag=True, remember=False
-            )
-        except NWSError as exc:
-            notes.append(f"{kind}: {exc}")
-            continue
-        if first is None:
-            continue  # unchanged since last poll
-        try:
-            product_id = _store_outlook(spc_client, kind, paths, primary, first, boundaries, now)
-        except Exception as exc:
-            # One bad product mustn't stop the others. Its new ETag isn't saved, so the
-            # next poll fetches it again; dropping any older one makes sure of that.
-            logger.exception("SPC %s outlook could not be processed", kind)
-            spc_client.forget_etag(f"/products/{paths[primary]}.lyr.geojson")
-            notes.append(f"{kind}: {type(exc).__name__}: {exc}"[:200])
-            continue
-        spc_client.commit_etag(f"/products/{paths[primary]}.lyr.geojson")
-        if product_id:
-            new_ids.append(product_id)
-    status.set_feed(
-        "spc:outlooks",
-        not notes,
-        "; ".join(notes) or f"{len(new_ids)} new issuance(s)",
-        now=now,
-    )
+        failures = []
+        for source in sources:
+            if source == "iem":
+                if iem_allowed is None:  # IEM is asked at most every few minutes
+                    iem_allowed = spc_source.iem_outlooks_due(now)
+                if not iem_allowed:
+                    failures = []  # not a failure: IEM's turn comes round shortly
+                    break
+                outcome = _outlook_from_iem(iem, kind, boundaries, now)
+            else:
+                outcome = _outlook_from_spc(spc_client, kind, paths, boundaries, now)
+            if isinstance(outcome, str):
+                named = len(sources) > 1
+                failures.append(
+                    f"{SOURCE_NAMES.get(source, source)}: {outcome}" if named else outcome
+                )
+                continue
+            if outcome:
+                new_ids.append(outcome)
+            if source == "iem" and sources[0] != "iem":
+                via_iem.append(kind)
+            failures = []
+            break
+        if failures:
+            notes.append(f"{kind}: " + "; ".join(failures))
+    detail = "; ".join(notes) or f"{len(new_ids)} new issuance(s)"
+    if via_iem and not notes:
+        detail += f"; from IEM for {', '.join(via_iem)} (SPC unavailable)"
+    status.set_feed("spc:outlooks", not notes, detail[:500], now=now)
     return new_ids
 
 
+SOURCE_NAMES = {"spc": "SPC", "iem": "IEM"}
+
+
+def _outlook_from_spc(spc_client, kind, paths, boundaries, now):
+    """A new product id, None (unchanged or already stored) or an error message."""
+    primary = next(iter(paths))
+    path = f"/products/{paths[primary]}.lyr.geojson"
+    try:
+        # The ETag is saved only once this issuance is stored (commit_etag below), so
+        # a crash or a killed worker can't leave it marked as seen but never stored.
+        first = spc_client.get_json(path, use_etag=True, remember=False)
+    except NWSError as exc:
+        return str(exc)[:200]
+    if first is None:
+        return None  # unchanged since last poll
+    try:
+        product_id = _store_outlook(spc_client, kind, paths, primary, first, boundaries, now)
+    except Exception as exc:
+        # One bad product mustn't stop the others. Its new ETag isn't saved, so the
+        # next poll fetches it again; dropping any older one makes sure of that.
+        logger.exception("SPC %s outlook could not be processed", kind)
+        spc_client.forget_etag(path)
+        return f"{type(exc).__name__}: {exc}"[:200]
+    spc_client.commit_etag(path)
+    return product_id
+
+
+def _outlook_from_iem(iem, kind, boundaries, now):
+    try:
+        layers, mark_done = spc_source.iem_outlook(iem, kind, now)
+    except NWSError as exc:
+        return str(exc)[:200]
+    if layers is None:
+        return None
+    try:
+        product_id = _store_layers(kind, layers, next(iter(OUTLOOK_LAYERS[kind])), boundaries, now)
+    except Exception as exc:
+        logger.exception("SPC %s outlook from IEM could not be processed", kind)
+        return f"{type(exc).__name__}: {exc}"[:200]
+    mark_done()
+    return product_id
+
+
 def _store_outlook(spc_client, kind, paths, primary, first, boundaries, now):
-    """Store one fetched outlook issuance; its id, or None if it's already stored."""
+    """Store one outlook issuance fetched from SPC; its id, or None if already stored."""
     layers = {primary: first}
     for name, path in list(paths.items())[1:]:
         try:
             layers[name] = spc_client.get_json(f"/products/{path}.lyr.geojson")
         except NWSError:
             layers[name] = None  # optional hazard layers may be missing
-    meta = _first_props(first)
+    return _store_layers(kind, layers, primary, boundaries, now)
+
+
+def _store_layers(kind, layers, primary, boundaries, now):
+    """Store one outlook issuance from its layers (from SPC or IEM); its id, or None if
+    it's already stored (from either)."""
+    meta = _first_props(layers.get(primary))
     issued = parse_datetime(meta.get("ISSUE_ISO") or "")
     if issued is None:
         return None
@@ -276,7 +331,7 @@ def _store_outlook(spc_client, kind, paths, primary, first, boundaries, now):
         max_category=top[:10],
         details=details,
         raw={name: layer for name, layer in layers.items() if layer},
-        source_url=f"{spc_client.base_url}{PAGES[kind]}",
+        source_url=f"{settings.SPC_BASE_URL}{PAGES[kind]}",
         received_at=now,
     )
     return product.id
@@ -355,15 +410,29 @@ def parse_md(page_html):
     }
 
 
-def ingest_mds(spc_client, boundaries, now=None):
-    """Store MDs listed in the RSS feed that aren't stored yet. Returns new SpcProduct ids."""
+def ingest_mds(spc_client, boundaries, now=None, sources=None, iem=None):
+    """Store current MDs that aren't stored yet. Returns new SpcProduct ids.
+
+    sources: where to look, in order ("spc": its RSS feed and MD pages; "iem": IEM's list
+    of current MDs and their text). An MD one source couldn't give is asked of the next."""
     now = now or timezone.now()
-    # ETag saved only when every listed MD was stored (or is gone), as for outlooks.
-    feed = spc_client.get_text("/products/spcmdrss.xml", use_etag=True, remember=False)
-    if feed is None:
+    sources = sources or ["spc"]
+    listed, failures, used = None, [], None
+    for source in sources:
+        try:
+            listed = _md_list(source, spc_client, iem)
+        except NWSError as exc:
+            failures.append(f"{SOURCE_NAMES[source]}: {str(exc)[:200]}")
+            continue
+        used = source
+        break
+    if listed is None:
+        status.set_feed("spc:md", False, "; ".join(failures)[:500], now=now)
+        return []
+    if listed == "unchanged":
         status.set_feed("spc:md", True, "Unchanged (ETag)", now=now)
         return []
-    numbers = sorted({int(n) for n in _MD_LINK.findall(feed)})
+    numbers, fetchers = listed
     known = set(
         SpcProduct.objects.filter(kind=SpcProduct.Kind.MD, md_number__in=numbers).values_list(
             "md_number", flat=True
@@ -373,42 +442,78 @@ def ingest_mds(spc_client, boundaries, now=None):
     for number in numbers:
         if number in known:
             continue
-        try:
-            product_id = _store_md(spc_client, number, boundaries, now)
-        except Exception:
-            logger.exception("SPC MD %s could not be processed", number)
-            product_id = None
+        product_id = None
+        for fetch in fetchers(number):
+            try:
+                product_id = _store_md(fetch, number, boundaries, now)
+            except Exception:
+                logger.exception("SPC MD %s could not be processed", number)
+                product_id = None
+            if product_id:
+                break
         if product_id == _GONE:
             continue
         if product_id:
             new_ids.append(product_id)
         else:
             missed.append(number)
+    note = f"; from IEM ({failures[0]})" if used == "iem" and failures else ""
     if missed:
-        # Retry them next poll: the feed's ETag was saved, so without this they'd wait
-        # for the next change to the feed.
-        spc_client.forget_etag("/products/spcmdrss.xml")
+        # Retry them next poll: the feed's ETag isn't saved, so they're listed again.
+        if used == "spc":
+            spc_client.forget_etag("/products/spcmdrss.xml")
         status.set_feed(
             "spc:md",
             False,
-            f"{len(new_ids)} new; couldn't read MD {', '.join(map(str, missed))} (retrying)",
+            f"{len(new_ids)} new; couldn't read MD {', '.join(map(str, missed))} (retrying)" + note,
             now=now,
         )
         return new_ids
-    spc_client.commit_etag("/products/spcmdrss.xml")
-    status.set_feed("spc:md", True, f"{len(numbers)} current, {len(new_ids)} new", now=now)
+    if used == "spc":
+        spc_client.commit_etag("/products/spcmdrss.xml")
+    status.set_feed(
+        "spc:md", True, f"{len(numbers)} current, {len(new_ids)} new{note}"[:500], now=now
+    )
     return new_ids
+
+
+def _md_list(source, spc_client, iem):
+    """("unchanged") or (MD numbers, fetchers(number) -> [page fetchers, in order])."""
+    if source == "iem":
+        product_ids = spc_source.iem_mds(iem)
+        return sorted(product_ids), lambda n: [lambda: spc_source.iem_md_page(iem, product_ids[n])]
+    # ETag saved only when every listed MD was stored (or is gone), as for outlooks.
+    feed = spc_client.get_text("/products/spcmdrss.xml", use_etag=True, remember=False)
+    if feed is None:
+        return "unchanged"
+    numbers = sorted({int(n) for n in _MD_LINK.findall(feed)})
+    later = {}
+
+    def iem_page(n):
+        if "ids" not in later:  # IEM's list, asked once per poll and only if needed
+            later["ids"] = spc_source.iem_mds(iem)
+        if n not in later["ids"]:
+            raise NWSError(f"IEM doesn't list MD {n}")
+        return spc_source.iem_md_page(iem, later["ids"][n])
+
+    def fetchers(n):
+        out = [lambda: spc_client.get_text(f"/products/md/md{n:04d}.html")]
+        if iem is not None:
+            out.append(lambda: iem_page(n))
+        return out
+
+    return numbers, fetchers
 
 
 _GONE = "gone"
 
 
-def _store_md(spc_client, number, boundaries, now):
-    """Fetch, parse and store one MD: its id; _GONE if SPC no longer has the page (404,
-    not worth retrying); None if it couldn't be fetched or read this time."""
-    path = f"/products/md/md{number:04d}.html"
+def _store_md(fetch, number, boundaries, now):
+    """Fetch (fetch() gives the page), parse and store one MD: its id; _GONE if SPC no
+    longer has the page (404, not worth retrying); None if it couldn't be fetched or read
+    this time."""
     try:
-        md = parse_md(spc_client.get_text(path))
+        md = parse_md(fetch())
     except NWSError as exc:
         logger.warning("Could not fetch SPC MD %s: %s", number, exc)
         return _GONE if getattr(exc, "status_code", None) == 404 else None
@@ -436,7 +541,7 @@ def _store_md(spc_client, number, boundaries, now):
                 for k in ("areas", "concerning", "summary", "watch_probability", "attn_wfos")
             },
             raw={"text": md["text"]},
-            source_url=f"{spc_client.base_url}{path}",
+            source_url=f"{settings.SPC_BASE_URL}/products/md/md{number:04d}.html",
             received_at=now,
         )
     return product.id
