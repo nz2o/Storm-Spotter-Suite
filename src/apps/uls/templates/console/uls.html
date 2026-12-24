@@ -1,9 +1,34 @@
 {% extends "console/page.html" %}
+{% load static %}
 {% block page_title %}FCC ULS Data{% endblock %}
 {% block page %}
 <p class="muted">Amateur radio and GMRS licenses from the FCC's Universal Licensing System (ULS): callsign, licensee, operator class (amateur), expiry and mailing address, for every active license in the country. They're public FCC records. Licensees in the states you choose are placed on the map at their mailing address, as the <b>Radio operators (FCC)</b> layer. Nothing is downloaded until you turn it on.</p>
 
 {% include "console/_uls_jobs.html" %}
+
+<details class="panel fold" id="upload"{% if cfg.fetch == "manual" %} open{% endif %}>
+  <summary><h2>Load a file by hand</h2><span class="muted">{% if cfg.fetch == "manual" %}the FCC files come from here{% else %}if the FCC refuses this server{% endif %}</span></summary>
+  <div class="stack" data-uls-upload data-start="{% url 'console:uls-upload' %}" data-piece="{% url 'console:uls-upload-piece' 'TOKEN' %}" data-done="{% url 'console:uls-upload-done' 'TOKEN' %}">
+    <p class="muted small">The FCC's file server turns some hosting providers' addresses away (HTTP 403 in the runs above). Download the file on another computer, then upload it here; it's checked and loaded in the background like a download, and shows in Jobs. Full files: <a href="https://data.fcc.gov/download/pub/uls/complete/l_amat.zip" rel="noopener">l_amat.zip</a> (amateur, about 190 MB) and <a href="https://data.fcc.gov/download/pub/uls/complete/l_gmrs.zip" rel="noopener">l_gmrs.zip</a> (GMRS, about 57 MB), each updated on Sundays. Daily changes: l_am_mon.zip to l_am_sun.zip and l_gm_mon.zip to l_gm_sun.zip under <a href="https://data.fcc.gov/download/pub/uls/daily/" rel="noopener">uls/daily</a>, each covering the day it's named for; load them oldest first, after the full file.</p>
+    <label>File
+      <input type="file" accept=".zip,application/zip" data-file>
+    </label>
+    <div class="row wrap">
+      <label>Licenses
+        <select data-service>{% for v, label in service_labels %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select>
+      </label>
+      <label>Kind
+        <select data-kind><option value="full">Full file (replaces what's held)</option><option value="daily">Daily change file</option></select>
+      </label>
+    </div>
+    <div class="row wrap">
+      <button class="btn small primary" type="button" data-send disabled>Upload and load</button>
+      <progress max="100" value="0" hidden data-progress></progress>
+      <span class="small" data-note aria-live="polite"></span>
+    </div>
+    <p class="muted small">It goes up in pieces of {{ upload_chunk|filesizeformat }}, so a reverse proxy's usual request limit doesn't get in the way, and a dropped connection carries on where it stopped. Keep this page open until it says it's loading. From a shell instead: copy the file into the worker container and run <code>python manage.py uls_sync --file l_amat.zip</code>.</p>
+  </div>
+</details>
 
 {% if cfg.enabled and states %}
 <details class="panel fold" id="states-table" open>
@@ -29,6 +54,10 @@
     <label class="check"><input type="checkbox" name="enabled"{% if cfg.enabled %} checked{% endif %}> <span><b>Keep FCC licenses</b>, downloaded from the FCC and kept up to date:</span></label>
     <label class="check uls-indent"><input type="checkbox" name="amateur"{% if cfg.amateur %} checked{% endif %}> <span><b>Amateur radio</b>: about 820,000 active licenses (a 190 MB download weekly; about 300 MB in the database)</span></label>
     <label class="check uls-indent"><input type="checkbox" name="gmrs"{% if cfg.gmrs %} checked{% endif %}> <span><b>GMRS</b>: about 490,000 active licenses (a 57 MB download weekly; about 175 MB more). A GMRS license covers the licensee's immediate family.</span></label>
+    <label>Get the files
+      <select name="fetch">{% for v, label in fetch_choices %}<option value="{{ v }}"{% if v == cfg.fetch %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    {% if cfg.fetch == "manual" %}<p class="muted small">The hourly job doesn't ask the FCC for files; it still geocodes. Load the full file and daily files under <a href="#upload">Load a file by hand</a>. Run now → Full file and Daily changes still try the FCC.</p>{% endif %}
     <label>Full file
       <select name="full_every">{% for v, label in full_choices %}<option value="{{ v }}"{% if v == cfg.full_every %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
@@ -147,3 +176,4 @@
 {% endwith %}{% endif %}
 <form id="load-areas" method="post" action="{% url 'console:uls-run' %}">{% csrf_token %}<input type="hidden" name="kind" value="areas"></form>
 {% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'js/uls-upload.js' %}"></script>{% endblock %}

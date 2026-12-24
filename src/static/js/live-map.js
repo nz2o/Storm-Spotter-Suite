@@ -804,6 +804,11 @@
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
         if (seq !== aprsSeq) return;
+        // Why the layer may be empty (Measure only on, the monitor down): said under it.
+        document.querySelectorAll("[data-aprs-note]").forEach(function (el) {
+          el.textContent = data.note || data.error || "";
+          el.hidden = !(data.note || data.error);
+        });
         // Update markers in place (not clear and redraw), so an open popup stays open.
         var seen = {};
         (data.stations || []).forEach(function (s) {
@@ -1702,7 +1707,8 @@
         '<div class="layer-filter" data-aprs-filters><label>Heard within <select data-aprs-age>' + APRS_AGES.map(function (a) {
           return '<option value="' + a[0] + '"' + (prefs.aprsAge === a[0] ? " selected" : "") + ">" + a[1] + "</option>";
         }).join("") + '</select></label><label><input type="checkbox" data-aprs-rf' + (prefs.aprsRfOnly ? " checked" : "") +
-        "> Heard on RF only</label></div>" : "") +
+        "> Heard on RF only</label></div>" +
+        '<div class="layer-filter small muted" data-aprs-note hidden></div>' : "") +
       (cfg.aprsWxUrl ? check("aprsWx", "APRS weather (CWOP)") : "") +
       (cfg.aprsPowerUrl ? check("aprsPower", "APRS power and coverage (possible outages)") : "") +
       (hasPlaces ? check("myPlaces", "My places (Home / Work)") :

@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 
 from apps.core.models import ZipCentroid
 
-from . import boundaries, config, coords, geocode, jobs, manual, problems, transfer
+from . import boundaries, config, coords, geocode, jobs, manual, problems, transfer, upload
 from .models import AddressOverride, Geocode, License, Precision, Run, format_address
 from .normalize import zip5
 from .views import CLASSES
@@ -139,6 +139,9 @@ def page(request):
             "us_states": config.US_STATES,
             "geocoder_choices": list(config.geocoder_choices().items()),
             "full_choices": list(config.FULL_EVERY.items()),
+            "fetch_choices": list(config.FETCH.items()),
+            "upload_chunk": upload.CHUNK,
+            "service_labels": list(config.SERVICE_LABELS.items()),
             "retry_choices": list(config.RETRY_DAYS.items()),
             "expiring_choices": list(config.EXPIRING_DAYS.items()),
             "keyed": _keyed(cfg),
@@ -225,6 +228,7 @@ def save(request):
         geocode_all=post.get("geocode_all") == "on",
         geocoders=pick("geocoders", config.geocoder_choices()),
         daily=post.get("daily") == "on",
+        fetch=pick("fetch", config.FETCH),
         full_every=pick("full_every", config.FULL_EVERY, int),
         retry_days=pick("retry_days", config.RETRY_DAYS, int),
         expiring_days=pick("expiring_days", config.EXPIRING_DAYS, int),
@@ -326,6 +330,62 @@ def stop(request):
             request, "Stopping: the job ends after the batch it's on (usually within a minute)."
         )
     return redirect(reverse("console:uls") + "#jobs")
+
+
+def _int_or(text, default=-1):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+@staff_member_required
+@require_POST
+def upload_start(request):
+    """Load a file by hand, step 1: its name, size, service and kind; returns a token."""
+    post = request.POST
+    try:
+        token = upload.start(post.get("name", ""), _int_or(post.get("size")),
+                             post.get("service", ""), post.get("kind") == "full",
+                             request.user)  # fmt: skip
+    except upload.UploadError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except redis.RedisError:
+        return JsonResponse({"error": "Redis isn't reachable; try again."}, status=503)
+    return JsonResponse({"token": token, "chunk": upload.CHUNK})
+
+
+@staff_member_required
+@require_POST
+def upload_chunk(request, token):
+    """Step 2, repeated: one piece of the file at its offset (a multipart file field, so
+    Django spools it rather than holding it in memory)."""
+    piece = request.FILES.get("piece")
+    if piece is None or piece.size > upload.CHUNK:
+        return JsonResponse({"error": "Each piece must be at most the chunk size."}, status=400)
+    try:
+        have = upload.add(token, _int_or(request.POST.get("offset")), piece.read())
+    except upload.UploadError as exc:
+        return JsonResponse({"error": str(exc), "have": upload.received(token)}, status=409)
+    except redis.RedisError:
+        return JsonResponse({"error": "Redis isn't reachable; try again."}, status=503)
+    return JsonResponse({"have": have})
+
+
+@staff_member_required
+@require_POST
+def upload_finish(request, token):
+    """Step 3: check it's the right kind of ULS zip, then load it in the background."""
+    from .tasks import load_file
+
+    try:
+        path, info = upload.finish(token)
+    except upload.UploadError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    load_file.delay(str(path), info["service"], info["full"], request.user.pk, info["name"])
+    busy = " It starts when the job running now finishes." if jobs.running() else ""
+    messages.success(request, f"{info['name']} uploaded; loading it in the background.{busy}")
+    return JsonResponse({"next": reverse("console:uls") + "#jobs"})
 
 
 PER_PAGE = (50, 100, 200, 500)  # 500: as many as a bulk action takes

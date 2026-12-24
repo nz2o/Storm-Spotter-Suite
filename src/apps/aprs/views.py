@@ -167,6 +167,12 @@ def map_aprs(request):
     data = cached_json(f"map:aprs:{cfg['who_shows']}:{box}", CACHE_SECONDS, produce)
     if data is None:
         return JsonResponse({"stations": [], "error": "APRS isn't available right now"})
+    if cfg["measure_only"]:
+        # Measure only stores nothing, so the layer is empty: say why under it.
+        data = {**data, "note": (
+            "Measure only is on (Config → APRS): stations are counted, not stored, so none show."
+            if request.user.is_staff else "APRS stations aren't being collected yet."
+        )}  # fmt: skip
     add_photos(request.user, data["stations"])
     from apps.uls.verify import flag_bad
 

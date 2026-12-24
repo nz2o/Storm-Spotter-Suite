@@ -34,9 +34,16 @@ def server():
     return os.environ.get("APRS_IS_SERVER", "rotate.aprs2.net:14580").strip()
 
 
+# APRS-IS servers refuse a login as N0CALL ("Login by user not allowed"), the placeholder
+# once used here; a read-only login takes any real callsign (owner, 2026-12-23).
+PLACEHOLDERS = {"", "N0CALL", "NOCALL"}
+
+
 def login_callsign():
-    """Any callsign works for a read-only login; N0CALL unless the owner sets theirs."""
-    return (os.environ.get("APRS_IS_CALLSIGN", "") or "N0CALL").strip().upper()[:9]
+    """The callsign to log in to APRS-IS with (read-only, so any real one works), or "" when
+    APRS_IS_CALLSIGN isn't set: the listener then waits and says so."""
+    call = os.environ.get("APRS_IS_CALLSIGN", "").strip().upper()[:9]
+    return "" if call in PLACEHOLDERS else call
 
 
 IDLE_SECONDS = (5, 300)

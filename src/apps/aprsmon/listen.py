@@ -810,6 +810,14 @@ async def _run():
             proc.rules = await _db(load_sites)
             proc.capped = await _db(housekeeping, proc.rules, datetime.now(UTC))
             wanted = build_filter(proc.rules)
+            if not limits.login_callsign():
+                await _db(
+                    _set_monitor, connected=False, filter="",
+                    detail="Waiting: set APRS_IS_CALLSIGN to your callsign in the monitor's env "
+                    "(APRS-IS refuses N0CALL), then restart aprs-listen",
+                )  # fmt: skip
+                await asyncio.sleep(300)
+                continue
             if not wanted:
                 await _db(
                     _set_monitor, connected=False, filter="",

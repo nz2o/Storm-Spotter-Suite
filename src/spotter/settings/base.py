@@ -443,6 +443,11 @@ LOGGING = {
         "errorlog": {"class": "apps.core.errorlog.RedisHandler", "level": "WARNING"},
     },
     "root": {"handlers": ["console", "errorlog"], "level": env("LOG_LEVEL", "INFO")},
+    "loggers": {
+        # Requests for a host name the site doesn't serve (scanners trying the bare IP): to
+        # the container log only, not Status's errors, as Django's docs suggest.
+        "django.security.DisallowedHost": {"handlers": ["console"], "propagate": False},
+    },
 }
 # How many recent warnings and errors the Status page keeps (repeats are counted, not kept).
 ERRORLOG_KEEP = int(env("ERRORLOG_KEEP", "500"))
