@@ -27,6 +27,29 @@ def run_now(kind, user_id=None):
         logger.warning("ULS %s failed: %s", kind, exc)
 
 
+@shared_task(bind=True, max_retries=30)
+def load_file(self, path, service, full, user_id=None, name=""):
+    """An FCC file uploaded by hand (apps.uls.upload): loaded under the job lock, waiting
+    for a running job to finish first. The file is deleted afterwards either way."""
+    import os
+
+    from django.contrib.auth import get_user_model
+
+    by = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+    try:
+        jobs.load_file(path, service, full, by=by, name=name)
+    except jobs.Busy as exc:
+        if self.request.retries < self.max_retries:
+            raise self.retry(countdown=120) from exc
+        logger.warning("ULS upload %s not loaded: a job held the lock for an hour", name)
+    except (fcc.FccError, load.LoadError) as exc:
+        logger.warning("ULS upload %s failed: %s", name, exc)
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
 @shared_task
 def manual_lookup(raw_keys, provider, user_id=None):
     """Address problems → Look up ticked with… (owner request 2026-12-22)."""

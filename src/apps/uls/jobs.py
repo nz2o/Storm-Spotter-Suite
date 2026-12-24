@@ -12,6 +12,7 @@ Only one runs at a time (a Redis lock). A run that does nothing leaves no record
 """
 
 import logging
+import threading
 from datetime import UTC, datetime, timedelta
 
 import redis
@@ -33,6 +34,9 @@ LOCK = "sss:uls:lock"
 # The job lock lasts this long and is renewed as work goes on, so a worker stopped mid-run
 # (a restart or deploy) holds things up for at most this long, not hours.
 LOCK_SECONDS = 30 * 60
+# While a job runs, a thread renews its lock this often, so even one long step (the full
+# file's load is a single transaction of many minutes) never outlives the lock.
+HEARTBEAT_SECONDS = 5 * 60
 KEEP_RUNS = 300
 
 
@@ -85,10 +89,17 @@ class _Lock:
         if not self.client.set(self.key, "1", nx=True, ex=LOCK_SECONDS):
             raise Busy("A ULS job is already running.")
         _current = self
+        self._done = threading.Event()
+        self._beat = threading.Thread(target=self._heartbeat, name="uls-lock", daemon=True)
+        self._beat.start()
         reap_interrupted(self.key)
         if self.key == LOCK:
             clear_stop()  # an old Stop doesn't stop the next run
         return self
+
+    def _heartbeat(self):
+        while not self._done.wait(HEARTBEAT_SECONDS):
+            self.renew()
 
     def renew(self):
         try:
@@ -99,6 +110,7 @@ class _Lock:
     def __exit__(self, *exc):
         global _current
         _current = None
+        self._done.set()
         try:
             self.client.delete(self.key)
         except redis.RedisError:
@@ -359,6 +371,8 @@ def refresh(cfg=None, force_full=False, by=None, scheduled=False):
                 purge(service)
             continue
         _check_stop()
+        if scheduled and cfg["fetch"] == "manual":
+            continue  # files are uploaded by hand (load_file)
         try:
             refresh_service(service, cfg, force_full=force_full, by=by, scheduled=scheduled)
         except (fcc.FccError, load.LoadError) as exc:
@@ -502,6 +516,9 @@ def retry_for_tiger(states):
 def tick():
     """Hourly (Celery beat): refresh, then geocode. Does nothing while the sync is off."""
     cfg = config.get()
+    from . import upload
+
+    upload.sweep()
     if not cfg["enabled"]:
         return
     try:
@@ -516,6 +533,56 @@ def tick():
         logger.info("ULS tick skipped: a job is already running")
     except Stopped:
         logger.info("ULS tick stopped by an administrator")
+
+
+def load_file(path, service, full, by=None, name=""):
+    """Load a ULS zip uploaded by hand (apps.uls.upload) or given to uls_sync --file, as if
+    it had been downloaded: recorded as a run, and the service's state moved on to the
+    file's date, so the scheduled job doesn't load an older file over it. A daily file older
+    than the data held is refused (it would undo later changes)."""
+    from . import upload
+
+    name = name or str(path).rsplit("/", 1)[-1]
+    kind = Run.Kind.FULL if full else Run.Kind.DAILY
+    with _Lock():
+        run = _record(kind, f"{name} (loaded by hand)", by, service)
+        try:
+            with open(path, "rb") as fileobj:
+                archive = fcc.open_zip(fileobj, full=full)
+                upload.check(archive, service, full)
+                made = upload.file_date(archive)
+                st = config.service_state(service)
+                held = _when(st.get("daily_modified")) or _when(st.get("full_modified"))
+                if not full and not st.get("full_loaded_at"):
+                    raise load.LoadError(
+                        "Load the full file first: daily files only change what it holds."
+                    )
+                if not full and made and held and made <= held:
+                    raise load.LoadError(
+                        f"This daily file is from {timezone.localtime(made):%b %-d %H:%M}, "
+                        "no newer than the data held: nothing was changed."
+                    )
+                counts = load.load(archive, full=full, service=service)
+        except (fcc.FccError, load.LoadError) as exc:
+            _finish(run, Run.Status.FAILED, error=str(exc))
+            raise
+        except Exception as exc:
+            _finish(run, Run.Status.FAILED, error=f"{type(exc).__name__}: {exc}")
+            raise
+        made = made or timezone.now()
+        counts["file_modified"] = made.isoformat()
+        _finish(run, Run.Status.OK, counts)
+        now = timezone.now().isoformat()
+        if full:
+            config.set_service_state(
+                service,
+                full_modified=made.isoformat(),
+                full_loaded_at=now,
+                daily_modified=made.isoformat(),
+            )
+        else:
+            config.set_service_state(service, daily_modified=made.isoformat())
+        return counts
 
 
 def manual_lookup(raw_keys, provider, by=None):

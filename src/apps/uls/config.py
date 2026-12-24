@@ -52,6 +52,12 @@ def geocoder_choices():
     return {**TIGER_GEOCODERS, **GEOCODERS} if tiger.installed() else dict(GEOCODERS)
 
 
+# Where the files come from (owner request 2026-12-23): the FCC refuses some hosting
+# providers' addresses, so a site can take them by hand instead (apps.uls.upload).
+FETCH = {
+    "fcc": "Download them from the FCC automatically (recommended)",
+    "manual": "By hand only: I upload them below (the FCC refuses this server)",
+}
 FULL_EVERY = {7: "Every week (recommended)", 14: "Every 2 weeks", 30: "Every 30 days"}
 # Callsign checks (FR-186): ⏳ for a license expiring within this many days (owner request
 # 2026-12-21); 0: off, ✅ until it expires. Licenses can be renewed in the last 90 days.
@@ -120,6 +126,7 @@ DEFAULTS = {
     "geocode_all": False,
     "geocoders": "census",
     "daily": True,
+    "fetch": "fcc",
     "full_every": 7,
     "retry_days": 90,
     "audience": "registered",
@@ -162,6 +169,8 @@ def get():
         value.update({k: v for k, v in row.value.items() if k in DEFAULTS})
     if value["geocoders"] not in geocoder_choices():  # e.g. TIGER since uninstalled
         value["geocoders"] = DEFAULTS["geocoders"]
+    if value["fetch"] not in FETCH:
+        value["fetch"] = DEFAULTS["fetch"]
     if value["full_every"] not in FULL_EVERY:
         value["full_every"] = DEFAULTS["full_every"]
     if value["retry_days"] not in RETRY_DAYS:

@@ -64,6 +64,10 @@ def _headers():
 # (or 503) starts the shared upstream cooldown (Config → Status shows it), and nothing is
 # asked of the FCC until the cooldown is over.
 PAUSE = 1.0
+BLOCKED = (
+    "The FCC is refusing this server's address (HTTP 403, from its Akamai front; it does "
+    "this to some hosting providers). Download the file elsewhere and load it by hand below."
+)
 _last_request = 0.0
 
 
@@ -72,6 +76,8 @@ def _before(url):
     host = httpx.URL(url).host
     wait = upstream.cooldown_remaining(host)
     if wait:
+        if upstream.pause_reason(host) == "blocked":
+            raise FccError(BLOCKED + f" Not asking again for {max(wait // 60, 1)} min.")
         raise FccError(f"The FCC asked us to slow down; trying again in {wait} s or later.")
     gap = PAUSE - (time.monotonic() - _last_request)
     if gap > 0:
@@ -89,6 +95,8 @@ def _after(host, response):
     upstream.record(host, outcome, retry_after=retry, detail="uls")
     if outcome == "rate_limited":
         raise FccError("The FCC asked us to slow down (rate limited); trying again later.")
+    if status == 403:
+        raise FccError(BLOCKED)
 
 
 def last_modified(url):

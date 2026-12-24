@@ -4,12 +4,14 @@ manage.py uls_sync               # the hourly tick (only while turned on in Conf
 manage.py uls_sync --full        # download and load the full file now
 manage.py uls_sync --daily       # apply new daily change files now
 manage.py uls_sync --geocode     # geocode what's due now
-manage.py uls_sync --file l_amat.zip [--daily-file]   # load a file already downloaded
+manage.py uls_sync --file l_amat.zip [--service gmrs] [--daily-file]
+                                 # load a file downloaded elsewhere (the FCC refuses some
+                                 # servers); the service and kind follow the file's name
 """
 
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.uls import fcc, jobs, load
+from apps.uls import fcc, jobs, load, upload
 
 
 class Command(BaseCommand):
@@ -24,13 +26,17 @@ class Command(BaseCommand):
         parser.add_argument(
             "--daily-file", action="store_true", help="With --file: it's a daily change file."
         )
+        parser.add_argument(
+            "--service", choices=sorted(fcc.SERVICES), help="With --file: amateur or gmrs."
+        )
 
     def handle(self, *args, **opts):
         try:
             if opts["file"]:
-                with open(opts["file"], "rb") as fileobj:
-                    full = not opts["daily_file"]
-                    counts = load.load(fcc.open_zip(fileobj, full=full), full=full)
+                service, full = upload.guess(opts["file"])
+                service = opts["service"] or service or "amateur"
+                full = not opts["daily_file"] if opts["daily_file"] or full is None else full
+                counts = jobs.load_file(opts["file"], service, full)
                 self.stdout.write(f"Loaded: {counts}")
             elif opts["full"] or opts["daily"] or opts["geocode"]:
                 kind = "full" if opts["full"] else "daily" if opts["daily"] else "geocode"
