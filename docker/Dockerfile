@@ -9,7 +9,11 @@ FROM python:${PYTHON_VERSION}-slim AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gdal-bin fonts-noto-color-emoji \
  && apt-get clean \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ # The base image's own pip is never used (the app runs from /opt/venv, which has none),
+ # and its vendored packages show up in image scans; drop it.
+ && rm -rf /usr/local/bin/pip* /usr/local/lib/python3*/site-packages/pip \
+    /usr/local/lib/python3*/site-packages/pip-*.dist-info /usr/local/lib/python3*/ensurepip/_bundled
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
@@ -21,7 +25,7 @@ WORKDIR /app
 # Dependencies first, for layer caching.
 COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --no-install-project --no-cache
 
 COPY src/ /app/src/
 # Policy documents users agree to at signup (synced by `manage.py sync_policies`).
