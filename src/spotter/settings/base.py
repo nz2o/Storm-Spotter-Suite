@@ -211,22 +211,33 @@ ADMIN_BASE_URL = env("ADMIN_BASE_URL", "").rstrip("/")
 POLICY_DIR = Path(env("POLICY_DIR", str(BASE_DIR.parent / "docs")))
 
 # Email (verification, password reset). Without EMAIL_HOST, mail is only logged.
-EMAIL_HOST = env("EMAIL_HOST", "")
-EMAIL_PORT = int(env("EMAIL_PORT", "587"))
-EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
-EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+# Django 6.1's MAILERS replaces the separate EMAIL_* settings; the env names stay the same.
+_EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_CONFIGURED = bool(_EMAIL_HOST)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "") or "storm-spotter-suite@localhost"
-EMAIL_BACKEND = (
-    "django.core.mail.backends.smtp.EmailBackend"
-    if EMAIL_HOST
-    else "django.core.mail.backends.console.EmailBackend"
-)
+MAILERS = {
+    "default": (
+        {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": _EMAIL_HOST,
+                "port": int(env("EMAIL_PORT", "587")),
+                "username": env("EMAIL_HOST_USER", ""),
+                "password": env("EMAIL_HOST_PASSWORD", ""),
+                "use_tls": env_bool("EMAIL_USE_TLS", True),
+                "use_ssl": env_bool("EMAIL_USE_SSL", False),
+                # Without one, a mail server that stops answering holds the request forever.
+                "timeout": int(env("EMAIL_TIMEOUT", "30")),
+            },
+        }
+        if EMAIL_CONFIGURED
+        else {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
+    )
+}
 # allauth only lets people turn on 2FA/passkeys after verifying their email. Without
 # outgoing mail nobody could verify, so 2FA would be unusable for email+password accounts:
 # require verification only once email is configured.
-MFA_ALLOW_UNVERIFIED_EMAIL = not EMAIL_HOST
+MFA_ALLOW_UNVERIFIED_EMAIL = not EMAIL_CONFIGURED
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

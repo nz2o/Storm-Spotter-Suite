@@ -3,9 +3,9 @@ name = "storm-spotter-suite"
 version = "0.1.0"
 description = "Integrated storm spotter / amateur radio net control suite"
 license = "Apache-2.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.15,<3.16"
 dependencies = [
-    "django>=5.2,<5.3",
+    "django>=6.1,<6.2",
     "psycopg[binary]>=3.2",
     "gunicorn>=23",
     "whitenoise>=6.9",
@@ -36,6 +36,8 @@ package = false
 
 [tool.ruff]
 line-length = 100
+# Python 3.13 syntax rules: aimed at 3.14+, the formatter rewrites `except (A, B):` as
+# `except A, B:`, which reads like Python 2 (where it meant something else).
 target-version = "py313"
 src = ["src", "tests"]
 extend-exclude = ["src/apps/*/migrations"]

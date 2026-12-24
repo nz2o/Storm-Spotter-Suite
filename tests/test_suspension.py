@@ -62,7 +62,7 @@ def test_every_suspension_notifies_admins(
     people, notices, settings, django_capture_on_commit_callbacks
 ):
     boss, mod, sam = people
-    settings.EMAIL_HOST = "smtp.example.org"
+    settings.EMAIL_CONFIGURED = True
     with django_capture_on_commit_callbacks(execute=True):
         susp.suspend(sam, mod, "harassment", expires_at=timezone.now() + timedelta(hours=6))
     assert len(notices) == 1 and "Sam Op (KD4SAM) was suspended" in notices[0]

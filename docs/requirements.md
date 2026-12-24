@@ -21,8 +21,8 @@ _Integrated storm spotter suite._
 
 ## Technology Stack
 
-- **Language/runtime:** Python 3.13
-- **Web framework:** Django 5.2 LTS (GeoDjango), with htmx for interactivity and Leaflet for maps — server-rendered, no JavaScript build step. Chosen over FastAPI because the feature set is mostly forms, records, roles, and history, which Django's auth, permissions, and admin cover out of the box.
+- **Language/runtime:** Python 3.15
+- **Web framework:** Django 6.1 (GeoDjango), with htmx for interactivity and Leaflet for maps — server-rendered, no JavaScript build step. Chosen over FastAPI because the feature set is mostly forms, records, roles, and history, which Django's auth, permissions, and admin cover out of the box.
 - **Background jobs:** Celery (worker + beat) with Redis as the broker — NWS polling, alert-expiry sweeps, and later the ULS refresh job
 - **Database:** PostgreSQL 18 with the PostGIS 3.6 extension (spatial queries for map data, ULS locations, repeater/report positions, etc.)
 - **Migrations:** Django migrations (replaces the earlier Alembic choice — running two migration systems over one schema would conflict). The DBA reviews the exact DDL via `manage.py sqlmigrate`; partitioning, custom indexes, and anything else the ORM can't express are hand-written `RunSQL` migrations.

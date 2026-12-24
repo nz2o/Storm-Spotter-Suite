@@ -104,7 +104,7 @@ def reject(user, by, reason):
 
 
 def _email(user, subject, body):
-    if not (settings.EMAIL_HOST and user.email):
+    if not (settings.EMAIL_CONFIGURED and user.email):
         return
     try:
         send_mail(

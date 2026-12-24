@@ -235,7 +235,7 @@ def notify_admins(suspension):
     what, until = describe(suspension)
     text = f"⛔ {name} was {what} {until} by {actor} ({role}). Reason: {suspension.reason}"
     post_admin_notice(text, "/config/accounts/#suspended")
-    if not settings.EMAIL_HOST:
+    if not settings.EMAIL_CONFIGURED:
         return
     admins = (
         User.objects.filter(is_active=True)

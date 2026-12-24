@@ -6,7 +6,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 
 - Docker Engine with the Compose plugin (`docker compose`, v2.20+)
 - A reverse proxy you already run (Caddy, Traefik, nginx, etc.) for TLS and public routing. The stack doesn't include one; it only publishes ports.
-- No local Python is needed to run the app. For development without Docker, use Python 3.13 and [uv](https://docs.astral.sh/uv/), with GDAL installed for GeoDjango.
+- No local Python is needed to run the app. For development without Docker, use Python 3.15 and [uv](https://docs.astral.sh/uv/), with GDAL installed for GeoDjango.
 
 ## What's in the stack
 
@@ -61,7 +61,7 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `DEV_SEED_CWA` | Dev only: an office code (e.g. `BMX`) to select as primary on deploy, if none is selected yet |
 | `ADMIN_BASE_URL` | The admin panel's URL: shown as **Admin panel** in the user menu on the main site to people who can use it (administrators), linked from Slack notices of new account requests, and used to show the sign-in callback URLs to register (Config → Sign-in). Blank = no Admin panel link, and Config → Sign-in uses the URL you view that page at |
 | `WEBAUTHN_RP_ID` | Optional. A parent domain shared by the public and admin hosts (e.g. `example.org`), so one passkey works on both. Blank = passkeys are per host. Changing it later invalidates existing passkeys |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` | Outgoing mail for password reset and email verification. Without `EMAIL_HOST`, messages are only written to the log, and two-factor can be turned on without a verified email |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_TIMEOUT`, `DEFAULT_FROM_EMAIL` | Outgoing mail for password reset and email verification. Without `EMAIL_HOST`, messages are only written to the log, and two-factor can be turned on without a verified email. `EMAIL_TIMEOUT` is how many seconds to wait on the mail server (default 30) |
 
 ## Sign-in
 

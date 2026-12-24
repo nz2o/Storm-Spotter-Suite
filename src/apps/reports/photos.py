@@ -744,7 +744,9 @@ def summary(report, photos=None):
 def _signature(nonce):
     from django.utils.crypto import salted_hmac
 
-    return salted_hmac("reports.share-link", nonce).hexdigest()[:24]
+    # SHA-1 pinned: Django's default is moving to SHA-256, which would void every link
+    # already handed out. HMAC-SHA1 is still sound for this.
+    return salted_hmac("reports.share-link", nonce, algorithm="sha1").hexdigest()[:24]
 
 
 def token(link):
