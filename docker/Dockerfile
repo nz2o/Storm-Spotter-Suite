@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-ARG PYTHON_VERSION=3.13
+ARG PYTHON_VERSION=3.15
 
-FROM ghcr.io/astral-sh/uv:0.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14 AS uv
 
 FROM python:${PYTHON_VERSION}-slim AS base
 # GeoDjango needs GDAL/GEOS/PROJ at runtime; gdal-bin pulls in all three. The colour emoji

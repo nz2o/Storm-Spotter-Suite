@@ -24,6 +24,8 @@ SERVICE_ROLE = "aprs"
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.gis",
+    # Its ArrayFields need it installed (a Django 6.1 system check).
+    "django.contrib.postgres",
     "apps.aprsmon",
 ]
 MIDDLEWARE = ["django.middleware.common.CommonMiddleware"]

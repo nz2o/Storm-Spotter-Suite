@@ -2,8 +2,10 @@
 way into the server's own network (SSRF).
 
 http(s) only, no user:password in the URL, standard ports, and addresses on the public
-internet only (unless allow_private): checked before connecting, again on the address
-actually connected to, and on every redirect. Size-capped while reading.
+internet only (unless allow_private): checked before connecting, and again by the
+connection itself, which connects only to an address it has just looked up and checked (so
+a name can't be pointed somewhere private in between: DNS rebinding), on every redirect.
+Size-capped while reading.
 (apps.reports.photos.safe_get is the photo-specific version of the same rules.)
 """
 
@@ -11,6 +13,7 @@ import ipaddress
 import socket
 from urllib.parse import urljoin
 
+import httpcore
 import httpx
 
 TIMEOUT = 15
@@ -18,6 +21,44 @@ TIMEOUT = 15
 
 class FetchError(Exception):
     pass
+
+
+class _CheckedBackend(httpcore.SyncBackend):
+    """Looks the host up itself and connects only to addresses that pass `allowed`, so the
+    address checked is the address used. TLS still verifies the certificate against the
+    host name (httpcore passes it separately)."""
+
+    def __init__(self, allowed, refuse):
+        self.allowed, self.refuse = allowed, refuse
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise httpcore.ConnectError(str(exc)) from exc
+        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+        if not addresses or not all(self.allowed(a) for a in addresses):
+            raise self.refuse()
+        last = None
+        for address in addresses:
+            try:
+                return super().connect_tcp(address, port, timeout, local_address, socket_options)
+            except httpcore.ConnectError as exc:
+                last = exc
+        raise last
+
+
+def checked_transport(allowed, refuse):
+    """An httpx transport whose every connection goes through _CheckedBackend. Never via a
+    proxy from the environment: the proxy, not the page, would be what's checked."""
+    transport = httpx.HTTPTransport(trust_env=False)
+    # httpx has no public hook for the network backend; this is the pool it would build,
+    # with the backend swapped in (tests/test_safe_fetch.py fails if that stops working).
+    transport._pool = httpcore.ConnectionPool(
+        ssl_context=httpx.create_ssl_context(trust_env=False),
+        network_backend=_CheckedBackend(allowed, refuse),
+    )
+    return transport
 
 
 def _ip_ok(text, allow_private):
@@ -70,7 +111,14 @@ def record(resp, detail="placefile fetch"):
 def get(url, max_bytes, user_agent, allow_private=False, hops=3, accept="*/*"):
     """(bytes, final url, content type). Raises FetchError."""
     headers = {"User-Agent": user_agent, "Accept": accept}
-    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers=headers) as client:
+    transport = checked_transport(
+        lambda ip: _ip_ok(ip, allow_private),
+        lambda: FetchError("That address isn't on the public internet."),
+    )
+    with httpx.Client(
+        timeout=TIMEOUT, follow_redirects=False, headers=headers, transport=transport,
+        trust_env=False,
+    ) as client:  # fmt: skip
         for _ in range(hops + 1):
             check_url(url, allow_private)
             try:

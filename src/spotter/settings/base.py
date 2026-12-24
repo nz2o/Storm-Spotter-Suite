@@ -43,7 +43,15 @@ SERVICE_ROLE = "public"
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # TLS terminates at the operator's external reverse proxy.
-if env_bool("DJANGO_BEHIND_TLS_PROXY", False):
+BEHIND_TLS_PROXY = env_bool("DJANGO_BEHIND_TLS_PROXY", False)
+# How many proxies of yours add to X-Forwarded-For; the client is the entry that many from
+# the end. Without it, every visitor looks like the proxy, so allauth's per-address limits
+# (failed sign-ins, sign-ups, password resets) would be shared by everyone: a few wrong
+# passwords would lock the whole site out. Default: 1 behind the TLS proxy, else 0 (the
+# header is ignored). Keep the app's port off the internet, or the header can be forged.
+TRUSTED_PROXY_COUNT = int(env("DJANGO_TRUSTED_PROXY_COUNT", "1" if BEHIND_TLS_PROXY else "0"))
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+if BEHIND_TLS_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -65,6 +73,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # allauth's passkey list template loads it ({% load humanize %}).
+    "django.contrib.humanize",
     "django.contrib.gis",
     "django.contrib.postgres",
     "allauth",
@@ -211,22 +221,33 @@ ADMIN_BASE_URL = env("ADMIN_BASE_URL", "").rstrip("/")
 POLICY_DIR = Path(env("POLICY_DIR", str(BASE_DIR.parent / "docs")))
 
 # Email (verification, password reset). Without EMAIL_HOST, mail is only logged.
-EMAIL_HOST = env("EMAIL_HOST", "")
-EMAIL_PORT = int(env("EMAIL_PORT", "587"))
-EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
-EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+# Django 6.1's MAILERS replaces the separate EMAIL_* settings; the env names stay the same.
+_EMAIL_HOST = env("EMAIL_HOST", "")
+EMAIL_CONFIGURED = bool(_EMAIL_HOST)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "") or "storm-spotter-suite@localhost"
-EMAIL_BACKEND = (
-    "django.core.mail.backends.smtp.EmailBackend"
-    if EMAIL_HOST
-    else "django.core.mail.backends.console.EmailBackend"
-)
+MAILERS = {
+    "default": (
+        {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": _EMAIL_HOST,
+                "port": int(env("EMAIL_PORT", "587")),
+                "username": env("EMAIL_HOST_USER", ""),
+                "password": env("EMAIL_HOST_PASSWORD", ""),
+                "use_tls": env_bool("EMAIL_USE_TLS", True),
+                "use_ssl": env_bool("EMAIL_USE_SSL", False),
+                # Without one, a mail server that stops answering holds the request forever.
+                "timeout": int(env("EMAIL_TIMEOUT", "30")),
+            },
+        }
+        if EMAIL_CONFIGURED
+        else {"BACKEND": "django.core.mail.backends.console.EmailBackend"}
+    )
+}
 # allauth only lets people turn on 2FA/passkeys after verifying their email. Without
 # outgoing mail nobody could verify, so 2FA would be unusable for email+password accounts:
 # require verification only once email is configured.
-MFA_ALLOW_UNVERIFIED_EMAIL = not EMAIL_HOST
+MFA_ALLOW_UNVERIFIED_EMAIL = not EMAIL_CONFIGURED
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

@@ -74,12 +74,16 @@ def current_documents():
 
 
 def client_ip(request):
-    """Client address as seen by our reverse proxy: the LAST X-Forwarded-For entry (the
-    one the proxy appended; earlier entries are whatever the client sent, so spoofable)."""
+    """Client address: the X-Forwarded-For entry DJANGO_TRUSTED_PROXY_COUNT from the end
+    (the one our own proxy appended; earlier entries are whatever the client sent, so
+    spoofable), else the connection's address. The same rule allauth's limits use."""
+    from django.conf import settings
+
     if request is None:
         return None
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    ip = forwarded.split(",")[-1].strip() if forwarded else request.META.get("REMOTE_ADDR")
+    count = getattr(settings, "TRUSTED_PROXY_COUNT", 0)
+    hops = [h.strip() for h in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if h.strip()]
+    ip = hops[-count] if count and len(hops) >= count else request.META.get("REMOTE_ADDR")
     try:
         from ipaddress import ip_address
 

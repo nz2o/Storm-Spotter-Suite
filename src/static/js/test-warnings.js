@@ -20,7 +20,11 @@
   if (fold) fold.addEventListener("toggle", function () { if (fold.open) map.invalidateSize(); });
 
   var active = L.layerGroup().addTo(map), people = L.layerGroup().addTo(map);
-  function esc(t) { var d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
   function showActive() {
     active.clearLayers(); people.clearLayers();
     var data = document.getElementById("tw-active");

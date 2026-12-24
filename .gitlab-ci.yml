@@ -67,7 +67,7 @@ variables:
   # Let the SAST / Secret Detection templates run in MR pipelines (the only branch
   # pipelines this project has).
   AST_ENABLE_MR_PIPELINES: "true"
-  UV_IMAGE: ghcr.io/astral-sh/uv:0.9-python3.13-trixie-slim
+  UV_IMAGE: ghcr.io/astral-sh/uv:0.14-python3.15-trixie-slim
   # The test job's image: UV_IMAGE plus GDAL (docker/ci-test.Dockerfile), kept current by
   # the ci-image job.
   CI_TEST_IMAGE: $CI_REGISTRY_IMAGE/ci-test:latest
@@ -129,7 +129,7 @@ test:
   services:
     - name: postgis/postgis:18-3.6
       alias: db
-    - name: redis:7-alpine
+    - name: redis:8-alpine
       alias: redis
   variables:
     POSTGRES_DB: spotter

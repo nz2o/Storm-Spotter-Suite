@@ -127,8 +127,10 @@ def to_csv(data):
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["time", "zone", "kind", "station", "to", "text", "place", "report", "by"])
+    from apps.reports.log import safe_cell  # text a spreadsheet would run as a formula
+
     for e in data["log"]:
-        w.writerow([
+        w.writerow(map(safe_cell, [
             _fmt(e.at, zone, "%Y-%m-%d %H:%M:%S"),
             _fmt(e.at, zone, "%Z"),
             e.get_kind_display(),
@@ -138,7 +140,7 @@ def to_csv(data):
             e.location_text,
             e.report_id or "",
             _who(e.created_by),
-        ])  # fmt: skip
+        ]))  # fmt: skip
     return "﻿" + out.getvalue()  # BOM: Excel reads it as UTF-8
 
 

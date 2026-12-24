@@ -124,20 +124,24 @@ def coverage(state=""):
 
 
 def to_csv(by, state="", organization=None):
+    from apps.reports.log import safe_cell  # text a spreadsheet would run as a formula
+
     out = io.StringIO()
     writer = csv.writer(out)
+
+    def row(*cells):
+        writer.writerow([safe_cell(c) for c in cells])
+
     if by == "county":
-        writer.writerow(["County", "State", "FIPS", "Amateur", "GMRS", "Total"])
+        row("County", "State", "FIPS", "Amateur", "GMRS", "Total")
         for r in by_county(state):
-            writer.writerow([r["name"], r["state"], r["code"], r["amateur"], r["gmrs"],
-                             r["total"]])  # fmt: skip
+            row(r["name"], r["state"], r["code"], r["amateur"], r["gmrs"], r["total"])
         return out.getvalue()
-    writer.writerow(["Organization", "District", "County", "UGC", "Amateur", "GMRS", "Total"])
+    row("Organization", "District", "County", "UGC", "Amateur", "GMRS", "Total")
     for g in by_district(organization):
         for d in g["districts"]:
             org, name = g["organization"].name, d["district"].name
-            writer.writerow([org, name, "(all)", "", d["amateur"], d["gmrs"], d["total"]])
+            row(org, name, "(all)", "", d["amateur"], d["gmrs"], d["total"])
             for c in d["counties"]:
-                writer.writerow([org, name, c["name"], c["ugc"], c["amateur"], c["gmrs"],
-                                 c["total"]])  # fmt: skip
+                row(org, name, c["name"], c["ugc"], c["amateur"], c["gmrs"], c["total"])
     return out.getvalue()

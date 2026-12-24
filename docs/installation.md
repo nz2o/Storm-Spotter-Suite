@@ -6,7 +6,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 
 - Docker Engine with the Compose plugin (`docker compose`, v2.20+)
 - A reverse proxy you already run (Caddy, Traefik, nginx, etc.) for TLS and public routing. The stack doesn't include one; it only publishes ports.
-- No local Python is needed to run the app. For development without Docker, use Python 3.13 and [uv](https://docs.astral.sh/uv/), with GDAL installed for GeoDjango.
+- No local Python is needed to run the app. For development without Docker, use Python 3.15 and [uv](https://docs.astral.sh/uv/), with GDAL installed for GeoDjango.
 
 ## What's in the stack
 
@@ -53,6 +53,7 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `DJANGO_ALLOWED_HOSTS` | The hostname(s) your proxy forwards, comma-separated |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | e.g. `https://spotter.example.org` |
 | `DJANGO_BEHIND_TLS_PROXY` | `true` when your proxy terminates TLS and sends `X-Forwarded-Proto` |
+| `DJANGO_TRUSTED_PROXY_COUNT` | How many of your proxies add to `X-Forwarded-For` (default 1 when `DJANGO_BEHIND_TLS_PROXY` is true, else 0). Limits on failed sign-ins, sign-ups and password resets count per visitor address found this way; without it every visitor would look like the proxy and share one limit. Keep the app's port private (`PUBLIC_BIND=127.0.0.1` or a firewall), or visitors who reach it directly could forge the header |
 | `DJANGO_ALLOW_HTTP_FROM_LOCAL` / `DJANGO_LOCAL_NETWORKS` | With the proxy flag on, cookies are HTTPS-only, so logging in directly over `http://<server-ip>:<port>` fails. Set `true` to allow plain HTTP from the listed networks (default: private + loopback ranges) while proxied HTTPS stays HTTPS-only. That traffic is unencrypted, so use it on trusted dev/lab networks, not production. |
 | `PUBLIC_BASE_URL` | Public URL of the app, used for links in Slack posts. In Slack **webhook** mode it must also be reachable from the internet, because Slack fetches map images from it. The preferred bot-token mode uploads images directly. |
 | `ADMIN_BIND` | Leave as `127.0.0.1` unless you deliberately expose the admin panel through a VPN or internal proxy |
@@ -61,7 +62,7 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `DEV_SEED_CWA` | Dev only: an office code (e.g. `BMX`) to select as primary on deploy, if none is selected yet |
 | `ADMIN_BASE_URL` | The admin panel's URL: shown as **Admin panel** in the user menu on the main site to people who can use it (administrators), linked from Slack notices of new account requests, and used to show the sign-in callback URLs to register (Config → Sign-in). Blank = no Admin panel link, and Config → Sign-in uses the URL you view that page at |
 | `WEBAUTHN_RP_ID` | Optional. A parent domain shared by the public and admin hosts (e.g. `example.org`), so one passkey works on both. Blank = passkeys are per host. Changing it later invalidates existing passkeys |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` | Outgoing mail for password reset and email verification. Without `EMAIL_HOST`, messages are only written to the log, and two-factor can be turned on without a verified email |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_TIMEOUT`, `DEFAULT_FROM_EMAIL` | Outgoing mail for password reset and email verification. Without `EMAIL_HOST`, messages are only written to the log, and two-factor can be turned on without a verified email. `EMAIL_TIMEOUT` is how many seconds to wait on the mail server (default 30) |
 
 ## Sign-in
 

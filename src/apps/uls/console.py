@@ -366,7 +366,11 @@ def upload_chunk(request, token):
     try:
         have = upload.add(token, _int_or(request.POST.get("offset")), piece.read())
     except upload.UploadError as exc:
-        return JsonResponse({"error": str(exc), "have": upload.received(token)}, status=409)
+        try:
+            have = upload.received(token)
+        except upload.UploadError:
+            have = 0
+        return JsonResponse({"error": str(exc), "have": have}, status=409)
     except redis.RedisError:
         return JsonResponse({"error": "Redis isn't reachable; try again."}, status=503)
     return JsonResponse({"have": have})
@@ -427,12 +431,15 @@ def problems_page(request):
     reason = request.GET.get("reason", "")
     search = request.GET.get("q", "")[:80]
     if request.GET.get("format") == "csv":
+        from apps.reports.log import safe_cell
+
         found, _total = problems.rows(cfg, state, reason, search, limit=100000)
         out = io.StringIO()
         writer = csv.writer(out)
         writer.writerow(["Address as filed", "Reason", "Licenses", "Callsigns"])
         for r in found:
-            writer.writerow([r["address"], r["reason_label"], r["n"], " ".join(r["calls"])])
+            cells = [r["address"], r["reason_label"], r["n"], " ".join(r["calls"])]
+            writer.writerow(map(safe_cell, cells))  # FCC filings are anyone's text
         response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="uls-address-problems.csv"'
         return response
@@ -769,7 +776,10 @@ def _pin_page(request, texts):
         chosen.setdefault(lic.raw_key, lic)
     if not chosen:
         messages.error(request, "Tick the addresses to pin first.")
-        return redirect(request.POST.get("next") or reverse("console:uls-problems"))
+        back = request.POST.get("next", "")
+        if not back.startswith("/config/uls/problems/"):
+            back = reverse("console:uls-problems")
+        return redirect(back)
     zips = {zip5(x.zip_code) for x in chosen.values()}
     centre = ZipCentroid.objects.filter(zip_code__in=zips).first()
     return render(

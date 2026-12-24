@@ -573,7 +573,15 @@ def safe_get(url, max_bytes, hops=3):
     from .geocode import _user_agent
 
     headers = {"User-Agent": _user_agent(), "Accept": "image/*"}
-    with httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False, headers=headers) as client:
+    from apps.core.safe_fetch import checked_transport
+
+    transport = checked_transport(
+        _allowed_ip, lambda: PhotoError("That address isn't on the public internet.")
+    )
+    with httpx.Client(
+        timeout=FETCH_TIMEOUT, follow_redirects=False, headers=headers, transport=transport,
+        trust_env=False,
+    ) as client:  # fmt: skip
         for _ in range(hops + 1):
             _check_url(url)
             try:
@@ -744,7 +752,9 @@ def summary(report, photos=None):
 def _signature(nonce):
     from django.utils.crypto import salted_hmac
 
-    return salted_hmac("reports.share-link", nonce).hexdigest()[:24]
+    # SHA-1 pinned: Django's default is moving to SHA-256, which would void every link
+    # already handed out. HMAC-SHA1 is still sound for this.
+    return salted_hmac("reports.share-link", nonce, algorithm="sha1").hexdigest()[:24]
 
 
 def token(link):

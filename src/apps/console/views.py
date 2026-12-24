@@ -1407,7 +1407,7 @@ def _signin_context(request, forms_by_provider=None, workspace_form=None):
         "our_team": ours,
         "workspaces": signin.trusted_workspaces(),
         "workspace_form": workspace_form or TrustedWorkspaceForm(),
-        "email_configured": bool(settings.EMAIL_HOST),
+        "email_configured": bool(settings.EMAIL_CONFIGURED),
         "public_base": public,
         "admin_base": admin_url,
     }

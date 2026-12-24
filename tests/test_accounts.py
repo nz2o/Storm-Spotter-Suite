@@ -187,7 +187,8 @@ def test_policy_change_does_not_regate(client, synced, settings, tmp_path):
 # --- Login events and presence -------------------------------------------------------------
 
 
-def test_password_login_and_logout_are_logged(synced):
+def test_password_login_and_logout_are_logged(synced, settings):
+    settings.TRUSTED_PROXY_COUNT = settings.ALLAUTH_TRUSTED_PROXY_COUNT = 1  # behind one proxy
     user = make_user()
     client = Client(HTTP_USER_AGENT="pytest-ua", REMOTE_ADDR="10.0.0.9")
     response = client.post(

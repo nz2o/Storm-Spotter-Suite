@@ -3,6 +3,7 @@
 import json
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
@@ -440,7 +441,7 @@ def service_worker(request):
     from django.templatetags.static import static
 
     path = finders.find("js/report-sw.js")
-    body = open(path, encoding="utf-8").read() if path else ""
+    body = Path(path).read_text(encoding="utf-8") if path else ""
     assets = [
         reverse("report"),
         static("css/app.css"),

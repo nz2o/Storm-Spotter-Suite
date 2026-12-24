@@ -7,6 +7,11 @@
 (function () {
   "use strict";
   var KEY = "sss.smallMapBase";
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
 
   function attach(map, cfg) {
     var list = cfg.basemaps || [];
@@ -51,7 +56,7 @@
       onAdd: function () {
         var div = L.DomUtil.create("div", "map-control basemap-pick");
         div.innerHTML = '<label>Map <select aria-label="Base map">' + list.map(function (b) {
-          return '<option value="' + b.key + '"' + (b.key === chosen ? " selected" : "") + ">" + b.label + "</option>";
+          return '<option value="' + esc(b.key) + '"' + (b.key === chosen ? " selected" : "") + ">" + esc(b.label) + "</option>";
         }).join("") + "</select></label>";
         L.DomEvent.disableClickPropagation(div);
         div.querySelector("select").addEventListener("change", function (ev) {

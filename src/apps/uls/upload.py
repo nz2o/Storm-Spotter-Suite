@@ -86,6 +86,8 @@ def meta(token):
 
 
 def _path(token):
+    if not TOKEN.match(token or ""):  # never a path outside the folder, whoever calls
+        raise UploadError("That upload isn't known (it may have expired).")
     return folder() / f"{token}.zip.part"
 
 
