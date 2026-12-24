@@ -86,7 +86,8 @@ A profile photo is optional (FR-94, FR-180). It can be a photo you upload, or th
 
 - You can view and edit your own profile information.
 - You can edit your own storm reports for a limited time after sending them, as described under Individual Control (FR-66).
-- There's no formal correction/appeals process defined yet beyond that — flagged as an open item.
+- **Download your data.** Your profile page has **Download my data**: a ZIP file with everything this site keeps about your account. That covers your profile, email addresses, phones, linked sign-ins, sign-in history, policies you agreed to, places, location history and sharing settings, storm reports, your edits to them and their photos, reports you flagged, net check-ins and net control shifts, APRS messages kept for you, your placefiles and place lists, and your display settings. Times are in your local time zone. It leaves out secrets (your password hash, API and placefile feed keys, share-link tokens, two-factor data), who on the staff acted on your records, and notes the staff wrote about you (such as a suspension reason). You can ask the privacy contact below for a copy of those. One download every 10 minutes.
+- For a correction you can't make yourself, write to the privacy contact (see Accountability).
 
 ## Focused Collection
 
@@ -98,7 +99,7 @@ A profile photo is optional (FR-94, FR-180). It can be a photo you upload, or th
 ## Accountability
 
 - This is a single-maintainer, best-effort open source project — see the [disclaimer](disclaimer.md) for what "no guaranteed support" means for bug reports and features.
-- Privacy-specific requests (e.g. "what do you have on me," a correction, a deletion request) are a different thing from general technical support. **[Contact method for privacy requests — to be filled in by the deployment operator.]** Until that's defined, treat this as a gap, not a promise.
+- Privacy-specific requests (e.g. "what do you have on me," a correction, a deletion request) are a different thing from general technical support. Send them to **this site's privacy contact**: the operator names a person or role and an email address in the admin panel (Config → Accounts → Privacy requests), and it's shown at the top of this page in the app, on your profile page and in your data export. If a site hasn't named one yet, the page says so; ask an administrator.
 - If a specific deployment's operator (a club, an office, etc.) is not the project's original author, privacy requests for that deployment should go to *them*, not the upstream project — they are the ones actually holding the data.
 
 ## Third-Party Services
@@ -132,4 +133,4 @@ New users are shown this Privacy Policy, the [Disclaimer](disclaimer.md), the [T
 
 This Privacy Policy, the Disclaimer, the Trademarks policy, and the Code of Conduct **may change at any time, with or without notice.** Only new users are required to agree to the current versions before using the app (FR-103/104) — an existing user is not required to re-agree, or even be notified, when these documents are updated. Continued use of the app after a change constitutes acceptance of the updated terms for existing users, the same way it does for any other software's terms of use.
 
-As features land that touch data collection or sharing (a data export feature, for instance), this document should be updated alongside [requirements.md](requirements.md) — not treated as a one-time artifact.
+As features land that touch data collection or sharing, this document should be updated alongside [requirements.md](requirements.md) — not treated as a one-time artifact.

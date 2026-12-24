@@ -37,6 +37,7 @@ from .forms import (
     AddOfficeForm,
     EventTypeForm,
     NwwsConfigForm,
+    PrivacyContactForm,
     SigninProviderForm,
     SlackConfigForm,
     StreamForm,
@@ -1483,8 +1484,10 @@ def signin_workspace_remove(request, team_id):
 # --- Accounts (approval) ---------------------------------------------------------------------
 
 
-def _accounts_context(request, add_form=None, notify_form=None, reject_forms=None):
-    from apps.accounts import approval
+def _accounts_context(
+    request, add_form=None, notify_form=None, reject_forms=None, privacy_form=None
+):
+    from apps.accounts import approval, privacy
     from apps.accounts.forms import AddPersonForm, RejectForm
     from apps.accounts.models import User
     from apps.accounts.signin import our_slack_team
@@ -1576,6 +1579,7 @@ def _accounts_context(request, add_form=None, notify_form=None, reject_forms=Non
         "slack_auto_modes": list(approval.SLACK_AUTO_MODES.items()),
         "our_team": our_slack_team(),
         "delivery_method": _config().delivery_method,
+        "privacy_form": privacy_form or PrivacyContactForm(initial=privacy.contact()),
     }
 
 
@@ -1903,6 +1907,22 @@ def account_settings(request):
         approval.set_slack_auto_approve_mode(mode, request.user)
     messages.success(request, "Account request settings saved.")
     return redirect("console:accounts")
+
+
+@staff_member_required
+@require_POST
+def account_privacy(request):
+    """Config → Accounts → Privacy requests: who handles them for this site."""
+    from apps.accounts import privacy
+
+    form = PrivacyContactForm(request.POST)
+    if not form.is_valid():
+        return render(
+            request, "console/accounts.html", _accounts_context(request, privacy_form=form)
+        )
+    privacy.save(form.cleaned_data["name"], form.cleaned_data["email"], request.user)
+    messages.success(request, "Privacy contact saved.")
+    return redirect(reverse("console:accounts") + "#privacy")
 
 
 @staff_member_required

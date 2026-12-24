@@ -456,6 +456,24 @@ class AccountNotifyForm(forms.Form):
         return url
 
 
+class PrivacyContactForm(forms.Form):
+    """Config → Accounts → Privacy requests (privacy policy, "Accountability")."""
+
+    name = forms.CharField(
+        required=False,
+        max_length=100,
+        label="Name",
+        help_text='A person, role or group, e.g. "Jane Smith" or "Club privacy officer".',
+    )
+    email = forms.EmailField(required=False, label="Email")
+
+    def clean(self):
+        data = super().clean()
+        if data.get("name", "").strip() and not data.get("email"):
+            self.add_error("email", "Give an email address people can write to.")
+        return data
+
+
 class ReportSettingsForm(forms.Form):
     """Config → Reports: geocoding of typed locations, default time zone, editing (FR-66)."""
 

@@ -2,6 +2,7 @@
 {% block head_title %}{{ doc.title|default:slug }}{% endblock %}
 {% block content %}
 <article class="panel policy">
+  {% if privacy_contact %}{% include "accounts/_privacy_contact.html" with contact=privacy_contact %}{% endif %}
   {{ html|safe }}
   {% if doc %}<p class="muted small">Version {{ doc.version }}, effective {{ doc.effective_at|date:"Y-m-d" }}.</p>{% endif %}
 </article>
