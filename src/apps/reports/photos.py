@@ -573,7 +573,15 @@ def safe_get(url, max_bytes, hops=3):
     from .geocode import _user_agent
 
     headers = {"User-Agent": _user_agent(), "Accept": "image/*"}
-    with httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False, headers=headers) as client:
+    from apps.core.safe_fetch import checked_transport
+
+    transport = checked_transport(
+        _allowed_ip, lambda: PhotoError("That address isn't on the public internet.")
+    )
+    with httpx.Client(
+        timeout=FETCH_TIMEOUT, follow_redirects=False, headers=headers, transport=transport,
+        trust_env=False,
+    ) as client:  # fmt: skip
         for _ in range(hops + 1):
             _check_url(url)
             try:

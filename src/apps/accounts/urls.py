@@ -1,14 +1,33 @@
 """Account pages. Ours come before allauth's include so their paths win."""
 
+from functools import wraps
+
+from django.conf import settings
+from django.shortcuts import redirect
 from django.urls import include, path, re_path
 
 from . import distress_views, views
 
+
+def _public_page(view):
+    """These pages link to the map and other public-only pages, so on the admin service
+    (its own URLconf, which mounts these account URLs for sign-in) they'd fail to render.
+    There they send you to the same page on the public site instead."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if settings.SERVICE_ROLE == "admin":
+            return redirect(settings.PUBLIC_BASE_URL + request.get_full_path())
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
 urlpatterns = [
-    path("accounts/profile/", views.profile, name="account_profile"),
+    path("accounts/profile/", _public_page(views.profile), name="account_profile"),
     path("accounts/places/", views.places_save, name="account_places"),
-    path("places/home-work/", views.places_home, name="places-home"),
-    path("places/tracking/", views.places_tracking, name="places-tracking"),
+    path("places/home-work/", _public_page(views.places_home), name="places-home"),
+    path("places/tracking/", _public_page(views.places_tracking), name="places-tracking"),
     path("accounts/photo/", views.photo_save, name="account_photo"),
     path("accounts/places/lookup/", views.places_lookup, name="account_places_lookup"),
     path("accounts/prefs/", views.prefs_save, name="account_prefs"),

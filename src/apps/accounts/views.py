@@ -398,7 +398,7 @@ def admin_login(request, extra_context=None):
     on the admin host with its own session. Only staff get past this into the admin."""
     if request.user.is_authenticated and not request.user.is_staff:
         return render(request, "accounts/admin_not_staff.html", status=403)
-    target = request.GET.get("next") or reverse("admin:index")
+    target = _safe_next(request, reverse("admin:index"))
     if request.user.is_authenticated:
         return redirect(target)
     return redirect_to_login(target, reverse("account_login"))

@@ -43,7 +43,15 @@ SERVICE_ROLE = "public"
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # TLS terminates at the operator's external reverse proxy.
-if env_bool("DJANGO_BEHIND_TLS_PROXY", False):
+BEHIND_TLS_PROXY = env_bool("DJANGO_BEHIND_TLS_PROXY", False)
+# How many proxies of yours add to X-Forwarded-For; the client is the entry that many from
+# the end. Without it, every visitor looks like the proxy, so allauth's per-address limits
+# (failed sign-ins, sign-ups, password resets) would be shared by everyone: a few wrong
+# passwords would lock the whole site out. Default: 1 behind the TLS proxy, else 0 (the
+# header is ignored). Keep the app's port off the internet, or the header can be forged.
+TRUSTED_PROXY_COUNT = int(env("DJANGO_TRUSTED_PROXY_COUNT", "1" if BEHIND_TLS_PROXY else "0"))
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+if BEHIND_TLS_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -65,6 +73,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # allauth's passkey list template loads it ({% load humanize %}).
+    "django.contrib.humanize",
     "django.contrib.gis",
     "django.contrib.postgres",
     "allauth",

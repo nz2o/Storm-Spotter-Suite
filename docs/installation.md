@@ -53,6 +53,7 @@ All configuration is in `.env`. See [.env.example](../.env.example) for every va
 | `DJANGO_ALLOWED_HOSTS` | The hostname(s) your proxy forwards, comma-separated |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | e.g. `https://spotter.example.org` |
 | `DJANGO_BEHIND_TLS_PROXY` | `true` when your proxy terminates TLS and sends `X-Forwarded-Proto` |
+| `DJANGO_TRUSTED_PROXY_COUNT` | How many of your proxies add to `X-Forwarded-For` (default 1 when `DJANGO_BEHIND_TLS_PROXY` is true, else 0). Limits on failed sign-ins, sign-ups and password resets count per visitor address found this way; without it every visitor would look like the proxy and share one limit. Keep the app's port private (`PUBLIC_BIND=127.0.0.1` or a firewall), or visitors who reach it directly could forge the header |
 | `DJANGO_ALLOW_HTTP_FROM_LOCAL` / `DJANGO_LOCAL_NETWORKS` | With the proxy flag on, cookies are HTTPS-only, so logging in directly over `http://<server-ip>:<port>` fails. Set `true` to allow plain HTTP from the listed networks (default: private + loopback ranges) while proxied HTTPS stays HTTPS-only. That traffic is unencrypted, so use it on trusted dev/lab networks, not production. |
 | `PUBLIC_BASE_URL` | Public URL of the app, used for links in Slack posts. In Slack **webhook** mode it must also be reachable from the internet, because Slack fetches map images from it. The preferred bot-token mode uploads images directly. |
 | `ADMIN_BIND` | Leave as `127.0.0.1` unless you deliberately expose the admin panel through a VPN or internal proxy |
