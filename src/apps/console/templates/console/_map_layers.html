@@ -12,7 +12,7 @@
       <button class="btn" type="submit" name="reset" value="1" onclick="return confirm('Go back to the built-in order?')">Reset to built-in order</button>
     </div>
   </form>
-<script>
+<script nonce="{{ csp_nonce }}">
   document.getElementById("layer-order").addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-move]");
     if (!b) return;

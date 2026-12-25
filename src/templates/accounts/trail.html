@@ -19,7 +19,7 @@
 {{ trail_config|json_script:"trail-config" }}
 {% endblock %}
 {% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   "use strict";
   var cfg = JSON.parse(document.getElementById("trail-config").textContent);

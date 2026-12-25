@@ -39,7 +39,7 @@
     <a href="{% url 'admin:accounts_user_change' target.pk %}" class="button cancel-link">Cancel</a>
   </div>
 </form>
-<script>
+<script nonce="{{ csp_nonce }}">
   (function () {
     var form = document.getElementById("remove-form"), row = document.getElementById("mode-row");
     function sync() {

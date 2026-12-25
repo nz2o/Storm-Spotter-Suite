@@ -1,5 +1,5 @@
 {# Keeps a colour picker and its hex box in step (either can be used). #}
-<script>
+<script nonce="{{ csp_nonce }}">
 document.querySelectorAll(".color-pick").forEach(function (box) {
   var pick = box.querySelector("[data-color-picker]"), hex = box.querySelector("[data-color-hex]");
   pick.addEventListener("input", function () { hex.value = pick.value; });

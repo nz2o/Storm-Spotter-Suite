@@ -48,7 +48,7 @@
     <p class="muted small">Activating writes the first line of the net log and copies the activation checklist.</p>
     <button class="btn primary" type="submit">Open the net</button>
   </form>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     document.querySelectorAll("[data-net-service]").forEach(function (r) {
       r.addEventListener("change", function () {
         document.querySelectorAll("[data-acting]").forEach(function (d) { d.hidden = d.dataset.acting !== r.value; });

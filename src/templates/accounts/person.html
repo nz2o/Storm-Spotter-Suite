@@ -62,7 +62,7 @@
     <p class="muted small">They can't sign in while suspended{% if standing.level == "moderator" %}; moderators can suspend for up to 48 hours, then the account comes back on its own{% endif %}. Administrators are notified of every suspension.</p>
     <div class="row"><button class="btn danger" type="submit">Suspend{% if standing.level == "admin" %} / ban{% endif %}</button></div>
   </form>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById("suspend-form"), sel = form.querySelector("select[name=duration]"), box = form.querySelector(".until-date");
       if (box) sel.addEventListener("change", function () { box.hidden = sel.value !== "date"; });
