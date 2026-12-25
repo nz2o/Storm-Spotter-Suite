@@ -71,6 +71,10 @@ variables:
   # The test job's image: UV_IMAGE plus GDAL (docker/ci-test.Dockerfile), kept current by
   # the ci-image job.
   CI_TEST_IMAGE: $CI_REGISTRY_IMAGE/ci-test:latest
+  # The stack's database image (docker/db: PostgreSQL 19, PostGIS 3.7, the TIGER geocoder),
+  # built by the db-image job. The tag ends in a hash of docker/db's files, so a change there
+  # means a new tag here: tests/test_db_image.py fails until this line says the new one.
+  DB_IMAGE: $CI_REGISTRY_IMAGE/db:19-3.7-03cfdf9483f2
   UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
 
 sast:
@@ -105,6 +109,36 @@ ci-image:
         docker push "$CI_TEST_IMAGE"
       fi
 
+# Keeps $DB_IMAGE in the registry. Like ci-image, it builds only when needed: the tag is
+# missing, or the PostgreSQL/PostGIS image it's built on has moved on (security fixes),
+# which the label records. Deploys and the test job use what this pushes.
+db-image:
+  stage: lint
+  needs: []
+  image: docker:27
+  variables:
+    DOCKER_HOST: "unix:///var/run/docker-host.sock"
+    DB_BASE: postgis/postgis:19-3.7
+  script:
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
+    - want=$(cat docker/db/Dockerfile docker/db/sss-db-entrypoint.sh | sha256sum | cut -c1-12)
+    - |
+      case "$DB_IMAGE" in
+        *"-$want") ;;
+        *) echo "DB_IMAGE ($DB_IMAGE) doesn't end in -$want, the hash of docker/db: update it in .gitlab-ci.yml"; exit 1 ;;
+      esac
+    - docker pull -q "$DB_BASE" >/dev/null
+    - base=$(docker inspect --format '{{ index .RepoDigests 0 }}' "$DB_BASE")
+    - docker pull -q "$DB_IMAGE" >/dev/null 2>&1 || true
+    - have=$(docker inspect --format '{{ index .Config.Labels "db.base" }}' "$DB_IMAGE" 2>/dev/null || true)
+    - |
+      if [ "$have" = "$base" ]; then
+        echo "database image is current ($DB_IMAGE on $base)"
+      else
+        docker build --label "db.base=$base" -t "$DB_IMAGE" docker/db
+        docker push "$DB_IMAGE"
+      fi
+
 .python_template:
   image: $UV_IMAGE
   cache:
@@ -124,10 +158,11 @@ test:
   extends: .python_template
   # GDAL is already in this image (see ci-image), so no apt-get here.
   image: $CI_TEST_IMAGE
-  needs: [ci-image]
+  needs: [ci-image, db-image]
   stage: test
   services:
-    - name: postgis/postgis:18-3.6
+    # The stack's own database image, so the TIGER geocoder tests run against it.
+    - name: $DB_IMAGE
       alias: db
     - name: redis:8-alpine
       alias: redis
@@ -205,9 +240,14 @@ build-release:
     - cp "$ENV_FILE" .env
     - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
     - docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml pull
-    # One-time move from PostgreSQL 17 to 18 (does nothing once done, or on a new stack).
+    # One-time move of a stack still on PostgreSQL 17 (dump and restore into the current
+    # version; does nothing once done, or on a new stack).
     # It fails the job, before the app starts, if anything doesn't copy cleanly.
     - sh docker/pg-upgrade.sh -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml
+    # The database first, on its own, with time to spare: the first start on PostgreSQL 18
+    # data moves it to 19 (docker/db/sss-db-entrypoint.sh), which takes a while on a big
+    # database. Fails the job, before the app starts, if the move fails.
+    - docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml up -d --no-deps --wait --wait-timeout 3600 db
     # --wait: fail the job unless every service is running/healthy (and the one-shot
     # migrate service has exited successfully) within the timeout.
     - docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.deploy.yml up -d --remove-orphans --wait --wait-timeout 180
@@ -216,7 +256,7 @@ build-release:
 deploy-dev:
   extends: .deploy_template
   # Only tested images reach dev and the :dev tag.
-  needs: [build-dev, test]
+  needs: [build-dev, test, db-image]
   # One dev deploy at a time: two MR pipelines deploying at once collide on container
   # names (the later one waits instead).
   resource_group: dev
@@ -243,7 +283,7 @@ deploy-dev:
 
 deploy-release:
   extends: .deploy_template
-  needs: [build-release, test]
+  needs: [build-release, test, db-image]
   resource_group: production
   script:
     - !reference [.deploy_template, script]

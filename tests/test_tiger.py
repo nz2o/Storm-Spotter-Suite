@@ -157,6 +157,22 @@ def test_prepare_sets_up_the_database_and_loader(tiger_db):
     assert tiger.status()["ok"] and tiger.year() >= 2024
 
 
+def test_geocoder_functions_found_without_a_schema_name(tiger_db):
+    """The geocoder's own package (PostgreSQL 19 + PostGIS 3.7) doesn't put its schema on the
+    search path the way PostGIS 3.6's bundled one did; the app and the loader's SQL call its
+    functions by bare name, on our connections and on plain ones (the loader shim's)."""
+    import psycopg
+
+    tiger.prepare()
+    with tiger.connect() as conn:
+        assert "tiger" in conn.execute("SHOW search_path").fetchone()[0]
+        assert conn.execute("SELECT pprint_addy(normalize_address('1 Main St, Dover, DE'))"
+                            ).fetchone()[0].startswith("1 Main St")  # fmt: skip
+    params = tiger._params(None)
+    with psycopg.connect(**params) as conn:  # no options: the database's own setting
+        assert "tiger" in conn.execute("SHOW search_path").fetchone()[0]
+
+
 def test_load_job_records_and_retries_zip_placements(zips, monkeypatch, settings):  # noqa: F811
     settings.TIGER_ENABLED = True
     config.save(enabled=True, states=["TN"], geocoders="tiger,census")

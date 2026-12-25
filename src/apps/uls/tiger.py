@@ -54,9 +54,19 @@ def _params(dbname=None):
     }  # fmt: skip
 
 
+# The geocoder's functions (geocode, the loader's) live in the "tiger" schema. PostGIS 3.6's
+# bundled geocoder put that schema on the database's search path; the separate
+# postgis_tiger_geocoder package used with PostgreSQL 19 (docker/db) doesn't, so both are
+# set here: on every connection to the TIGER database, and on the database itself (prepare)
+# for the loader script's own SQL.
+SEARCH_PATH = '"$user", public, tiger'
+
+
 def connect(dbname=None, **kwargs):
     import psycopg
 
+    if dbname is None:
+        kwargs.setdefault("options", f"-c search_path={SEARCH_PATH.replace(' ', '')}")
     try:
         return psycopg.connect(connect_timeout=10, **_params(dbname), **kwargs)
     except psycopg.Error as exc:
@@ -105,6 +115,11 @@ def prepare():
                     sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(ext))
                 )
             conn.execute("ALTER EXTENSION postgis_tiger_geocoder UPDATE")
+            conn.execute(
+                sql.SQL("ALTER DATABASE {} SET search_path = " + SEARCH_PATH).format(
+                    sql.Identifier(name)
+                )
+            )
             conn.execute("CREATE SCHEMA IF NOT EXISTS tiger_data")
             conn.execute("UPDATE tiger.loader_lookuptables SET load = false"
                          " WHERE lookup_name = ANY(%s)", [list(SKIP_TABLES)])  # fmt: skip

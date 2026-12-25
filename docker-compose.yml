@@ -28,19 +28,30 @@ x-after-migrate: &after-migrate
 
 services:
   db:
-    image: postgis/postgis:18-3.6
+    # PostgreSQL 19 with PostGIS and the TIGER geocoder, built here from docker/db.
+    build: docker/db
+    image: storm-spotter-suite-db:local
+    stop_grace_period: 1m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # The one-time move of PostgreSQL 18 data to 19 (docker/db/sss-db-entrypoint.sh): copy,
+      # clone or link; PG_AUTO_UPGRADE=false to do it by hand instead.
+      PG_UPGRADE_MODE: ${PG_UPGRADE_MODE:-copy}
+      PG_AUTO_UPGRADE: ${PG_AUTO_UPGRADE:-true}
     volumes:
-      # PostgreSQL 18 keeps its data in a versioned folder under here (18/docker).
+      # PostgreSQL keeps its data in a versioned folder under here (19/docker).
       - pgsql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 20
+      # The first start on PostgreSQL 18 data moves it to 19 first (docker/db), during which
+      # it isn't ready: up to an hour of that doesn't count against it.
+      start_period: 1h
+      start_interval: 5s
 
   # PostgreSQL 17 data from before the move to 18, read once by docker/pg-upgrade.sh and
   # otherwise never started (profile pg-upgrade). Drop this service, and the pgdata volume,

@@ -1,7 +1,7 @@
 #!/bin/sh
-# The copying half of docker/pg-upgrade.sh. Runs inside the new PostgreSQL 18 container (fed
-# on stdin by `docker compose exec -T db sh -s`), so its pg_dump and pg_restore are version
-# 18. It reads the old server at host db-old. Passwords come from the container's own
+# The copying half of docker/pg-upgrade.sh. Runs inside the new database container (fed
+# on stdin by `docker compose exec -T db sh -s`), so its pg_dump and pg_restore are the new
+# version's. It reads the old server at host db-old. Passwords come from the container's own
 # environment and are never printed.
 #
 # Argument: the marker file to create once everything has been copied and checked.

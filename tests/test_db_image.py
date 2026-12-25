@@ -1,0 +1,76 @@
+"""The stack's database image (docker/db), and what names it, kept in step."""
+
+import hashlib
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+DB = ROOT / "docker" / "db"
+CI = (ROOT / ".gitlab-ci.yml").read_text()
+
+
+def content_hash():
+    """What the db-image job computes: sha256 of the Dockerfile then the entrypoint."""
+    data = (DB / "Dockerfile").read_bytes() + (DB / "sss-db-entrypoint.sh").read_bytes()
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
+def db_service(name):
+    """The text of a compose file's db service (up to the next service)."""
+    text = (ROOT / name).read_text()
+    return re.search(r"^  db:\n(.*?)(?=^  \S)", text, re.M | re.S).group(1)
+
+
+def job(name):
+    return re.search(rf"^{re.escape(name)}:\n(.*?)(?=^\S)", CI, re.M | re.S).group(1)
+
+
+def test_ci_tag_matches_the_image_content():
+    tag = re.search(r"^  DB_IMAGE: (\S+)$", CI, re.M).group(1)
+    want = f"$CI_REGISTRY_IMAGE/db:19-3.7-{content_hash()}"
+    assert tag == want, f"docker/db changed: set DB_IMAGE in .gitlab-ci.yml to {want}"
+
+
+def test_ci_base_is_the_dockerfiles():
+    base = re.search(r"^FROM (\S+)", (DB / "Dockerfile").read_text(), re.M).group(1)
+    assert f"DB_BASE: {base}\n" in job("db-image")
+
+
+def test_tests_and_deploys_use_it():
+    test = job("test")
+    assert "- name: $DB_IMAGE\n      alias: db" in test
+    assert re.search(r"needs: \[.*db-image.*\]", test)
+    for name in ("deploy-dev", "deploy-release"):
+        assert re.search(r"needs: \[.*db-image.*\]", job(name))
+    script = job(".deploy_template")
+    # The database (and any move to 19) first, then everything else.
+    assert script.index("--wait-timeout 3600 db\n") < script.index("--remove-orphans")
+
+
+@pytest.mark.parametrize("name", ["docker-compose.deploy.yml", "docker-compose.aprs.yml"])
+def test_deployed_stacks_name_the_image(name):
+    db = db_service(name)
+    assert "    image: ${DB_IMAGE:?" in db
+    assert "      start_period: 1h\n" in db  # a long move to 19 isn't "unhealthy"
+    assert "PG_UPGRADE_MODE: ${PG_UPGRADE_MODE:-copy}" in db
+    assert "PG_AUTO_UPGRADE: ${PG_AUTO_UPGRADE:-true}" in db
+
+
+def test_local_stack_builds_it():
+    db = db_service("docker-compose.yml")
+    assert "    build: docker/db\n" in db
+    assert "      start_period: 1h\n" in db
+
+
+def test_no_stack_left_on_the_stock_image():
+    for name in ("docker-compose.yml", "docker-compose.deploy.yml", "docker-compose.aprs.yml"):
+        assert "postgis/postgis:18" not in (ROOT / name).read_text()
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="no bash")
+def test_entrypoint_parses():
+    subprocess.run(["bash", "-n", str(DB / "sss-db-entrypoint.sh")], check=True)

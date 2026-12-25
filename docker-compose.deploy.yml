@@ -43,21 +43,32 @@ x-web-healthcheck: &web-healthcheck
 
 services:
   db:
-    image: postgis/postgis:18-3.6
+    # PostgreSQL 19 with PostGIS and the TIGER geocoder (docker/db), built by CI.
+    image: ${DB_IMAGE:?DB_IMAGE must be set (the deploy job sets it)}
     restart: unless-stopped
+    # Time for a clean shutdown (the default 10 s can cut a busy server off mid-checkpoint).
+    stop_grace_period: 1m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+      # The one-time move of PostgreSQL 18 data to 19 (docker/db/sss-db-entrypoint.sh): copy,
+      # clone or link; PG_AUTO_UPGRADE=false to do it by hand instead.
+      PG_UPGRADE_MODE: ${PG_UPGRADE_MODE:-copy}
+      PG_AUTO_UPGRADE: ${PG_AUTO_UPGRADE:-true}
     volumes:
       # Named volume, scoped by the compose project name (-p), so data survives redeploys.
-      # PostgreSQL 18 keeps its data in a versioned folder under here (18/docker).
+      # PostgreSQL keeps its data in a versioned folder under here (19/docker).
       - pgsql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
+      # The first start on PostgreSQL 18 data moves it to 19 first (docker/db), during which
+      # it isn't ready: up to an hour of that doesn't count against it.
+      start_period: 1h
+      start_interval: 5s
 
   # PostgreSQL 17 data from before the move to 18, read once by docker/pg-upgrade.sh and
   # otherwise never started (profile pg-upgrade). Drop this service, and the pgdata volume,

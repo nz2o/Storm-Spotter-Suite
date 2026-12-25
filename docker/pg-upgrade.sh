@@ -1,7 +1,9 @@
 #!/bin/sh
-# One-time move of a stack's database from PostgreSQL 17 (PostGIS 3.5) to PostgreSQL 18
-# (PostGIS 3.6). Safe to run on every deploy: it does nothing unless there's PostgreSQL 17
-# data that hasn't been moved yet.
+# One-time move of a stack's database from PostgreSQL 17 (PostGIS 3.5), from before the move
+# to PostgreSQL 18, into the stack's current database (now PostgreSQL 19; docker/db). Safe to
+# run on every deploy: it does nothing unless there's PostgreSQL 17 data that hasn't been
+# moved yet. (A stack's PostgreSQL 18 data moves to 19 differently: docker/db does it when it
+# first starts on it.)
 #
 #   docker/pg-upgrade.sh -p <project> -f docker-compose.deploy.yml   (the deploy job does this)
 #   docker/pg-upgrade.sh -f docker-compose.yml                       (local development)
@@ -9,17 +11,18 @@
 #
 # Arguments are passed to `docker compose` as they are.
 #
-# Why dump and restore, not pg_upgrade: the PostgreSQL 18 images keep data in a versioned
-# folder under /var/lib/postgresql (not /var/lib/postgresql/data), and pg_upgrade needs both
-# versions' binaries and PostGIS libraries in one container. A dump with PostgreSQL 18's own
-# pg_dump is the supported way between major versions and rebuilds every index fresh.
+# Why dump and restore, not pg_upgrade: PostgreSQL 18 and later images keep data in a versioned
+# folder under /var/lib/postgresql (not /var/lib/postgresql/data), in another volume, and
+# pg_upgrade needs both versions' binaries and PostGIS libraries in one container. A dump with
+# the new version's own pg_dump is the supported way between major versions and rebuilds
+# every index fresh.
 #
 # What it does:
 #   1. Stops the stack.
 #   2. Starts the old data under PostgreSQL 17 (service db-old, profile pg-upgrade) and the
-#      new, empty PostgreSQL 18 server (service db, volume pgsql).
+#      new, empty server (service db, volume pgsql).
 #   3. Copies every database (the app's, and the APRS monitor's if there is one) with
-#      PostgreSQL 18's pg_dump and pg_restore, stopping at the first error. Data in UNLOGGED
+#      the new server's pg_dump and pg_restore, stopping at the first error. Data in UNLOGGED
 #      tables (the APRS monitor's positions and counters) isn't copied: it's rebuilt by
 #      listening, and Postgres empties those tables after a crash anyway.
 #   4. Compares row counts table by table, analyzes, and marks the new volume as done.
@@ -67,10 +70,10 @@ if [ "$version" != "17" ]; then
 fi
 if docker volume inspect "$new" >/dev/null 2>&1; then
   if c "$@" run --rm --no-deps -T --entrypoint test db -f "$MARKER" 2>/dev/null; then
-    say "already moved to PostgreSQL 18 ($new); $old is the old copy"
+    say "already moved from PostgreSQL 17 ($new); $old is the old copy"
     exit 0
   fi
-  echo "pg-upgrade: $new already exists but wasn't filled by this script (PostgreSQL 18 was" >&2
+  echo "pg-upgrade: $new already exists but wasn't filled by this script (the new database was" >&2
   echo "probably started before the move). Nothing was changed. If it holds nothing you" >&2
   echo "need, remove it and run this again: docker volume rm $new" >&2
   exit 1
@@ -92,13 +95,13 @@ cleanup() {
 trap 'cleanup "$?" "$@"' EXIT
 trap 'exit 1' INT TERM
 
-say "moving $old (PostgreSQL 17) to $new (PostgreSQL 18)"
+say "moving $old (PostgreSQL 17) to $new"
 # Every profile's services (APRS too): a --profile here replaces COMPOSE_PROFILES from .env.
 c "$@" --profile "*" stop
 c "$@" --profile pg-upgrade up -d --wait --no-deps db-old db
 
-# The copy runs inside the new server's container, with PostgreSQL 18's own tools.
+# The copy runs inside the new server's container, with its own tools.
 c "$@" exec -T db sh -s -- "$MARKER" < "$(dirname "$0")/pg-upgrade-copy.sh"
 
-say "done: the database is on PostgreSQL 18 ($new). The PostgreSQL 17 copy is kept in $old;"
+say "done: the database has moved to $new. The PostgreSQL 17 copy is kept in $old;"
 say "once you're happy with the new database, remove it with: docker volume rm $old"
