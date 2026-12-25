@@ -91,3 +91,13 @@ def test_server_settings_come_from_the_env_file(name):
 def test_worker_concurrency_is_optional():
     entry = (ROOT / "docker" / "entrypoint.sh").read_text()
     assert '${CELERY_CONCURRENCY:+--concurrency "$CELERY_CONCURRENCY"}' in entry
+
+
+def test_moving_tags_follow_the_app():
+    dev = job("deploy-dev")
+    assert 'docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:dev"' in dev
+    assert dev.index('"$CI_REGISTRY_IMAGE/db:dev"') > dev.index("!reference [.deploy_template")
+    release = job("deploy-release")
+    assert 'for tag in latest "${db_tag%%-*}"; do' in release
+    tag = re.search(r"^  DB_IMAGE: \S+:(\S+)$", CI, re.M).group(1)
+    assert tag.split("-")[0] == "19"  # db:19 is the PostgreSQL major

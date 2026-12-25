@@ -12,6 +12,8 @@
 #   MR pipeline       -> :dev            (always overwritten: one shared dev image), moved
 #                                         by deploy-dev only once tests pass and dev runs it
 #   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by deploy-release, after tests)
+# The database image ($DB_IMAGE, pinned by content) gets the same moving tags: db:dev
+# (deploy-dev), db:latest and db:19 (deploy-release; the PostgreSQL major version).
 #
 # Speed: build jobs start at once (needs: []), alongside lint and tests, and reuse the
 # previous image's layers (--cache-from), so the GDAL and Python dependency layers are
@@ -265,6 +267,9 @@ deploy-dev:
     # Point :dev at what dev now runs (servers that pull :dev get tested code).
     - docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:dev"
     - docker push "$CI_REGISTRY_IMAGE:dev"
+    # Likewise db:dev, for stacks that follow dev's database image instead of pinning it.
+    - docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:dev"
+    - docker push "$CI_REGISTRY_IMAGE/db:dev"
   tags:
     - dev-runner
   variables:
@@ -291,6 +296,14 @@ deploy-release:
       for tag in "$CI_COMMIT_TAG" latest; do
         docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:$tag"
         docker push "$CI_REGISTRY_IMAGE:$tag"
+      done
+    # The released database image as db:latest, and db:<PostgreSQL major> (db:19), which
+    # follows rebuilds and fixes but never moves a stack to a new major version by itself.
+    - |
+      db_tag="${DB_IMAGE##*:}"
+      for tag in latest "${db_tag%%-*}"; do
+        docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:$tag"
+        docker push "$CI_REGISTRY_IMAGE/db:$tag"
       done
   tags:
     - release-runner

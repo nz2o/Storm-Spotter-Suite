@@ -700,7 +700,16 @@ docker run --rm -v <project>_pgsql:/v alpine rm /v/.pg-upgrade-failed
 docker run --rm -v <project>_pgsql:/v alpine rm -rf /v/18
 ```
 
-**Stacks run outside CI** (Dockhand, Portainer, a manual `docker compose`) need the database image changed: set `DB_IMAGE` to the registry path in `.gitlab-ci.yml` (`<registry>/<project>/db:19-3.7-<hash>`), or put that image on the `db` service. The volume stays the same. Starting the stock `postgis/postgis:19-3.7` image on an 18 stack's volume would start an empty database beside the old one. It also lacks the TIGER geocoder.
+**Stacks run outside CI** (Dockhand, Portainer, a manual `docker compose`) need the database image changed: set `DB_IMAGE`, or put the image on the `db` service. Choose one of these tags, like the app's:
+
+| Tag | Moved by | Follows |
+|---|---|---|
+| `<registry>/<project>/db:dev` | each dev deploy, after tests | whatever dev runs, like the app's `:dev` |
+| `<registry>/<project>/db:latest` | each release | the released image, like the app's `:latest` |
+| `<registry>/<project>/db:19` | each release | released rebuilds and fixes within PostgreSQL 19; a new major version is a deliberate switch |
+| `<registry>/<project>/db:19-3.7-<hash>` (`DB_IMAGE` in `.gitlab-ci.yml`) | nothing | pinned |
+
+With `db:dev` or `db:latest`, a future major version reaches the stack on its next pull and moves the data on that start. In `link` mode there's no going back from that without a backup. The volume stays the same. Starting the stock `postgis/postgis:19-3.7` image on an 18 stack's volume would start an empty database beside the old one. It also lacks the TIGER geocoder.
 
 **Local development:** `docker compose up --build` builds the image from `docker/db` and moves the local data the same way.
 
