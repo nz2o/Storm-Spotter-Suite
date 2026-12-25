@@ -147,6 +147,11 @@ def test_split_by_cwa_saves_per_cwa_channels(admin_client):
     assert not RelayStreamOffice.objects.filter(office_id="HUN").exists()  # blank: none
     bad = admin_client.post("/config/streams/alerts/", {**data, "cwa_HUN_channel": "x1"})
     assert b"Channel IDs start with C" in bad.content
+    # The card htmx swaps back in has no inline script (its nonce wouldn't match the page's,
+    # so the CSP would block it): the checkbox shows the rows through actions.js.
+    card = bad.content.decode()
+    assert "<script" not in card
+    assert 'data-shows=".cwa-split"' in card and 'class="cwa-split"' in card
 
 
 def test_stream_test_button_posts_to_each_cwa_channel(admin_client, monkeypatch):

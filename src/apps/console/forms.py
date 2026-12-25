@@ -145,6 +145,9 @@ class StreamForm(forms.Form):
     )
     split_by_cwa = forms.BooleanField(
         required=False,
+        # Shows the per-CWA channel rows while ticked (actions.js, data-shows): no inline
+        # script, so it still works after htmx swaps the card in under the CSP.
+        widget=forms.CheckboxInput(attrs={"data-shows": ".cwa-split"}),
         label="Split by CWA: a separate channel for each CWA",
         help_text="Each CWA's posts go to its own channel below; a CWA left blank uses the "
         "channel above.",

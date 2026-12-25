@@ -10,6 +10,8 @@
 //   data-show-dialog="id"      open that <dialog>
 //   data-filter-options        text box: hide options in the <select> beside it that don't match
 //   data-check-all="name"      checkbox: tick or clear every input[name=…] in its form
+//   data-shows="selector"      checkbox: the elements in its form matching selector are shown
+//                              only while it's ticked
 //   data-hold-while="selector" on an htmx poller: skip a refresh while that selector matches
 //                              (in place of an hx-trigger filter, which needs eval)
 (function () {
@@ -34,6 +36,10 @@
   document.addEventListener("change", function (ev) {
     var el = ev.target;
     if (el.hasAttribute && el.hasAttribute("data-autosubmit") && el.form) el.form.submit();
+    if (el.hasAttribute && el.hasAttribute("data-shows") && el.form) {
+      var shown = el.form.querySelectorAll(el.getAttribute("data-shows"));
+      for (var i = 0; i < shown.length; i++) shown[i].hidden = !el.checked;
+    }
   });
 
   function selectText(ev) {
