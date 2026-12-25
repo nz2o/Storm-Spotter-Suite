@@ -61,7 +61,7 @@
     <input type="text" name="note" placeholder="Note (optional)" maxlength="200" aria-label="Note">
     <button type="submit" class="btn small primary">{% if a.mode == "allow" %}Authorize{% else %}Deny{% endif %}</button>
   </form>
-  {% if admin %}<form method="post" action="{% url 'net-callsign-change' a.pk %}" onsubmit="return confirm('Remove {{ a.callsign }} and its whole list?')">{% csrf_token %}<input type="hidden" name="do" value="delete"><button type="submit" class="btn small danger">Remove callsign</button></form>{% endif %}
+  {% if admin %}<form method="post" action="{% url 'net-callsign-change' a.pk %}" data-ask="Remove {{ a.callsign }} and its whole list?">{% csrf_token %}<input type="hidden" name="do" value="delete"><button type="submit" class="btn small danger">Remove callsign</button></form>{% endif %}
 </section>
 {% empty %}
 <p class="muted">No callsigns yet.</p>

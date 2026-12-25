@@ -15,7 +15,7 @@
     <label>Notes <textarea name="notes" rows="2" maxlength="2000">{{ d.notes }}</textarea></label>
     <div class="row">
       <button class="btn small primary" type="submit" name="action" value="save">Save</button>
-      <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Remove this district, its counties and coordinators?')">Remove district</button>
+      <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate data-ask="Remove this district, its counties and coordinators?">Remove district</button>
     </div>
   </form>
 </section>

@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from apps.accounts.views import admin_login
 from apps.core import views
+from apps.core.csp_report import csp_report
 
 admin.site.site_header = "Storm Spotter Suite — Admin"
 admin.site.site_title = "Storm Spotter Suite Admin"
@@ -16,6 +17,7 @@ admin.site.login = admin_login
 urlpatterns = [
     # Before the admin include: the admin's catch-all would otherwise swallow it.
     path("healthz", views.healthz, name="healthz"),
+    path("csp-report/", csp_report, name="csp-report"),
     path("favicon.ico", views.favicon),
     path("config/", include("apps.console.urls")),
     path("", include("apps.accounts.urls")),

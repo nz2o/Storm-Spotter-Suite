@@ -21,7 +21,7 @@
     {% if status.stuck %}<span class="small err">A run is still marked running, but nothing is working on it (its worker went away).</span>
     {% elif status.stopping %}<span class="small">Stopping after the current batch…</span>{% else %}
     <button class="btn small danger" type="submit">Stop</button>{% endif %}
-    <button class="btn small" type="submit" name="release" value="1" onclick="return confirm('Only if the job is stuck (its numbers haven\'t moved for several minutes): this frees its lock so new runs can start, and marks it stopped.')">Release a stuck job</button>
+    <button class="btn small" type="submit" name="release" value="1" data-ask="Only if the job is stuck (its numbers haven't moved for several minutes): this frees its lock so new runs can start, and marks it stopped.">Release a stuck job</button>
     <span class="muted small">Stop ends the run after the batch it's on, keeping what it did. If a run is stuck because its worker went away, Release frees it now (otherwise that happens by itself within 30 minutes).</span>
   </form>
   {% endif %}

@@ -18,7 +18,7 @@
       <input type="text" name="name" value="{{ row.p.name }}" maxlength="200" aria-label="Name">
       <label class="check"><input type="checkbox" name="is_enabled" {% if row.p.is_enabled %}checked{% endif %}> Show in Layers</label>
       <button class="btn small" type="submit">Save</button>
-      <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this placefile?')">Remove</button>
+      <button class="btn small danger" type="submit" name="action" value="delete" data-ask="Remove this placefile?">Remove</button>
     </form>
     <p class="small muted">{{ row.p.item_count }} item{{ row.p.item_count|pluralize }}{% if row.p.parsed.skipped %} · {{ row.p.parsed.skipped }} line{{ row.p.parsed.skipped|pluralize }} not understood (skipped){% endif %}{% if row.p.parsed.truncated %} · cut off at 50,000 items{% endif %} · added {{ row.p.created_at|date:"Y-m-d" }}</p>
     {% if row.remote %}<p class="small warn-text">Not loaded (your placefiles can't load files from the internet): {% for n in row.remote %}<span class="mono">{{ n }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}

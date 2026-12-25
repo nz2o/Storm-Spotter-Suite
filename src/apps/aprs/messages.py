@@ -314,7 +314,9 @@ def watched_for(user, cfg=None):
     cfg = cfg or config.get()
     if not getattr(user, "is_authenticated", False) or not user.is_approved:
         return []
-    names = set(user.groups.values_list("name", flat=True))
+    from apps.accounts.roles import names as role_names
+
+    names = set(role_names(user))
     admin = is_admin(user)
     manager = admin or approval.NET_MANAGER_ROLE in names
     ncs = manager or approval.NET_CONTROL_ROLE in names

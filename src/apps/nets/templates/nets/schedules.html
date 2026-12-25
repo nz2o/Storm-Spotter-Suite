@@ -16,7 +16,7 @@
       <td class="mono small">{% if s.next_at %}{{ s.next_at|local:"D Y-m-d H:i" }}{% else %}—{% endif %}</td>
       <td class="mono small">{{ s.ncs_callsign|default:"—" }}</td>
       <td class="small">{% if s.at_start == "standby" %}Opens on standby{% else %}Listed{% endif %}{% if s.remind_minutes %} · 🔔 {{ s.remind_minutes }} min{% endif %}{% if s.last_error %}<div class="err small" title="Last time">{{ s.last_error }}</div>{% endif %}</td>
-      <td><form method="post" action="{% url 'net-schedule-delete' s.pk %}" onsubmit="return confirm('Remove {{ s.name|escapejs }} from the schedule?')">{% csrf_token %}<button class="btn small" type="submit">Remove</button></form></td>
+      <td><form method="post" action="{% url 'net-schedule-delete' s.pk %}" data-ask="Remove {{ s.name }} from the schedule?">{% csrf_token %}<button class="btn small" type="submit">Remove</button></form></td>
     </tr>
     {% endfor %}
   </table>

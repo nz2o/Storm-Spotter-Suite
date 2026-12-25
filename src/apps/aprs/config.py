@@ -178,7 +178,7 @@ def watch_patterns(cfg):
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
     out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     out.update({k: v for k, v in saved.items() if k in DEFAULTS and k != "store"})

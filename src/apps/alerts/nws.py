@@ -231,6 +231,8 @@ class NwpsClient(_NoaaClient):
     """NOAA's National Water Prediction Service API (river gauges)."""
 
     accept = "application/json"
+    # Its /gauges bounding-box query can take well over 15 s when the service is busy.
+    timeout = httpx.Timeout(45.0, connect=10.0)
 
     def __init__(self, user_agent=None, base_url=None, transport=None, sleep=time.sleep):
         super().__init__(base_url or settings.NWPS_API_BASE, user_agent, transport, sleep)

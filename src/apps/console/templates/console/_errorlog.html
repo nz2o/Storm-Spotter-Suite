@@ -1,5 +1,5 @@
 <div id="errorlog"
-  {% if errorlog_live %}hx-get="{% url 'console:errorlog' %}" hx-include="#errorlog-filter" hx-trigger="every 5s [!document.querySelector('#errorlog details[open]')]" hx-swap="outerHTML"{% endif %}>
+  {% if errorlog_live %}hx-get="{% url 'console:errorlog' %}" hx-include="#errorlog-filter" hx-trigger="every 5s" data-hold-while="#errorlog details[open]" hx-swap="outerHTML"{% endif %}>
   <form id="errorlog-filter" class="row" hx-get="{% url 'console:errorlog' %}" hx-target="#errorlog" hx-swap="outerHTML" hx-trigger="change">
     <label>Show
       <select name="level">

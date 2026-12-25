@@ -14,6 +14,8 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from apps.accounts.roles import in_role
+
 from . import config
 from .models import SCOPES, ApiKey
 
@@ -36,13 +38,13 @@ def hash_key(key):
 
 
 def is_admin(user):
-    return bool(user.is_superuser or user.groups.filter(name="administrator").exists())
+    return bool(user.is_superuser or in_role(user, "administrator"))
 
 
 def is_developer(user):
     from apps.accounts.approval import DEVELOPER_ROLE
 
-    return user.groups.filter(name=DEVELOPER_ROLE).exists()
+    return in_role(user, DEVELOPER_ROLE)
 
 
 def may_use(user, cfg=None):

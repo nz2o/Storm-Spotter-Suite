@@ -24,6 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import User, UserSuspension
+from .roles import in_role
 
 logger = logging.getLogger(__name__)
 
@@ -52,16 +53,12 @@ def is_admin(user):
     return bool(
         user is not None
         and user.is_authenticated
-        and (user.is_superuser or user.groups.filter(name="administrator").exists())
+        and (user.is_superuser or in_role(user, "administrator"))
     )
 
 
 def is_moderator(user):
-    return bool(
-        user is not None
-        and user.is_authenticated
-        and user.groups.filter(name=MODERATOR_ROLE).exists()
-    )
+    return bool(user is not None and user.is_authenticated and in_role(user, MODERATOR_ROLE))
 
 
 def level(user):

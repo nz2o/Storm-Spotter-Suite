@@ -35,7 +35,7 @@
   {% if standing.current %}
     <p class="result warn">{{ standing.current_text|capfirst }}, by {{ standing.current.suspended_by.get_full_name|default:standing.current.suspended_by.username }} on {{ standing.current.suspended_at|local:"Y-m-d H:i" }}.<br>Reason: {{ standing.current.reason }}</p>
     {% if standing.can_lift %}
-    <form method="post" action="{% url 'person-lift' p.user.pk %}" onsubmit="return confirm('Lift this now? They can sign in again (unless they deactivated their own account).')">{% csrf_token %}
+    <form method="post" action="{% url 'person-lift' p.user.pk %}" data-ask="Lift this now? They can sign in again (unless they deactivated their own account).">{% csrf_token %}
       <button class="btn" type="submit">Lift now</button>
     </form>
     {% endif %}
@@ -62,7 +62,7 @@
     <p class="muted small">They can't sign in while suspended{% if standing.level == "moderator" %}; moderators can suspend for up to 48 hours, then the account comes back on its own{% endif %}. Administrators are notified of every suspension.</p>
     <div class="row"><button class="btn danger" type="submit">Suspend{% if standing.level == "admin" %} / ban{% endif %}</button></div>
   </form>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById("suspend-form"), sel = form.querySelector("select[name=duration]"), box = form.querySelector(".until-date");
       if (box) sel.addEventListener("change", function () { box.hidden = sel.value !== "date"; });

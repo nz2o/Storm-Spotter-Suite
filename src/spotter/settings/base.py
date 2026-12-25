@@ -10,6 +10,7 @@ from pathlib import Path
 
 from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent  # src/
 
@@ -51,6 +52,33 @@ BEHIND_TLS_PROXY = env_bool("DJANGO_BEHIND_TLS_PROXY", False)
 # header is ignored). Keep the app's port off the internet, or the header can be forged.
 TRUSTED_PROXY_COUNT = int(env("DJANGO_TRUSTED_PROXY_COUNT", "1" if BEHIND_TLS_PROXY else "0"))
 ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+# HSTS: browsers that have seen it use HTTPS only, for this long. Hard to take back (they
+# remember), so off unless set; your reverse proxy may send it already.
+SECURE_HSTS_SECONDS = int(env("DJANGO_HSTS_SECONDS", "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS", False)
+
+# Content-Security-Policy: which scripts a page may run. "report" (default) only reports
+# what it would block, to Config -> Status -> Errors & warnings (via /csp-report/); "enforce"
+# blocks it; "off" sends nothing. Scripts: our own files and inline blocks carrying the
+# request's nonce. Images from any https host (map tiles, radar). Styles may be inline.
+CSP_MODE = env("DJANGO_CSP", "report").strip().lower()
+_CSP_POLICY = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.NONCE, CSP.REPORT_SAMPLE],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    "img-src": [CSP.SELF, "data:", "blob:", "https:"],
+    "font-src": [CSP.SELF, "data:"],
+    "connect-src": [CSP.SELF],
+    "worker-src": [CSP.SELF],
+    "manifest-src": [CSP.SELF],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+    "report-uri": ["/csp-report/"],
+}
+SECURE_CSP = _CSP_POLICY if CSP_MODE == "enforce" else {}
+SECURE_CSP_REPORT_ONLY = _CSP_POLICY if CSP_MODE == "report" else {}
+
 if BEHIND_TLS_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
@@ -107,7 +135,13 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 MIDDLEWARE = [
+    # HEAD answered with no body (gunicorn warned on each one); outermost, see the class.
+    "apps.core.middleware.HeadWithoutBodyMiddleware",
+    # Settings and roles asked for many times in one request are read once (request_memo).
+    "apps.core.request_memo.RequestMemoMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Content-Security-Policy header (SECURE_CSP / SECURE_CSP_REPORT_ONLY below).
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Above Session/CSRF middleware so its response pass sees the cookies they set.
     "apps.core.middleware.LocalHttpCookieMiddleware",
@@ -138,6 +172,7 @@ TEMPLATES = [
             ],
             "context_processors": [
                 "django.template.context_processors.request",
+                "django.template.context_processors.csp",  # {{ csp_nonce }}
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.service",
@@ -276,6 +311,18 @@ MEDIA_ROOT = Path(env("DJANGO_MEDIA_ROOT", "/app/media"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REDIS_URL = env("REDIS_URL", "redis://redis:6379/0")
+# Django's cache (sign-in rate limits, cooldowns, short-lived results) in the same Redis, so
+# every process shares it: web workers, the admin service and Celery. Without this each
+# process kept its own copy, so a worker's result or the admin's "clear" never reached the
+# web workers, and per-person limits counted once per worker. Redis down: see the backend.
+CACHES = {
+    "default": {
+        "BACKEND": "apps.core.cache_backend.TolerantRedisCache",
+        "LOCATION": REDIS_URL,
+        "KEY_PREFIX": "sss:dj",
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+    }
+}
 CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = None
 CELERY_TIMEZONE = "UTC"

@@ -14,6 +14,8 @@
   apps.accounts.sharing.Viewer.report_phones).
 """
 
+from apps.accounts.roles import in_role
+
 PUBLIC_SAFETY_ROLE = "public_safety"
 
 
@@ -34,7 +36,7 @@ def can_see_log(user):
 def can_see_casualties(user):
     if not can_see_details(user):
         return False
-    if user.groups.filter(name=PUBLIC_SAFETY_ROLE).exists():
+    if in_role(user, PUBLIC_SAFETY_ROLE):
         return True
     from apps.nets import access as net_access
 

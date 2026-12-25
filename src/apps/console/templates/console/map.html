@@ -103,7 +103,7 @@
     <div class="row"><button class="btn primary" type="submit">Save defaults</button></div>
   </form>
   {% for row in radar_colours.rows %}{% for item in row.items %}{% if not item.palette.builtin %}
-  <form id="palette-remove-{{ item.palette.id }}" method="post" action="{% url 'console:radar-colours' %}" data-confirm="Remove the palette {{ item.palette.name }}? Anyone using it gets the site default." onsubmit="return confirm(this.dataset.confirm)" hidden>{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="palette" value="{{ item.palette.id }}"></form>
+  <form id="palette-remove-{{ item.palette.id }}" method="post" action="{% url 'console:radar-colours' %}" data-ask="Remove the palette {{ item.palette.name }}? Anyone using it gets the site default." hidden>{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="palette" value="{{ item.palette.id }}"></form>
   {% endif %}{% endfor %}{% endfor %}
   <h3>Add a palette</h3>
   <p class="muted">A GR2Analyst colour table (<span class="mono">.pal</span>), uploaded or pasted. Its <span class="mono">Product:</span> line (BR, BV, SRV, CC or ZDR) says which product it's for; without one, choose below. Velocity palettes in knots or mph are converted from the radar's m/s (or give <span class="mono">Scale:</span>). Up to 20 KB.</p>

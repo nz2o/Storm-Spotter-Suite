@@ -48,7 +48,7 @@
     <p class="muted small">Activating writes the first line of the net log and copies the activation checklist.</p>
     <button class="btn primary" type="submit">Open the net</button>
   </form>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     document.querySelectorAll("[data-net-service]").forEach(function (r) {
       r.addEventListener("change", function () {
         document.querySelectorAll("[data-acting]").forEach(function (d) { d.hidden = d.dataset.acting !== r.value; });
@@ -73,7 +73,7 @@
       <td class="mono small">{% if u.cancelled %}<span class="chip">CANCELLED</span> {{ u.at|local:"D m-d H:i" }}{% elif u.now %}<span class="chip net-active">NOW</span>{% else %}{{ u.at|local:"D m-d H:i" }}{% endif %}</td>
       <td>{{ u.s.name }} <span class="muted small">{{ u.s.net_type }} · {{ u.s.get_service_display }}{% if u.s.ncs_callsign %} · NCS {{ u.s.ncs_callsign }}{% endif %}</span><div class="muted small">{{ u.summary }}{% if u.s.at_start == "standby" %} · opens on standby by itself{% endif %}</div></td>
       <td class="row">{% if can_start and not u.cancelled %}<a class="btn small{% if u.now %} primary{% endif %}" href="?schedule={{ u.s.pk }}">Open…</a>{% endif %}
-        {% if u.may_cancel %}<form method="post" action="{% url 'net-schedule-cancel' u.s.pk %}" class="inline"{% if not u.cancelled %} onsubmit="return confirm('Cancel {{ u.s.name|escapejs }} on this date? It won\'t open and no reminder goes.')"{% endif %}>{% csrf_token %}<input type="hidden" name="at" value="{{ u.at|date:'c' }}">{% if u.cancelled %}<input type="hidden" name="restore" value="1"><button type="submit" class="btn small">Put back on</button>{% else %}<button type="submit" class="btn small">Cancel</button>{% endif %}</form>{% endif %}</td>
+        {% if u.may_cancel %}<form method="post" action="{% url 'net-schedule-cancel' u.s.pk %}" class="inline"{% if not u.cancelled %} data-ask="Cancel {{ u.s.name }} on this date? It won't open and no reminder goes."{% endif %}>{% csrf_token %}<input type="hidden" name="at" value="{{ u.at|date:'c' }}">{% if u.cancelled %}<input type="hidden" name="restore" value="1"><button type="submit" class="btn small">Put back on</button>{% else %}<button type="submit" class="btn small">Cancel</button>{% endif %}</form>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

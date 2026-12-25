@@ -68,3 +68,27 @@ class UserTimeZoneMiddleware:
             return self.get_response(request)
         finally:
             timezone.deactivate()
+
+
+class HeadWithoutBodyMiddleware:
+    """Answer HEAD with the headers GET would send and no body (RFC 9110).
+
+    Django's views render a body for HEAD as for GET. Gunicorn drops it, but logs a warning
+    each time, so uptime checks that use HEAD filled the error log. Outermost in MIDDLEWARE,
+    so Content-Length is still the GET body's length.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.method != "HEAD":
+            return response
+        if response.streaming:
+            response.streaming_content = iter(())
+        else:
+            if not response.has_header("Content-Length"):
+                response["Content-Length"] = str(len(response.content))
+            response.content = b""
+        return response

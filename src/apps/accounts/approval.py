@@ -121,7 +121,7 @@ def _email(user, subject, body):
 
 
 def _get(key, default):
-    row = SiteSetting.objects.filter(key=key).first()
+    row = SiteSetting.read(key)
     return row.value if row is not None else default
 
 

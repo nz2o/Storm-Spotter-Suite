@@ -30,7 +30,7 @@
     <p class="muted small">Sizes are the stored photos (thumbnails and kept originals not counted). Who sees photos: approved, signed-in users, and anyone with that report's share link. Only administrators can delete a photo (Data admin → the report); moderators hide them.</p>
   </section>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   var sel = document.getElementById("id_storage"), box = document.querySelector("[data-s3]");
   function sync() { if (box) box.hidden = sel.value !== "s3"; }

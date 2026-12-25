@@ -3,7 +3,7 @@
 {% block hub %}
 {% include "accounts/_tracking.html" %}
 {% endblock %}
-{% block scripts %}{{ block.super }}<script>
+{% block scripts %}{{ block.super }}<script nonce="{{ csp_nonce }}">
   // System notifications for the pop-ups (notices.js uses them once allowed).
   (function () {
     const row = document.querySelector("[data-notify-row]"), state = document.querySelector("[data-notify-state]");

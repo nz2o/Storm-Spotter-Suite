@@ -2,6 +2,7 @@ from django.urls import include, path
 
 from apps.aprs import views as aprs_views
 from apps.core import views
+from apps.core.csp_report import csp_report
 from apps.uls import views as uls_views
 from apps.whereabouts import views as whereabouts_views
 
@@ -46,6 +47,7 @@ urlpatterns = [
     path("alerts/notices/", views.my_notices, name="alerts-notices"),
     path("alerts/<int:pk>/", views.alert_detail, name="alert-detail"),
     path("healthz", views.healthz, name="healthz"),
+    path("csp-report/", csp_report, name="csp-report"),
     path("favicon.ico", views.favicon),
     path("relay-maps/<str:name>", views.relay_map, name="relay-map"),
     path("", include("apps.placefiles.urls")),

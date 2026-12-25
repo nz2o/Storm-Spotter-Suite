@@ -5,7 +5,7 @@
 {% block content %}
 <div class="aar-tools no-print">
   <a class="btn small" href="{% url 'net' net.pk %}">← Back to the net</a>
-  <button type="button" class="btn small primary" onclick="window.print()" title="Print it, or choose “Save as PDF” as the printer">Print / Save as PDF</button>
+  <button type="button" class="btn small primary" data-print title="Print it, or choose “Save as PDF” as the printer">Print / Save as PDF</button>
   <a class="btn small" href="{% url 'net-report-file' net.pk 'txt' %}" title="Plain text, to paste into an e-mail">Download text</a>
   <a class="btn small" href="{% url 'net-report-file' net.pk 'csv' %}" title="The full log, for a spreadsheet">Download log (CSV)</a>
 </div>

@@ -155,7 +155,7 @@
           </form>
         </td>
         <td>
-          <form method="post" action="{% url 'console:account-role' p.pk %}" class="row nowrap" onsubmit="return this.role.value !== 'administrator' || this.role.dataset.was === 'administrator' || confirm('Make this person an administrator? They get the admin panel and every Config page.')">{% csrf_token %}
+          <form method="post" action="{% url 'console:account-role' p.pk %}" class="row nowrap" data-ask-promote="Make this person an administrator? They get the admin panel and every Config page.">{% csrf_token %}
             <input type="hidden" name="q" value="{{ query }}">
             <select name="role" data-was="{{ p.site_role }}" aria-label="Site role for {{ p.get_full_name|default:p.username }}">{% for value, label in site_roles %}<option value="{{ value }}"{% if value == p.site_role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
             <button class="btn small" type="submit">Set</button>
@@ -203,7 +203,7 @@
         <td>{{ u.get_full_name|default:u.username }}</td>
         <td class="mono">{{ u.callsign|default:"" }}</td>
         <td class="mono">{{ u.deactivated_at|local:"Y-m-d H:i" }}</td>
-        <td><form method="post" action="{% url 'console:account-reactivate' u.pk %}">{% csrf_token %}<button class="btn small" type="submit" onclick="return confirm('Reactivate {{ u.get_full_name|default:u.username|escapejs }}? They can sign in again.')">Reactivate</button></form></td>
+        <td><form method="post" action="{% url 'console:account-reactivate' u.pk %}">{% csrf_token %}<button class="btn small" type="submit" data-ask="Reactivate {{ u.get_full_name|default:u.username }}? They can sign in again.">Reactivate</button></form></td>
       </tr>
       {% endfor %}
     </table>

@@ -7,7 +7,7 @@
 <section class="panel">
   <h1>Location history: {{ subject.get_full_name|default:subject.username }}{% if subject.callsign %} <span class="mono muted">{{ subject.callsign }}</span>{% endif %}</h1>
   <form method="get" class="row">
-    <select name="hours" onchange="this.form.submit()" aria-label="How far back">
+    <select name="hours" data-autosubmit aria-label="How far back">
       {% for value, label in hour_choices %}<option value="{{ value }}"{% if value == hours %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     {% if net_id %}<input type="hidden" name="net" value="{{ net_id }}"><span class="muted small">Only while checked in to net #{{ net_id }} · <a href="?hours={{ hours }}">all I may see</a></span>{% endif %}
@@ -19,7 +19,7 @@
 {{ trail_config|json_script:"trail-config" }}
 {% endblock %}
 {% block scripts %}{{ block.super }}<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   "use strict";
   var cfg = JSON.parse(document.getElementById("trail-config").textContent);

@@ -49,7 +49,7 @@ MESSAGE_TYPES = {"Alert", "Update"}
 
 
 def reach():
-    row = SiteSetting.objects.filter(key=SETTING_KEY).first()
+    row = SiteSetting.read(SETTING_KEY)
     value = row.value if row is not None else DEFAULT_REACH
     return value if value in REACH_CHOICES else DEFAULT_REACH
 

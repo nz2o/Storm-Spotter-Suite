@@ -13,7 +13,7 @@ NAME_MAX = 100
 
 def contact():
     """{"name", "email"}; empty strings when not set."""
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
     return {"name": str(saved.get("name") or ""), "email": str(saved.get("email") or "")}
 

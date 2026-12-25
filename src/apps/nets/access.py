@@ -12,6 +12,7 @@
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.accounts.roles import in_role
 from apps.alerts.models import Alert
 
 from . import config
@@ -22,22 +23,17 @@ MANAGER = "net_manager"
 
 
 def is_admin(user):
-    return bool(
-        user.is_authenticated
-        and (user.is_superuser or user.groups.filter(name="administrator").exists())
-    )
+    return bool(user.is_authenticated and (user.is_superuser or in_role(user, "administrator")))
 
 
 def has_role(user):
     """Net control: the Net control role, the Net Manager role (which includes it), or an
     administrator."""
-    return bool(
-        user.is_authenticated and user.groups.filter(name__in=[ROLE, MANAGER]).exists()
-    ) or is_admin(user)
+    return bool(user.is_authenticated and in_role(user, *[ROLE, MANAGER])) or is_admin(user)
 
 
 def is_manager(user):
-    return bool(user.is_authenticated and user.groups.filter(name=MANAGER).exists())
+    return bool(user.is_authenticated and in_role(user, MANAGER))
 
 
 def can_schedule(user):
@@ -50,7 +46,7 @@ def can_schedule(user):
     from django.contrib.auth import get_user_model
 
     managers = get_user_model().objects.filter(groups__name=MANAGER, is_active=True)
-    return not managers.exists() and user.groups.filter(name=ROLE).exists()
+    return not managers.exists() and in_role(user, ROLE)
 
 
 def can_view(user):

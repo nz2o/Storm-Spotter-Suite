@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from apps.accounts.roles import in_role
+
 from .models import (
     CasualtyReport,
     ContentFlag,
@@ -13,7 +15,7 @@ from .models import (
 
 
 def _is_administrator(user):
-    return user.is_superuser or user.groups.filter(name="administrator").exists()
+    return user.is_superuser or in_role(user, "administrator")
 
 
 class ObservationInline(admin.TabularInline):

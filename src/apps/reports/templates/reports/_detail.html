@@ -128,7 +128,7 @@
     </div>
     {% endif %}
     {% if can_revoke_shares and live_shares %}
-    <form method="post" action="{% url 'report-share-revoke' r.public_id %}" onsubmit="return confirm('Stop all share links to this report from working?')">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn small" type="submit">Revoke share links ({{ live_shares }})</button></form>
+    <form method="post" action="{% url 'report-share-revoke' r.public_id %}" data-ask="Stop all share links to this report from working?">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn small" type="submit">Revoke share links ({{ live_shares }})</button></form>
     {% endif %}
     {% if can_flag %}
     <details class="report-flag"><summary class="btn small">🚩 Report a problem…</summary>

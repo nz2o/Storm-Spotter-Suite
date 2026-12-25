@@ -35,7 +35,7 @@ def _clamp(value, bounds, default):
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
     out = dict(DEFAULTS)
     out.update({k: v for k, v in saved.items() if k in DEFAULTS})

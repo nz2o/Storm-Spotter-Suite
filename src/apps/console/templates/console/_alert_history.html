@@ -8,7 +8,7 @@
 </form>
 <form hx-post="{% url 'console:alert-history-repost' %}" hx-target="#history-result">
 <table class="data">
-  <tr><th><input type="checkbox" title="Select all" onclick="for (const c of this.closest('form').querySelectorAll('input[name=alert]')) c.checked = this.checked"></th><th>Alert</th><th>Area</th><th>Issued</th><th>Ended</th></tr>
+  <tr><th><input type="checkbox" title="Select all" data-check-all="alert"></th><th>Alert</th><th>Area</th><th>Issued</th><th>Ended</th></tr>
   {% for alert in rows %}
   <tr><td><input type="checkbox" name="alert" value="{{ alert.id }}"></td><td>{{ alert.event_type.emoji }} {{ alert.event_type.name }} <span class="muted mono">{{ alert.event_key }}</span></td><td>{{ alert.area_desc|truncatechars:80 }}</td><td class="mono">{{ alert.first_sent_at|local:"M d H:i" }}</td><td class="mono">{{ alert.ends_at|default:alert.expires_at|local:"M d H:i" }} <span class="muted">{{ alert.get_status_display|lower }}</span></td></tr>
   {% empty %}<tr><td colspan="5" class="muted">No ended alerts for the selected CWAs match.</td></tr>{% endfor %}

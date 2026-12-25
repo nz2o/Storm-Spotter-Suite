@@ -21,7 +21,7 @@
     <label class="check small" title="Its places inside an NWS alert are listed in that alert's pop-up, for you only, and you can see alerts at them"><input type="checkbox" name="in_alerts"{% if lst.in_alerts %} checked{% endif %}> Include in alerts</label>
     <button class="btn small" type="submit" name="action" value="save">Save</button>
     <a class="btn small" href="{{ export_url }}">Download (GeoJSON)</a>
-    <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this list and all its places?')">Remove list</button>
+    <button class="btn small danger" type="submit" name="action" value="delete" data-ask="Remove this list and all its places?">Remove list</button>
   </form>
   {% if lst.status == "requested" %}
   <form method="post" class="row wrap small">{% csrf_token %}

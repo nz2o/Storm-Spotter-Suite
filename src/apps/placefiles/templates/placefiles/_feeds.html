@@ -9,7 +9,7 @@
     {% for link in feed_links %}
     <tr>
       <th>{{ link.label }}{% if link.code == "reports" %} <span class="muted small">(last {{ feed_hours }} h; add <span class="mono">?hours=12</span> for more)</span>{% endif %}</th>
-      <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.label }} placefile link" onfocus="this.select()"></td>
+      <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.label }} placefile link" data-select-all-text></td>
       <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
     </tr>
     {% endfor %}
@@ -22,7 +22,7 @@
       {% for org in org_links %}{% for link in org.links %}
       <tr>
         <th>{{ org.name }}: {{ link.topic }}</th>
-        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ org.name }} {{ link.topic }} placefile link" onfocus="this.select()"></td>
+        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ org.name }} {{ link.topic }} placefile link" data-select-all-text></td>
         <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
       </tr>
       {% endfor %}{% endfor %}
@@ -37,7 +37,7 @@
       {% for link in people_links %}
       <tr>
         <th>{{ link.name }}</th>
-        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" onfocus="this.select()"></td>
+        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" data-select-all-text></td>
         <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
       </tr>
       {% endfor %}
@@ -52,7 +52,7 @@
       {% for link in place_links %}
       <tr>
         <th>{{ link.name }}{% if link.public %} <span class="muted small">(public)</span>{% endif %}</th>
-        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" onfocus="this.select()"></td>
+        <td><input type="text" class="mono" readonly value="{{ link.url }}" aria-label="{{ link.name }} placefile link" data-select-all-text></td>
         <td><button type="button" class="btn small" data-copy="{{ link.url }}">Copy</button></td>
       </tr>
       {% endfor %}
@@ -61,8 +61,8 @@
   {% endif %}
   <p class="muted small">Made {{ feed_key.created_at|date:"Y-m-d" }}{% if feed_key.last_used_at %} · last used {{ feed_key.last_used_at|date:"Y-m-d H:i" }}{% endif %}.</p>
   <form method="post" action="{% url 'account_placefile_links' %}" class="row wrap">{% csrf_token %}
-    <button class="btn small" type="submit" name="action" value="new" onclick="return confirm('Make new links? The old ones stop working; update them in GR2Analyst.')">Make new links</button>
-    <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Turn your placefile links off?')">Turn off</button>
+    <button class="btn small" type="submit" name="action" value="new" data-ask="Make new links? The old ones stop working; update them in GR2Analyst.">Make new links</button>
+    <button class="btn small danger" type="submit" name="action" value="delete" data-ask="Turn your placefile links off?">Turn off</button>
   </form>
   {% else %}
   <form method="post" action="{% url 'account_placefile_links' %}">{% csrf_token %}
