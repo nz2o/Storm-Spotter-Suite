@@ -17,7 +17,7 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
 | `nwws` | NWWS-OI listener: warnings within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
-| `db` | PostgreSQL 18 + PostGIS 3.6 | none (internal only) |
+| `db` | PostgreSQL 19 + PostGIS 3.7, with the TIGER geocoder: the stack's own image (`docker/db`, `DB_IMAGE`) | none (internal only) |
 | `redis` | Celery broker | none (internal only) |
 | `aprs-api` / `aprs-listen` / `aprs-migrate` | Optional APRS monitor (`COMPOSE_PROFILES=aprs`): receive-only APRS-IS listener, its read-only API and its own database (see *APRS* below). Can run on a separate server instead. | none (internal only) |
 
@@ -413,7 +413,7 @@ A fix is kept by the address as filed with the FCC, so it comes back on every re
 
 For a server with room to spare (each state's data takes about 1–3 GB, the biggest 5–8 GB), addresses can be looked up locally instead of by the US Census service: no outside calls, no rate limits, and it keeps going when Census is slow. Leave it out on small servers; nothing changes there.
 
-1. Add `tiger` to `COMPOSE_PROFILES` in the env file (e.g. `COMPOSE_PROFILES=tiger`, or `aprs,tiger`) and deploy. The `tiger-setup` service creates a database named `tiger` (`TIGER_DB_NAME`) on the stack's Postgres server with PostGIS's TIGER geocoder extension; it runs again harmlessly on every deploy.
+1. Add `tiger` to `COMPOSE_PROFILES` in the env file (e.g. `COMPOSE_PROFILES=tiger`, or `aprs,tiger`) and deploy. The `tiger-setup` service creates a database named `tiger` (`TIGER_DB_NAME`) on the stack's Postgres server with the TIGER geocoder extension (in the database image, `docker/db`; pinned to 2025.2). It sets that database's search path to include the geocoder's schema, and runs again harmlessly on every deploy.
 2. **Config → FCC ULS Data → Local TIGER geocoder → Load**: downloads and loads the TIGER/Line data for the states chosen under Geocoding (the nation tables first), one state at a time, in the background. Progress is under Jobs; Stop takes effect after the state it's on, and the next Load carries on from there. Each state's downloads (under `TIGER_STAGING`, the container's temporary folder by default) are deleted once it's loaded. From the command line: `docker compose exec worker entrypoint manage tiger_load` (or name states: `… tiger_load TN KY`).
 3. Under **Geocoding**, pick **Local TIGER geocoder, then US Census for its misses** and save. Addresses already placed at a ZIP code centre in a newly loaded state are looked up again.
 
@@ -626,15 +626,65 @@ People make their own keys from their menu → **API keys**: a name, what it may
 
 Requests send `Authorization: Bearer sss_…` to `/api/v1/` (the key's details), `/api/v1/reports` (also `.csv`, `.geojson`; `from`/`to` local dates, or `since` an ISO time for picking up new reports), `/api/v1/reports/<id>`, `/api/v1/nets` (`from`/`to`, or `status=open`), `/api/v1/nets/<id>` (shifts, roster, reports, log), `/api/v1/nets/<id>/roster.csv` and `/log.csv`. Times are in the key owner's time zone with the offset. The full documentation is on the public site at `/api/`.
 
+## Upgrading from PostgreSQL 18
+
+The stack runs **PostgreSQL 19 with PostGIS 3.7** in its own database image, built from `docker/db` on `postgis/postgis:19-3.7`. Two things set it apart from the stock image:
+
+- **The TIGER geocoder and address standardizer.** PostGIS 3.7 no longer bundles them; they're released separately now. The image adds them from the PostgreSQL apt repository. The geocoder is pinned to 2025.2, because its next release changes how its tables are laid out.
+- **PostgreSQL 18 itself,** for the one-time move below.
+
+CI builds the image and pushes it as `$CI_REGISTRY_IMAGE/db:19-3.7-<hash>`; `DB_IMAGE` in `.gitlab-ci.yml` names it. The hash covers `docker/db`, so a change there gets a new tag, and a test fails until `DB_IMAGE` names it. The `db-image` job also rebuilds the image when `postgis/postgis:19-3.7` moves on, for security fixes.
+
+**Stacks on PostgreSQL 18 move by themselves.** The first time the new image starts on a volume with PostgreSQL 18 data and no PostgreSQL 19 data, it moves the data before starting. That happens however it's started: the CI deploy, Dockhand, or a plain `docker compose up`. The move:
+
+1. starts the 18 server briefly, so a container that was stopped uncleanly recovers, and reads its settings (superuser, encoding, locale, checksums);
+2. makes a matching 19 cluster and runs `pg_upgrade --check`, then `pg_upgrade`;
+3. brings the extensions up to date in every database: PostGIS 3.6 → 3.7, the geocoder 3.6 → 2025.2, the address standardizer 3.6 → 3.7;
+4. fills in any missing planner statistics, then starts PostgreSQL 19 as usual.
+
+The database log shows each step and each database's extension versions. The deploy job starts `db` on its own first and gives it up to an hour. Its health check allows an hour of start-up too, so a long move isn't counted as a failure. Other services wait for the database to be healthy.
+
+`PG_UPGRADE_MODE` in the env file chooses how the files are moved:
+
+| Mode | Speed and room | The 18 data afterwards |
+|---|---|---|
+| `copy` (default) | Copies every file: needs room for a second copy, and takes about as long as copying it | Unchanged, so going back is deploying the previous release |
+| `clone` | Copy-on-write, where the filesystem supports it (Btrfs, XFS with reflink): fast, little extra room | Unchanged |
+| `link` | Hard links: minutes even for a large database, no extra room | Can't be used once 19 has started |
+
+A stack with a lot of TIGER data loaded (several GB a state) may want `link`, after a backup.
+
+**If the move fails,** the database doesn't start. The app never starts on an empty database, and the deploy job fails. The partly built 19 folder is removed and the 18 data isn't touched. A note, `.pg-upgrade-failed`, stops later starts from retrying until it's deleted. The database log has the reason, with the tail of `pg_upgrade`'s own logs. To try again once it's fixed:
+
+```bash
+docker run --rm -v <project>_pgsql:/v alpine rm /v/.pg-upgrade-failed
+```
+
+**To move it by hand instead,** set `PG_AUTO_UPGRADE=false`. The database then refuses to start on 18 data, and says so.
+
+**Afterwards,** the 18 data stays in the volume's `18` folder. Once you're happy with the new database (or straight away in `link` mode), remove it:
+
+```bash
+docker run --rm -v <project>_pgsql:/v alpine rm -rf /v/18
+```
+
+**Stacks run outside CI** (Dockhand, Portainer, a manual `docker compose`) need the database image changed: set `DB_IMAGE` to the registry path in `.gitlab-ci.yml` (`<registry>/<project>/db:19-3.7-<hash>`), or put that image on the `db` service. The volume stays the same. Starting the stock `postgis/postgis:19-3.7` image on an 18 stack's volume would start an empty database beside the old one. It also lacks the TIGER geocoder.
+
+**Local development:** `docker compose up --build` builds the image from `docker/db` and moves the local data the same way.
+
+**APRS monitor on its own server:** set `DB_IMAGE` in its `.env` too. Its data moves on the next start.
+
+**Backups:** take one with `pg_dump` before a production upgrade, as before any release.
+
 ## Upgrading from PostgreSQL 17
 
-The stack runs **PostgreSQL 18 with PostGIS 3.6** (`postgis/postgis:18-3.6`). Stacks made before that ran PostgreSQL 17 with PostGIS 3.5. A new major version can't open the old data files, and the PostgreSQL 18 images keep their data in a different place (a versioned folder under `/var/lib/postgresql`, volume `pgsql`). So the data is moved once, by dump and restore, into a new volume.
+Stacks made before the move to PostgreSQL 18 ran PostgreSQL 17 with PostGIS 3.5. They move straight to the current database (PostgreSQL 19) by dump and restore, as below. A new major version can't open the old data files, and the PostgreSQL 18 and later images keep their data in a different place (a versioned folder under `/var/lib/postgresql`, volume `pgsql`). So the data is moved once, by dump and restore, into a new volume.
 
 **Deployed stacks move by themselves.** The deploy job runs `docker/pg-upgrade.sh` before starting the app, and the script works like this:
 
 1. If there's PostgreSQL 17 data that hasn't been moved yet, it stops the stack.
 2. It starts the old data under PostgreSQL 17 (service `db-old`, which runs only for this).
-3. It copies every database into PostgreSQL 18 with PostgreSQL 18's own `pg_dump` and `pg_restore`, stopping at the first error.
+3. It copies every database into the new server with that server's own `pg_dump` and `pg_restore`, stopping at the first error.
 4. It compares row counts table by table and analyzes the new database.
 
 The copy includes the APRS monitor's database. Its site keys and settings come across. The data in its unlogged tables (positions, counters) doesn't: it's rebuilt by listening.
@@ -655,7 +705,7 @@ docker volume rm storm-spotter-suite-dev_pgdata
 docker/pg-upgrade.sh -f docker-compose.yml
 ```
 
-If you started PostgreSQL 18 before moving, the script stops and changes nothing. In that case remove the new, empty `<project>_pgsql` volume and run the script again.
+If you started the new database before moving, the script stops and changes nothing. In that case remove the new, empty `<project>_pgsql` volume and run the script again.
 
 **A manual deploy** runs the same command with your project name and compose file before `up`:
 

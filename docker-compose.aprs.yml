@@ -5,6 +5,7 @@
 #
 # Put an env file named .env next to this file with at least:
 #   APP_IMAGE=<registry>/<project>:<tag>     the same image the app runs
+#   DB_IMAGE=<registry>/<project>/db:<tag>   the app's database image (DB_IMAGE in .gitlab-ci.yml)
 #   APRS_DB_PASSWORD=<a long random password>
 # and optionally APRS_MAX_RETENTION_HOURS (default and most 72), APRS_SIZE_CAP_GB (5),
 # APRS_MAX_AREA_KM2, APRS_IS_SERVER (rotate.aprs2.net:14580), APRS_IS_CALLSIGN, APRS_BIND
@@ -28,12 +29,18 @@ x-aprs: &aprs
 
 services:
   db:
-    image: postgis/postgis:18-3.6
+    # The main stack's database image (docker/db; see DB_IMAGE in .gitlab-ci.yml).
+    image: ${DB_IMAGE:?set DB_IMAGE to the database image}
     restart: unless-stopped
+    stop_grace_period: 1m
     environment:
       POSTGRES_DB: aprs
       POSTGRES_USER: aprs
       POSTGRES_PASSWORD: ${APRS_DB_PASSWORD:?set APRS_DB_PASSWORD in .env}
+      # The one-time move of PostgreSQL 18 data to 19 (docker/db/sss-db-entrypoint.sh): copy,
+      # clone or link; PG_AUTO_UPGRADE=false to do it by hand instead.
+      PG_UPGRADE_MODE: ${PG_UPGRADE_MODE:-copy}
+      PG_AUTO_UPGRADE: ${PG_AUTO_UPGRADE:-true}
     # Disposable, write-heavy data: compress the write-ahead log, cap it, and don't wait
     # for it on each commit (a crash loses a few seconds of positions, nothing more).
     command:
@@ -47,13 +54,17 @@ services:
       - -c
       - synchronous_commit=off
     volumes:
-      # PostgreSQL 18 keeps its data in a versioned folder under here (18/docker).
+      # PostgreSQL keeps its data in a versioned folder under here (19/docker).
       - pgsql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aprs -d aprs"]
       interval: 10s
       timeout: 5s
       retries: 10
+      # The first start on PostgreSQL 18 data moves it to 19 first (docker/db), during which
+      # it isn't ready: up to an hour of that doesn't count against it.
+      start_period: 1h
+      start_interval: 5s
 
   # PostgreSQL 17 data from before the move to 18, read once by docker/pg-upgrade.sh and
   # otherwise never started (profile pg-upgrade). Drop this service, and the aprsdata volume,

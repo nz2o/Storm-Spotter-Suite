@@ -24,7 +24,7 @@ _Integrated storm spotter suite._
 - **Language/runtime:** Python 3.15
 - **Web framework:** Django 6.1 (GeoDjango), with htmx for interactivity and Leaflet for maps — server-rendered, no JavaScript build step. Chosen over FastAPI because the feature set is mostly forms, records, roles, and history, which Django's auth, permissions, and admin cover out of the box.
 - **Background jobs:** Celery (worker + beat) with Redis as the broker — NWS polling, alert-expiry sweeps, and later the ULS refresh job
-- **Database:** PostgreSQL 18 with the PostGIS 3.6 extension (spatial queries for map data, ULS locations, repeater/report positions, etc.)
+- **Database:** PostgreSQL 19 with the PostGIS 3.7 extension (spatial queries for map data, ULS locations, repeater/report positions, etc.), in the stack's own image (`docker/db`) with the TIGER geocoder 2025.2 and address standardizer, which PostGIS 3.7 no longer bundles. Stacks on PostgreSQL 18 move to 19 by themselves on the image's first start, with `pg_upgrade` (owner request 2026-12-25; see installation.md).
 - **Migrations:** Django migrations (replaces the earlier Alembic choice — running two migration systems over one schema would conflict). The DBA reviews the exact DDL via `manage.py sqlmigrate`; partitioning, custom indexes, and anything else the ORM can't express are hand-written `RunSQL` migrations.
 - **Packaging/deployment:** Docker / Docker Compose, built and deployed via GitLab CI/CD — to a dev server first
 - **Reverse proxy / TLS:** external to this stack (the deployment operator's existing reverse proxy). The Compose stack only publishes ports: the public app on a configurable bind address/port, and the admin service bound to `127.0.0.1` by default (FR-111).
