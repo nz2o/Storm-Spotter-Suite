@@ -261,6 +261,8 @@ The map switches to the fallback when the preferred source's first tiles all fai
 - *Reflectivity (single site)*, *Base velocity*, *Correlation coefficient* and *Differential reflectivity (ZDR)*: one radar, lowest tilt;
 - *Storm-relative velocity*: one radar (a Level III product only).
 
+**Which radar** (FR-189): one-radar products pick the radar automatically, per person, each time the radar refreshes: the radar nearest their live location (live tracking on) or APRS position if it's recent, else their Home place (or ZIP code), else the middle of their primary CWA, else the middle of this site's primary CWA; a radar with nothing current is passed over for the next. The caption says which (*Automatic: nearest your APRS position*). **Home radar** in the profile overrides that for the person; **Pick on map** fixes a radar until **Automatic** is clicked. **Config → Map → Automatic radar** sets how recent a position must be (2, 3 or 4 hours; default 3).
+
 In clear air, CC is mostly noise (insects, ground clutter); it matters inside storms, where a drop in a hook or velocity couplet can mean lofted debris.
 
 **Radar colours** (FR-89): for single-site products this site draws itself, **Colours** in the radar controls picks the colour table. That covers Level II reflectivity, velocity, CC and ZDR, and the Level III CC and ZDR images. The choice is per product and is saved with the person's display settings.

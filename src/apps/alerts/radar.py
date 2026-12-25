@@ -19,13 +19,13 @@ drawn here from NOAA's real-time feed on AWS (level2.py), and falls back to Leve
 """
 
 import logging
+import math
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import httpx
 from django.conf import settings
-from django.contrib.gis.geos import Point
 
 from apps.core.cache import cached_bytes, cached_json
 
@@ -124,10 +124,13 @@ def _builtin_sites():
 
 
 def nearest_site(point):
-    """The NEXRAD site closest to a point (by geodesic-ish distance), or None."""
+    """The NEXRAD site closest to a point, or None. Degrees of longitude are scaled by the
+    cosine of the latitude, so it holds up away from the equator (a plain degree distance
+    favoured radars east or west of the point)."""
+    scale = math.cos(math.radians(point.y))
     best, best_d = None, None
     for site in radar_sites():
-        d = Point(site["lon"], site["lat"], srid=4326).distance(point)
+        d = ((site["lon"] - point.x) * scale) ** 2 + (site["lat"] - point.y) ** 2
         if best_d is None or d < best_d:
             best, best_d = site, d
     return best

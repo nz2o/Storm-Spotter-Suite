@@ -534,6 +534,7 @@ def map_page(request):
             "alert_map": _alert_map_context(),
             "obs": _obs_context(),
             "playback": _playback_context(),
+            "auto_radar": _auto_radar_context(),
             "radar_colours": _radar_colours_context(),
         },
     )
@@ -549,6 +550,27 @@ def _playback_context():
         "radar": playback.RADAR_CHOICES,
         "steps": playback.STEP_CHOICES,
     }
+
+
+def _auto_radar_context():
+    from apps.alerts import auto_radar
+
+    return {"settings": auto_radar.get(), "hours": auto_radar.POSITION_HOURS_CHOICES}
+
+
+@staff_member_required
+@require_POST
+def auto_radar_settings(request):
+    """Config → Map → Automatic radar: how recent a position must be to choose the radar."""
+    from apps.alerts import auto_radar
+
+    try:
+        hours = int(request.POST.get("position_hours", ""))
+    except ValueError:
+        hours = -1
+    auto_radar.save(by=request.user, position_hours=hours)
+    messages.success(request, "Automatic radar settings saved.")
+    return _map_section("auto-radar")
 
 
 @staff_member_required
