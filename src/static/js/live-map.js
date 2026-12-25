@@ -312,7 +312,8 @@
     }
     return sitesPromise;
   }
-  function siteName(id) { return id ? "K" + id : "none"; }
+  // Four-letter radar names: K in the lower 48, P/T/R elsewhere (cfg.radarIcaoPrefixes).
+  function siteName(id) { return id ? ((cfg.radarIcaoPrefixes || {})[id] || "K") + id : "none"; }
   // Automatic radar site (owner request 2026-12-24): the server picks it per request from
   // the person's Home radar, else where they are, Home place, primary CWA, the site's CWA
   // (apps.alerts.auto_radar). "Pick on map" fixes a site until Automatic is chosen again.
@@ -412,7 +413,7 @@
           pane: "pickPane", radius: on ? 8 : 6, color: "#ffffff", weight: 2,
           fillColor: on ? "#f0a830" : "#3b82f6", fillOpacity: 1,
         });
-        m.bindTooltip("K" + esc(s.id) + " · " + esc(s.name), { direction: "top" });
+        m.bindTooltip(esc(siteName(s.id)) + " · " + esc(s.name), { direction: "top" });
         m.on("click", function () {
           prefs.radarSite = s.id; prefs.radarSiteMode = "pick";
           if (!productInfo(prefs.radarProduct).site) prefs.radarProduct = "N0B";
@@ -1951,7 +1952,7 @@
     var wire = function (div) {
       div.addEventListener("change", function (ev) { me.handle(ev.target); me.syncControls(div); });
       div.addEventListener("click", function (ev) {
-        var b = ev.target.closest("[data-me-track], [data-me-depart], [data-me-arrive]");
+        var b = ev.target.closest("[data-me-track], [data-me-track-here], [data-me-depart], [data-me-arrive]");
         if (b) { me.handle(b); me.syncControls(div); }
       });
       me.onChange(function () { me.syncControls(div); });

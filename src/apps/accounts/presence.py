@@ -120,11 +120,47 @@ def records(user, presence=None):
     return open_call(user) is not None
 
 
-def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, now=None):
+# One live tracker per account (owner request 2026-12-25): each browser sends a random id of
+# its own ("device"); the one that started tracking (claim) is the tracker, and positions
+# from any other are ignored and it's told so (trackerElsewhere), so a computer with the map
+# open doesn't send its own position over the phone's. Kept in the cache, not the database:
+# if it's lost, the next browser to send becomes the tracker. A tracker that has sent
+# nothing for TRACKER_STALE gives way to the next.
+TRACKER_KEY = "presence:tracker:{}"
+TRACKER_TTL = 24 * 3600
+TRACKER_STALE = timedelta(minutes=10)
+
+
+def _tracker(user, presence, device, claim, sending, now):
+    """(this device may send positions, another device is the tracker). Only a claim or a
+    position takes the tracker's place; a plain status check never does."""
+    from django.core.cache import cache
+
+    if not device:
+        return True, False  # a page from before this: as before
+    key = TRACKER_KEY.format(user.pk)
+    current = cache.get(key)
+    if current == device:
+        return True, False
+    stale = presence.located_at is None or now - presence.located_at > TRACKER_STALE
+    if claim or (sending and (current is None or stale)):
+        cache.set(key, device, TRACKER_TTL)
+        return True, False
+    if current is None:
+        return True, False
+    return False, True
+
+
+def update(
+    user, status=None, tracking=None, lat=None, lon=None, accuracy=None, now=None,
+    device=None, claim=False,
+):  # fmt: skip
     """Change the status and/or live tracking, and record a position when one is sent and
-    tracking records now. Returns {"status", "tracking", "record", "share"}."""
+    tracking records now. device/claim: which browser sends (see TRACKER_KEY). Returns
+    {"status", "tracking", "record", "share", "trackerElsewhere"}."""
     now = now or timezone.now()
     presence = get(user)
+    device = str(device)[:64] if device else ""
     if status is not None:
         if status not in AVAILABLE:
             raise PresenceError("That status isn't available.")
@@ -139,6 +175,16 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
         presence.status, presence.tracking = UserPresence.Status.MOBILE, True
     if presence.status in NOT_TRACKED:
         presence.tracking = False
+    if presence.tracking:
+        sending = lat is not None and lon is not None
+        allowed, elsewhere = _tracker(user, presence, device, claim, sending, now)
+        if not allowed:
+            lat = lon = None  # another browser is the tracker: not this one's position
+    else:
+        from django.core.cache import cache
+
+        cache.delete(TRACKER_KEY.format(user.pk))
+        elsewhere = False
     record = records(user, presence)
     if presence.status in STATIC:
         # The saved place, not the device: record it once on arriving there.
@@ -150,7 +196,7 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
             presence.source = ""
             presence.save()
             LocationFix.objects.create(user=user, at=now, location=point, status=presence.status)
-            return _result(presence, record, user)
+            return _result(presence, record, user, elsewhere)
     elif record and lat is not None and lon is not None:
         try:
             lat, lon = float(lat), float(lon)
@@ -173,18 +219,19 @@ def update(user, status=None, tracking=None, lat=None, lon=None, accuracy=None, 
             from .distress import moved
 
             moved(user, now)  # an open distress call follows them (FR-164)
-            return _result(presence, record, user)
+            return _result(presence, record, user, elsewhere)
     presence.save()
-    return _result(presence, record, user)
+    return _result(presence, record, user, elsewhere)
 
 
-def _result(presence, record, user):
+def _result(presence, record, user, elsewhere=False):
     from apps.nets.service import en_route_info
 
     station = checked_in(user)
     return {
         "status": presence.status,
         "tracking": presence.tracking,
+        "trackerElsewhere": elsewhere,
         "record": record,
         "share": station is not None,
         "enRoute": en_route_info(station),

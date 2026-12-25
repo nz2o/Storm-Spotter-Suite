@@ -399,6 +399,7 @@ def _map_config(net, user=None, request=None):
     from django.conf import settings
 
     from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
+    from apps.alerts.radar import icao_prefixes as radar_icao_prefixes
     from apps.core import basemaps, layer_order, mapdata
     from apps.core.views import MAP_REFRESH_SECONDS, _home_center, my_places_config, playback_config
     from apps.placefiles.lists import catalog as place_list_catalog
@@ -427,6 +428,8 @@ def _map_config(net, user=None, request=None):
         **people_map_config(user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
+        # Radars outside the lower 48 aren't K: PABC (Alaska), PHKI (Hawaii), TJUA, RKSG ...
+        "radarIcaoPrefixes": radar_icao_prefixes(),
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],

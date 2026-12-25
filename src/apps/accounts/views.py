@@ -765,6 +765,7 @@ def presence_save(request):
             request.user, data.get("status") or None,
             tracking=None if tracking is None else tracking in (True, "1", "true"),
             lat=data.get("lat"), lon=data.get("lon"), accuracy=data.get("accuracy"),
+            device=data.get("device"), claim=data.get("claim") in (True, "1", "true"),
         )  # fmt: skip
     except (ValueError, presence.PresenceError) as exc:
         return JsonResponse({"error": str(exc)}, status=400)

@@ -133,6 +133,40 @@
     var listeners = [];
     var marker = null, circle = null;
 
+    // One live tracker per account: the browser that started live tracking remembers it.
+    // Opening the map elsewhere (a computer while the phone tracks) must not send this
+    // browser's own position over the phone's, nor turn tracking off by answering the
+    // sign-in question. "Elsewhere" = tracking is on, this browser didn't start it, and a
+    // device position came in the last ELSEWHERE_MINUTES; with nothing that recent, this
+    // browser carries on tracking as before (one device, or its storage was cleared).
+    var TRACKER_KEY = "sss.trackHere", ELSEWHERE_MINUTES = 10;
+    // When tracking last changed here: a reply to a request sent soon after may have been
+    // answered before the change reached the server, so it can't turn tracking off.
+    var trackChangedAt = Date.now();
+    // This browser's own random id, sent with every update; starting tracking here claims
+    // the tracker's place (apps.accounts.presence._tracker), and a browser told another is
+    // the tracker stops sending.
+    var DEVICE_KEY = "sss.deviceId", deviceId = "", claimNext = false;
+    try { deviceId = localStorage.getItem(DEVICE_KEY) || ""; } catch (e) { /* blocked */ }
+    if (!deviceId) {
+      deviceId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+      try { localStorage.setItem(DEVICE_KEY, deviceId); } catch (e) { /* this page only */ }
+    }
+    function startedHere() { elsewhere = false; trackHere(true); trackChangedAt = Date.now(); claimNext = true; }
+    function trackHere(on) {
+      try {
+        if (on === undefined) return localStorage.getItem(TRACKER_KEY) === "1";
+        if (on) localStorage.setItem(TRACKER_KEY, "1"); else localStorage.removeItem(TRACKER_KEY);
+      } catch (e) { /* storage blocked: behave as before */ }
+      return false;
+    }
+    var elsewhere = (function () {
+      var last = cfg.last, at = last && Date.parse(last.at);
+      return !!(tracking && !trackHere() && last && last.source !== "aprs" && !isNaN(at) &&
+        (Date.now() - at) / 60000 < ELSEWHERE_MINUTES);
+    })();
+    if (tracking && !elsewhere) trackHere(true);
+
     function place(kind) {
       var feats = (myPlaces && myPlaces.features) || [];
       for (var i = 0; i < feats.length; i++) {
@@ -194,6 +228,9 @@
     }
     function post(body) {
       if (!cfg.presenceUrl) return;
+      var sentAt = Date.now();
+      body.device = deviceId;
+      if (claimNext && tracking) { body.claim = true; claimNext = false; }
       fetch(cfg.presenceUrl, {
         method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
@@ -203,6 +240,17 @@
           if (!d) return;
           var was = record;
           record = !!d.record; share = !!d.share;
+          // Another browser started tracking since: this one stops sending.
+          if (d.trackerElsewhere && watchId !== null && sentAt - trackChangedAt > 5000) {
+            elsewhere = true; trackHere(false);
+            apply();
+          }
+          // Stopped from another device (or the other device signed off): stop here too.
+          if ("tracking" in d && !d.tracking && tracking && sentAt - trackChangedAt > 5000) {
+            tracking = false; elsewhere = false; trackHere(false);
+            if ("status" in d) status = d.status;
+            apply();
+          }
           if (cfg.net && "enRoute" in d) cfg.net.enRoute = d.enRoute;
           // Recording just became possible (checked in, under "only during nets"): send now.
           if (record && !was && tracking && here && source === "device") send(true);
@@ -244,7 +292,12 @@
       watchId = navigator.geolocation.watchPosition(fromDevice, denied, { enableHighAccuracy: true, timeout: 30000, maximumAge: 15000 });
       // Standing still sends no new fixes: send the last one again each minute, and learn
       // whether recording is on (e.g. someone checks the person in to a net).
-      poll = setInterval(function () { if (record) send(false); else post({}); }, SEND_EVERY);
+      // A minute's timer can land just short of SEND_EVERY: then a plain check instead, so a
+      // stop from another device still reaches this one within the minute.
+      poll = setInterval(function () {
+        if (record && here && source === "device" && Date.now() - lastSentAt >= SEND_EVERY - 2000) send(true);
+        else post({});
+      }, SEND_EVERY);
     }
     function lastPosition() {
       // Not tracking: the last recorded position, while it hasn't aged out.
@@ -267,6 +320,12 @@
         if (w) set(w, "work place", null, ""); else fallback("No Work place set.");
         return;
       }
+      if (tracking && elsewhere) {
+        if (!lastPosition()) fallback("");
+        note = "Live tracking is on from another device; this one isn't sending its position.";
+        refreshNote();
+        return;
+      }
       if (tracking) { follow(); return; }
       if (status === "uls") { fallback("ULS addresses aren't available yet."); return; }
       if (lastPosition()) return;
@@ -280,10 +339,13 @@
       if (value === "in_service") {
         tracking = window.confirm("In service (travelling): start live tracking?\n\nOK = track while the map is open, Cancel = just place me once.");
         body.tracking = tracking;
+        if (tracking) startedHere();
       } else if (MOVING[value]) {
+        if (!tracking) startedHere();
         tracking = true;
       } else if (value === "offline" || value === "uls") {
         tracking = false;
+        elsewhere = false; trackHere(false);
       }
       status = value;
       lastSentAt = 0;
@@ -294,6 +356,7 @@
       // Home and Work stay as they are: tracking there is the saved place, not the device.
       if (on && (status === "offline" || status === "uls")) status = "mobile";
       tracking = !!on;
+      if (tracking) startedHere(); else { elsewhere = false; trackHere(false); trackChangedAt = Date.now(); }
       lastSentAt = 0;
       post({ status: status, tracking: tracking });
       apply();
@@ -306,6 +369,7 @@
       }).join("");
       return '<div class="me-control"><label>My status <select data-me-status>' + opts2 + "</select></label>" +
         '<button type="button" class="btn small me-track" data-me-track></button>' +
+        '<button type="button" class="btn small me-track" data-me-track-here hidden>▶ Track from this device</button>' +
         '<div class="small muted" data-me-note></div>' +
         (cfg.net ? '<div class="me-net" data-me-net></div>' : "") + "</div>";
     }
@@ -360,6 +424,7 @@
           if (!res.ok) { if (err) err.textContent = res.d.error || "That didn't work."; return; }
           cfg.net.enRoute = res.d.enRoute;
           status = res.d.status; tracking = !!res.d.tracking; record = !!res.d.record;
+          if (body.action === "depart" && tracking) startedHere();
           lastSentAt = 0;
           apply();
           syncControls(root);
@@ -379,6 +444,8 @@
         btn.textContent = tracking ? "■ Stop live tracking" : "▶ Start live tracking";
         btn.classList.toggle("on", tracking);
       }
+      var here2 = root.querySelector("[data-me-track-here]");
+      if (here2) here2.hidden = !(tracking && elsewhere);
       var n = root.querySelector("[data-me-note]");
       if (n) {
         var parts = [], a = age();
@@ -400,6 +467,7 @@
       if (!target || !target.matches) return false;
       if (target.matches("[data-me-status]")) { choose(target.value); return true; }
       if (target.matches("[data-me-track]")) { setTracking(!tracking); return true; }
+      if (target.matches("[data-me-track-here]")) { setTracking(true); return true; }
       var root = target.closest("[data-me-net]");
       if (root && target.matches("[data-me-dest]")) {
         root.querySelector("[data-me-dest-text]").hidden = target.value !== "other";
@@ -426,7 +494,8 @@
 
     // Signing in: the person's choice (start, ask, or don't track). Otherwise carry on as
     // the account left off; a tracking start asks the browser (its prompt is the consent).
-    if (cfg.signIn === "start" && !tracking) setTracking(true);
+    if (elsewhere) apply();  // another device tracks: the sign-in choice is for starting here
+    else if (cfg.signIn === "start" && !tracking) setTracking(true);
     else if (cfg.signIn === "off" && tracking) setTracking(false);
     else if (cfg.signIn === "ask" && window.confirm("Start live tracking now?\n\nYou can start or stop it any time from your status menu at the top right, next to your name.") !== tracking) setTracking(!tracking);
     else apply();
