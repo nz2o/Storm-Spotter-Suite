@@ -65,6 +65,11 @@ def icao(site):
     return _ICAO_PREFIX.get(site, "K") + site
 
 
+def icao_prefixes():
+    """{site: prefix} for the sites that aren't K, for the map's site labels."""
+    return dict(_ICAO_PREFIX)
+
+
 # Radar age limits (scan time to now). A source whose newest scan is older than RADAR_FRESH
 # is passed over for the next; if none has a scan that recent (clear-air scans can be ~10
 # minutes apart), the live map shows the newest scan up to RADAR_USABLE old, labelled with

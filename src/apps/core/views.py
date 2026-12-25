@@ -14,6 +14,7 @@ from django.views.decorators.http import require_GET
 from apps.alerts import palettes as radar_palettes
 from apps.alerts.models import Office
 from apps.alerts.radar import MAP_PRODUCTS, MAP_SOURCES
+from apps.alerts.radar import icao_prefixes as radar_icao_prefixes
 from apps.aprs.views import map_config as aprs_map_config
 from apps.nets.districts import catalog as district_catalog
 from apps.placefiles.lists import catalog as place_list_catalog
@@ -83,6 +84,8 @@ def home(request):
         **people_map_config(request.user),
         "spcViews": [[v[0], v[3]] for v in mapdata.SPC_VIEWS],
         "radarSitesUrl": reverse("map-radar-sites"),
+        # Radars outside the lower 48 aren't K: PABC (Alaska), PHKI (Hawaii), TJUA, RKSG ...
+        "radarIcaoPrefixes": radar_icao_prefixes(),
         "radarProducts": [
             {"id": key, "label": p["label"], "site": p["site"]} for key, p in MAP_PRODUCTS.items()
         ],
