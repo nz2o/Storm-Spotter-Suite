@@ -436,6 +436,7 @@ main.report-main { align-items: flex-start; }
 .lsr-icon span { display: block; width: 10px; height: 10px; margin: 2px; transform: rotate(45deg); border: 2px solid #f1f5f9; box-shadow: 0 0 0 1px #0b0f17; }
 
 /* Live map: dark base map without a dark tile server, radar options, caption + colour bar. */
+.leaflet-container .grid-label { color: #fbbf24; font: 600 12px/1 ui-monospace, monospace; white-space: nowrap; translate: -50% -50%; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
 .leaflet-container .basemap-darkened { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.55); }
 .map-control .radar-opts { margin: 0 0 4px 22px; display: grid; gap: 4px; }
 .map-control .radar-opts label { margin: 0; }

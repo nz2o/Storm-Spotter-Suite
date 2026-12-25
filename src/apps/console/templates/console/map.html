@@ -15,9 +15,9 @@
 </details>
 <details class="panel fold" id="base-maps"{% if open == "base-maps" %} open{% endif %}>
   <summary><h2>Base maps</h2>
-    <span class="muted">Roads{% for b in basemap_rows %}{% if b.value.primary != "off" %} · {{ b.name }}{% endif %}{% endfor %}</span>
+    <span class="muted">Roads{% for b in basemap_rows %}{% if b.value.primary != "off" %} · {{ b.name }}{% if b.value.hybrid %} (+ with roads){% endif %}{% endif %}{% endfor %}</span>
   </summary>
-  <p class="muted">The live maps offer Roads (the site's tile server) and, unless turned off here, Satellite and Topographic. Each has a preferred source and a fallback the map switches to when the preferred one won't load. USGS sources are public domain but cover the United States only.</p>
+  <p class="muted">The live maps offer Roads (the site's tile server) and, unless turned off here, Satellite and Topographic, each also with roads (road and place-name tiles drawn over it). Each has a preferred source and a fallback the map switches to when the preferred one won't load. USGS sources are public domain but cover the United States only.</p>
   <form method="post" action="{% url 'console:basemap-settings' %}" class="stack">{% csrf_token %}
     {% for b in basemap_rows %}
     <fieldset><legend>{{ b.name }}</legend>
@@ -29,6 +29,7 @@
       </label>
       <label>Custom tile URL <input type="url" name="{{ b.kind }}_url" value="{{ b.value.url }}" placeholder="https://…/{z}/{x}/{y}.png" size="60"></label>
       <label>Custom credit line <input type="text" name="{{ b.kind }}_attribution" value="{{ b.value.attribution }}" maxlength="300" size="60"></label>
+      <label><input type="checkbox" name="{{ b.kind }}_hybrid"{% if b.value.hybrid %} checked{% endif %}> Also offer {{ b.name }} with roads (road and place-name tiles from Esri over it, credited on the map)</label>
     </fieldset>
     {% endfor %}
     <p class="muted small">A custom URL must be https and contain {z}, {x} and {y}; check the provider's terms allow your use.</p>

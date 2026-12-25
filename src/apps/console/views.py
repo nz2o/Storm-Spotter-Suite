@@ -743,6 +743,7 @@ def basemap_settings(request):
             "fallback": "" if fallback == primary else fallback,
             "url": url,
             "attribution": request.POST.get(f"{kind}_attribution", "").strip()[:300],
+            "hybrid": request.POST.get(f"{kind}_hybrid") == "on",
         }
     if problems:
         for p in problems:
