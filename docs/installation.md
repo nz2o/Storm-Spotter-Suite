@@ -23,6 +23,8 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 
 `web`, `admin`, `worker`, `beat`, `nwws` and `migrate` all run from **one application image** and share the same database.
 
+**Upgrading containers one at a time** (Dockhand, Watchtower, or `docker pull` and a restart) is safe: every app container checks at start for migrations its image has that the database doesn't, and applies them first. A Postgres lock lets one container do it while the others wait, and when nothing is pending the check only takes a second. The APRS monitor's containers do the same for its database. `AUTO_MIGRATE=false` in the env file turns this off and leaves migrations to the `migrate` service alone.
+
 ## Local Installation
 
 ```

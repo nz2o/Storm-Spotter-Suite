@@ -1,5 +1,9 @@
 """`aprs-migrate`: create the APRS database if it's missing, with PostGIS, then migrate and
-create the hourly partitions. Connects to the server's `postgres` database to create it."""
+create the hourly partitions. Connects to the server's `postgres` database to create it.
+
+--if-needed (aprs-api and aprs-listen at start): only if the database exists and has
+unapplied migrations, holding the migrate lock (spotter/automigrate.py), so an image
+upgrade of those containers alone doesn't run new code against old tables."""
 
 import os
 
@@ -10,28 +14,49 @@ from django.core.management.base import BaseCommand
 from psycopg import sql
 
 from apps.aprsmon import keys
+from spotter.automigrate import run_if_needed
 
 
 class Command(BaseCommand):
     help = "Create the APRS monitor database if needed, migrate, create partitions."
 
-    def handle(self, *args, **options):
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--if-needed", action="store_true", help="Only if migrations are unapplied."
+        )
+
+    def handle(self, *args, if_needed, **options):
+        if if_needed and self._exists():
+            run_if_needed(self._prepare, self.stdout.write)
+            return
+        self._create()
+        self._prepare()
+
+    def _params(self):
         db = settings.DATABASES["default"]
-        params = {
+        return db["NAME"], {
             "host": db["HOST"],
             "port": db["PORT"],
             "user": db["USER"],
             "password": db["PASSWORD"],
         }
+
+    def _exists(self):
+        name, params = self._params()
         with psycopg.connect(dbname="postgres", autocommit=True, **params) as conn:
-            exists = conn.execute(
-                "SELECT 1 FROM pg_database WHERE datname = %s", [db["NAME"]]
-            ).fetchone()
-            if not exists:
-                conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db["NAME"])))
-                self.stdout.write(f"aprs_prepare: created database {db['NAME']}")
-        with psycopg.connect(dbname=db["NAME"], autocommit=True, **params) as conn:
+            found = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", [name])
+            return found.fetchone() is not None
+
+    def _create(self):
+        name, params = self._params()
+        if not self._exists():
+            with psycopg.connect(dbname="postgres", autocommit=True, **params) as conn:
+                conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            self.stdout.write(f"aprs_prepare: created database {name}")
+        with psycopg.connect(dbname=name, autocommit=True, **params) as conn:
             conn.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+
+    def _prepare(self):
         call_command("migrate", interactive=False)
         from apps.aprsmon import partitions
 

@@ -5,11 +5,24 @@
 set -eu
 
 role="${1:-web}"
+
+# Before starting, apply any migrations this image has that the database doesn't (a
+# container upgraded on its own by Dockhand or Watchtower, without the `migrate` service).
+# A Postgres lock keeps it to one container at a time; when nothing is pending it only
+# checks. AUTO_MIGRATE=false in the env file leaves it to the `migrate` service alone.
+auto_migrate() {
+  case "${AUTO_MIGRATE:-true}" in
+    false | 0 | no | off) ;;
+    *) python manage.py "$@" ;;
+  esac
+}
+
 # Names this service in Config → Status → Errors & warnings.
 export SSS_SERVICE="$role"
 
 case "$role" in
   web | admin)
+    auto_migrate migrate_if_needed
     # `admin` is the same app under the admin settings/URLconf (FR-111).
     if [ "$role" = "admin" ]; then
       export DJANGO_SETTINGS_MODULE=spotter.settings.admin
@@ -23,15 +36,18 @@ case "$role" in
       --no-control-socket
     ;;
   worker)
+    auto_migrate migrate_if_needed
     exec celery -A spotter worker --loglevel "${LOG_LEVEL:-INFO}" \
       --queues "${CELERY_QUEUES:-default,ingest,relay}"
     ;;
   beat)
+    auto_migrate migrate_if_needed
     exec celery -A spotter beat --loglevel "${LOG_LEVEL:-INFO}" \
       --schedule /tmp/celerybeat-schedule
     ;;
   nwws)
     # NWWS-OI listener: idles until switched on in Config → NWWS-OI.
+    auto_migrate migrate_if_needed
     exec python manage.py nwws_listen
     ;;
   aprs-migrate)
@@ -42,6 +58,7 @@ case "$role" in
     ;;
   aprs-api)
     export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    auto_migrate aprs_prepare --if-needed
     exec gunicorn spotter.wsgi:application \
       --bind 0.0.0.0:8000 \
       --workers "${APRS_API_WORKERS:-2}" \
@@ -52,6 +69,7 @@ case "$role" in
   aprs-listen)
     # Receive-only APRS-IS listener: waits until a site sends its area.
     export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    auto_migrate aprs_prepare --if-needed
     exec python manage.py aprs_listen
     ;;
   tiger-setup)
@@ -60,10 +78,8 @@ case "$role" in
     exec python manage.py tiger_prepare
     ;;
   migrate)
-    python manage.py migrate --noinput
-    python manage.py ensure_partitions
-    # Policy documents users agree to (FR-103): new version when the text changed.
-    python manage.py sync_policies
+    # Migrations, partitions and policy documents (FR-103), under the same lock as above.
+    python manage.py migrate_if_needed --always
     # Dev only: select DEV_SEED_CWA as primary if no office is selected yet (no-op if unset).
     python manage.py seed_dev_cwa || echo "seed_dev_cwa failed; continuing" >&2
     # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.
