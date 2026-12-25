@@ -35,7 +35,7 @@
   {% if standing.current %}
     <p class="result warn">{{ standing.current_text|capfirst }}, by {{ standing.current.suspended_by.get_full_name|default:standing.current.suspended_by.username }} on {{ standing.current.suspended_at|local:"Y-m-d H:i" }}.<br>Reason: {{ standing.current.reason }}</p>
     {% if standing.can_lift %}
-    <form method="post" action="{% url 'person-lift' p.user.pk %}" onsubmit="return confirm('Lift this now? They can sign in again (unless they deactivated their own account).')">{% csrf_token %}
+    <form method="post" action="{% url 'person-lift' p.user.pk %}" data-ask="Lift this now? They can sign in again (unless they deactivated their own account).">{% csrf_token %}
       <button class="btn" type="submit">Lift now</button>
     </form>
     {% endif %}

@@ -10,7 +10,7 @@
 <section class="panel" id="new-key">
   <h2>Your new key: “{{ new_key.name }}”</h2>
   <p class="result warn">Copy it now: it's shown <b>only this once</b>. If you lose it, revoke it and make another.</p>
-  <div class="row"><input type="text" readonly value="{{ new_key.key }}" class="mono" style="width:100%" aria-label="Your new API key" onclick="this.select()"></div>
+  <div class="row"><input type="text" readonly value="{{ new_key.key }}" class="mono" style="width:100%" aria-label="Your new API key" data-select-all-text></div>
   <p class="muted small">Try it: <code class="mono">curl -H "Authorization: Bearer {{ new_key.key }}" {{ base }}</code></p>
 </section>
 {% endif %}
@@ -43,7 +43,7 @@
       <td>{% if k.last_used_at %}{{ k.last_used_at|local:"M j, Y H:i" }}{% else %}<span class="muted">never</span>{% endif %}</td>
       <td>{% if k.expires_at %}{{ k.expires_at|local:"M j, Y" }}{% else %}<span class="muted">never</span>{% endif %}</td>
       <td>{% if k.revoked_at %}<span class="chip">revoked {{ k.revoked_at|local:"M j" }}{% if k.revoked_by and k.revoked_by != request.user %} by an administrator{% endif %}</span>
-        {% else %}<form method="post" action="{% url 'api-key-revoke' k.pk %}" onsubmit="return confirm('Revoke this key? Anything using it stops working.')">{% csrf_token %}<button class="btn small danger" type="submit">Revoke</button></form>{% endif %}</td>
+        {% else %}<form method="post" action="{% url 'api-key-revoke' k.pk %}" data-ask="Revoke this key? Anything using it stops working.">{% csrf_token %}<button class="btn small danger" type="submit">Revoke</button></form>{% endif %}</td>
     </tr>
     {% empty %}
     <tr><td colspan="7" class="muted">No keys yet.</td></tr>

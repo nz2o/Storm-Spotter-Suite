@@ -1,9 +1,9 @@
 {# Top bar: raise a distress call, or the one that's open (FR-163 to FR-166). #}
 {% if distress_on %}
 {% if distress_open %}
-<button type="button" class="btn small distress-open distress-{{ distress_open.kind }}" onclick="document.getElementById('distress-dialog').showModal()" title="Your distress call is open: send an update or close it">🆘 {{ distress_open.get_kind_display }} open</button>
+<button type="button" class="btn small distress-open distress-{{ distress_open.kind }}" data-show-dialog="distress-dialog" title="Your distress call is open: send an update or close it">🆘 {{ distress_open.get_kind_display }} open</button>
 {% else %}
-<button type="button" class="btn small distress-btn" onclick="document.getElementById('distress-dialog').showModal()" title="Raise a distress call: PAN-PAN or MAYDAY">🆘</button>
+<button type="button" class="btn small distress-btn" data-show-dialog="distress-dialog" title="Raise a distress call: PAN-PAN or MAYDAY">🆘</button>
 {% endif %}
 <dialog id="distress-dialog" class="distress-dialog">
   <form method="dialog" class="distress-close-x"><button class="btn small" aria-label="Close">✕</button></form>

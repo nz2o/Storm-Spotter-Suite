@@ -15,7 +15,7 @@
     <label class="check small"><input type="checkbox" name="is_active"{% if o.is_active %} checked{% endif %}> Active</label>
     <span class="muted small">{{ o.n_districts }} district{{ o.n_districts|pluralize }} · {{ o.n_nets }} net{{ o.n_nets|pluralize }}</span>
     <button class="btn small" type="submit" name="action" value="save">Save</button>
-    <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Remove {{ o.name|escapejs }}{% if o.n_districts %} and its {{ o.n_districts }} district{{ o.n_districts|pluralize }}{% endif %}?')">Remove</button>
+    <button class="btn small danger" type="submit" name="action" value="delete" formnovalidate data-ask="Remove {{ o.name }}{% if o.n_districts %} and its {{ o.n_districts }} district{{ o.n_districts|pluralize }}{% endif %}?">Remove</button>
   </form>
   {% empty %}<p class="muted small">None yet.</p>{% endfor %}
   <form method="post" action="{% url 'console:organizations' %}" class="row wrap">{% csrf_token %}
@@ -28,7 +28,7 @@
 <p class="result warn">Add an active organization above first.</p>
 {% else %}
 <form method="get" class="row">
-  <label>Organization <select name="org" onchange="this.form.submit()">{% for o in orgs %}<option value="{{ o.pk }}"{% if o == org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+  <label>Organization <select name="org" data-autosubmit>{% for o in orgs %}<option value="{{ o.pk }}"{% if o == org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
   <noscript><button class="btn small" type="submit">Show</button></noscript>
 </form>
 <section class="panel" id="roles">

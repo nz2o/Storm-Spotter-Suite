@@ -88,7 +88,7 @@
   </form>
   {% endif %}
   {% for source, label in have_photos %}
-  <form method="post" action="{% url 'person-photo-edit' subject.pk %}" class="row" onsubmit="return confirm('Remove this photo?')">{% csrf_token %}
+  <form method="post" action="{% url 'person-photo-edit' subject.pk %}" class="row" data-ask="Remove this photo?">{% csrf_token %}
     <input type="hidden" name="action" value="remove"><input type="hidden" name="source" value="{{ source }}">
     <button class="btn small" type="submit">Remove their {{ label }}{% if source != "upload" %} copy{% endif %}</button>
   </form>

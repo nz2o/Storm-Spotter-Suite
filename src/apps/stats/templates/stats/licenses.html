@@ -10,7 +10,7 @@
   <p class="muted small">Active FCC licenses{% if amateur and gmrs %}, amateur and GMRS,{% elif gmrs %} (GMRS){% else %} (amateur){% endif %} counted by the county their mailing address is placed in. Only placed licenses count: those in the geocoded states. PO boxes count in their ZIP code centre's county. Districts add up their counties. Click a column heading to sort.</p>
 
   <form method="get" class="report-log-filter row">
-    <label><span>By</span><select name="by" onchange="this.form.submit()">
+    <label><span>By</span><select name="by" data-autosubmit>
       <option value="county"{% if by == "county" %} selected{% endif %}>County</option>
       <option value="district"{% if by == "district" %} selected{% endif %}>District</option>
     </select></label>

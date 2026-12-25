@@ -42,8 +42,8 @@
     <label class="small">Order <input type="number" name="sort" value="{{ lst.sort }}" style="width:5em"></label>
     <button class="btn small" type="submit" name="action" value="save">Save</button>
     <a class="btn small" href="{% url 'console:place-list' lst.pk %}">Edit places ({{ lst.n }})</a>
-    {% if lst.submitted_by %}<button class="btn small" type="submit" name="action" value="return" onclick="return confirm('Give this list back to {{ lst.submitted_by.username|escapejs }} as their private list? It leaves everyone else\'s map.')">Return to submitter</button>{% endif %}
-    <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this public list for everyone?')">Remove</button>
+    {% if lst.submitted_by %}<button class="btn small" type="submit" name="action" value="return" data-ask="Give this list back to {{ lst.submitted_by.username }} as their private list? It leaves everyone else's map.">Return to submitter</button>{% endif %}
+    <button class="btn small danger" type="submit" name="action" value="delete" data-ask="Remove this public list for everyone?">Remove</button>
     <span class="muted small">{% if lst.submitted_by %}from {{ lst.submitted_by.get_full_name|default:lst.submitted_by.username }}{% else %}submitter's account removed{% endif %}{% if lst.reviewed_by %} · approved by {{ lst.reviewed_by.username }} {{ lst.reviewed_at|date:"M j" }}{% endif %}</span>
   </form>
   {% empty %}

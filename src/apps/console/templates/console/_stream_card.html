@@ -35,7 +35,7 @@
     {% endif %}
     {% if form.event_types %}
       <label>{{ form.event_types.label }}
-        <input type="search" placeholder="Filter types…" oninput="for(const o of this.parentElement.querySelector('select').options){o.hidden=!o.text.toLowerCase().includes(this.value.toLowerCase())}">
+        <input type="search" placeholder="Filter types…" data-filter-options>
         {{ form.event_types }}</label>
       <small class="muted">Ctrl/Cmd-click to select several.</small>
     {% endif %}

@@ -135,6 +135,8 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 MIDDLEWARE = [
+    # HEAD answered with no body (gunicorn warned on each one); outermost, see the class.
+    "apps.core.middleware.HeadWithoutBodyMiddleware",
     # Settings and roles asked for many times in one request are read once (request_memo).
     "apps.core.request_memo.RequestMemoMiddleware",
     "django.middleware.security.SecurityMiddleware",

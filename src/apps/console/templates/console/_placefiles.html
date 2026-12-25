@@ -68,7 +68,7 @@
       <div class="row wrap">
         <button class="btn small primary" type="submit" name="action" value="save">Save</button>
         {% if p.kind == "url" %}<button class="btn small" type="submit" name="action" value="fetch">Fetch now</button>{% endif %}
-        <button class="btn small danger" type="submit" name="action" value="delete" onclick="return confirm('Remove this placefile for everyone?')">Remove</button>
+        <button class="btn small danger" type="submit" name="action" value="delete" data-ask="Remove this placefile for everyone?">Remove</button>
       </div>
     </form>
     {% if p.kind == "upload" %}

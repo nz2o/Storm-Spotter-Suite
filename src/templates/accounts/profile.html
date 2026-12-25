@@ -137,7 +137,7 @@
       <button class="btn small" type="submit">Save them with my account</button>
       {% endif %}
     </form>
-    <form method="post" action="{% url 'account_prefs_manage' %}" onsubmit="return confirm('Put the map, filter and panels back to their defaults on all your devices?')">{% csrf_token %}
+    <form method="post" action="{% url 'account_prefs_manage' %}" data-ask="Put the map, filter and panels back to their defaults on all your devices?">{% csrf_token %}
       <input type="hidden" name="action" value="reset">
       <button class="btn small" type="submit">Reset to defaults</button>
     </form>

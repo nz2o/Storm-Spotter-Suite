@@ -55,7 +55,7 @@
   </form>
   <p class="small">{{ tracking.count }} position{{ tracking.count|pluralize }} kept. {% if request.user.is_approved %}<a href="{% url 'person-trail' request.user.pk %}">See my location history</a>{% endif %}</p>
   {% if tracking.count %}
-  <form method="post" action="{% url 'account_tracking' %}" onsubmit="return confirm('Delete all of your location history now?')">{% csrf_token %}
+  <form method="post" action="{% url 'account_tracking' %}" data-ask="Delete all of your location history now?">{% csrf_token %}
     <input type="hidden" name="delete_history" value="1"><button class="btn small danger" type="submit">Delete my location history</button>
   </form>
   {% endif %}

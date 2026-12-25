@@ -15,7 +15,7 @@
   </form>
   {% endif %}
   <form method="get" class="row wrap report-log-filter">
-    <label><span>Show</span><select name="status" onchange="this.form.submit()"><option value="">Everyone listed</option>{% for key, label in statuses %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label><span>Show</span><select name="status" data-autosubmit><option value="">Everyone listed</option>{% for key, label in statuses %}<option value="{{ key }}"{% if key == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <noscript><button class="btn small" type="submit">Show</button></noscript>
     <a class="btn small" href="{{ csv_url }}{% if status %}?status={{ status }}{% endif %}" download>Export CSV</a>
   </form>
