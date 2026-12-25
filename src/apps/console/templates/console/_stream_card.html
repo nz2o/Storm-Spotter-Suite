@@ -47,11 +47,4 @@
   </form>
   {% if stream.baseline_at %}<p class="muted">Baselined at <span class="mono">{{ stream.baseline_at|local:"Y-m-d H:i" }}</span></p>{% endif %}
   {% if result %}{% include "console/_result.html" with ok=result.ok detail=result.detail %}{% endif %}
-  {% if form.split_by_cwa %}<script nonce="{{ csp_nonce }}">
-    (function () {
-      var card = document.getElementById("stream-{{ stream.code }}");
-      var box = card.querySelector("input[name=split_by_cwa]"), rows = card.querySelector(".cwa-split");
-      box.addEventListener("change", function () { rows.hidden = !box.checked; });
-    })();
-  </script>{% endif %}
 </section>
