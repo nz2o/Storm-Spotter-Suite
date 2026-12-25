@@ -75,6 +75,10 @@ class User(AbstractUser):
     # administrators) may show this person at their saved Home place (else their ZIP code
     # centre), only if they opt in here. Off: their FCC license address, if any.
     home_in_positions = models.BooleanField(default=False)
+    # Home radar (owner request 2026-12-24): a NEXRAD site id ("BMX") the map's single-site
+    # radar always uses, overriding the automatic choice (apps.alerts.auto_radar). Empty:
+    # automatic.
+    home_radar = models.CharField(max_length=3, blank=True, default="")
     # My Alerts (owner requests 2026-12-19), set in Places → Location tracking:
     # - Slack direct messages when their position is inside an alert of these event types
     #   (EventType names); Tornado Warning unless they change it.

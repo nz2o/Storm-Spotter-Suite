@@ -700,6 +700,15 @@ Sending a full page (500) of Address problems to a geocoder, ignoring or pinning
 | New index **`uls_license_norm`** on `uls_license (norm_key) WHERE norm_key IS NOT NULL` (`uls/0011`, built `CONCURRENTLY` so the FCC loads and geocoding aren't blocked while it builds) | The filed spellings of an address, for its Fix page and the bulk actions. About as large as `uls_license_raw_key` (a uuid per geocoded license). Partial: licenses never geocoded have no `norm_key` |
 | No other schema change | The bulk actions now look all ticked addresses up in two queries rather than two each, and a bulk pin moves the licenses in the background (the `apply_fixes` task, which now also works out their counties and ZIP areas) |
 
+## 61. Round 56: Home radar (2026-12-24, MVP3 backlog)
+
+Automatic radar site for the live map (FR-189); a person can fix their own instead.
+
+| Change | Why |
+|---|---|
+| New column **`accounts_user.home_radar`** `varchar(3) NOT NULL` (default `''`; `accounts/0027`) | The NEXRAD site id (e.g. `BMX`) the person chose in their profile; empty = automatic. Adding a column with a constant default doesn't rewrite the table |
+| No other schema change | The automatic choice reads existing rows (`accounts_user_presence`, `accounts_saved_place`, `accounts_user_office`, `alerts_office`); the position window is a `core_site_setting` row (`map.auto_radar`) |
+
 ## Regenerating the DDL
 
 ```

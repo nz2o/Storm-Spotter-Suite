@@ -59,6 +59,16 @@
     <div class="row"><button class="btn primary" type="submit">Save</button></div>
   </form>
 </details>
+<details class="panel fold" id="auto-radar"{% if open == "auto-radar" %} open{% endif %}>
+  <summary><h2>Automatic radar</h2>
+    <span class="muted">positions up to {{ auto_radar.settings.position_hours }} hours old choose the radar</span>
+  </summary>
+  <p class="muted">For single-site radar, the map picks the radar nearest each person: their live location (live tracking on) or APRS position if it's recent enough, else their Home place (or ZIP code), else the middle of their primary CWA, else the middle of this site's primary CWA. A radar with nothing current is passed over for the next. A Home radar chosen in someone's profile overrides all of this for them, and anyone can pick a radar on the map for the moment.</p>
+  <form method="post" action="{% url 'console:auto-radar-settings' %}" class="stack">{% csrf_token %}
+    <label>A position counts for <select name="position_hours">{% for h in auto_radar.hours %}<option value="{{ h }}"{% if h == auto_radar.settings.position_hours %} selected{% endif %}>{{ h }} hours</option>{% endfor %}</select></label>
+    <div class="row"><button class="btn primary" type="submit">Save</button></div>
+  </form>
+</details>
 <details class="panel fold" id="playback"{% if open == "playback" %} open{% endif %}>
   <summary><h2>Playback</h2>
     <span class="muted">up to {{ playback.settings.max_hours }} h at a time, {% if playback.settings.max_days %}back {{ playback.settings.max_days }} days{% else %}any time back{% endif %}</span>

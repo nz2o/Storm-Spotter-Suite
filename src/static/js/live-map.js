@@ -17,7 +17,7 @@
     alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn, uls: !!cfg.ulsDefaultOn, people: false,
     netReports: true, stations: true, netNotes: true, netKeyPoints: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
-    refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSource: "auto",
+    refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSiteMode: "auto", radarSource: "auto",
   };
   var prefs = Object.assign({}, defaults);
   var savedPrefs = window.sssPrefs.get(PREFS_KEY);
@@ -270,6 +270,9 @@
     var html = esc(text || "");
     // Which feed the picture comes from (Level II / Level III, and whose).
     if (text && source) html += '<div class="radar-source-line">Source: ' + esc(source) + "</div>";
+    if (text && !problem && radarAutoWhy && autoSite() && productInfo(prefs.radarProduct).site && !pb) {
+      html += '<div class="radar-source-line">Automatic: ' + esc(radarAutoWhy) + "</div>";
+    }
     if (scale && scale.length) {
       var stops = scale.map(function (s) {
         var pct = (s[0] - scale[0][0]) / (scale[scale.length - 1][0] - scale[0][0]) * 100;
@@ -298,6 +301,12 @@
     return sitesPromise;
   }
   function siteName(id) { return id ? "K" + id : "none"; }
+  // Automatic radar site (owner request 2026-12-24): the server picks it per request from
+  // the person's Home radar, else where they are, Home place, primary CWA, the site's CWA
+  // (apps.alerts.auto_radar). "Pick on map" fixes a site until Automatic is chosen again.
+  function autoSite() { return prefs.radarSiteMode !== "pick"; }
+  var radarAutoSite = "", radarAutoWhy = "", radarAutoHome = false;
+  function shownSite() { return autoSite() ? radarAutoSite : prefs.radarSite; }
   function nearestSite(sites) {
     var c = map.getCenter(), best = null, bestD = Infinity;
     sites.forEach(function (s) {
@@ -307,10 +316,10 @@
     return best;
   }
 
-  function loadRadar() {
+  function loadRadar(siteOverride) {
     if (!prefs.radar || pb) return;  // playback draws its own radar frames
     var product = productInfo(prefs.radarProduct);
-    if (product.site && !prefs.radarSite) {
+    if (product.site && !autoSite() && !prefs.radarSite) {
       loadSites().then(function (sites) {
         var s = nearestSite(sites);
         if (!s) { setCaption("Radar sites unavailable just now.", true); return; }
@@ -319,8 +328,9 @@
       return;
     }
     var seq = ++radarSeq;
+    var site = autoSite() ? (siteOverride || "auto") : prefs.radarSite;
     var url = cfg.radarInfoUrl + "?product=" + encodeURIComponent(product.id) +
-      (product.site ? "&site=" + encodeURIComponent(prefs.radarSite) : "") +
+      (product.site ? "&site=" + encodeURIComponent(site) : "") +
       "&source=" + encodeURIComponent(prefs.radarSource);
     var pal = paletteChoice(paletteMoment(product.id));
     if (pal) url += "&palette=" + encodeURIComponent(pal[0]);
@@ -328,6 +338,22 @@
       .then(function (r) { return r.json(); })
       .then(function (info) {
         if (seq !== radarSeq || !prefs.radar) return;  // a newer request, or radar turned off
+        if (info.autoNone) {
+          // Nothing to go on (signed out, no CWA yet): the radar nearest the middle of the map.
+          loadSites().then(function (sites) {
+            var near = nearestSite(sites);
+            if (!near) { setCaption("Radar sites unavailable just now.", true); return; }
+            radarAutoSite = near.id; radarAutoWhy = "nearest the middle of the map";
+            syncControls(); loadRadar(near.id);
+          });
+          return;
+        }
+        if (product.site && autoSite()) {
+          if (info.site) radarAutoSite = info.site;
+          if (info.autoWhy) radarAutoWhy = info.autoWhy;
+          radarAutoHome = !!info.autoHome;
+          syncControls();
+        }
         if (info.error) { radar.clearLayers(); radarSig = ""; setCaption(info.error, true); return; }
         var sig = info.kind + " " + info.url + " " + (info.layers || "") + " " + (info.time || "");
         if (sig !== radarSig) {
@@ -369,14 +395,14 @@
     loadSites().then(function (sites) {
       if (!sites.length) { setCaption("Radar sites unavailable just now.", true); return; }
       picker = L.layerGroup(sites.map(function (s) {
-        var on = s.id === prefs.radarSite;
+        var on = s.id === shownSite();
         var m = L.circleMarker([s.lat, s.lon], {
           pane: "pickPane", radius: on ? 8 : 6, color: "#ffffff", weight: 2,
           fillColor: on ? "#f0a830" : "#3b82f6", fillOpacity: 1,
         });
         m.bindTooltip("K" + esc(s.id) + " · " + esc(s.name), { direction: "top" });
         m.on("click", function () {
-          prefs.radarSite = s.id;
+          prefs.radarSite = s.id; prefs.radarSiteMode = "pick";
           if (!productInfo(prefs.radarProduct).site) prefs.radarProduct = "N0B";
           prefs.radar = true;
           savePrefs(); stopPick(); applyLayers(); radarSig = ""; loadRadar();
@@ -1722,8 +1748,10 @@
         '<label>' + choose("radarProduct", cfg.radarProducts.map(function (p) { return [p.id, p.label]; })) + "</label>" +
         '<label class="radar-source">Source ' + choose("radarSource", radarSources) + "</label>" +
         (radarPal ? '<label class="radar-source" data-radar-colours>Colours <select data-radar-palette aria-label="Radar colours"></select></label>' : "") +
-        '<div class="radar-site">Site <b data-site-label>' + siteName(prefs.radarSite) + '</b> ' +
-          '<button type="button" class="btn small" data-action="pick-site">Pick on map</button></div>' +
+        '<div class="radar-site">Site <b data-site-label>' + siteName(shownSite()) + '</b> ' +
+          '<span class="small muted" data-site-mode></span> ' +
+          '<button type="button" class="btn small" data-action="pick-site">Pick on map</button> ' +
+          '<button type="button" class="btn small" data-action="auto-site" title="Choose the radar automatically again">Automatic</button></div>' +
         '<label class="radar-opacity">Opacity <input type="range" min="10" max="100" step="5" data-radar-opacity aria-label="Radar opacity">' +
           ' <span class="mono" data-radar-opacity-label></span></label>' +
       "</div>" +
@@ -1832,6 +1860,9 @@
         return;
       }
       if (ev.target.closest("[data-action=pick-site]")) startPick();
+      if (ev.target.closest("[data-action=auto-site]")) {
+        prefs.radarSiteMode = "auto"; savePrefs(); radarSig = ""; syncControls(); loadRadar();
+      }
     });
     return div;
   }
@@ -2381,7 +2412,16 @@
     root.querySelectorAll("select[data-text]").forEach(function (sel) { sel.value = prefs[sel.getAttribute("data-pref")]; });
     var label = root.querySelector("[data-site-label]");
     // With the mosaic every site is shown; picking a site switches to that site's radar.
-    if (label) label.textContent = productInfo(prefs.radarProduct).site ? siteName(prefs.radarSite) : "all (mosaic)";
+    var single = productInfo(prefs.radarProduct).site;
+    if (label) label.textContent = single ? (shownSite() ? siteName(shownSite()) : "choosing…") : "all (mosaic)";
+    var mode = root.querySelector("[data-site-mode]");
+    if (mode) {
+      mode.textContent = !single ? "" : !autoSite() ? "(picked)" :
+        radarAutoHome ? "(your Home radar, set in your profile)" : "(automatic)";
+      mode.title = single && autoSite() ? radarAutoWhy : "";
+    }
+    var autoBtn = root.querySelector("[data-action=auto-site]");
+    if (autoBtn) autoBtn.hidden = autoSite();
     var pct = Math.round(radarOpacity() * 100);
     var slider = root.querySelector("[data-radar-opacity]");
     if (slider && document.activeElement !== slider) slider.value = pct;
@@ -2638,7 +2678,7 @@
     }
     var product = productInfo(prefs.radarProduct);
     var params = "start=" + encodeURIComponent(start.toISOString()) + "&end=" + encodeURIComponent(end.toISOString()) +
-      "&product=" + encodeURIComponent(product.id) + (product.site && prefs.radarSite ? "&site=" + encodeURIComponent(prefs.radarSite) : "");
+      "&product=" + encodeURIComponent(product.id) + (product.site && (shownSite() || autoSite()) ? "&site=" + encodeURIComponent(shownSite() || "auto") : "");
     var filter = window.sssReportFilter ? window.sssReportFilter.query() : "";
     pbStatus("Loading…");
     fetch(cfg.playback.url + "?" + params + (filter ? "&" + filter : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })

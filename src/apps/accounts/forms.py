@@ -189,6 +189,7 @@ class ProfileForm(forms.ModelForm):
             "spotter_training_latest",
             "time_zone",
             "zip_code",
+            "home_radar",
         ]
         labels = {
             "callsign": "Amateur radio callsign",
@@ -226,6 +227,7 @@ class ProfileForm(forms.ModelForm):
         self.fields["first_name"].required = True
         self.fields["last_name"].required = True
         self._time_zone_field()
+        self._home_radar_field()
         needed = "Needed before submitting spotter reports or using net control."
         for name in ("emergency_contact_name", "emergency_contact_phone"):
             self.fields[name].hide_optional = True
@@ -242,6 +244,24 @@ class ProfileForm(forms.ModelForm):
             choices=[("", f"Site default: {timezones.label(default)}"), *timezones.US_ZONES],
             help_text="The site shows times in this zone, and storm report times are "
             "entered in it.",
+        )
+
+    def _home_radar_field(self):
+        from apps.alerts import auto_radar
+
+        choices = auto_radar.site_choices()
+        current = self.instance.home_radar
+        if current and current not in dict(choices):  # a site since retired: keep it listed
+            choices.append((current, current))
+        self.fields["home_radar"] = forms.ChoiceField(
+            label="Home radar",
+            required=False,
+            choices=[("", "Automatic"), *choices],
+            help_text="The radar the map uses for single-site radar (reflectivity, "
+            "velocity and the rest). Choosing one overrides the automatic choice "
+            "everywhere. Automatic picks the radar nearest you: your live location or "
+            "APRS position (if recent), else your Home place, else your primary CWA, "
+            "else this site's CWA.",
         )
 
     def clean_callsign(self):

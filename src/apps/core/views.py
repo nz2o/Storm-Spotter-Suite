@@ -199,17 +199,56 @@ def map_radar(request):
     """What the live map's radar layer should show for a product (and site)."""
     from apps.alerts import radar
 
-    info = radar.map_radar(
-        request.GET.get("product", "mosaic"),
-        request.GET.get("site"),
-        source=request.GET.get("source", "auto"),
-        palette=request.GET.get("palette") or None,
-    )
+    product = request.GET.get("product", "mosaic")
+    site = request.GET.get("site")
+    options = {
+        "source": request.GET.get("source", "auto"),
+        "palette": request.GET.get("palette") or None,
+    }
+    if site == "auto" and radar.MAP_PRODUCTS.get(product, {}).get("site"):
+        info = _auto_radar(request.user, product, options)
+        response = JsonResponse(info)
+        # Worked out from where this person is (and their profile): never shared by a cache,
+        # and asked again each time, so a new position or Home radar shows at once.
+        response["Cache-Control"] = "private, no-cache"
+        return response
+    info = radar.map_radar(product, site, **options)
     response = JsonResponse(
         info, status=400 if "error" in info and "Unknown" in info["error"] else 200
     )
     response["Cache-Control"] = "public, max-age=15"  # rechecked while a scan is due
     return response
+
+
+def _auto_radar(user, product, options):
+    """The automatic radar site's picture: the first candidate with something current (a
+    Home radar has no fallback). Adds site and autoWhy; {"autoNone": true} when there's
+    nothing to go on, and the map uses the radar nearest its middle."""
+    from apps.alerts import auto_radar, radar
+
+    found = auto_radar.candidates(user)
+    if not found:
+        return {"autoNone": True}
+    first_error = None
+    for candidate in found:
+        info = radar.map_radar(product, candidate.site, **options)
+        if "error" not in info:
+            if candidate is not found[0]:
+                info["autoWhy"] = (
+                    f"{candidate.why}; {radar.icao(found[0].site)} has nothing current"
+                )
+            else:
+                info["autoWhy"] = candidate.why
+            info["site"] = candidate.site
+            info["autoHome"] = candidate.home
+            return info
+        first_error = first_error or info
+    first_error["site"] = found[0].site
+    first_error["autoWhy"] = found[0].why
+    first_error["autoHome"] = found[0].home
+    if found[0].home:
+        first_error["error"] += " Your Home radar is set in your profile; clear it for automatic."
+    return first_error
 
 
 @require_GET
@@ -843,6 +882,11 @@ def map_playback(request):
     start, end = start.replace(second=0, microsecond=0), end.replace(second=0, microsecond=0)
     product = request.GET.get("product", "mosaic")
     site = request.GET.get("site", "")
+    if site == "auto":  # the map's automatic radar: its first choice for this person
+        from apps.alerts import auto_radar
+
+        found = auto_radar.candidates(request.user)
+        site = found[0].site if found else ""
     key = f"playback:{start:%Y%m%d%H%M}:{end:%Y%m%d%H%M}:{product}:{site}"
     shared = cache.get(key)
     if shared is None:

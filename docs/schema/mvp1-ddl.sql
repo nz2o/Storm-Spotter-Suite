@@ -361,6 +361,7 @@ CREATE TABLE public.accounts_user (
     toast_aprs boolean NOT NULL,
     toast_my_alerts boolean NOT NULL,
     slack_mention_inside boolean NOT NULL,
+    home_radar character varying(3) NOT NULL,
     CONSTRAINT accounts_user_approval_status CHECK (((approval_status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT accounts_user_callsign_format CHECK (((callsign IS NULL) OR ((callsign)::text ~ '^[A-Z0-9/]{3,10}$'::text))),
     CONSTRAINT accounts_user_dmr_id_digits CHECK ((((dmr_id)::text = ''::text) OR ((dmr_id)::text ~ '^[0-9]{1,10}$'::text))),
