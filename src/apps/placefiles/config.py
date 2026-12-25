@@ -77,7 +77,7 @@ _CHOICES = {
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     value = dict(DEFAULTS)
     if row and isinstance(row.value, dict):
         value.update({k: v for k, v in row.value.items() if k in DEFAULTS})

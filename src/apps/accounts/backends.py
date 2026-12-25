@@ -1,10 +1,13 @@
 """Permissions for the administrator role (owner report 2026-12-16).
 
+
 The role makes an account staff (Config and the admin panel), but Django's admin also checks
 per-model permissions, which only superusers had: an administrator who isn't a superuser (e.g.
 one who signs in with Slack) got 403 in Data admin. This backend gives an active, staff
 member of the "administrator" group every permission, like a superuser, including for models
 added later. It never authenticates anyone (authenticate returns None)."""
+
+from .roles import in_role
 
 ROLE = "administrator"
 
@@ -18,7 +21,7 @@ class AdministratorRoleBackend:
             return False
         cached = getattr(user, "_sss_admin_role", None)
         if cached is None:
-            cached = user.groups.filter(name=ROLE).exists()
+            cached = in_role(user, ROLE)
             user._sss_admin_role = cached
         return cached
 

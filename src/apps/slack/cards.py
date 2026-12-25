@@ -25,7 +25,7 @@ COLOR_BLOCK = "sss_color"  # never sent: apps.slack.delivery turns it into the a
 
 def get():
     try:
-        row = SiteSetting.objects.filter(key=KEY).first()
+        row = SiteSetting.read(KEY)
     except Exception:  # noqa: BLE001  no database (some tests): the defaults
         return dict(DEFAULTS)
     saved = row.value if row and isinstance(row.value, dict) else {}

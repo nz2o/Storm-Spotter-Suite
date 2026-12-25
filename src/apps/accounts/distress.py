@@ -24,6 +24,7 @@ from django.utils import timezone
 from apps.core.models import SiteSetting
 
 from .models import DistressCall
+from .roles import in_role
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class DistressProblem(ValueError):
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     value = dict(DEFAULTS)
     if row and isinstance(row.value, dict):
         value.update({k: v for k, v in row.value.items() if k in DEFAULTS})
@@ -95,7 +96,7 @@ def is_responder(user):
         return False
     if user.is_staff or user.is_superuser:
         return True
-    return user.groups.filter(name__in=RESPONDER_GROUPS).exists()
+    return in_role(user, *RESPONDER_GROUPS)
 
 
 def can_see(user):

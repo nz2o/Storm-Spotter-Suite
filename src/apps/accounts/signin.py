@@ -39,7 +39,7 @@ TEAM_ID_RE = re.compile(r"^[TE][A-Z0-9]{6,15}$")
 
 
 def _get(key, default):
-    row = SiteSetting.objects.filter(key=key).first()
+    row = SiteSetting.read(key)
     return row.value if row is not None else default
 
 

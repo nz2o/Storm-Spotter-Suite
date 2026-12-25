@@ -63,7 +63,7 @@ class AvatarError(Exception):
 
 # --- settings (Config → Accounts → Profile photos) -----------------------------------------
 def get_config():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
     out = dict(DEFAULTS)
     out["uploads"] = bool(saved.get("uploads", DEFAULTS["uploads"]))

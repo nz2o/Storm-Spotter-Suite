@@ -108,7 +108,9 @@ class Viewer:
         if self.ok and not self.admin:
             from apps.nets import access as net_access
 
-            roles = set(viewer.groups.values_list("name", flat=True))
+            from .roles import names as role_names
+
+            roles = set(role_names(viewer))
             self._always = bool(roles & {MODERATOR_ROLE, PUBLIC_SAFETY_ROLE})
             self._public_safety = PUBLIC_SAFETY_ROLE in roles
             self._moderator = MODERATOR_ROLE in roles

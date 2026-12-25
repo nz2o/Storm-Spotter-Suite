@@ -59,7 +59,7 @@ def labels():
 def get():
     """The site order, top first: the saved one (unknown keys dropped), with any built-in
     layer missing from it put back where the default has it."""
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, list) else []
     known = set(labels())
     order = []

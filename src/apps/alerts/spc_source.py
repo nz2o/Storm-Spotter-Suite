@@ -36,7 +36,7 @@ DEFAULTS = {"primary": "spc", "fallback": "iem"}
 
 
 def config():
-    row = SiteSetting.objects.filter(key=SETTING_KEY).first()
+    row = SiteSetting.read(SETTING_KEY)
     value = row.value if row and isinstance(row.value, dict) else {}
     out = dict(DEFAULTS)
     if value.get("primary") in SOURCES:

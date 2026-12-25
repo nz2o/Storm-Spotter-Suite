@@ -90,9 +90,9 @@ def load(url=None, data=None, now=None):
 
 
 def status():
-    row = SiteSetting.objects.filter(key=STATUS_KEY).first()
+    row = SiteSetting.read(STATUS_KEY)
     value = row.value if row and isinstance(row.value, dict) else {}
-    error = SiteSetting.objects.filter(key=STATUS_KEY + ".error").first()
+    error = SiteSetting.read(STATUS_KEY + ".error")
     from django.utils.dateparse import parse_datetime
 
     at = parse_datetime(value.get("at") or "") if value.get("at") else None

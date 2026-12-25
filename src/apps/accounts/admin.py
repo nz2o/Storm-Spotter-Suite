@@ -19,6 +19,7 @@ from .models import (
     UserRemoval,
     UserSuspension,
 )
+from .roles import in_role
 
 ROLES = ["administrator", "moderator", "standard"]
 
@@ -327,9 +328,7 @@ class UserAdmin(BaseUserAdmin):
 
     def remove_view(self, request, user_id):
         """FR-102 / FR-109: remove an account. Under 13 always deletes everything."""
-        if not (
-            request.user.is_superuser or request.user.groups.filter(name="administrator").exists()
-        ):
+        if not (request.user.is_superuser or in_role(request.user, "administrator")):
             messages.error(request, "Only administrators can remove accounts.")
             return redirect("admin:accounts_user_changelist")
         user = get_object_or_404(User, pk=user_id)

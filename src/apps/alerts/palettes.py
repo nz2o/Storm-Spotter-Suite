@@ -225,7 +225,7 @@ def gr_scale(parsed):
 
 
 def _stored():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     value = row.value if row and isinstance(row.value, dict) else {}
     custom = [c for c in value.get("custom", []) if isinstance(c, dict) and c.get("id")]
     defaults = value.get("defaults") if isinstance(value.get("defaults"), dict) else {}

@@ -163,7 +163,7 @@ def office_states():
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     value = dict(DEFAULTS)
     if row and isinstance(row.value, dict):
         value.update({k: v for k, v in row.value.items() if k in DEFAULTS})
@@ -230,7 +230,7 @@ def services(cfg=None):
 def state():
     """What the refresh job has done, per service: {"amateur": {...}, "gmrs": {...}} with
     each file's Last-Modified time, so the same file isn't loaded twice."""
-    row = SiteSetting.objects.filter(key=STATE_KEY).first()
+    row = SiteSetting.read(STATE_KEY)
     return dict(row.value) if row and isinstance(row.value, dict) else {}
 
 
@@ -257,7 +257,7 @@ def api_key(name):
     """A keyed geocoder's API key ("" if none, or it can't be decrypted)."""
     from apps.core.crypto import SecretUnavailable, decrypt
 
-    row = SiteSetting.objects.filter(key=API_KEY_ROWS[name]).first()
+    row = SiteSetting.read(API_KEY_ROWS[name])
     if not row or not isinstance(row.value, dict):
         return ""
     try:

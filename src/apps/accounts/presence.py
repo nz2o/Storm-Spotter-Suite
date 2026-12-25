@@ -58,7 +58,7 @@ class PresenceError(Exception):
 
 
 def config():
-    row = SiteSetting.objects.filter(key=CONFIG_KEY).first()
+    row = SiteSetting.read(CONFIG_KEY)
     value = dict(CONFIG_DEFAULTS)
     if row and isinstance(row.value, dict):
         value.update({k: v for k, v in row.value.items() if k in CONFIG_DEFAULTS})

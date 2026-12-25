@@ -14,6 +14,8 @@
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.accounts.roles import in_role
+
 from .models import ContentFlag, SpotterReport
 
 HIDDEN_PREFIX = "Code of Conduct"
@@ -38,7 +40,7 @@ def can_moderate(user):
         return False
     if user.is_superuser:
         return True
-    return user.groups.filter(name__in=["moderator", "administrator"]).exists()
+    return in_role(user, *["moderator", "administrator"])
 
 
 def open_flag_count():

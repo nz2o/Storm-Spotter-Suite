@@ -130,7 +130,7 @@ def prepare():
 def _record():
     from apps.core.models import SiteSetting
 
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     value = row.value if row and isinstance(row.value, dict) else {}
     return {"states": dict(value.get("states") or {}), "nation": value.get("nation")}
 

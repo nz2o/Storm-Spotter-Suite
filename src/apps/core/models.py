@@ -52,11 +52,25 @@ class SiteSetting(models.Model):
         related_name="+",
     )
 
+    MEMO = "site_setting"
+
     class Meta:
         db_table = "core_site_setting"
 
     def __str__(self):
         return self.key
+
+    @classmethod
+    def read(cls, key):
+        """The row for key, or None: what filter(key=key).first() returns, but asked once
+        per web request (apps.core.request_memo; any save or delete forgets). Each caller
+        gets its own copy, so changing one in place never shows up in another's."""
+        import copy
+
+        from . import request_memo
+
+        row = request_memo.get(cls.MEMO, key, lambda: cls.objects.filter(key=key).first())
+        return copy.deepcopy(row)
 
 
 class RetentionPolicy(AuditModel):

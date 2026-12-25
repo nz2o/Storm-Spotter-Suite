@@ -107,6 +107,8 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 MIDDLEWARE = [
+    # Settings and roles asked for many times in one request are read once (request_memo).
+    "apps.core.request_memo.RequestMemoMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     # Above Session/CSRF middleware so its response pass sees the cookies they set.
@@ -276,6 +278,18 @@ MEDIA_ROOT = Path(env("DJANGO_MEDIA_ROOT", "/app/media"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REDIS_URL = env("REDIS_URL", "redis://redis:6379/0")
+# Django's cache (sign-in rate limits, cooldowns, short-lived results) in the same Redis, so
+# every process shares it: web workers, the admin service and Celery. Without this each
+# process kept its own copy, so a worker's result or the admin's "clear" never reached the
+# web workers, and per-person limits counted once per worker. Redis down: see the backend.
+CACHES = {
+    "default": {
+        "BACKEND": "apps.core.cache_backend.TolerantRedisCache",
+        "LOCATION": REDIS_URL,
+        "KEY_PREFIX": "sss:dj",
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+    }
+}
 CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = None
 CELERY_TIMEZONE = "UTC"

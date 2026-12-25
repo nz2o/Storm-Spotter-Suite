@@ -82,7 +82,7 @@ def clean_url(url):
 
 
 def get():
-    row = SiteSetting.objects.filter(key=KEY).first()
+    row = SiteSetting.read(KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
     out = {}
     for kind, default in DEFAULTS.items():
@@ -165,7 +165,7 @@ ROAD_OVERLAY_CREDIT = "Roads and places: Esri"
 
 
 def alert_style():
-    row = SiteSetting.objects.filter(key=ALERT_MAP_KEY).first()
+    row = SiteSetting.read(ALERT_MAP_KEY)
     value = row.value if row and isinstance(row.value, dict) else {}
     style = value.get("style")
     return style if style in ALERT_STYLES else "roads"
