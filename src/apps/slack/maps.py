@@ -5,6 +5,7 @@ Rendering needs outbound access to the tile server (MAP_TILE_URL). Any failure r
 None and the post goes out without an image rather than not at all.
 """
 
+import contextlib
 import io
 import json
 import logging
@@ -74,6 +75,29 @@ def _map(url_template=None):
     )  # fmt: skip
 
 
+def _render(static_map, **kwargs):
+    """static_map.render(), without its per-tile prints. staticmap prints "request failed"
+    for each tile that doesn't load and retries them (three rounds, then it raises); under
+    Celery each print became a warning in Config → Status. One summary line instead; a
+    render that still fails raises as before, for the caller (the alert map tries the next
+    base map)."""
+    from urllib.parse import urlsplit
+
+    printed = io.StringIO()
+    done = False
+    try:
+        with contextlib.redirect_stdout(printed):
+            image = static_map.render(**kwargs)
+        done = True
+        return image
+    finally:
+        failed = [line for line in printed.getvalue().splitlines() if "request failed" in line]
+        if failed:
+            host = urlsplit(failed[0].rsplit(" ", 1)[-1]).hostname or "the tile server"
+            outcome = "loaded on retry" if done else "gave up"
+            logger.info("Map tiles: %d request(s) to %s failed (%s)", len(failed), host, outcome)
+
+
 def _darken(image):
     """Light road tiles made dark, like the live map's dark mode (invert, turn the hues back,
     then a little dimmer, flatter and greyer)."""
@@ -108,7 +132,7 @@ def _alert_base(frame):
         zoom = min(static_map._calculate_zoom(), source["native"])
         center = ((frame.extent[0] + frame.extent[2]) / 2, (frame.extent[1] + frame.extent[3]) / 2)
         try:
-            image = static_map.render(zoom=zoom, center=center).convert("RGBA")
+            image = _render(static_map, zoom=zoom, center=center).convert("RGBA")
         except Exception as exc:  # noqa: BLE001  tiles that won't load: the next source
             logger.info("Alert map base %s unavailable: %s", source["url"], exc)
             last = exc
@@ -120,7 +144,7 @@ def _alert_base(frame):
 
 
 def _png(static_map):
-    image = static_map.render()
+    image = _render(static_map)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
@@ -390,7 +414,7 @@ def render_point_png(point, color="#FF00FF", icon=None):
             static_map.add_marker(CircleMarker((point.x, point.y), color, 12))
             return _png(static_map)
         static_map.add_marker(CircleMarker((point.x, point.y), "#00000000", 1))  # frames it
-        image = static_map.render().convert("RGBA")
+        image = _render(static_map).convert("RGBA")
         from apps.reports import icons
 
         badge = icons.badge(icon, 40, ring=color)
@@ -548,7 +572,7 @@ def render_outlook_png(product, boundaries, margin_degrees=1.5):
                         static_map.add_polygon(
                             Polygon(list(part.exterior_ring.coords), fill, stroke)
                         )
-        image = static_map.render(zoom=zoom, center=center)
+        image = _render(static_map, zoom=zoom, center=center)
         _draw_outlines(static_map, image, boundaries)
         return _png_image(image)
     except Exception:

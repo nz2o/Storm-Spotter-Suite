@@ -14,7 +14,7 @@
   var netMode = !!cfg.net;
 
   var defaults = {
-    alerts: true, reports: !netMode, cwas: true, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn, uls: !!cfg.ulsDefaultOn, people: false,
+    alerts: true, reports: !netMode, cwas: true, grid: false, radar: false, repeaters: true, outlooks: true, gauges: true, obs: false, nwr: false, aprs: !!cfg.aprsDefaultOn, aprsWx: !!cfg.aprsWxDefaultOn, aprsPower: !!cfg.aprsPowerDefaultOn, uls: !!cfg.ulsDefaultOn, people: false,
     netReports: true, stations: true, netNotes: true, netKeyPoints: true, myPlaces: true,
     spc: false, spcView: "D1:cat", mds: false,
     refresh: 60, theme: "dark", basemap: "roads", radarProduct: "mosaic", radarSite: "", radarSiteMode: "auto", radarSource: "auto",
@@ -172,7 +172,11 @@
   // Roads in dark uses MAP_TILE_URL_DARK when the site has one, otherwise darkens the light
   // tiles. Satellite and topographic are shown as they are; when the preferred source
   // won't load (its first tiles all fail), the map switches to the site's fallback.
-  var base = null, baseFailed = {};
+  // The hybrids ("… with roads") draw road and place-name tiles over the base, in their own
+  // pane: above the base map, under every data layer (those start at 340, applyOrder).
+  var base = null, baseFailed = {}, baseOverlays = [];
+  map.createPane("baseLabelPane").style.zIndex = 330;
+  map.getPane("baseLabelPane").style.pointerEvents = "none";
   function setBase() {
     var dark = prefs.theme === "dark", info = basemapInfo(prefs.basemap);
     var src, className = "";
@@ -186,6 +190,14 @@
       src = baseFailed[info.key] && info.fallback ? info.fallback : info;
     }
     if (base) map.removeLayer(base);
+    baseOverlays.forEach(function (o) { map.removeLayer(o); });
+    baseOverlays = ((info && info.overlays) || []).map(function (url, i) {
+      return L.tileLayer(url, {
+        pane: "baseLabelPane", maxZoom: 18, maxNativeZoom: 18,
+        attribution: i === 0 ? info.overlayAttribution : "",
+        referrerPolicy: "strict-origin-when-cross-origin",
+      }).addTo(map);
+    });
     var layer = base = L.tileLayer(src.url, {
       maxZoom: 18,
       maxNativeZoom: Math.min(src.native || 18, 18),
@@ -212,7 +224,7 @@
   var LAYER_PANES = {
     myPlaces: "myPlacePane", netKeyPoints: "keyPointPane", netNotes: "netNotePane", stations: "stationPane", netReports: "netReportPane",
     reports: "reportPane", repeaters: "repeaterPane", outlooks: "outlookPane", gauges: "gaugePane", obs: "obsPane", alerts: "alertPane", mds: "mdPane",
-    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", uls: "ulsPane", people: "peoplePane", radar: "radarPane", cwas: "cwaPane",
+    spc: "spcPane", nwr: "nwrPane", districts: "districtPane", aprs: "aprsPane", aprsWx: "aprsWxPane", aprsPower: "aprsPowerPane", uls: "ulsPane", people: "peoplePane", radar: "radarPane", cwas: "cwaPane", grid: "gridPane",
   };
   Object.keys(LAYER_PANES).forEach(function (k) { map.createPane(LAYER_PANES[k]); });
   map.createPane("pickPane").style.zIndex = 650;
@@ -504,6 +516,62 @@
       return { color: "#e5e7eb", weight: f.properties.primary ? 2 : 1.5, opacity: 0.7, fill: false, dashArray: "2 4" };
     },
   });
+
+  // --- Maidenhead grid squares (owner request 2026-12-25) ---------------------------------
+  // Drawn here from the view, nothing fetched. The zoom picks the size: fields (20° × 10°,
+  // "EM"), squares (2° × 1°, "EM63"), subsquares (5' × 2.5', "EM63fj") or extended squares
+  // (30" × 15", "EM63fj42"), each labelled; the next size up is drawn bolder.
+  var GRID_LEVELS = [
+    { lon: 20, lat: 10, minZoom: 0 },
+    { lon: 2, lat: 1, minZoom: 6 },
+    { lon: 2 / 24, lat: 1 / 24, minZoom: 11 },
+    { lon: 2 / 240, lat: 1 / 240, minZoom: 15 },
+  ];
+  function maidenhead(lat, lon, pairs) {
+    var x = Math.min(Math.max(lon + 180, 0), 359.999999), y = Math.min(Math.max(lat + 90, 0), 179.999999);
+    var out = String.fromCharCode(65 + Math.floor(x / 20)) + String.fromCharCode(65 + Math.floor(y / 10));
+    if (pairs > 1) { x %= 20; y %= 10; out += Math.floor(x / 2) + "" + Math.floor(y); }
+    if (pairs > 2) { x %= 2; y %= 1; out += String.fromCharCode(97 + Math.floor(x * 12)) + String.fromCharCode(97 + Math.floor(y * 24)); }
+    if (pairs > 3) { x = (x * 12) % 1; y = (y * 24) % 1; out += Math.floor(x * 10) + "" + Math.floor(y * 10); }
+    return out;
+  }
+  window.sssMaidenhead = maidenhead;
+  var gridLayer = L.layerGroup();
+  function drawGrid() {
+    gridLayer.clearLayers();
+    if (!map.hasLayer(gridLayer)) return;
+    var zoom = map.getZoom(), level = 0;
+    while (level + 1 < GRID_LEVELS.length && zoom >= GRID_LEVELS[level + 1].minZoom) level++;
+    var g = GRID_LEVELS[level], b = map.getBounds();
+    var west = Math.max(-180, b.getWest()), east = Math.min(180, b.getEast());
+    var south = Math.max(-90, b.getSouth()), north = Math.min(90, b.getNorth());
+    var x0 = Math.floor((west + 180) / g.lon), x1 = Math.ceil((east + 180) / g.lon);
+    var y0 = Math.floor((south + 90) / g.lat), y1 = Math.ceil((north + 90) / g.lat);
+    if (x1 - x0 + y1 - y0 > 400) return;  // far too many lines to be of use: skip
+    var up = level ? GRID_LEVELS[level - 1] : null, eps = 1e-9;
+    function bold(v, step) { return up && Math.abs(v / step - Math.round(v / step)) < eps; }
+    var line = { pane: "gridPane", interactive: false, color: "#f59e0b", opacity: 0.8 };
+    for (var i = x0; i <= x1; i++) {
+      var lon = i * g.lon - 180;
+      L.polyline([[south, lon], [north, lon]], Object.assign({ weight: bold(lon + 180, up && up.lon) || !up ? 2 : 1 }, line)).addTo(gridLayer);
+    }
+    for (var j = y0; j <= y1; j++) {
+      var lat = j * g.lat - 90;
+      L.polyline([[lat, west], [lat, east]], Object.assign({ weight: bold(lat + 90, up && up.lat) || !up ? 2 : 1 }, line)).addTo(gridLayer);
+    }
+    if ((x1 - x0) * (y1 - y0) > 1500) return;  // lines only when labels would crowd
+    for (i = x0; i < x1; i++) {
+      for (j = y0; j < y1; j++) {
+        var cLat = (j + 0.5) * g.lat - 90, cLon = (i + 0.5) * g.lon - 180;
+        if (cLat < -90 || cLat > 90 || cLon < -180 || cLon > 180) continue;
+        L.marker([cLat, cLon], {
+          pane: "gridPane", interactive: false, keyboard: false,
+          icon: L.divIcon({ className: "grid-label", html: maidenhead(cLat, cLon, level + 1), iconSize: null }),
+        }).addTo(gridLayer);
+      }
+    }
+  }
+  map.on("moveend", function () { if (map.hasLayer(gridLayer)) drawGrid(); });
 
   // --- SPC outlook and Mesoscale Discussions (fetched only while turned on) ---------------
   var spcData = null, spcSeq = 0, mdSeq = 0;
@@ -1521,7 +1589,7 @@
   });
 
   function applyLayers() {
-    var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [radar, prefs.radar && !pb], [repeaters, prefs.repeaters]];
+    var pairs = [[alerts, prefs.alerts], [reports, prefs.reports], [cwas, prefs.cwas], [gridLayer, prefs.grid], [radar, prefs.radar && !pb], [repeaters, prefs.repeaters]];
     if (cfg.spcUrl) pairs.push([spc, prefs.spc], [mds, prefs.mds]);
     if (cfg.outlooksUrl) pairs.push([outlooks, prefs.outlooks]);
     if (cfg.gaugesUrl) pairs.push([gaugeLayer, prefs.gauges]);
@@ -1538,6 +1606,7 @@
       if (pair[1] && !map.hasLayer(pair[0])) {
         pair[0].addTo(map);
         if (pair[0] === radar) loadRadar();
+        if (pair[0] === gridLayer) drawGrid();
         if (pair[0] === spc) loadSpc();
         if (pair[0] === mds) loadMds();
         if (pair[0] === outlooks) loadOutlooks();
@@ -1567,10 +1636,10 @@
     myPlaces: "My places", netKeyPoints: "Net key points", netNotes: "Net log notes", stations: "Net stations", aprs: "APRS stations", aprsWx: "APRS weather", aprsPower: "APRS power and coverage", uls: "Radio operators (FCC)", people: "People positions", netReports: "The net's reports",
     reports: "Storm reports", repeaters: "Repeaters", outlooks: "Outlooks (HWO / AHD)", gauges: "River gauges", obs: "Surface observations", alerts: "Alerts",
     mds: "SPC mesoscale discussions", spc: "SPC outlook", nwr: "NOAA Weather Radio coverage", radar: "Radar", cwas: "NWS office areas",
-    districts: "Coordination districts",
+    grid: "Maidenhead grid squares", districts: "Coordination districts",
   };
   var DEFAULT_ORDER = ["myPlaces", "pl:*", "netKeyPoints", "netNotes", "stations", "people", "aprs", "aprsWx", "aprsPower", "netReports", "reports", "repeaters", "uls", "outlooks", "gauges", "obs", "pf:*",
-    "alerts", "mds", "spc", "nwr", "radar", "cwas", "districts"];
+    "alerts", "mds", "spc", "nwr", "radar", "grid", "cwas", "districts"];
   var pfCatalog = cfg.placefiles || [];
   function availableKey(k) {
     if (k.indexOf("pf:") === 0) return pfCatalog.some(function (p) { return "pf:" + p.id === k; });
@@ -1711,7 +1780,7 @@
         return '<label><input type="checkbox" data-alert-sig="' + s[0] + '"' + (prefs.alertSigOff[s[0]] ? "" : " checked") + "> " + s[1] + "</label>";
       }).join("") + "</div>" +
       check("reports", netMode ? "All storm reports" : "Storm reports") +
-      check("cwas", "NWS office areas (CWA)") + check("repeaters", "Repeaters") +
+      check("cwas", "NWS office areas (CWA)") + check("grid", "Maidenhead grid squares") + check("repeaters", "Repeaters") +
       (cfg.ulsUrl ? check("uls", cfg.ulsLabel || "Amateur operators (FCC)") +
         ((cfg.ulsServices || []).length > 1 ? '<div class="layer-filter" data-uls-filters>' + cfg.ulsServices.map(function (s) {
           return '<label><input type="checkbox" data-uls-service="' + esc(s[0]) + '"' + ((prefs.ulsHide || {})[s[0]] ? "" : " checked") + "> " + esc(s[1]) + "</label>";

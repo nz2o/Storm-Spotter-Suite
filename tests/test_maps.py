@@ -40,3 +40,57 @@ def test_dashes_split_a_line_into_dash_segments():
     assert len(segments) == 7  # 0-10, 15-25, ... 90-100
     assert segments[0][0] == (0, 0) and segments[0][-1] == (10.0, 0.0)
     assert segments[1][0] == (15.0, 0.0)
+
+
+def _tile_png():
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (256, 256), "#808080").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_tile_failures_are_one_log_line_not_a_print_each(monkeypatch, caplog, capsys):
+    """staticmap prints "request failed" per tile; under Celery each became a warning."""
+    import logging
+
+    import staticmap
+
+    png, seen = _tile_png(), set()
+
+    def flaky(self, url, **kwargs):  # every tile fails once, then loads
+        if url in seen:
+            return 200, png
+        seen.add(url)
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(staticmap.StaticMap, "get", flaky)
+    static_map = maps._map("https://tiles.example.test/{z}/{x}/{y}.png")
+    static_map.add_marker(staticmap.CircleMarker((-86.8, 33.5), "#FFFFFF", 10))
+    with caplog.at_level(logging.INFO, logger="apps.slack.maps"):
+        image = maps._render(static_map, zoom=8)
+    assert image.size == (maps.WIDTH, maps.HEIGHT)
+    assert "request failed" not in capsys.readouterr().out
+    lines = [r for r in caplog.records if r.name == "apps.slack.maps"]
+    assert len(lines) == 1 and lines[0].levelno == logging.INFO
+    assert "tiles.example.test failed (loaded on retry)" in lines[0].getMessage()
+
+
+def test_tiles_that_never_load_raise_for_the_fallback(monkeypatch, caplog, capsys):
+    import logging
+
+    import pytest
+    import staticmap
+
+    def down(self, url, **kwargs):
+        return 503, b""
+
+    monkeypatch.setattr(staticmap.StaticMap, "get", down)
+    static_map = maps._map("https://tiles.example.test/{z}/{x}/{y}.png")
+    static_map.add_marker(staticmap.CircleMarker((-86.8, 33.5), "#FFFFFF", 10))
+    with caplog.at_level(logging.INFO, logger="apps.slack.maps"), pytest.raises(RuntimeError):
+        maps._render(static_map, zoom=8)
+    assert capsys.readouterr().out == ""
+    assert "(gave up)" in caplog.text

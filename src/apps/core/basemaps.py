@@ -58,9 +58,14 @@ SOURCES = {
 }
 NAMES = {"satellite": "Satellite", "topo": "Topographic"}
 DEFAULTS = {
-    "satellite": {"primary": "usgs", "fallback": "esri", "url": "", "attribution": ""},
-    "topo": {"primary": "usgs", "fallback": "opentopomap", "url": "", "attribution": ""},
-}
+    "satellite": {"primary": "usgs", "fallback": "esri", "url": "", "attribution": "",
+                  "hybrid": True},
+    "topo": {"primary": "usgs", "fallback": "opentopomap", "url": "", "attribution": "",
+             "hybrid": True},
+}  # fmt: skip
+# The hybrids on the live map (owner request 2026-12-25): the same source and fallback with
+# road and place-name tiles over them (ROAD_OVERLAYS below), unless turned off ("hybrid").
+HYBRID_NAMES = {"satellite": "Satellite with roads", "topo": "Topographic with roads"}
 CUSTOM, NONE = "custom", ""
 
 
@@ -95,6 +100,7 @@ def get():
             value["fallback"] = default["fallback"]
         value["url"] = clean_url(value["url"])
         value["attribution"] = str(value["attribution"] or "")[:300]
+        value["hybrid"] = value["hybrid"] is not False
         out[kind] = value
     return out
 
@@ -114,8 +120,10 @@ def _source(kind, code, value):
 
 
 def for_map():
-    """What the live map offers: [{key, label, url, attribution, native, fallback?}], Roads
-    first. A base map that's off (or a custom one with no URL) is left out."""
+    """What the live map offers: [{key, label, url, attribution, native, fallback?,
+    overlays?, overlayAttribution?}], Roads first, each base followed by its hybrid
+    ("satellite_roads", "topo_roads"; overlays = road and place-name tiles drawn over it).
+    A base map that's off (or a custom one with no URL) is left out, hybrid and all."""
     out = [
         {
             "key": "roads",
@@ -137,6 +145,12 @@ def for_map():
         if primary is None:
             continue
         out.append({"key": kind, "label": NAMES[kind], **primary, "fallback": fallback})
+        if value["hybrid"]:
+            out.append({
+                "key": f"{kind}_roads", "label": HYBRID_NAMES[kind], **primary,
+                "fallback": fallback, "overlays": ROAD_OVERLAYS,
+                "overlayAttribution": ROAD_OVERLAY_CREDIT,
+            })  # fmt: skip
     return out
 
 
