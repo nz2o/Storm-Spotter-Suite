@@ -12,8 +12,9 @@
 #   MR pipeline       -> :dev            (always overwritten: one shared dev image), moved
 #                                         by deploy-dev only once tests pass and dev runs it
 #   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by deploy-release, after tests)
-# The database image ($DB_IMAGE, pinned by content) gets the same moving tags: db:dev
-# (deploy-dev), db:latest and db:19 (deploy-release; the PostgreSQL major version).
+# The database image ($DB_IMAGE, pinned by content) gets moving tags too: db:dev
+# (deploy-dev), db:latest (deploy-release), and db:19, the PostgreSQL major version
+# (both), which follows fixes but never a new major version.
 #
 # Speed: build jobs start at once (needs: []), alongside lint and tests, and reuse the
 # previous image's layers (--cache-from), so the GDAL and Python dependency layers are
@@ -90,30 +91,44 @@ secret_detection:
 # ---------------------------------------------------------------------------
 
 # Keeps $CI_TEST_IMAGE current. Uses the host's Docker (no dind to start), so when the
-# image is already up to date this takes seconds: it compares the image's label with a
-# hash of docker/ci-test.Dockerfile and rebuilds only if they differ (or it's missing).
+# image is already up to date this takes seconds. Like db-image, it rebuilds from scratch
+# only when docker/ci-test.Dockerfile changes, its base image moves on, or it's over
+# $REFRESH_DAYS old (GDAL and other apt fixes).
 ci-image:
   stage: lint
   needs: []
   image: docker:27
   variables:
     DOCKER_HOST: "unix:///var/run/docker-host.sock"
+    REFRESH_DAYS: "6"
   script:
     - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
     - want=$(sha256sum docker/ci-test.Dockerfile | cut -c1-16)
+    - from=$(sed -n 's/^FROM //p' docker/ci-test.Dockerfile | head -n 1)
+    - docker pull -q "$from" >/dev/null
+    - base=$(docker inspect --format '{{ index .RepoDigests 0 }}' "$from")
     - docker pull -q "$CI_TEST_IMAGE" >/dev/null 2>&1 || true
-    - have=$(docker inspect --format '{{ index .Config.Labels "ci.dockerfile" }}' "$CI_TEST_IMAGE" 2>/dev/null || true)
+    - have=$(docker inspect --format '{{ index .Config.Labels "ci.dockerfile" }}/{{ index .Config.Labels "ci.base" }}' "$CI_TEST_IMAGE" 2>/dev/null || true)
+    - built=$(docker inspect --format '{{ index .Config.Labels "ci.built" }}' "$CI_TEST_IMAGE" 2>/dev/null || true)
+    - case "$built" in ''|*[!0-9]*) built=0 ;; esac
+    - age=$(( ($(date +%s) - built) / 86400 ))
     - |
-      if [ "$have" = "$want" ]; then
-        echo "CI test image is current ($want)"
+      if [ "$have" = "$want/$base" ] && [ "$age" -lt "$REFRESH_DAYS" ]; then
+        echo "CI test image is current ($want on $base, built $age days ago)"
       else
-        docker build --pull --label "ci.dockerfile=$want" -f docker/ci-test.Dockerfile -t "$CI_TEST_IMAGE" docker
+        docker build --no-cache --label "ci.dockerfile=$want" --label "ci.base=$base" \
+          --label "ci.built=$(date +%s)" -f docker/ci-test.Dockerfile -t "$CI_TEST_IMAGE" docker
         docker push "$CI_TEST_IMAGE"
       fi
 
-# Keeps $DB_IMAGE in the registry. Like ci-image, it builds only when needed: the tag is
-# missing, or the PostgreSQL/PostGIS image it's built on has moved on (security fixes),
-# which the label records. Deploys and the test job use what this pushes.
+# Keeps $DB_IMAGE in the registry and fresh, without rebuilding on every pipeline. It
+# rebuilds (from scratch, so apt fetches current packages) only when:
+#   - the tag is missing (docker/db changed),
+#   - postgis/postgis:19-3.7 has moved on (PostgreSQL / PostGIS / Debian fixes), or
+#   - the image is over $REFRESH_DAYS old (fixes to the packages it adds: the geocoder,
+#     the address standardizer, PostgreSQL 18).
+# The pulls are cheap: the host's Docker keeps both images, so an unchanged one costs a
+# manifest check, not a download.
 db-image:
   stage: lint
   needs: []
@@ -121,6 +136,7 @@ db-image:
   variables:
     DOCKER_HOST: "unix:///var/run/docker-host.sock"
     DB_BASE: postgis/postgis:19-3.7
+    REFRESH_DAYS: "6"
   script:
     - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
     - want=$(cat docker/db/Dockerfile docker/db/sss-db-entrypoint.sh | sha256sum | cut -c1-12)
@@ -133,11 +149,15 @@ db-image:
     - base=$(docker inspect --format '{{ index .RepoDigests 0 }}' "$DB_BASE")
     - docker pull -q "$DB_IMAGE" >/dev/null 2>&1 || true
     - have=$(docker inspect --format '{{ index .Config.Labels "db.base" }}' "$DB_IMAGE" 2>/dev/null || true)
+    - built=$(docker inspect --format '{{ index .Config.Labels "db.built" }}' "$DB_IMAGE" 2>/dev/null || true)
+    - case "$built" in ''|*[!0-9]*) built=0 ;; esac
+    - age=$(( ($(date +%s) - built) / 86400 ))
     - |
-      if [ "$have" = "$base" ]; then
-        echo "database image is current ($DB_IMAGE on $base)"
+      if [ "$have" = "$base" ] && [ "$age" -lt "$REFRESH_DAYS" ]; then
+        echo "database image is current ($DB_IMAGE: $base, built $age days ago)"
       else
-        docker build --label "db.base=$base" -t "$DB_IMAGE" docker/db
+        echo "rebuilding $DB_IMAGE (base ${have:-none} -> $base, $age days old)"
+        docker build --no-cache --label "db.base=$base" --label "db.built=$(date +%s)" -t "$DB_IMAGE" docker/db
         docker push "$DB_IMAGE"
       fi
 
@@ -267,9 +287,15 @@ deploy-dev:
     # Point :dev at what dev now runs (servers that pull :dev get tested code).
     - docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:dev"
     - docker push "$CI_REGISTRY_IMAGE:dev"
-    # Likewise db:dev, for stacks that follow dev's database image instead of pinning it.
-    - docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:dev"
-    - docker push "$CI_REGISTRY_IMAGE/db:dev"
+    # Likewise the database image, for stacks that follow it instead of pinning it:
+    # db:dev, and db:<PostgreSQL major> (db:19), the newest tested build of that major
+    # version, which never moves a stack to a new major version by itself.
+    - |
+      db_tag="${DB_IMAGE##*:}"
+      for tag in dev "${db_tag%%-*}"; do
+        docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:$tag"
+        docker push "$CI_REGISTRY_IMAGE/db:$tag"
+      done
   tags:
     - dev-runner
   variables:
@@ -297,8 +323,7 @@ deploy-release:
         docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:$tag"
         docker push "$CI_REGISTRY_IMAGE:$tag"
       done
-    # The released database image as db:latest, and db:<PostgreSQL major> (db:19), which
-    # follows rebuilds and fixes but never moves a stack to a new major version by itself.
+    # The released database image as db:latest, and db:<PostgreSQL major> (db:19).
     - |
       db_tag="${DB_IMAGE##*:}"
       for tag in latest "${db_tag%%-*}"; do

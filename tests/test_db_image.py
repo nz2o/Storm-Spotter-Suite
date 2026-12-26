@@ -95,9 +95,16 @@ def test_worker_concurrency_is_optional():
 
 def test_moving_tags_follow_the_app():
     dev = job("deploy-dev")
-    assert 'docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:dev"' in dev
-    assert dev.index('"$CI_REGISTRY_IMAGE/db:dev"') > dev.index("!reference [.deploy_template")
+    assert 'for tag in dev "${db_tag%%-*}"; do' in dev  # db:dev and db:19
+    assert dev.index("db_tag=") > dev.index("!reference [.deploy_template")  # after deploying
     release = job("deploy-release")
     assert 'for tag in latest "${db_tag%%-*}"; do' in release
     tag = re.search(r"^  DB_IMAGE: \S+:(\S+)$", CI, re.M).group(1)
     assert tag.split("-")[0] == "19"  # db:19 is the PostgreSQL major
+
+
+def test_images_rebuild_fresh_when_stale():
+    for name, label in (("db-image", "db.built"), ("ci-image", "ci.built")):
+        script = job(name)
+        assert "--no-cache" in script and f'--label "{label}=$(date +%s)"' in script
+        assert 'REFRESH_DAYS: "6"' in script
