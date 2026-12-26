@@ -122,7 +122,8 @@ def _members():
     return list(
         User.objects.filter(is_active=True, approval_status=User.Approval.APPROVED)
         .select_related("presence")
-        .prefetch_related("phones")
+        # Saved places: for those at Home or Work (_app_position), one query, not one each.
+        .prefetch_related("phones", "saved_places")
     )
 
 
@@ -140,15 +141,6 @@ def _app_position(user, presence):
             at = max(presence.located_at, user.last_seen_at or presence.located_at)
             return at, "place", lat, lon
     return presence.located_at, "aprs" if presence.source == "aprs" else "app", lat, lon
-
-
-def _home_places(user_ids):
-    from apps.accounts.models import SavedPlace
-
-    return {
-        p.user_id: p.location
-        for p in SavedPlace.objects.filter(user_id__in=user_ids, kind=SavedPlace.Kind.HOME)
-    }
 
 
 def _name_key(name):
@@ -170,7 +162,11 @@ def gather(now=None, window=None):
     since = now - timedelta(minutes=cfg["window"])
     people, by_call, by_email, by_phone, by_name = {}, {}, {}, {}, {}
     members = _members()
-    homes = _home_places([u.pk for u in members if u.home_in_positions])
+    homes = {
+        u.pk: p.location
+        for u in members if u.home_in_positions
+        for p in u.saved_places.all() if p.kind == "home"
+    }  # fmt: skip
     for u in members:
         p = Person(
             key=f"u{u.pk}", name=u.get_full_name() or u.username,
@@ -295,6 +291,12 @@ def placed(show, now=None):
     return out, covered
 
 
+def _coord(function):
+    from django.db.models import F, FloatField, Func
+
+    return Func(F("location"), function=function, output_field=FloatField())
+
+
 def fcc_fallback(show, box, covered, limit, members=None):
     """Licensees in the box (west, south, east, north) at their FCC address, for those not
     placed otherwise: [(person, "uls", None, lat, lon)], and whether there were more
@@ -315,11 +317,13 @@ def fcc_fallback(show, box, covered, limit, members=None):
     area = Polygon.from_bbox(box)
     fields = ("callsign", "service", "name", "raw_key")
     want = None if limit is None else limit + len(covered) + 1
+    # Coordinates as plain numbers: up to Config's limit (100,000 by default) of these, and
+    # making a geometry object of each just to read it back was most of the time.
     query = License.objects.filter(
         location__within=area, service__in=services,
         precision__in=[Precision.ADDRESS, Precision.PINNED, Precision.ZIP],
-    ).values_list(*fields, "location")  # fmt: skip
-    rows = [(*r[:4], "uls", r[4].y, r[4].x) for r in (query if want is None else query[:want])]
+    ).values_list(*fields, _coord("ST_Y"), _coord("ST_X"))  # fmt: skip
+    rows = [(*r[:4], "uls", r[4], r[5]) for r in (query if want is None else query[:want])]
     if want is None or len(rows) < want:
         centres = {
             z: (pt.y, pt.x)

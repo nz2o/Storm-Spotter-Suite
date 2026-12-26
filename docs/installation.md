@@ -626,6 +626,38 @@ People make their own keys from their menu → **API keys**: a name, what it may
 
 Requests send `Authorization: Bearer sss_…` to `/api/v1/` (the key's details), `/api/v1/reports` (also `.csv`, `.geojson`; `from`/`to` local dates, or `since` an ISO time for picking up new reports), `/api/v1/reports/<id>`, `/api/v1/nets` (`from`/`to`, or `status=open`), `/api/v1/nets/<id>` (shifts, roster, reports, log), `/api/v1/nets/<id>/roster.csv` and `/log.csv`. Times are in the key owner's time zone with the offset. The full documentation is on the public site at `/api/`.
 
+## Database settings
+
+The `db` service starts PostgreSQL with settings for a small host: 6 GB of memory and 6 cores for the whole stack, APRS monitor included. Each one can be changed in the env file (`PG_*` in `.env.example`) without touching the compose file:
+
+| Setting | Default | Env | What it's for |
+|---|---|---|---|
+| `shared_buffers` | 512MB | `PG_SHARED_BUFFERS` | PostgreSQL's own cache. About a quarter of the stack's memory on a bigger host |
+| `effective_cache_size` | 1536MB | `PG_EFFECTIVE_CACHE_SIZE` | How much the planner may assume is cached (it allocates nothing). About three quarters |
+| `work_mem` | 16MB | `PG_WORK_MEM` | Per sort or hash. The ULS count bubbles' sort spilled to disk at the stock 4MB |
+| `maintenance_work_mem` / `autovacuum_work_mem` | 128MB / 64MB | `PG_MAINTENANCE_WORK_MEM` / `PG_AUTOVACUUM_WORK_MEM` | Index builds and vacuums after FCC loads. The APRS tables vacuum often |
+| `max_wal_size` / `checkpoint_timeout` | 2GB / 15min | `PG_MAX_WAL_SIZE` / `PG_CHECKPOINT_TIMEOUT` | Fewer checkpoints during FCC loads (the stock 1GB / 5min checkpointed every few seconds). `max_wal_size` is disk |
+| `wal_compression` | lz4 | | Smaller write-ahead log |
+| `random_page_cost` | 1.1 | `PG_RANDOM_PAGE_COST` | SSD storage. Use 4 on spinning disks |
+| `max_parallel_workers` | 4 | `PG_MAX_PARALLEL_WORKERS` | Leaves cores for the app while a big query runs in parallel |
+| `log_min_duration_statement` | 1000 | `PG_LOG_SLOW_MS` | Statements slower than this many ms go to the database log |
+| `shared_preload_libraries` | pg_stat_statements | | Query statistics, below |
+
+The container also gets 256 MB of `/dev/shm` (`shm_size`). Docker's 64 MB default can make parallel queries fail with "could not resize shared memory segment". `PG_OOM_SCORE_ADJ=-500` makes the kernel stop an app worker rather than the database if the host runs out of memory. The default is 0, because some LXC hosts don't let containers lower it. If the db container won't start after you set it, set it back.
+
+`CELERY_CONCURRENCY` sets how many background worker processes run (about 75 MB each). Unset, there's one per CPU; 2 or 3 suits a small host.
+
+**Which queries take the time:** `pg_stat_statements` keeps statistics for every statement since the last reset, so you can see what the database spends its time on:
+
+```bash
+docker compose -p <project> -f docker-compose.deploy.yml exec db psql -U spotter -d spotter -c \
+  "SELECT round(total_exec_time) AS ms, calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+          left(query, 100) AS query
+   FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20"
+```
+
+`SELECT pg_stat_statements_reset()` starts the counts again.
+
 ## Upgrading from PostgreSQL 18
 
 The stack runs **PostgreSQL 19 with PostGIS 3.7** in its own database image, built from `docker/db` on `postgis/postgis:19-3.7`. Two things set it apart from the stock image:

@@ -60,7 +60,22 @@ def state_table(cfg):
 
 
 def _status(cfg):
-    held = dict(License.objects.values_list("service").annotate(n=Count("usi")))
+    # Every count over the license table in one pass, and the cache's in another: the panel
+    # refreshes every 10 s while a job runs, and these are the biggest tables.
+    placed_q = Q(location__isnull=False)
+    by_service = License.objects.values_list("service").annotate(
+        n=Count("usi"),
+        placed=Count("usi", filter=placed_q),
+        areas=Count("usi", filter=placed_q & Q(area_county__isnull=False) & ~Q(area_county="")),
+    )
+    held, placed, placed_areas = {}, 0, 0
+    for service, n, in_place, in_area in by_service:
+        held[service] = n
+        placed += in_place
+        placed_areas += in_area
+    cache = Geocode.objects.aggregate(
+        total=Count("pk"), found=Count("pk", filter=Q(location__isnull=False))
+    )
     kept = config.services(cfg)
     services = []
     for key, label in config.SERVICE_LABELS.items():
@@ -76,9 +91,6 @@ def _status(cfg):
             "full_modified": full,
             "daily_modified": daily if daily and full and daily > full else None,
         })  # fmt: skip
-    from django.db.models import Q as _Q
-
-    placed = License.objects.exclude(location=None)
     last_areas = Run.objects.filter(kind=Run.Kind.AREAS).order_by("-started_at").first()
     running = jobs.running()
     marked = (
@@ -100,13 +112,13 @@ def _status(cfg):
         "tiger_stuck": tiger_marked and not tiger_running,
         "tiger_stopping": bool(jobs.stop_requested(jobs.TIGER_STOP)),
         "tiger_wanted": _tiger_wanted(cfg),
-        "placed": placed.count(),
-        "placed_areas": placed.filter(_Q(area_county__isnull=False) & ~_Q(area_county="")).count(),
+        "placed": placed,
+        "placed_areas": placed_areas,
         "licenses": sum(held.values()),
         "services": [x for x in services if x["on"] or x["held"]],
         "loaded": any(x["full_loaded_at"] for x in services if x["on"]),
-        "cache": Geocode.objects.count(),
-        "cache_found": Geocode.objects.filter(location__isnull=False).count(),
+        "cache": cache["total"],
+        "cache_found": cache["found"],
         "fixes": AddressOverride.objects.count(),
         "problems": problems.count(cfg) if cfg["enabled"] else 0,
         "runs": list(Run.objects.select_related("started_by").order_by("-started_at")[:30]),

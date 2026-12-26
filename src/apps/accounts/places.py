@@ -21,7 +21,11 @@ class PlaceError(ValueError):
 def for_user(user):
     if not getattr(user, "is_authenticated", False):
         return {}
-    return {p.kind: p for p in SavedPlace.objects.filter(user=user)}
+    # Loops over many people prefetch them (prefetch_related("saved_places")): use those
+    # rather than a query per person.
+    prefetched = getattr(user, "_prefetched_objects_cache", {}).get("saved_places")
+    rows = prefetched if prefetched is not None else SavedPlace.objects.filter(user=user)
+    return {p.kind: p for p in rows}
 
 
 def geojson(user):

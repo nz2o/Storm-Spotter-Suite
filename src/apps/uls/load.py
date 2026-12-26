@@ -145,6 +145,9 @@ def _copy(cursor, table, columns, rows):
     return n
 
 
+ANALYZE_AFTER = 20000  # changed licenses in a daily file that are worth fresh statistics
+
+
 def load(archive, full, now=None, service="amateur"):
     """Apply one opened ULS zip of one service (amateur or gmrs): a full file replaces that
     service's licenses, a daily file changes them; the other service's are never touched.
@@ -206,6 +209,10 @@ def load(archive, full, now=None, service="amateur"):
         if full:
             cursor.execute(INACTIVE_DELETE_FULL, params)
         cursor.execute(INACTIVE_DELETE_ACTIVE.format(table="uls_t_hd"), params)
+        # Fresh planner statistics after a reload, rather than waiting for autovacuum to notice:
+        # until then the map and geocoding queries plan against the old row counts.
+        if full or added + updated + removed > ANALYZE_AFTER:
+            cursor.execute("ANALYZE uls_license; ANALYZE uls_inactive")
     return {
         "records": hd,
         "entities": en_n,

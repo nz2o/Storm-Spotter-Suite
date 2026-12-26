@@ -41,7 +41,7 @@ class License(models.Model):
 
     usi = models.BigIntegerField(primary_key=True, help_text="FCC unique system identifier")
     service = models.CharField(max_length=8, choices=Service.choices, default=Service.AMATEUR)
-    callsign = models.CharField(max_length=10, db_index=True)
+    callsign = models.CharField(max_length=10)  # indexed in Meta
     name = models.CharField(max_length=200, blank=True, default="")
     first_name = models.CharField(max_length=40, blank=True, default="")
     last_name = models.CharField(max_length=60, blank=True, default="")
@@ -54,7 +54,7 @@ class License(models.Model):
     street = models.CharField(max_length=120, blank=True, default="")
     po_box = models.CharField(max_length=40, blank=True, default="")
     city = models.CharField(max_length=60, blank=True, default="")
-    state = models.CharField(max_length=2, blank=True, default="", db_index=True)
+    state = models.CharField(max_length=2, blank=True, default="")  # indexed in Meta
     zip_code = models.CharField(max_length=10, blank=True, default="")
     granted = models.DateField(null=True, blank=True)
     expires = models.DateField(null=True, blank=True)
@@ -84,6 +84,11 @@ class License(models.Model):
     class Meta:
         db_table = "uls_license"
         indexes = [
+            # Plain indexes (not db_index=True, which adds a second, pattern-matching copy of
+            # each that nothing here uses, rebuilt on every FCC load): exact callsign lookups
+            # (map pop-ups, profiles) and the chosen states.
+            models.Index(fields=["callsign"], name="uls_license_callsign"),
+            models.Index(fields=["state"], name="uls_license_state"),
             # Every filed spelling of one address (Address problems' fixes and bulk actions
             # look them up by normalized address; without it each was a full scan).
             models.Index(

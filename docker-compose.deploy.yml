@@ -48,6 +48,42 @@ services:
     restart: unless-stopped
     # Time for a clean shutdown (the default 10 s can cut a busy server off mid-checkpoint).
     stop_grace_period: 1m
+    # Server settings, each overridable in the env file (see .env.example): sized for a
+    # 6 GB, 6-core host running the app and the APRS monitor (2026-12-26 review).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-1536MB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-128MB}
+      - -c
+      - autovacuum_work_mem=${PG_AUTOVACUUM_WORK_MEM:-64MB}
+      - -c
+      - max_wal_size=${PG_MAX_WAL_SIZE:-2GB}
+      - -c
+      - checkpoint_timeout=${PG_CHECKPOINT_TIMEOUT:-15min}
+      - -c
+      - wal_compression=lz4
+      - -c
+      - random_page_cost=${PG_RANDOM_PAGE_COST:-1.1}
+      - -c
+      - max_parallel_workers=${PG_MAX_PARALLEL_WORKERS:-4}
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
+      - -c
+      - log_min_duration_statement=${PG_LOG_SLOW_MS:-1000}
+    # Parallel queries share memory through /dev/shm, which Docker caps at 64 MB.
+    shm_size: 256mb
+    # If the host runs out of memory, the kernel should stop an app worker, not the database
+    # (-500 makes that likely; 0, the default, leaves it to the kernel). Needs a host that
+    # lets containers lower it (some LXC setups don't).
+    oom_score_adj: ${PG_OOM_SCORE_ADJ:-0}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}

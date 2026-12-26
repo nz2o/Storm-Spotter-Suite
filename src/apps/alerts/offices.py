@@ -122,6 +122,32 @@ def _save_zone(ugc, props, cwa, data):
         )
 
 
+def zones_unions(sets):
+    """{tuple of UGCs: union MultiPolygon or None} for many zone lists in one query (alert
+    playback: one per zone-based alert version otherwise)."""
+    from django.db import connection
+
+    sets = [tuple(s) for s in dict.fromkeys(tuple(s) for s in sets) if s]
+    out = dict.fromkeys(sets)
+    if not sets:
+        return out
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT s.ord, ST_AsEWKB(ST_Union(z.geom))
+            FROM jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS s(ugcs, ord)
+            JOIN alerts_zone z ON z.geom IS NOT NULL
+             AND z.ugc = ANY(ARRAY(SELECT jsonb_array_elements_text(s.ugcs)))
+            GROUP BY s.ord
+            """,
+            [json.dumps([list(s) for s in sets])],
+        )
+        for ordinal, ewkb in cursor.fetchall():
+            if ewkb is not None:
+                out[sets[ordinal - 1]] = to_multipolygon(GEOSGeometry(memoryview(bytes(ewkb))))
+    return out
+
+
 def zones_union(ugcs):
     """Union of cached zone shapes as a MultiPolygon, or None."""
     if not ugcs:

@@ -403,7 +403,7 @@ def for_net(user_ids, now=None):
     now = now or timezone.now()
     out = {}
     rows = UserPresence.objects.filter(user_id__in=[i for i in user_ids if i])
-    for p in rows.select_related("user"):
+    for p in rows.select_related("user").prefetch_related("user__saved_places"):
         if p.status == UserPresence.Status.OFFLINE:
             continue
         out[p.user_id] = {"status": p.status, "label": p.get_status_display(),

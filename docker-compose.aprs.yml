@@ -33,6 +33,8 @@ services:
     image: ${DB_IMAGE:?set DB_IMAGE to the database image}
     restart: unless-stopped
     stop_grace_period: 1m
+    # Parallel queries share memory through /dev/shm, which Docker caps at 64 MB.
+    shm_size: 256mb
     environment:
       POSTGRES_DB: aprs
       POSTGRES_USER: aprs
