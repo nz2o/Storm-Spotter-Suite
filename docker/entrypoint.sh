@@ -37,8 +37,10 @@ case "$role" in
     ;;
   worker)
     auto_migrate migrate_if_needed
+    # CELERY_CONCURRENCY: worker processes (about 75 MB each); unset, one per CPU.
     exec celery -A spotter worker --loglevel "${LOG_LEVEL:-INFO}" \
-      --queues "${CELERY_QUEUES:-default,ingest,relay}"
+      --queues "${CELERY_QUEUES:-default,ingest,relay}" \
+      ${CELERY_CONCURRENCY:+--concurrency "$CELERY_CONCURRENCY"}
     ;;
   beat)
     auto_migrate migrate_if_needed

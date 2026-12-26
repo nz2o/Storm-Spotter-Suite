@@ -117,12 +117,15 @@ def _ends_alert(version):
     return bool(actions) and all(a in VTEC_ENDS for a in actions)
 
 
-def _version_geom(version):
+def _zone_key(version):
+    return tuple(sorted(set(version.affected_zones or ())))
+
+
+def _version_geom(version, unions):
+    """The version's polygon, else the union of its zones (unions: from zones_unions)."""
     if version.geom is not None:
         return version.geom
-    from apps.alerts.offices import zones_union
-
-    return zones_union(version.affected_zones)
+    return unions.get(_zone_key(version))
 
 
 def alert_intervals(start, end):
@@ -157,6 +160,12 @@ def alert_intervals(start, end):
         .values_list("alert_id", flat=True)
         .distinct()
     )
+    # Zone-based versions' shapes, all in one query (versions of an alert mostly share them).
+    from apps.alerts.offices import zones_unions
+
+    unions = zones_unions(
+        _zone_key(v) for rows in versions.values() for v in rows if v.geom is None
+    )
     geometries, by_wkt = {}, {}
     out = []
     for pk, rows in versions.items():
@@ -172,7 +181,7 @@ def alert_intervals(start, end):
                 continue
             if begin > end or (stop is not None and stop < start):
                 continue
-            geom = _version_geom(v)
+            geom = _version_geom(v, unions)
             if geom is None:
                 continue
             wkt = hashlib.sha1(geom.wkb).hexdigest()  # noqa: S324  (a cache key)

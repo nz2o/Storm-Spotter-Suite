@@ -74,3 +74,20 @@ def test_no_stack_left_on_the_stock_image():
 @pytest.mark.skipif(not shutil.which("bash"), reason="no bash")
 def test_entrypoint_parses():
     subprocess.run(["bash", "-n", str(DB / "sss-db-entrypoint.sh")], check=True)
+
+
+@pytest.mark.parametrize("name", ["docker-compose.deploy.yml", "docker-compose.yml"])
+def test_server_settings_come_from_the_env_file(name):
+    db = db_service(name)
+    for setting, env in (("shared_buffers", "PG_SHARED_BUFFERS"), ("work_mem", "PG_WORK_MEM"),
+                         ("max_wal_size", "PG_MAX_WAL_SIZE"),
+                         ("max_parallel_workers", "PG_MAX_PARALLEL_WORKERS")):  # fmt: skip
+        assert f"      - {setting}=${{{env}:-" in db
+    assert "shared_preload_libraries=pg_stat_statements" in db
+    assert "    shm_size: 256mb\n" in db
+    assert "    oom_score_adj: ${PG_OOM_SCORE_ADJ:-0}\n" in db
+
+
+def test_worker_concurrency_is_optional():
+    entry = (ROOT / "docker" / "entrypoint.sh").read_text()
+    assert '${CELERY_CONCURRENCY:+--concurrency "$CELERY_CONCURRENCY"}' in entry
