@@ -9,7 +9,7 @@ from django.contrib.gis.geos import MultiPolygon, Point
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
-from apps.alerts import spc
+from apps.alerts import spc, spc_source
 from apps.alerts.models import Office, SpcProduct
 from apps.alerts.nws import SpcClient
 from apps.core.crypto import encrypt
@@ -86,6 +86,12 @@ def test_category_rank():
 # --- ingest + relay ------------------------------------------------------------------------
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def spc_on_schedule(monkeypatch):
+    """SPC's outlook files are asked every poll here (the schedule is in test_spc_requests)."""
+    monkeypatch.setattr(spc_source, "spc_outlook_due", lambda kind, now: True)
 
 
 @pytest.fixture

@@ -1,8 +1,14 @@
-"""Where SPC outlooks and Mesoscale Discussions come from (owner request 2026-12-23).
+"""Where SPC outlooks and Mesoscale Discussions come from (owner requests 2026-12-23,
+2026-12-26).
 
-SPC's own site is preferred. The Iowa Environmental Mesonet (IEM) republishes both, so it's
-the fallback when SPC can't be reached (e.g. SPC's CDN refusing this server's address):
-Config → Polling → SPC outlooks and MDs: preferred source and fallback.
+The Iowa Environmental Mesonet (IEM) republishes both and is preferred; SPC's own site is
+the fallback (Config → Polling → SPC outlooks and MDs: preferred source and fallback). SPC's
+CDN refuses servers that ask it too often, so SPC is asked as little as possible:
+- Outlooks: SPC's files are checked every poll only around each scheduled issuance
+  (SPC_WINDOW), otherwise once an hour per outlook, for the odd unscheduled update.
+- MDs: NWWS-OI pushes each one as it's issued (product SWOMCD, stored by the nwws
+  service). While NWWS-OI is connected, the MD poll runs only every MD_BACKSTOP_SECONDS,
+  to catch one the push missed.
 
 IEM's data is turned into what the SPC parser already reads:
 - Outlooks: /api/1/nws/spc_outlook.geojson gives one issuance (a day, a valid date and an
@@ -18,7 +24,7 @@ Links in posts and popups still point to SPC's pages (people's browsers aren't b
 
 import html
 import logging
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import redis
 from django.conf import settings
@@ -32,7 +38,7 @@ SOURCES = {
     "spc": "SPC (spc.noaa.gov)",
     "iem": "Iowa Environmental Mesonet (republishes SPC)",
 }
-DEFAULTS = {"primary": "spc", "fallback": "iem"}
+DEFAULTS = {"primary": "iem", "fallback": "spc"}
 
 
 def config():
@@ -267,6 +273,36 @@ def iem_outlook(client, kind, now):
     return None, None
 
 
+# SPC's own outlook files: checked every poll from 15 minutes before a scheduled issuance to
+# 45 minutes after it (busy days run late), otherwise once an hour per outlook.
+SPC_WINDOW = (timedelta(minutes=15), timedelta(minutes=45))
+SPC_OFF_SCHEDULE_SECONDS = 3600
+
+
+def in_issuance_window(kind, now):
+    """True when one of the outlook's scheduled issuances is due about now."""
+    before, after = SPC_WINDOW
+    today = now.astimezone(UTC).date()
+    for back in range(-4, 5):
+        valid = today - timedelta(days=back)
+        for _cycle, offset, hhmm in SCHEDULE[kind][2]:
+            hour, minute = map(int, hhmm.split(":"))
+            issued = datetime.combine(
+                valid + timedelta(days=offset), time(hour, minute), tzinfo=UTC
+            )
+            if issued - before <= now <= issued + after:
+                return True
+    return False
+
+
+def spc_outlook_due(kind, now):
+    """Whether to ask SPC for this outlook now: around an issuance, or hourly otherwise."""
+    if in_issuance_window(kind, now):
+        return True
+    return bool(_redis().set(f"sss:spc:check:{kind}", now.isoformat(), nx=True,
+                             ex=SPC_OFF_SCHEDULE_SECONDS))  # fmt: skip
+
+
 def iem_outlooks_due(now):
     """True at most every IEM_OUTLOOK_SECONDS (IEM is asked for outlooks no more often)."""
     return bool(_redis().set("sss:spc:iem:outlooks", now.isoformat(), nx=True,
@@ -274,6 +310,31 @@ def iem_outlooks_due(now):
 
 
 # --- Mesoscale Discussions ------------------------------------------------------------------
+
+
+MD_BACKSTOP_SECONDS = 600
+NWWS_FRESH_SECONDS = 180  # the nwws service refreshes its status every minute while connected
+
+
+def nwws_carrying_mds(now=None):
+    """True while the nwws service is connected and products are arriving."""
+    from apps.core import status
+
+    feed = status.feeds().get("nwws") or {}
+    if not feed.get("ok") or not str(feed.get("detail", "")).startswith("Connected"):
+        return False
+    try:
+        at = datetime.fromisoformat(feed["at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return ((now or datetime.now(UTC)) - at).total_seconds() < NWWS_FRESH_SECONDS
+
+
+def md_poll_due(now=None):
+    """Every poll while NWWS-OI is down; every MD_BACKSTOP_SECONDS while it's pushing MDs."""
+    if not nwws_carrying_mds(now):
+        return True
+    return bool(_redis().set("sss:spc:md-backstop", "1", nx=True, ex=MD_BACKSTOP_SECONDS))
 
 
 def iem_mds(client):

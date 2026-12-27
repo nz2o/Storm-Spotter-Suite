@@ -158,6 +158,10 @@ def ingest_spc_outlooks():
 def ingest_spc_mds():
     from apps.slack.tasks import relay_spc_product
 
+    from . import spc_source
+
+    if not spc_source.md_poll_due():
+        return 0  # NWWS-OI is pushing MDs; this poll is only the backstop
     with _single_run("ingest_spc_mds") as go:
         client, boundaries = _spc_setup("spc:md") if go else (None, None)
         if not client:

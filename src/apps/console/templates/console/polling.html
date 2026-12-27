@@ -8,7 +8,7 @@
 </section>
 <section class="panel" id="spc-source">
   <h2>SPC outlooks and Mesoscale Discussions: where they come from</h2>
-  <p class="muted">SPC's own site is the source. The Iowa Environmental Mesonet republishes the same outlooks and MDs, so it can stand in when SPC can't be reached (for example when SPC refuses this server's address). The fallback is used only when the preferred source fails. Links in posts and popups still go to SPC's pages. From IEM, outlooks arrive a few minutes after SPC issues them and have no forecaster name.</p>
+  <p class="muted">The Iowa Environmental Mesonet republishes SPC's outlooks and MDs and is the default source. SPC's own site is the fallback; SPC refuses servers that ask too often, so its outlook files are checked every poll only around each scheduled issuance, otherwise hourly. With NWWS-OI connected, MDs arrive from it within seconds and this poll runs only every 10 minutes, to catch one it missed. The fallback is used only when the preferred source fails. Links in posts and popups still go to SPC's pages. From IEM, outlooks arrive a few minutes after SPC issues them and have no forecaster name.</p>
   <form method="post" action="{% url 'console:spc-source' %}" class="row">{% csrf_token %}
     <label><span>Preferred</span>
       <select name="primary">{% for value, label in spc_src_choices %}<option value="{{ value }}"{% if value == spc_src.primary %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
