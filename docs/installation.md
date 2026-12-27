@@ -700,7 +700,18 @@ docker run --rm -v <project>_pgsql:/v alpine rm /v/.pg-upgrade-failed
 docker run --rm -v <project>_pgsql:/v alpine rm -rf /v/18
 ```
 
-**Stacks run outside CI** (Dockhand, Portainer, a manual `docker compose`) need the database image changed: set `DB_IMAGE` to the registry path in `.gitlab-ci.yml` (`<registry>/<project>/db:19-3.7-<hash>`), or put that image on the `db` service. The volume stays the same. Starting the stock `postgis/postgis:19-3.7` image on an 18 stack's volume would start an empty database beside the old one. It also lacks the TIGER geocoder.
+**Stacks run outside CI** (Dockhand, Portainer, a manual `docker compose`) need the database image changed: set `DB_IMAGE`, or put the image on the `db` service. Choose one of these tags, like the app's:
+
+| Tag | Moved by | Follows |
+|---|---|---|
+| `<registry>/<project>/db:dev` | each dev deploy, after tests | whatever dev runs, like the app's `:dev` |
+| `<registry>/<project>/db:latest` | each release | the released image, like the app's `:latest` |
+| `<registry>/<project>/db:19` (recommended) | each dev deploy and release, after tests | the newest tested build of PostgreSQL 19, with its fixes; a new major version is a deliberate switch to `db:20` |
+| `<registry>/<project>/db:19-3.7-<hash>` (`DB_IMAGE` in `.gitlab-ci.yml`) | nothing | pinned |
+
+With `db:dev` or `db:latest`, a future major version reaches the stack on its next pull and moves the data on that start. In `link` mode there's no going back from that without a backup.
+
+**Keeping it patched:** CI rebuilds the image from scratch, so it gets current packages, when `postgis/postgis:19-3.7` moves on (PostgreSQL, PostGIS and Debian fixes), or once it's six days old (`REFRESH_DAYS`, for fixes to the packages it adds). Otherwise it's left alone. Checking costs only a manifest lookup, because the runner host keeps the images. Stacks on a moving tag pick up a rebuild on their next pull. The volume stays the same. Starting the stock `postgis/postgis:19-3.7` image on an 18 stack's volume would start an empty database beside the old one. It also lacks the TIGER geocoder.
 
 **Local development:** `docker compose up --build` builds the image from `docker/db` and moves the local data the same way.
 

@@ -91,3 +91,20 @@ def test_server_settings_come_from_the_env_file(name):
 def test_worker_concurrency_is_optional():
     entry = (ROOT / "docker" / "entrypoint.sh").read_text()
     assert '${CELERY_CONCURRENCY:+--concurrency "$CELERY_CONCURRENCY"}' in entry
+
+
+def test_moving_tags_follow_the_app():
+    dev = job("deploy-dev")
+    assert 'for tag in dev "${db_tag%%-*}"; do' in dev  # db:dev and db:19
+    assert dev.index("db_tag=") > dev.index("!reference [.deploy_template")  # after deploying
+    release = job("deploy-release")
+    assert 'for tag in latest "${db_tag%%-*}"; do' in release
+    tag = re.search(r"^  DB_IMAGE: \S+:(\S+)$", CI, re.M).group(1)
+    assert tag.split("-")[0] == "19"  # db:19 is the PostgreSQL major
+
+
+def test_images_rebuild_fresh_when_stale():
+    for name, label in (("db-image", "db.built"), ("ci-image", "ci.built")):
+        script = job(name)
+        assert "--no-cache" in script and f'--label "{label}=$(date +%s)"' in script
+        assert 'REFRESH_DAYS: "6"' in script
