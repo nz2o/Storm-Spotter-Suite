@@ -21,11 +21,24 @@ auto_migrate() {
 export SSS_SERVICE="$role"
 
 case "$role" in
+  keys)
+    # Runs as root, before anything else (docker-compose.deploy.yml): creates the stack's
+    # generated keys and passwords once (spotter/keyfiles.py). `keys rotate` makes new
+    # database and Redis passwords (`keys rotate --help`).
+    shift
+    if [ "${1:-}" = "rotate" ]; then
+      shift
+      exec python manage.py rotate_passwords "$@"
+    fi
+    exec python -c "from spotter import keyfiles; keyfiles.ensure()"
+    ;;
   web | admin)
     auto_migrate migrate_if_needed
     # `admin` is the same app under the admin settings/URLconf (FR-111).
     if [ "$role" = "admin" ]; then
       export DJANGO_SETTINGS_MODULE=spotter.settings.admin
+      # While first-time setup is open, repeat its one-time code in this service's log.
+      python manage.py setup_prepare --show || true
     fi
     exec gunicorn spotter.wsgi:application \
       --config python:spotter.gunicorn_conf \
@@ -85,7 +98,9 @@ case "$role" in
     # Dev only: select DEV_SEED_CWA as primary if no office is selected yet (no-op if unset).
     python manage.py seed_dev_cwa || echo "seed_dev_cwa failed; continuing" >&2
     # Creates the first superuser from DJANGO_SUPERUSER_* only if none exists yet.
-    exec python manage.py bootstrap_admin
+    python manage.py bootstrap_admin
+    # A new install (no administrator yet): the one-time code for first-time setup.
+    exec python manage.py setup_prepare
     ;;
   manage)
     shift

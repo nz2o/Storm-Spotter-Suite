@@ -30,8 +30,16 @@ def env_list(name, default=""):
     return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
 
 
+from spotter import keyfiles  # noqa: E402  (no Django imports)
+
 DEBUG = env_bool("DJANGO_DEBUG", False)
-SECRET_KEY = env("DJANGO_SECRET_KEY", required=True)
+# The env file's, else the one the `keys` service generated (spotter.keyfiles).
+SECRET_KEY = keyfiles.secret_key()
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "No secret key: set DJANGO_SECRET_KEY, or start the stack's `keys` service once "
+        "(it generates one in the sss-keys volume)."
+    )
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
@@ -153,6 +161,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "apps.core.middleware.LiveCsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # First-time setup: the admin site goes to the wizard, the public site waits.
+    "apps.core.middleware.SetupGateMiddleware",
     # Times shown in the profile's time zone, else UTC.
     "apps.core.middleware.UserTimeZoneMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -196,7 +206,7 @@ DATABASES = {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": env("POSTGRES_DB", "spotter"),
         "USER": env("POSTGRES_USER", "spotter"),
-        "PASSWORD": env("POSTGRES_PASSWORD", ""),
+        "PASSWORD": keyfiles.postgres_password(),  # env file, else generated
         "HOST": env("POSTGRES_HOST", "db"),
         "PORT": env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,
@@ -314,7 +324,8 @@ MEDIA_ROOT = Path(env("DJANGO_MEDIA_ROOT", "/app/media"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-REDIS_URL = env("REDIS_URL", "redis://redis:6379/0")
+# The stack's own Redis gets the generated password added (spotter.keyfiles).
+REDIS_URL = keyfiles.redis_url(env("REDIS_URL", "redis://redis:6379/0"))
 # Django's cache (sign-in rate limits, cooldowns, short-lived results) in the same Redis, so
 # every process shares it: web workers, the admin service and Celery. Without this each
 # process kept its own copy, so a worker's result or the admin's "clear" never reached the
@@ -409,7 +420,7 @@ MAP_TILE_ATTRIBUTION = env("MAP_TILE_ATTRIBUTION", "") or "© OpenStreetMap cont
 MAP_TILE_URL_DARK = env("MAP_TILE_URL_DARK", "")
 MAP_TILE_ATTRIBUTION_DARK = env("MAP_TILE_ATTRIBUTION_DARK", "")
 # Fernet key for secrets stored in the database (Slack bot token, webhook URLs).
-FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", "")
+FIELD_ENCRYPTION_KEY = keyfiles.field_encryption_key()  # env file, else generated
 # Dev convenience: on deploy, add and select this office as primary if none is selected.
 DEV_SEED_CWA = env("DEV_SEED_CWA", "").strip().upper()
 

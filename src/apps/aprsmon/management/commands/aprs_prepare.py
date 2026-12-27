@@ -5,8 +5,6 @@ create the hourly partitions. Connects to the server's `postgres` database to cr
 unapplied migrations, holding the migrate lock (spotter/automigrate.py), so an image
 upgrade of those containers alone doesn't run new code against old tables."""
 
-import os
-
 import psycopg
 from django.conf import settings
 from django.core.management import call_command
@@ -62,7 +60,9 @@ class Command(BaseCommand):
 
         created = partitions.ensure()
         self.stdout.write(f"aprs_prepare: {len(created)} partitions created.")
-        if ensure_local_site(os.environ.get("DJANGO_SECRET_KEY", "")):
+        from spotter import keyfiles
+
+        if ensure_local_site(keyfiles.secret_key()):
             self.stdout.write(f"aprs_prepare: site {keys.LOCAL_SITE!r} ready for this stack.")
 
 

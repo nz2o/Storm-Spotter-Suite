@@ -16,9 +16,10 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_HOST_PORT`, default **`127.0.0.1`**`:8001` |
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
 | `nwws` | NWWS-OI listener: warnings, storm reports, MDs and text products within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
+| `keys` | One-shot, runs first: creates the stack's secret key, encryption key and database and Redis passwords in the private `keys` volume, once (see *Generated keys and passwords* below). | none |
 | `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 19 + PostGIS 3.7, with the TIGER geocoder: the stack's own image (`docker/db`, `DB_IMAGE`) | none (internal only) |
-| `redis` | Celery broker | none (internal only) |
+| `redis` | Celery broker and cache, password-protected (generated) | none (internal only) |
 | `aprs-api` / `aprs-listen` / `aprs-migrate` | Optional APRS monitor (`COMPOSE_PROFILES=aprs`): receive-only APRS-IS listener, its read-only API and its own database (see *APRS* below). Can run on a separate server instead. | none (internal only) |
 
 `web`, `admin`, `worker`, `beat`, `nwws` and `migrate` all run from **one application image** and share the same database.
@@ -39,15 +40,68 @@ docker compose up --build
 
 ### First administrator account
 
-Either:
+On a new install, the **first-time setup** wizard creates it (next section). Or, before the first start:
 
 - **Bootstrap from the env file (no shell needed):** set `DJANGO_SUPERUSER_USERNAME` and `DJANGO_SUPERUSER_PASSWORD` (optionally `DJANGO_SUPERUSER_EMAIL`) in `.env`, or in a deployed environment's `ENV_FILE`. On the next start or deploy, the `migrate` service creates that superuser, but **only if the database has no superuser yet**. After that the variables are ignored: no second account and no password changes. The password must pass the normal password rules, or the deploy fails with the reason. After your first login, change the password in the admin panel and remove `DJANGO_SUPERUSER_PASSWORD` from the env file.
 - **Or interactively:** `docker compose exec admin entrypoint manage createsuperuser`
 
+An install that already has a superuser, either way, skips the wizard.
+
+### First-time setup
+
+A new stack (`docker-compose.deploy.yml`) with no administrator yet opens in **setup mode**:
+- The public site answers *"Storm Spotter Suite is being set up"* (HTTP 503) to everyone.
+- Every page of the admin site leads to the setup wizard at `/setup/`.
+
+To start, find the **setup code** in the `migrate` service's log, or in the `admin` service's log as it starts. It sits in a box headed `FIRST-TIME SETUP`:
+
+```
+docker compose -p <project> -f docker-compose.deploy.yml logs migrate admin | grep -A1 "FIRST-TIME SETUP"
+```
+
+How the code is protected:
+- It's 25 characters long. Capitals, spaces and dashes don't matter when you type it.
+- It's also saved in the `keys` volume as `setup-code`, readable only by the app. The database keeps only a keyed hash of it.
+- After 10 wrong codes from one address in an hour, or 50 in all, the page refuses even the right code until the hour is up.
+- A code not used within 24 hours is replaced at the next start.
+- When setup is finished, the code stops working for good, and the next `migrate` deletes the file.
+
+The wizard's steps are below. Each is saved as you go, and everything it sets can be changed later in **Config → Site settings**.
+
+1. **Site addresses:** the public and admin sites' addresses, and whether they're behind an HTTPS reverse proxy. The allowed host names, trusted origins and proxy settings are worked out from these. Also the site's time zone.
+2. **First administrator:** your account. It's a superuser in the *administrator* group. You're signed in as it for the rest of the wizard.
+3. **Database administrator** (optional): a PostgreSQL **superuser** login for whoever looks after the database. The app never uses it and doesn't keep its password: save the suggested one before you continue. It also makes `sss_readonly`, a role that can read every table of the app, for reporting logins: `GRANT sss_readonly TO <login>`. Connect with the DBA login like this: `docker compose -p <project> -f docker-compose.deploy.yml exec db psql -U <login> -d spotter`.
+4. **Email** (optional): the SMTP server for password resets and email checks, with a button to send a test message.
+5. **NWS contact:** an email address or web page for the National Weather Service's User-Agent rule. Alerts aren't fetched until it's set.
+6. **Finish:** the code is retired and the public site opens.
+
+**Running it again:** a signed-in superuser can open `/setup/` on the admin site at any time to change these, or to add another administrator or DBA login. It asks for their password again first; no code is needed then.
+
+**Stacks without the `keys` service** (an older compose file) still get the wizard. The code is only in the `migrate` log then.
+
+### Generated keys and passwords
+
+The `keys` service runs first and creates these in the stack's private `keys` volume, once:
+- the Django secret key;
+- the field encryption key;
+- the database password;
+- the Redis password.
+
+No one has to make them up, and they're not in the env file. The volume is mounted read-only everywhere else. Each file can be read only by the service that uses it.
+
+- **The env file still wins:** a stack that sets `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` or `POSTGRES_PASSWORD` there keeps using those.
+- **The database password** is set when the database is first created, from the file. An existing database keeps the password it has. The database accepts only password logins (SCRAM), over the stack's network too.
+- **Redis** gets a password, and the app adds it to `REDIS_URL` by itself, as long as the URL points at the stack's own `redis` and has no password of its own.
+- **New passwords:** with the stack up, run `docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate`, then `... up -d --force-recreate`. This changes the database login's password and Redis's password and saves both.
+- **Moving an existing stack** from the env file's `POSTGRES_PASSWORD` to a generated one: run `keys rotate --adopt`, then remove `POSTGRES_PASSWORD` from the env file and redeploy straight away.
+- **Back up the `keys` volume** with the database. Without the encryption key, stored secrets (Slack tokens, the SMTP password) can't be read. Without the secret key, everyone is signed out.
+
+Local development (`docker-compose.yml`) doesn't use generated keys: set `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env` as before.
+
 ## Configuration
 
 Configuration lives in two places:
-- **The env file (`.env`)** holds what's needed before the database can be reached or the containers can start: the database and Redis logins, the keys, ports and binds, process counts and the Postgres upgrade switches. See [.env.example](../.env.example). `.env` is git-ignored and must never be committed.
+- **The env file (`.env`)** holds what's needed before the database can be reached or the containers can start: ports and binds, process counts and the Postgres upgrade switches, and the database and Redis logins and keys if you don't use generated ones. See [.env.example](../.env.example). `.env` is git-ignored and must never be committed.
 - **Config → Site settings** (superusers only) holds everything else in the table below, from the site's addresses and security options to email and the data sources. Those values are stored in the database.
 
 ### Site settings
@@ -64,8 +118,8 @@ Every variable in the table below except `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD
 
 | Variable | Notes |
 |---|---|
-| `DJANGO_SECRET_KEY` | Required. Generate with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"` |
-| `POSTGRES_PASSWORD` | Required. |
+| `DJANGO_SECRET_KEY` | Generated by the `keys` service if blank (deploy stacks). Otherwise required: generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"` |
+| `POSTGRES_PASSWORD` | Generated by the `keys` service if blank (deploy stacks, new databases). Otherwise required. |
 | `DJANGO_ALLOWED_HOSTS` | The hostname(s) your proxy forwards, comma-separated |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | e.g. `https://spotter.example.org` |
 | `DJANGO_BEHIND_TLS_PROXY` | `true` when your proxy terminates TLS and sends `X-Forwarded-Proto` |
@@ -76,7 +130,7 @@ Every variable in the table below except `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD
 | `PUBLIC_BASE_URL` | Public URL of the app, used for links in Slack posts. In Slack **webhook** mode it must also be reachable from the internet, because Slack fetches map images from it. The preferred bot-token mode uploads images directly. |
 | `ADMIN_BIND` | Leave as `127.0.0.1` unless you deliberately expose the admin panel through a VPN or internal proxy |
 | `NWS_USER_AGENT` | **Required for ingest.** api.weather.gov wants the app name and a contact for whoever runs the deployment, e.g. `storm-spotter-suite (ops@example.org)`. Until it's set, ingest is paused and the admin Status page says so |
-| `FIELD_ENCRYPTION_KEY` | **Required to save Slack credentials** (they're encrypted with it). Generate with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it stable: changing it makes stored Slack secrets unreadable, so you'd re-enter them |
+| `FIELD_ENCRYPTION_KEY` | **Required to save Slack credentials and the SMTP password** (they're encrypted with it). Generated by the `keys` service if blank (deploy stacks). Otherwise generate one with `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it stable: changing it makes stored Slack secrets unreadable, so you'd re-enter them |
 | `DEV_SEED_CWA` | Dev only: an office code (e.g. `BMX`) to select as primary on deploy, if none is selected yet |
 | `ADMIN_BASE_URL` | The admin panel's URL: shown as **Admin panel** in the user menu on the main site to people who can use it (administrators), linked from Slack notices of new account requests, and used to show the sign-in callback URLs to register (Config → Sign-in). Blank = no Admin panel link, and Config → Sign-in uses the URL you view that page at |
 | `WEBAUTHN_RP_ID` | Optional. A parent domain shared by the public and admin hosts (e.g. `example.org`), so one passkey works on both. Blank = passkeys are per host. Changing it later invalidates existing passkeys |

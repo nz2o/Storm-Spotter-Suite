@@ -16,7 +16,9 @@ def env(name, default=""):
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 # Nothing is signed or stored with it (no sessions, no CSRF); a fresh one per start is fine.
-SECRET_KEY = env("DJANGO_SECRET_KEY") or secrets.token_urlsafe(50)
+from spotter import keyfiles  # noqa: E402  (no Django imports)
+
+SECRET_KEY = keyfiles.secret_key() or secrets.token_urlsafe(50)
 DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in env("APRS_ALLOWED_HOSTS", "*").split(",") if h.strip()]
 SERVICE_ROLE = "aprs"
@@ -38,7 +40,7 @@ DATABASES = {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": env("APRS_DB_NAME", "aprs"),
         "USER": env("APRS_DB_USER") or env("POSTGRES_USER", "spotter"),
-        "PASSWORD": env("APRS_DB_PASSWORD") or env("POSTGRES_PASSWORD", ""),
+        "PASSWORD": env("APRS_DB_PASSWORD") or keyfiles.postgres_password(),
         "HOST": env("APRS_DB_HOST") or env("POSTGRES_HOST", "db"),
         "PORT": env("APRS_DB_PORT") or env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,

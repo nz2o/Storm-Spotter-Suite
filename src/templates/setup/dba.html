@@ -1,0 +1,15 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p>A database login for whoever looks after the database: a PostgreSQL <b>superuser</b>, with full rights to every database on this server. The app never uses it and doesn't keep its password.</p>
+<p class="muted small">Connect with it from the host, for example <code>docker compose exec db psql -U &lt;login&gt; -d spotter</code>. A read-only role, <code>{{ readonly }}</code>, is also made: it can read every table of the app, now and later. To give a reporting tool read-only access, make a login and <code>GRANT {{ readonly }} TO</code> it.</p>
+{% if not can %}<p class="err">The app's own database login isn't a superuser, so it can't make one. Make the DBA login with psql as an existing superuser instead, and skip this step.</p>{% endif %}
+<form method="post" class="stack">{% csrf_token %}
+  <label for="dba_name">Login name</label>
+  <input id="dba_name" name="dba_name" value="{{ form.dba_name }}" spellcheck="false" autocomplete="off">
+  <label for="dba_password">Password (at least 16 characters; one is suggested)</label>
+  <input id="dba_password" name="dba_password" value="{{ suggested }}" autocomplete="off" spellcheck="false" class="mono">
+  <p class="small muted">The suggested password is shown only on this page. Save it in your password manager <b>before</b> you continue: it isn't stored anywhere the app can show it again.</p>
+  <label class="check"><input type="checkbox" name="saved"> I've saved this password somewhere safe</label>
+  <div class="row"><button class="btn primary" type="submit"{% if not can %} disabled{% endif %}>Make the login and continue</button><button class="btn" type="submit" name="skip" value="1">Skip</button></div>
+</form>
+{% endblock %}

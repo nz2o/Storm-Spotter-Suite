@@ -10,9 +10,11 @@ from .models import PolicyAcceptance, User
 
 LAST_SEEN_EVERY = timedelta(minutes=5)
 # Pages a signed-in user can reach before agreeing: sign-in/out, MFA, the policies
-# themselves, and the admin panel/console (staff tools, separate service).
+# themselves, the admin panel/console (staff tools, separate service) and the first-time
+# setup wizard (the administrator it creates agrees on their first visit after it).
 EXEMPT_PREFIXES = (
     "/accounts/", "/policies/", "/static/", "/healthz", "/relay-maps/", "/api/", "/csp-report/",
+    "/setup/",
 )  # fmt: skip
 GATED_UNDER_ACCOUNTS = ("/accounts/profile/",)
 EXEMPT_NAMESPACES = {"admin", "console"}

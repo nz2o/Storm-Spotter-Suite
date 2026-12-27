@@ -1,0 +1,15 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+{% if existing %}<p class="muted">Administrators so far: {% for u in existing %}<b>{{ u.get_username }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}. You can add another, or go on.</p>{% else %}<p class="muted">Your own account. It can do everything on this site, including Config. You can add two-factor or a passkey to it once you're in.</p>{% endif %}
+<form method="post" class="stack">{% csrf_token %}
+  <label for="username">Username</label>
+  <input id="username" name="username" value="{{ form.username }}" autocomplete="username" spellcheck="false"{% if not existing %} required{% endif %}>
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" value="{{ form.email }}" autocomplete="email">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="new-password">
+  <label for="password2">Password again</label>
+  <input id="password2" name="password2" type="password" autocomplete="new-password">
+  <div class="row"><button class="btn primary" type="submit">Create and continue</button>{% if existing %}<button class="btn" type="submit" name="skip" value="1" formnovalidate>Skip</button>{% endif %}</div>
+</form>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p>Setup was finished before. You can go through it again to change the site's addresses, add an administrator or a database login, or set up email. To continue, enter your password again.</p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" class="stack">{% csrf_token %}
+  <label for="password">Your password ({{ request.user.get_username }})</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <div class="row"><button class="btn primary" type="submit">Continue</button></div>
+</form>
+{% endblock %}

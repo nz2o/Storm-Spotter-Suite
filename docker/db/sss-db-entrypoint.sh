@@ -163,6 +163,17 @@ upgrade() {
   fi
 }
 
+# The database login: the env file's POSTGRES_PASSWORD, else the one the stack's `keys`
+# service generated (spotter/keyfiles.py). Postgres sets it on an empty data folder only;
+# an existing database keeps its password (`keys rotate` changes it).
+KEYS_DIR="${SSS_KEYS_DIR:-/run/sss-keys}"
+if [ -z "${POSTGRES_PASSWORD:-}" ] && [ -z "${POSTGRES_PASSWORD_FILE:-}" ] \
+  && [ -r "$KEYS_DIR/postgres-password" ]; then
+  export POSTGRES_PASSWORD_FILE="$KEYS_DIR/postgres-password"
+fi
+# Only password logins (SCRAM), over the network included; never trust.
+export POSTGRES_HOST_AUTH_METHOD="${POSTGRES_HOST_AUTH_METHOD:-scram-sha-256}"
+
 if needs_upgrade; then
   upgrade
 fi

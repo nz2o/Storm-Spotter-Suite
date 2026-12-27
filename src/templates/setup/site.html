@@ -1,0 +1,15 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p class="muted">Where people reach this site. The allowed host names and trusted origins are worked out from these. You can change any of it later in Config → Site settings.</p>
+<form method="post" class="stack">{% csrf_token %}
+  <label for="public_url">Public site address</label>
+  <input id="public_url" name="public_url" value="{{ form.public_url }}" placeholder="https://spotter.example.org" required spellcheck="false">
+  <label for="admin_url">Admin site address (this site)</label>
+  <input id="admin_url" name="admin_url" value="{{ form.admin_url }}" placeholder="https://spotter-admin.example.org" spellcheck="false">
+  <label class="check"><input type="checkbox" name="behind_proxy"{% if form.behind_proxy %} checked{% endif %}> Behind an HTTPS reverse proxy (for example Nginx Proxy Manager or Caddy)</label>
+  <p class="small muted">On: cookies are sent over HTTPS only, and the proxy's X-Forwarded-Proto and X-Forwarded-For headers are trusted.</p>
+  <label for="tz">The site's time zone</label>
+  <select id="tz" name="tz">{% for value, label in zones %}<option value="{{ value }}"{% if value == form.tz %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <div class="row"><button class="btn primary" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

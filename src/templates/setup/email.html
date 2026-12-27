@@ -1,0 +1,20 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p class="muted">Outgoing mail, for password resets and email checks. Optional: without it, messages are only written to the log. Your mail provider gives these details.</p>
+<form method="post" class="stack">{% csrf_token %}
+  <label for="email_host">SMTP server</label>
+  <input id="email_host" name="email_host" value="{{ form.email_host }}" placeholder="smtp.example.org" spellcheck="false">
+  <label for="email_port">Port</label>
+  <input id="email_port" name="email_port" value="{{ form.email_port }}" inputmode="numeric">
+  <label for="email_user">Username</label>
+  <input id="email_user" name="email_user" value="{{ form.email_user }}" autocomplete="off" spellcheck="false">
+  <label for="email_password">Password</label>
+  <input id="email_password" name="email_password" type="password" autocomplete="new-password" placeholder="{% if has_password %}saved (leave blank to keep){% endif %}">
+  <label class="check"><input type="checkbox" name="email_tls"{% if form.email_tls %} checked{% endif %}> STARTTLS (usually port 587)</label>
+  <label class="check"><input type="checkbox" name="email_ssl"{% if form.email_ssl %} checked{% endif %}> SSL/TLS from the start (usually port 465)</label>
+  <label for="email_from">From address</label>
+  <input id="email_from" name="email_from" value="{{ form.email_from }}" placeholder="Storm Spotter Suite <noreply@example.org>">
+  {% if not request.user.email %}<label for="test_to">Send the test to</label><input id="test_to" name="test_to" type="email">{% endif %}
+  <div class="row"><button class="btn primary" type="submit">Save and continue</button><button class="btn" type="submit" name="test" value="1">Save and send a test{% if request.user.email %} to {{ request.user.email }}{% endif %}</button><button class="btn" type="submit" name="skip" value="1">Skip</button></div>
+</form>
+{% endblock %}

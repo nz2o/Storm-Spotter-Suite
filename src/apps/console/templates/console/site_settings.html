@@ -3,6 +3,7 @@
 {% block page %}
 <p class="muted">Settings that used to live only in the env file. Each one is stored in the database (table <code>core_site_setting</code>, rows <code>conf.&lt;NAME&gt;</code>), so a DBA can read it, and every change, from here, <code>manage.py config</code> or SQL, is kept in <code>core_site_setting_history</code>. Secrets are stored encrypted and never shown again. Every service applies a change within seconds, without a restart.</p>
 <p class="muted small"><b>Env file or database: the newer one wins.</b> Saving a setting here makes this value count. Changing it in the env file later (and redeploying) makes the env file's count again. <i>Use the env file / default</i> removes the value stored here.</p>
+<p class="small"><a href="{% url 'setup' %}">Run first-time setup again</a>: site addresses, another administrator or DBA login, email, the NWS contact. It asks for your password first.</p>
 {% for g in groups %}
 <section class="panel" id="{{ g.slug }}">
   <h2>{{ g.name }}</h2>
