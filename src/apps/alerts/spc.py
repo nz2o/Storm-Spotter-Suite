@@ -232,6 +232,8 @@ def ingest_outlooks(spc_client, boundaries, kinds=None, now=None, sources=None, 
                     break
                 outcome = _outlook_from_iem(iem, kind, boundaries, now)
             else:
+                if not spc_source.spc_outlook_due(kind, now):
+                    break  # off SPC's schedule: checked hourly (an earlier failure stands)
                 outcome = _outlook_from_spc(spc_client, kind, paths, boundaries, now)
             if isinstance(outcome, str):
                 named = len(sources) > 1
@@ -506,6 +508,22 @@ def _md_list(source, spc_client, iem):
 
 
 _GONE = "gone"
+
+
+def store_md_text(text, boundaries, now=None):
+    """Store an MD pushed by NWWS-OI (the SWOMCD text product), unless it's stored already.
+    Returns the new SpcProduct id, or None."""
+    now = now or timezone.now()
+    page = f"<pre>{html.escape(text or '')}</pre>"
+    md = parse_md(page)
+    if md is None:
+        logger.warning("NWWS-OI SWOMCD could not be parsed")
+        return None
+    number = md["number"]
+    if SpcProduct.objects.filter(kind=SpcProduct.Kind.MD, md_number=number).exists():
+        return None  # the poll got it first
+    product_id = _store_md(lambda: page, number, boundaries, now)
+    return product_id if product_id and product_id != _GONE else None
 
 
 def _store_md(fetch, number, boundaries, now):

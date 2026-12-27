@@ -42,6 +42,12 @@ def iem_md_text():
 
 
 @pytest.fixture(autouse=True)
+def spc_on_schedule(monkeypatch):
+    """SPC's outlook files are asked every poll here (the schedule is in test_spc_requests)."""
+    monkeypatch.setattr(spc_source, "spc_outlook_due", lambda kind, now: True)
+
+
+@pytest.fixture(autouse=True)
 def clean_redis():
     client = upstream._redis()
     for pattern in ("sss:up:*", "sss:spc:iem:*", "sss:nws:etag:*"):
@@ -241,7 +247,7 @@ def test_no_fallback_means_spcs_failure_is_reported():
 
 
 def test_config_defaults_and_order():
-    assert spc_source.config() == {"primary": "spc", "fallback": "iem"}
+    assert spc_source.config() == {"primary": "iem", "fallback": "spc"}
     spc_source.save_config("iem", "iem")
     assert spc_source.config() == {"primary": "iem", "fallback": ""}
     assert spc_source.order() == ["iem"]
@@ -254,17 +260,17 @@ def test_polling_page_saves_the_sources(client, django_user_model):
     client.force_login(admin)
     page = client.get(reverse("console:polling")).content.decode()
     assert "where they come from" in page
-    response = client.post(reverse("console:spc-source"), {"primary": "iem", "fallback": "spc"})
+    response = client.post(reverse("console:spc-source"), {"primary": "spc", "fallback": "iem"})
     assert response.status_code == 302 and response["Location"].endswith("#spc-source")
-    assert spc_source.config() == {"primary": "iem", "fallback": "spc"}
+    assert spc_source.config() == {"primary": "spc", "fallback": "iem"}
     client.post(reverse("console:spc-source"), {"primary": "nope", "fallback": ""})
-    assert spc_source.config()["primary"] == "iem"
+    assert spc_source.config()["primary"] == "spc"
 
 
 def test_tasks_pass_the_configured_sources():
     from apps.alerts import tasks
 
-    assert tasks._spc_sources()["sources"] == ["spc", "iem"]
+    assert tasks._spc_sources()["sources"] == ["iem", "spc"]
     assert isinstance(tasks._spc_sources()["iem"], IemSpcClient)
     spc_source.save_config("spc", "")
     assert tasks._spc_sources() == {"sources": ["spc"], "iem": None}

@@ -2,7 +2,8 @@
 
 NWWS-OI is an XMPP chat room (nwws@conference.<server>) where every NWS text product is
 posted as it's issued. This process joins the room with the login from Config → Polling,
-keeps the products from the selected CWAs whose type is in nwws.PILS, ingests each one on a
+keeps the products from the selected CWAs whose type is in nwws.PILS, and SPC's Mesoscale
+Discussions (SWOMCD, any area: they're stored like the polled ones), ingests each one on a
 worker thread (the Django ORM is synchronous) and posts it to Slack itself, on a small pool
 of its own threads, rather than queueing it behind the Celery worker's polls. A post that
 fails (Slack down, rate limit) is handed to the worker's relay queue, which retries it.
@@ -79,6 +80,26 @@ def _handle(text, meta):
         client = None
     changes = ingest_product(text, meta, client, now=timezone.now())
     return [change.alert_id for change in changes], NwwsConfig.get().text_first
+
+
+MD_AWIPS = "SWOMCD"
+
+
+def _handle_md(text):
+    """Ingest thread: store one Mesoscale Discussion. Returns its new id, or None."""
+    from . import spc
+    from .nws import NWSClient, NWSNotConfigured
+    from .nwws import normalize
+
+    close_old_connections()
+    try:
+        nws = NWSClient()
+    except NWSNotConfigured:
+        return None
+    boundaries = spc.ensure_office_boundaries(nws)
+    if not boundaries:
+        return None
+    return spc.store_md_text(normalize(text), boundaries, now=timezone.now())
 
 
 def _post(alert_id, text_first):
@@ -205,6 +226,10 @@ class Listener:
             awips = (x.get("awipsid") or "").upper()
             from .nwws import PILS
 
+            if awips == MD_AWIPS:
+                future = loop.run_in_executor(self.executor, _handle_md, x.text or "")
+                future.add_done_callback(self._md_done)
+                return
             if awips[:3] not in PILS or awips[3:] not in self.selected:
                 return
             meta = {k: x.get(k) for k in ("awipsid", "issue", "id", "cccc", "ttaaii")}
@@ -279,6 +304,18 @@ class Listener:
         if alert_ids:
             self.taken += len(alert_ids)
             logger.info("NWWS-OI %s: %s alert change(s) going to Slack", awips, len(alert_ids))
+
+    def _md_done(self, future):
+        try:
+            product_id = future.result()
+        except Exception:
+            logger.exception("NWWS SWOMCD failed")
+            return
+        if product_id:
+            from apps.slack.tasks import relay_spc_product
+
+            relay_spc_product.delay(product_id)
+            logger.info("NWWS-OI SWOMCD: MD stored (product %s), going to Slack", product_id)
 
 
 def run():
