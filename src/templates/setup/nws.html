@@ -1,0 +1,10 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p>The National Weather Service asks every program using api.weather.gov to say how to reach whoever runs it, in case it causes trouble. Alerts aren't fetched until this is set.</p>
+<form method="post" class="stack">{% csrf_token %}
+  <label for="contact">Your contact (an email address or web page)</label>
+  <input id="contact" name="contact" value="{{ contact }}" placeholder="ops@example.org" required spellcheck="false">
+  <p class="small muted">Sent as <code>storm-spotter-suite (your contact)</code> with each request to the NWS.</p>
+  <div class="row"><button class="btn primary" type="submit">Save and continue</button></div>
+</form>
+{% endblock %}

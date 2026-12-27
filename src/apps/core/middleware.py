@@ -144,3 +144,30 @@ class HeadWithoutBodyMiddleware:
                 response["Content-Length"] = str(len(response.content))
             response.content = b""
         return response
+
+
+class SetupGateMiddleware:
+    """Until first-time setup is finished (apps.core.setup): the admin site sends everything
+    to the wizard, and the public site shows "Setup in progress". Health checks, static
+    files and CSP reports always pass."""
+
+    ALWAYS = ("/healthz", "/static/", "/favicon.ico", "/csp-report/", "/media/")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from . import setup
+
+        path = request.path
+        if path.startswith(self.ALWAYS) or setup.is_complete():
+            return self.get_response(request)
+        if settings.SERVICE_ROLE == "admin":
+            if path.startswith("/setup/"):
+                return self.get_response(request)
+            from django.shortcuts import redirect
+
+            return redirect("/setup/")
+        from .setup_views import pending_page
+
+        return pending_page(request)

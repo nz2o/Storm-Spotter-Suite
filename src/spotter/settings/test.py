@@ -28,3 +28,5 @@ ERRORLOG_ENABLED = False
 # Site settings from the database (apps.core.conf) would override the test settings; the
 # tests that need them turn it on.
 CONF_FROM_DB = False
+# Tests run as an installed site; the setup tests open it themselves.
+SETUP_GATE = False

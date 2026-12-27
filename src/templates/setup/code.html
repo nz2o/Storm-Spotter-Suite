@@ -1,0 +1,11 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p>This is a new install. To prove you're the one installing it, enter the <b>setup code</b>. It's printed in the log of the stack's <code>migrate</code> and <code>admin</code> services, in a box headed FIRST-TIME SETUP, and saved in the stack's keys volume as <code>setup-code</code>.</p>
+<p class="muted small">The code works only once: when setup is finished, it stops working. Capitals, spaces and dashes don't matter. After 10 wrong tries from one address in an hour, this page refuses for the rest of the hour.</p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" class="stack">{% csrf_token %}
+  <label for="code">Setup code</label>
+  <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
+  <div class="row"><button class="btn primary" type="submit">Continue</button></div>
+</form>
+{% endblock %}

@@ -23,7 +23,11 @@ x-app: &app
   restart: unless-stopped
   volumes:
     - media:/app/media
+    # Generated keys and passwords (spotter/keyfiles.py), read-only outside `keys`/`migrate`.
+    - keys:/run/sss-keys:ro
   depends_on: &app-deps
+    keys:
+      condition: service_completed_successfully
     db:
       condition: service_healthy
     redis:
@@ -42,6 +46,20 @@ x-web-healthcheck: &web-healthcheck
   start_period: 20s
 
 services:
+  # Runs first, as root, and exits: creates the stack's secret key, encryption key and
+  # database and Redis passwords in the `keys` volume, once (spotter/keyfiles.py). Values set
+  # in the env file win, so a stack that has them keeps them. New passwords:
+  #   docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate
+  keys:
+    image: ${APP_IMAGE:?APP_IMAGE must be set (the deploy job sets it)}
+    command: ["keys"]
+    user: "0"
+    restart: "no"
+    env_file:
+      - .env
+    volumes:
+      - keys:/run/sss-keys
+
   db:
     # PostgreSQL 19 with PostGIS and the TIGER geocoder (docker/db), built by CI.
     image: ${DB_IMAGE:?DB_IMAGE must be set (the deploy job sets it)}
@@ -84,10 +102,14 @@ services:
     # (-500 makes that likely; 0, the default, leaves it to the kernel). Needs a host that
     # lets containers lower it (some LXC setups don't).
     oom_score_adj: ${PG_OOM_SCORE_ADJ:-0}
+    depends_on:
+      keys:
+        condition: service_completed_successfully
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+      # Empty: the generated password from the keys volume (docker/db/sss-db-entrypoint.sh).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       # The one-time move of PostgreSQL 18 data to 19 (docker/db/sss-db-entrypoint.sh): copy,
       # clone or link; PG_AUTO_UPGRADE=false to do it by hand instead.
       PG_UPGRADE_MODE: ${PG_UPGRADE_MODE:-copy}
@@ -96,6 +118,7 @@ services:
       # Named volume, scoped by the compose project name (-p), so data survives redeploys.
       # PostgreSQL keeps its data in a versioned folder under here (19/docker).
       - pgsql:/var/lib/postgresql
+      - keys:/run/sss-keys:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -115,7 +138,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spotter}
       POSTGRES_USER: ${POSTGRES_USER:-spotter}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -127,10 +150,16 @@ services:
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    # A password from the keys volume (`requirepass`); the app adds it to REDIS_URL.
+    command: ["redis-server", "/run/sss-keys/redis.conf"]
+    depends_on:
+      keys:
+        condition: service_completed_successfully
     volumes:
       - redisdata:/data
+      - keys:/run/sss-keys:ro
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(sed -n 's/^requirepass //p' /run/sss-keys/redis.conf) redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -139,6 +168,10 @@ services:
     <<: *app
     command: ["migrate"]
     restart: "no"
+    volumes:
+      - media:/app/media
+      # Writable here: the first-install setup code is written to it (apps.core.setup).
+      - keys:/run/sss-keys
 
   web:
     <<: *app
@@ -221,6 +254,7 @@ services:
     depends_on: *after-migrate
 
 volumes:
+  keys:
   pgsql:
   pgdata:
   redisdata:
