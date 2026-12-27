@@ -76,6 +76,7 @@ _CSP_POLICY = {
     "frame-ancestors": [CSP.NONE],
     "report-uri": ["/csp-report/"],
 }
+CSP_POLICY = _CSP_POLICY  # apps.core.conf applies CSP_MODE changes from Config
 SECURE_CSP = _CSP_POLICY if CSP_MODE == "enforce" else {}
 SECURE_CSP_REPORT_ONLY = _CSP_POLICY if CSP_MODE == "report" else {}
 
@@ -139,7 +140,10 @@ MIDDLEWARE = [
     "apps.core.middleware.HeadWithoutBodyMiddleware",
     # Settings and roles asked for many times in one request are read once (request_memo).
     "apps.core.request_memo.RequestMemoMiddleware",
-    "django.middleware.security.SecurityMiddleware",
+    # Config → Site settings changes from any process (apps.core.conf), before anything
+    # that reads them.
+    "apps.core.middleware.SiteSettingsMiddleware",
+    "apps.core.middleware.LiveSecurityMiddleware",
     # Content-Security-Policy header (SECURE_CSP / SECURE_CSP_REPORT_ONLY below).
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -147,7 +151,7 @@ MIDDLEWARE = [
     "apps.core.middleware.LocalHttpCookieMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
+    "apps.core.middleware.LiveCsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # Times shown in the profile's time zone, else UTC.
     "apps.core.middleware.UserTimeZoneMiddleware",

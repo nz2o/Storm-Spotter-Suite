@@ -2203,3 +2203,86 @@ def map_layers_page(request):
                 "Layer order saved. Viewers who haven't reordered their own see it next load.",
             )
     return _map_section("map-layers")
+
+
+# --- Config → Site settings (apps.core.conf) -----------------------------------------------
+
+
+def _site_settings_context():
+    from apps.core import conf
+
+    rows = conf.current()
+    groups = []
+    for group in conf.GROUPS:
+        items = [
+            {
+                "s": s,
+                "value": value,
+                "text": "" if s.secret else conf.show(s, value),
+                "source": source,
+                "has_secret": bool(value) if s.secret else False,
+                "env_set": conf.env_value(s) is not None,
+            }
+            for s, value, source in rows
+            if s.group == group
+        ]
+        groups.append({"name": group, "slug": f"g{conf.GROUPS.index(group)}", "items": items})
+    return {"groups": groups, "bootstrap": conf.BOOTSTRAP_ONLY}
+
+
+@staff_member_required
+def site_settings_page(request):
+    """Settings that replace env variables (owner request 2026-12-27). Superusers only: they
+    include the site's security settings."""
+    from django.core.exceptions import PermissionDenied
+    from django.http.request import validate_host
+
+    from apps.core import conf
+
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    if request.method == "POST":
+        group = request.POST.get("group", "")
+        current = {s.name: (value, source) for s, value, source in conf.current()}
+        changed, errors = [], []
+        for s in conf.SETTINGS:
+            if s.group != group:
+                continue
+            if request.POST.get(f"reset_{s.name}"):
+                if current[s.name][1] == "database":
+                    conf.unset(s.name, request.user)
+                    changed.append(s.label)
+                continue
+            if f"v_{s.name}" not in request.POST and s.kind != "bool":
+                continue
+            if s.kind == "bool":
+                raw = "yes" if request.POST.get(f"v_{s.name}") else "no"
+            else:
+                raw = request.POST.get(f"v_{s.name}", "")
+            if s.secret and raw == "":
+                continue  # blank: keep the stored secret
+            try:
+                value = conf.parse(s, raw)
+            except conf.InvalidValue as exc:
+                errors.append(str(exc))
+                continue
+            if value == current[s.name][0] and not s.secret:
+                continue  # unchanged: an env value stays the env file's
+            if s.name == "ALLOWED_HOSTS" and not validate_host(request.get_host(), value):
+                errors.append(
+                    f"Allowed host names must include {request.get_host().split(':')[0]}, "
+                    "the address you're using now, or this page would lock you out."
+                )
+                continue
+            conf.save(s.name, value, request.user)
+            changed.append(s.label)
+        for error in errors:
+            messages.error(request, error)
+        if changed:
+            messages.success(
+                request, f"Saved: {', '.join(changed)}. Every service applies it within seconds."
+            )
+        elif not errors:
+            messages.info(request, "Nothing changed.")
+        return redirect(reverse("console:site-settings") + f"#{request.POST.get('anchor', '')}")
+    return render(request, "console/site_settings.html", _site_settings_context())

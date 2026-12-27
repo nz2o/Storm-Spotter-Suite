@@ -13,21 +13,34 @@ not production.
 from ipaddress import ip_address, ip_network
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, MiddlewareNotUsed
+from django.core.exceptions import ImproperlyConfigured
+from django.middleware.csrf import CsrfViewMiddleware
+from django.middleware.security import SecurityMiddleware
 
 
 class LocalHttpCookieMiddleware:
+    """Reads ALLOW_HTTP_FROM_LOCAL and LOCAL_NETWORKS per request, so a change in Config →
+    Site settings applies without a restart (apps.core.conf)."""
+
     def __init__(self, get_response):
-        if not settings.ALLOW_HTTP_FROM_LOCAL:
-            raise MiddlewareNotUsed
         self.get_response = get_response
-        try:
-            self.networks = [ip_network(n, strict=False) for n in settings.LOCAL_NETWORKS]
-        except ValueError as exc:
-            raise ImproperlyConfigured(f"Invalid DJANGO_LOCAL_NETWORKS entry: {exc}") from exc
+        self._parsed = (None, [])
+
+    @property
+    def networks(self):
+        current = tuple(settings.LOCAL_NETWORKS)
+        if self._parsed[0] != current:
+            try:
+                nets = [ip_network(n, strict=False) for n in current]
+            except ValueError as exc:
+                raise ImproperlyConfigured(f"Invalid DJANGO_LOCAL_NETWORKS entry: {exc}") from exc
+            self._parsed = (current, nets)
+        return self._parsed[1]
 
     def __call__(self, request):
         response = self.get_response(request)
+        if not settings.ALLOW_HTTP_FROM_LOCAL:
+            return response
         if not request.is_secure() and self.is_local(request.META.get("REMOTE_ADDR", "")):
             for morsel in response.cookies.values():
                 morsel["secure"] = False
@@ -41,6 +54,45 @@ class LocalHttpCookieMiddleware:
         if ip.version == 6 and ip.ipv4_mapped:  # e.g. ::ffff:10.0.1.5
             ip = ip.ipv4_mapped
         return any(ip in net for net in self.networks)
+
+
+class SiteSettingsMiddleware:
+    """Applies Config → Site settings changes made by any process (apps.core.conf): a Redis
+    version check at most every couple of seconds, a database read only when it changed."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from . import conf
+
+        conf.load()
+        return self.get_response(request)
+
+
+class LiveSecurityMiddleware(SecurityMiddleware):
+    """Django's SecurityMiddleware reads HSTS once at startup; this reads it per response,
+    so the Config setting applies at once."""
+
+    def process_response(self, request, response):
+        self.sts_seconds = settings.SECURE_HSTS_SECONDS
+        self.sts_include_subdomains = settings.SECURE_HSTS_INCLUDE_SUBDOMAINS
+        return super().process_response(request, response)
+
+
+class LiveCsrfViewMiddleware(CsrfViewMiddleware):
+    """Django's CSRF middleware works out the trusted origins once; this redoes it when
+    CSRF_TRUSTED_ORIGINS changes (Config → Site settings)."""
+
+    _CACHED = ("csrf_trusted_origins_hosts", "allowed_origins_exact", "allowed_origin_subdomains")
+
+    def process_view(self, request, callback, callback_args, callback_kwargs):
+        current = tuple(settings.CSRF_TRUSTED_ORIGINS)
+        if getattr(self, "_origins_for", None) != current:
+            for name in self._CACHED:
+                self.__dict__.pop(name, None)
+            self._origins_for = current
+        return super().process_view(request, callback, callback_args, callback_kwargs)
 
 
 class UserTimeZoneMiddleware:

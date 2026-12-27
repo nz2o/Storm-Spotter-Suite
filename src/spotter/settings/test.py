@@ -25,3 +25,6 @@ INSTALLED_APPS = [*INSTALLED_APPS, "apps.aprsmon"]  # noqa: F405
 
 # Tests that need the Status error log switch it on and use an in-memory list.
 ERRORLOG_ENABLED = False
+# Site settings from the database (apps.core.conf) would override the test settings; the
+# tests that need them turn it on.
+CONF_FROM_DB = False

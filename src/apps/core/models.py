@@ -33,16 +33,21 @@ class AuditModel(models.Model):
 
 
 class SiteSetting(models.Model):
-    """Admin-panel overrides for configuration that can also come from the env file.
+    """Settings kept in the database: the Config pages' own settings, and ("conf.<NAME>")
+    the ones that replace env variables (apps.core.conf, Config → Site settings).
 
-    Precedence (Goals: ".env file OR override with GUI, last modified wins"): a value here
-    wins only if updated_at is newer than the env file's mtime. Secret values are stored
-    encrypted by the application (is_secret marks which), never in plain text.
+    For a "conf." row, last modified wins against the env file: it counts only if it's
+    newer than when the env value was first seen (EnvSeen). Secret values are stored
+    encrypted by the application (is_secret marks which), never in plain text. Every change,
+    from the app or from SQL, is recorded in core_site_setting_history by a trigger.
     """
 
     key = models.CharField(max_length=100, primary_key=True)
     value = models.JSONField()
     is_secret = models.BooleanField(default=False)
+    description = models.TextField(
+        blank=True, default="", help_text="What the setting is (for whoever reads the table)"
+    )
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -71,6 +76,45 @@ class SiteSetting(models.Model):
 
         row = request_memo.get(cls.MEMO, key, lambda: cls.objects.filter(key=key).first())
         return copy.deepcopy(row)
+
+
+class EnvSeen(models.Model):
+    """When each env value behind a Config → Site setting was first seen (apps.core.conf):
+    the env file's side of "last modified wins". The fingerprint is keyed with the secret
+    key, so it says nothing about a secret's value."""
+
+    name = models.CharField(max_length=100, primary_key=True, help_text="Env variable")
+    fingerprint = models.CharField(max_length=64)
+    first_seen_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "core_env_seen"
+
+
+class SiteSettingHistory(models.Model):
+    """Every change to core_site_setting, written by a database trigger (migration
+    core.0007), so changes made with SQL are recorded too. Secret values are masked."""
+
+    class Action(models.TextChoices):
+        INSERT = "insert"
+        UPDATE = "update"
+        DELETE = "delete"
+
+    id = models.BigAutoField(primary_key=True)
+    key = models.CharField(max_length=100)
+    action = models.CharField(max_length=6, choices=Action.choices)
+    old_value = models.JSONField(null=True, blank=True)
+    new_value = models.JSONField(null=True, blank=True)
+    changed_at = models.DateTimeField()
+    db_user = models.CharField(max_length=63, help_text="The database login that made it")
+    app_user_id = models.BigIntegerField(
+        null=True, blank=True, help_text="The app account, when made through the app"
+    )
+
+    class Meta:
+        db_table = "core_site_setting_history"
+        ordering = ["-changed_at", "-id"]
+        indexes = [models.Index(fields=["key", "-changed_at"], name="core_setting_history_key")]
 
 
 class RetentionPolicy(AuditModel):
