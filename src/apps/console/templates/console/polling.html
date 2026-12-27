@@ -21,7 +21,7 @@
   {% for name, seconds, why in spc_src_paused %}<p class="small"><span class="err">{{ name }} {% if why == "blocked" %}is refusing this server (HTTP 403){% else %}rate-limited us{% endif %}: paused, {% widthratio seconds 60 1 %} min left.</span></p>{% endfor %}
 </section>
 <details class="panel fold" id="nwws"{% if nwws_open %} open{% endif %}>
-  <summary><h2>NWWS-OI: warnings pushed within seconds</h2>
+  <summary><h2>NWWS-OI: alerts pushed within seconds</h2>
     <span class="muted">{% if nwws.config.is_enabled %}On{% if nwws.feed %} · {% if nwws.feed.ok %}<span class="ok">OK</span>{% else %}<span class="err">Problem</span>{% endif %}{% endif %}{% else %}Off{% endif %}</span>
   </summary>
   {% include "console/_nwws.html" %}

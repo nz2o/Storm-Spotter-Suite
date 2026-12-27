@@ -54,8 +54,9 @@ def ingest_alerts():
         except Exception as exc:
             status.set_feed("alerts", False, str(exc)[:200])
             raise
-        for change in changes:
-            relay_alert.delay(change.alert_id)
+        # One relay per alert: its segments (see ingest._sibling_state) are one post.
+        for alert_id in dict.fromkeys(change.alert_id for change in changes):
+            relay_alert.delay(alert_id)
         return len(changes)
 
 

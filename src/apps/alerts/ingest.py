@@ -200,16 +200,36 @@ def process_feature(feature, selected_offices, client, now, source="api"):
 
     changes = []
     # A late-arriving older message is stored but doesn't change the current state. The
-    # API copy of the NWWS message that is current replaces it (fuller text, CAP id).
-    if created or sent >= alert.last_sent_at or (twin and alert.latest_version_id == twin.id):
+    # API copy of the NWWS message that is current replaces it (fuller text, CAP id), and
+    # so do the other segments of the message that is current (see _sibling_state).
+    latest = alert.latest_version if not created else None
+    sibling_of_current = (
+        latest is not None and latest.sent_at == sent and latest.source == version.source
+    )
+    if (
+        created
+        or sent >= alert.last_sent_at
+        or (twin and alert.latest_version_id == twin.id)
+        or sibling_of_current
+    ):
+        status_now = _status_after(props, primary)
+        area, expires = version.area_desc, version.expires_at
+        if primary is not None:
+            combined = _sibling_state(alert, version, primary)
+            if combined is not None:
+                status_now, geom, area, zones_all, expires, ends = combined
+                version.content_sha256 = content_hash(
+                    {**props, "areaDesc": area, "geocode": {"UGC": zones_all}}, geom
+                )
+                version.save(update_fields=["content_sha256"])
         alert.event_type = event_type
-        alert.status = _status_after(props, primary)
+        alert.status = status_now
         alert.headline = headline
-        alert.area_desc = version.area_desc
+        alert.area_desc = area
         alert.geom = geom or alert.geom
         alert.last_sent_at = max(sent, alert.last_sent_at)
         alert.first_sent_at = min(alert.first_sent_at, sent)
-        alert.expires_at = version.expires_at
+        alert.expires_at = expires
         alert.ends_at = ends
         alert.latest_version = version
         alert.save()
@@ -223,6 +243,8 @@ def process_feature(feature, selected_offices, client, now, source="api"):
             ended = Alert.objects.filter(
                 event_key=other.event_key(year), status=Alert.Status.ACTIVE
             ).first()
+            if ended and _continued_by_sibling(ended, sent, version.source):
+                break  # another segment of this message carries it on for other zones
             if ended:
                 ended.status = (
                     Alert.Status.EXPIRED if other.action == "EXP" else Alert.Status.CANCELLED
@@ -231,6 +253,57 @@ def process_feature(feature, selected_offices, client, now, source="api"):
                 changes.append(AlertChange(ended.id, version.id))
                 break
     return changes
+
+
+def _same_event(vtec, alert):
+    return f"{vtec.office}.{vtec.phenomenon}.{vtec.significance}.{vtec.etn:04d}" == (
+        alert.warning_id
+    )
+
+
+def _segment_live(version, alert):
+    """Does this stored message keep the alert's event going (for its zones)?"""
+    if version.message_type == "Cancel":
+        return False
+    mine = [v for v in vtec_mod.parse_all(version.vtec) if _same_event(v, alert)]
+    return bool(mine) and not all(v.is_terminal for v in mine)
+
+
+def _continued_by_sibling(alert, sent, source):
+    siblings = alert.versions.filter(sent_at=sent, source=source).only("message_type", "vtec")
+    return any(_segment_live(v, alert) for v in siblings)
+
+
+def _sibling_state(alert, version, primary):
+    """One NWS product often splits an event into segments, one per group of zones with
+    the same wording (a Winter Weather Advisory for 21 zones in three segments), and
+    api.weather.gov publishes each segment as its own CAP message with the same sent time.
+    The event's current state is all of them together: the area is the union of the
+    segments that continue it, and it ends only when none does. Returns (status, geom,
+    area_desc, zones, expires, ends) when there are siblings, else None."""
+    siblings = list(
+        alert.versions.filter(sent_at=version.sent_at, source=version.source).order_by("id")
+    )
+    if len(siblings) < 2:
+        return None
+    live = [v for v in siblings if _segment_live(v, alert)]
+    parts = live or siblings
+    geoms = [v.geom for v in parts if v.geom is not None]
+    geom = None
+    if geoms:
+        merged = geoms[0]
+        for other in geoms[1:]:
+            merged = merged.union(other)
+        geom = to_multipolygon(merged)
+    zones = list(dict.fromkeys(z for v in parts for z in (v.affected_zones or [])))
+    areas = list(dict.fromkeys(a.strip() for v in parts for a in (v.area_desc or "").split(";")))
+    expires = max((v.expires_at for v in parts if v.expires_at), default=version.expires_at)
+    ends = max((v.ends_at for v in parts if v.ends_at), default=None) or primary.ends
+    if live:
+        status_now = Alert.Status.ACTIVE
+    else:
+        status_now = _status_after({"messageType": version.message_type}, primary)
+    return status_now, geom, "; ".join(a for a in areas if a), zones, expires, ends
 
 
 def _check_downtime(now):

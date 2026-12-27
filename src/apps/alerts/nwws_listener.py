@@ -1,11 +1,12 @@
-"""The `nwws` service: stays logged in to NWWS-OI and feeds warnings to apps.alerts.nwws.
+"""The `nwws` service: stays logged in to NWWS-OI and feeds alerts to apps.alerts.nwws.
 
 NWWS-OI is an XMPP chat room (nwws@conference.<server>) where every NWS text product is
 posted as it's issued. This process joins the room with the login from Config → Polling,
-keeps the products from the selected CWAs whose type is in nwws.PILS, SPC's Mesoscale
+keeps the products from the selected CWAs whose type is in nwws.PILS (warnings, watches
+and advisories: every product type that carries VTEC), SPC's Mesoscale
 Discussions (SWOMCD, any area: they're stored like the polled ones) and the text products in
 nwws_text (LSR, HWO, FTM, PNS from the selected CWAs; the National Water Center's AHD),
-ingests each one on a worker thread (the Django ORM is synchronous) and posts warnings to
+ingests each one on a worker thread (the Django ORM is synchronous) and posts alerts to
 Slack itself, on a small pool of its own threads, rather than queueing them behind the
 Celery worker's polls. A post that
 fails (Slack down, rate limit) is handed to the worker's relay queue, which retries it.
@@ -320,7 +321,7 @@ class Listener:
             _set_status(
                 True,
                 f"Connected to NWWS-OI; products arriving (last {int(quiet)}s ago); "
-                f"{self.taken} warning message(s) from your CWAs since connecting",
+                f"{self.taken} alert message(s) from your CWAs since connecting",
             )
 
     def _done(self, future, awips):
@@ -329,6 +330,7 @@ class Listener:
         except Exception:
             logger.exception("NWWS product %s failed", awips)
             return
+        alert_ids = list(dict.fromkeys(alert_ids))
         for alert_id in alert_ids:
             self.relay_executor.submit(_post, alert_id, text_first)
         if alert_ids:
