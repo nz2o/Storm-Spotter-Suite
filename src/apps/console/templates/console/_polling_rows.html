@@ -8,7 +8,7 @@
         <td class="mono">{{ r.feed.host|default:"—" }}{% if r.cooldown %} <span class="err">{% if r.blocked %}refusing this server (403){% else %}rate-limited{% endif %}, paused {% if r.cooldown >= 120 %}{% widthratio r.cooldown 60 1 %} min{% else %}{{ r.cooldown }}s{% endif %}</span>{% endif %}</td>
         <td>
           <form class="row" hx-post="{% url 'console:polling-save' r.feed.key %}" hx-target="#poll-rows" hx-swap="outerHTML" style="margin:0">
-            <input type="number" name="seconds" value="{{ r.seconds }}" min="{{ r.feed.minimum }}" max="3600" style="width:6em"> s
+            <input type="number" name="seconds" value="{{ r.seconds }}" min="{{ r.feed.minimum }}" max="{{ r.feed.maximum }}" style="width:6em"> s
             <button class="btn small" type="submit">Save</button>
             {% if r.custom %}<button class="btn small" type="submit" name="reset" value="1">Reset</button>{% endif %}
           </form>

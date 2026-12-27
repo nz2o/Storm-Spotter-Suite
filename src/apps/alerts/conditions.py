@@ -77,7 +77,7 @@ def is_wanted(feed):
 
 def _fetched(feed, now):
     try:
-        _redis().set(f"sss:fetched:{feed}", now.timestamp(), ex=86400)
+        _redis().set(f"sss:fetched:{feed}", now.timestamp(), ex=8 * 86400)
     except redis.RedisError:
         pass
 

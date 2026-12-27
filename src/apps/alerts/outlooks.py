@@ -70,8 +70,10 @@ def ingest_ahd(client, now=None):
                 "product_id", flat=True
             )
         )
+        from .lsr import _pushed
+
         for item in sorted(recent, key=lambda i: i["issuanceTime"]):
-            if item["id"] in known:
+            if item["id"] in known or _pushed(item, "AHD", None):
                 continue
             data = client.get_json(f"/products/{item['id']}")
             text = data.get("productText") or ""

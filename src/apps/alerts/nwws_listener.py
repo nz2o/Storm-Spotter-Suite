@@ -2,10 +2,12 @@
 
 NWWS-OI is an XMPP chat room (nwws@conference.<server>) where every NWS text product is
 posted as it's issued. This process joins the room with the login from Config → Polling,
-keeps the products from the selected CWAs whose type is in nwws.PILS, and SPC's Mesoscale
-Discussions (SWOMCD, any area: they're stored like the polled ones), ingests each one on a
-worker thread (the Django ORM is synchronous) and posts it to Slack itself, on a small pool
-of its own threads, rather than queueing it behind the Celery worker's polls. A post that
+keeps the products from the selected CWAs whose type is in nwws.PILS, SPC's Mesoscale
+Discussions (SWOMCD, any area: they're stored like the polled ones) and the text products in
+nwws_text (LSR, HWO, FTM, PNS from the selected CWAs; the National Water Center's AHD),
+ingests each one on a worker thread (the Django ORM is synchronous) and posts warnings to
+Slack itself, on a small pool of its own threads, rather than queueing them behind the
+Celery worker's polls. A post that
 fails (Slack down, rate limit) is handed to the worker's relay queue, which retries it.
 
 It never stops on its own: while switched off or without a login it idles and re-reads the
@@ -100,6 +102,27 @@ def _handle_md(text):
     if not boundaries:
         return None
     return spc.store_md_text(normalize(text), boundaries, now=timezone.now())
+
+
+def _handle_text(text, meta):
+    """Ingest thread: store one text product (nwws_text), then queue what a poll would."""
+    from apps.slack.models import RelayStream
+    from apps.slack.tasks import relay_storm_report, relay_text_product
+
+    from . import nwws_text
+
+    close_old_connections()
+    kind, payload = nwws_text.store(text, meta, now=timezone.now())
+    if kind == "lsr":
+        for change in payload:
+            relay_storm_report.delay(change.report_id, corrected=change.corrected)
+        return f"{len(payload)} storm report change(s)"
+    if kind == "text":
+        stream = RelayStream.objects.filter(code=RelayStream.Code.ALERTS).first()
+        if payload.product_type in (stream.product_types if stream else []):
+            relay_text_product.delay(payload.id)
+        return f"{payload.product_type} stored"
+    return "AHD stored" if kind == "ahd" else None
 
 
 def _post(alert_id, text_first):
@@ -230,6 +253,13 @@ class Listener:
                 future = loop.run_in_executor(self.executor, _handle_md, x.text or "")
                 future.add_done_callback(self._md_done)
                 return
+            from .nwws_text import taken
+
+            if taken(awips, self.selected):
+                meta = {k: x.get(k) for k in ("awipsid", "issue", "id", "cccc", "ttaaii")}
+                future = loop.run_in_executor(self.executor, _handle_text, x.text or "", meta)
+                future.add_done_callback(lambda f, a=awips: self._text_done(f, a))
+                return
             if awips[:3] not in PILS or awips[3:] not in self.selected:
                 return
             meta = {k: x.get(k) for k in ("awipsid", "issue", "id", "cccc", "ttaaii")}
@@ -304,6 +334,15 @@ class Listener:
         if alert_ids:
             self.taken += len(alert_ids)
             logger.info("NWWS-OI %s: %s alert change(s) going to Slack", awips, len(alert_ids))
+
+    def _text_done(self, future, awips):
+        try:
+            outcome = future.result()
+        except Exception:
+            logger.exception("NWWS %s failed", awips)
+            return
+        if outcome:
+            logger.info("NWWS-OI %s: %s", awips, outcome)
 
     def _md_done(self, future):
         try:

@@ -16,7 +16,8 @@ code, and which part of it, if not all).
 The whole national list is kept (about 1,000 transmitters, 6,800 county rows) and replaced on
 each fetch. It's fetched only while someone has the map layer on (as surface observations
 and river gauges, see conditions.wanted), at most once per its poll interval (Config ->
-Polling -> NOAA Weather Radio, hourly by default).
+Polling -> NOAA Weather Radio, daily by default), and then only downloaded when it has
+changed (ETag).
 """
 
 import logging
@@ -122,11 +123,19 @@ def ingest(client, now=None):
         return 0
     conditions._fetched(FEED, now)
     try:
-        text = client.get_text(PATH)
+        # Asked "has it changed?" (ETag): it changes when a transmitter's status does, a few
+        # times a week, and it's about 1 MB. The ETag is kept once the new copy is stored.
+        if not NwrTransmitter.objects.exists():
+            client.forget_etag(PATH)  # nothing stored: fetch it whole
+        text = client.get_text(PATH, use_etag=True, remember=False)
+        if text is None:
+            status.set_feed(FEED, True, "Unchanged since the last check (ETag)", now=now)
+            return 0
         transmitters, coverage = parse(text or "")
         if len(transmitters) < 10 or not coverage:
             raise ValueError("The listing had no transmitters in it")
     except Exception as exc:  # noqa: BLE001  (the last good copy stays)
+        client.forget_etag(PATH)
         logger.warning("NOAA Weather Radio listing failed: %s", exc)
         status.set_feed(FEED, False, str(exc)[:200], now=now)
         return 0
@@ -150,6 +159,7 @@ def ingest(client, now=None):
         f"{down} out of service, {degraded} degraded",
         now=now,
     )
+    client.commit_etag(PATH)
     return len(transmitters)
 
 

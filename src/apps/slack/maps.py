@@ -67,8 +67,60 @@ def hazard_style(event_name, storm_based, color=None):
     return HazardStyle(fill=color + "77", outline=color, width=2, dashed=False)
 
 
+# Base map tiles, and the hybrids' road and place-name tiles, are kept a week for map images:
+# the same area is drawn again with each update to an alert, and OpenStreetMap's tile policy
+# asks for tiles to be kept at least that long. Radar tiles change and aren't kept.
+TILE_CACHE_SECONDS = 7 * 86400
+
+
+def _tile_key(url):
+    import hashlib
+
+    return "sss:tile:" + hashlib.sha256(url.encode()).hexdigest()  # keys in URLs stay out
+
+
+def _tile_redis():
+    import redis
+
+    return redis.Redis.from_url(settings.REDIS_URL, socket_timeout=3)
+
+
+def cached_tile(url):
+    """A kept tile's bytes, or None. A Redis problem just means no cache."""
+    import redis
+
+    try:
+        return _tile_redis().get(_tile_key(url))
+    except redis.RedisError:
+        return None
+
+
+def keep_tile(url, content):
+    import redis
+
+    if not content:
+        return
+    try:
+        _tile_redis().setex(_tile_key(url), TILE_CACHE_SECONDS, content)
+    except redis.RedisError:
+        pass
+
+
+class _KeptTilesMap(StaticMap):
+    """staticmap's StaticMap, asking the tile server only for tiles not kept already."""
+
+    def get(self, url, **kwargs):
+        content = cached_tile(url)
+        if content is not None:
+            return 200, content
+        status_code, content = StaticMap.get(self, url, **kwargs)
+        if status_code == 200:
+            keep_tile(url, content)
+        return status_code, content
+
+
 def _map(url_template=None):
-    return StaticMap(
+    return _KeptTilesMap(
         WIDTH, HEIGHT, padding_x=40, padding_y=40,
         url_template=url_template or settings.MAP_TILE_URL, headers=TILE_HEADERS,
         tile_request_timeout=10,
@@ -194,7 +246,7 @@ def render_alert_png(
             from apps.core import basemaps
 
             for url in base["overlays"]:
-                overlay = _overlay_tiles(static_map, url, what="road tile")
+                overlay = _overlay_tiles(static_map, url, what="road tile", keep=True)
                 if overlay is not None:
                     image = Image.alpha_composite(image, overlay)
                     if basemaps.ROAD_OVERLAY_CREDIT not in credits:
@@ -256,7 +308,7 @@ def _tile_bbox(z, x, y):
     return f"{-half + x * size},{half - (y + 1) * size},{-half + (x + 1) * size},{half - y * size}"
 
 
-def _overlay_tiles(static_map, url_template, what="radar tile"):
+def _overlay_tiles(static_map, url_template, what="radar tile", keep=False):
     """Fetch XYZ tiles covering the rendered map and assemble them into an RGBA layer
     aligned with it. None if no tile could be fetched. A WMS template takes {bbox} (Web
     Mercator metres) in place of {z}/{x}/{y}."""
@@ -289,6 +341,17 @@ def _overlay_tiles(static_map, url_template, what="radar tile"):
                     y=ty,
                     bbox=_tile_bbox(static_map.zoom, tx % limit, ty),
                 )
+                position = (round(static_map._x_to_px(tx)), round(static_map._y_to_px(ty)))
+                content = cached_tile(url) if keep else None
+                if content is not None:
+                    try:
+                        piece = Image.open(io.BytesIO(content)).convert("RGBA")
+                    except Exception:  # noqa: BLE001  a bad kept tile: fetch it again
+                        piece = None
+                    if piece is not None:
+                        layer.paste(piece, position, piece)
+                        fetched += 1
+                        continue
                 try:
                     response = client.get(url)
                 except httpx.TransportError as exc:
@@ -309,7 +372,8 @@ def _overlay_tiles(static_map, url_template, what="radar tile"):
                 except Exception as exc:
                     logger.info("%s %s unavailable: %s", what, url, exc)
                     continue
-                position = (round(static_map._x_to_px(tx)), round(static_map._y_to_px(ty)))
+                if keep:
+                    keep_tile(url, response.content)
                 layer.paste(piece, position, piece)
                 fetched += 1
     return layer if fetched else None

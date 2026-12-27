@@ -346,7 +346,7 @@ def test_alert_map_styles(members, settings, monkeypatch):
     monkeypatch.setattr(
         maps,
         "_overlay_tiles",
-        lambda m, url, what="": (
+        lambda m, url, what="", keep=False: (
             overlays.append(url) or Image.new("RGBA", (maps.WIDTH, maps.HEIGHT), (0, 0, 0, 0))
         ),
     )
