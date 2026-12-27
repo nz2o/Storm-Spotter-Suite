@@ -28,6 +28,7 @@ class Feed:
     fixed_default: int
     minimum: int
     host: str | None = None  # upstream API it calls (None: internal only)
+    maximum: int = MAX_SECONDS
 
     @property
     def default(self):
@@ -108,9 +109,10 @@ FEEDS = [
         "NOAA Weather Radio transmitters and county coverage (for the map)",
         "apps.alerts.tasks.ingest_nwr",
         None,
+        86400,  # the list changes a few times a week (owner request 2026-12-26: daily)
         3600,
-        900,
         "www.weather.gov",
+        maximum=7 * 86400,
     ),  # fmt: skip
     Feed(
         "aprs",
@@ -157,7 +159,7 @@ FEEDS_BY_KEY = {feed.key: feed for feed in FEEDS}
 
 
 def _clamp(feed, seconds):
-    return max(feed.minimum, min(int(seconds), MAX_SECONDS))
+    return max(feed.minimum, min(int(seconds), feed.maximum))
 
 
 def _setting_key(feed_key):

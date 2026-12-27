@@ -211,6 +211,13 @@ def store_lsr_product(product, now):
     return changes
 
 
+def _pushed(item, product_type, office):
+    """True when NWWS-OI already gave this listed product (nwws_text): not fetched again."""
+    from .nwws_text import twin
+
+    return twin(product_type, office, parse_datetime(item["issuanceTime"])) is not None
+
+
 def _store_product(data, product_type, office, now):
     return TextProduct.objects.create(
         product_id=data["id"],
@@ -247,7 +254,7 @@ def ingest_lsr(client, now=None, lookback_hours=24, max_products=20):
             new = 0
             # Oldest first, so corrections apply after the reports they correct.
             for item in sorted(items, key=lambda i: i["issuanceTime"]):
-                if item["id"] in known:
+                if item["id"] in known or _pushed(item, "LSR", office):
                     continue
                 data = client.get_json(f"/products/{item['id']}")
                 product = _store_product(data, "LSR", office, now)
@@ -303,7 +310,7 @@ def ingest_text_products(client, product_types, now=None, lookback_hours=24, max
                     ).values_list("product_id", flat=True)
                 )
                 for item in wanted:
-                    if item["id"] in known:
+                    if item["id"] in known or _pushed(item, product_type, office):
                         continue
                     data = client.get_json(f"/products/{item['id']}")
                     new_ids.append(_store_product(data, product_type, office, now).id)

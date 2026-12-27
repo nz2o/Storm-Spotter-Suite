@@ -138,5 +138,34 @@ def test_map_layer(client, bmx):
 
 def test_on_the_map_and_in_polling(client, bmx):
     assert '"nwrUrl": "/map/nwr/"' in client.get("/").content.decode()
-    assert polling.FEEDS_BY_KEY["nwr"].default == 3600
+    assert polling.FEEDS_BY_KEY["nwr"].default == 86400
     assert "nwr" in conditions.FEED_TASKS
+
+
+def test_an_unchanged_listing_isnt_downloaded_again(bmx):
+    conditions.mark_wanted("nwr")
+    with respx.mock() as mock:
+        route = mock.get(URL)
+        route.side_effect = lambda request: (
+            respx.MockResponse(304)
+            if request.headers.get("if-none-match") == '"v1"'
+            else respx.MockResponse(200, text=CCL, headers={"ETag": '"v1"'})
+        )
+        assert nwr.ingest(web()) == 32
+        assert nwr.ingest(web()) == 0
+        assert route.calls[1].request.headers["if-none-match"] == '"v1"'
+    assert NwrTransmitter.objects.count() == 32  # the stored copy stands
+    assert status.feeds()["nwr"]["ok"] and "Unchanged" in status.feeds()["nwr"]["detail"]
+
+
+def test_with_nothing_stored_the_listing_is_fetched_whole(bmx):
+    conditions.mark_wanted("nwr")
+    with respx.mock() as mock:
+        mock.get(URL).respond(200, text=CCL, headers={"ETag": '"v1"'})
+        nwr.ingest(web())
+    NwrCoverage.objects.all().delete()
+    NwrTransmitter.objects.all().delete()
+    with respx.mock() as mock:
+        route = mock.get(URL).respond(200, text=CCL, headers={"ETag": '"v1"'})
+        assert nwr.ingest(web()) == 32
+        assert "if-none-match" not in route.calls[0].request.headers

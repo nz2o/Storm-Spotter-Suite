@@ -103,3 +103,13 @@ def test_status_shows_feed_and_event_times_in_the_viewers_zone(admin_client, set
     page = admin_client.get("/config/status/").content.decode()
     assert "2026-12-12 21:39:53 CST" in page  # not 2026-12-13T03:39:53 (UTC)
     assert "2026-12-13T03:39:53" not in page and "Last poll (UTC)" not in page
+
+
+def test_noaa_weather_radio_is_daily_and_can_go_to_a_week():
+    from apps.core import polling
+
+    feed = polling.FEEDS_BY_KEY["nwr"]
+    assert polling.intervals()["nwr"] == 86400
+    assert polling.set_interval("nwr", 30 * 86400) == 7 * 86400
+    assert polling.set_interval("lsr", 86400) == 3600  # the others still stop at an hour
+    assert feed.minimum == 3600

@@ -313,28 +313,13 @@ def iem_outlooks_due(now):
 
 
 MD_BACKSTOP_SECONDS = 600
-NWWS_FRESH_SECONDS = 180  # the nwws service refreshes its status every minute while connected
-
-
-def nwws_carrying_mds(now=None):
-    """True while the nwws service is connected and products are arriving."""
-    from apps.core import status
-
-    feed = status.feeds().get("nwws") or {}
-    if not feed.get("ok") or not str(feed.get("detail", "")).startswith("Connected"):
-        return False
-    try:
-        at = datetime.fromisoformat(feed["at"])
-    except (KeyError, TypeError, ValueError):
-        return False
-    return ((now or datetime.now(UTC)) - at).total_seconds() < NWWS_FRESH_SECONDS
 
 
 def md_poll_due(now=None):
     """Every poll while NWWS-OI is down; every MD_BACKSTOP_SECONDS while it's pushing MDs."""
-    if not nwws_carrying_mds(now):
-        return True
-    return bool(_redis().set("sss:spc:md-backstop", "1", nx=True, ex=MD_BACKSTOP_SECONDS))
+    from .nwws_text import poll_due
+
+    return poll_due("md", now)
 
 
 def iem_mds(client):

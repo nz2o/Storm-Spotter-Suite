@@ -77,6 +77,10 @@ def expire_alerts():
 def ingest_lsr():
     from apps.slack.tasks import relay_storm_report
 
+    from . import nwws_text
+
+    if not nwws_text.poll_due("lsr"):
+        return 0  # NWWS-OI is pushing LSRs; this poll is only the backstop
     with _single_run("ingest_lsr") as go:
         client = go and _client("lsr")
         if not client:
@@ -90,7 +94,8 @@ def ingest_lsr():
 @shared_task
 def ingest_text_products():
     """HWO / FTM / PNS for the selected offices, their Graphical HWOs from weather.gov, and
-    the National Water Center's AHDs.
+    the National Water Center's AHDs. While NWWS-OI is connected it pushes all but the
+    graphical HWOs (nwws_text), and their poll runs only hourly.
 
     HWOs, graphical HWOs and AHDs are always fetched: the map and home page show them
     (FR-121, FR-122).
@@ -107,12 +112,17 @@ def ingest_text_products():
         client = go and _client("text-products")
         if not client:
             return 0
-        new_ids = lsr.ingest_text_products(client, to_slack | {"HWO"})
-        relay = TextProduct.objects.filter(id__in=new_ids, product_type__in=to_slack)
-        for product_id in relay.values_list("id", flat=True):
-            relay_text_product.delay(product_id)
-        ahd_ids = outlooks.ingest_ahd(client)
-        outlooks.ingest_ghwo(WeatherGovClient())
+        from . import nwws_text
+
+        new_ids, ahd_ids = [], []
+        # NWWS-OI pushes these as they're issued; the poll is then only an hourly backstop.
+        if nwws_text.poll_due("text"):
+            new_ids = lsr.ingest_text_products(client, to_slack | {"HWO"})
+            relay = TextProduct.objects.filter(id__in=new_ids, product_type__in=to_slack)
+            for product_id in relay.values_list("id", flat=True):
+                relay_text_product.delay(product_id)
+            ahd_ids = outlooks.ingest_ahd(client)
+        outlooks.ingest_ghwo(WeatherGovClient())  # weather.gov only: not on NWWS-OI
         return len(new_ids) + len(ahd_ids)
 
 
