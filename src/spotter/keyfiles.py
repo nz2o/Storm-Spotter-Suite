@@ -8,12 +8,19 @@ volume read-only. A value set in the env file still wins (existing stacks keep t
 
     django-secret-key    app (10001)  signs sessions and links: DJANGO_SECRET_KEY
     field-encryption-key app          encrypts secrets in the database: FIELD_ENCRYPTION_KEY
-    postgres-password    app          the database login (Postgres takes it at first start,
-                                      via docker/db/sss-db-entrypoint.sh): POSTGRES_PASSWORD
     redis-password       app          Redis's password, added to REDIS_URL
     redis.conf           redis (999)  `requirepass` for redis-server
+    app-db-password      app          the app's own database login (sss_app, not a superuser;
+                                      written by the migrate service: apps.core.dbroles)
     setup-code           app          the first-install wizard's one-time code (written by
                                       the migrate service; see apps.core.setup)
+
+The database's superuser password (POSTGRES_USER's) is kept apart, in a second volume
+(SSS_DBKEYS_DIR, /run/sss-dbkeys) mounted only where it's needed (the database, migrate,
+admin, worker, and the APRS and TIGER setup services), never in the public web service:
+
+    postgres-password    app          Postgres takes it at first start (via
+                                      docker/db/sss-db-entrypoint.sh): POSTGRES_PASSWORD
 """
 
 import base64
@@ -23,11 +30,18 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 APP_UID = 10001
+APP_ROLE = "sss_app"
 REDIS_UID = 999
 DIR = Path(os.environ.get("SSS_KEYS_DIR", "/run/sss-keys"))
+DB_DIR = Path(os.environ.get("SSS_DBKEYS_DIR", "/run/sss-dbkeys"))
+OWNER_FILES = {"postgres-password"}  # in DB_DIR
 
 
 def path(name):
+    """Where a key file is. The superuser's password is in DB_DIR where that's mounted (a
+    stack from before the second volume keeps it in DIR)."""
+    if name in OWNER_FILES and DB_DIR.is_dir():
+        return DB_DIR / name
     return DIR / name
 
 
@@ -52,7 +66,33 @@ def field_encryption_key():
 
 
 def postgres_password():
+    """The database superuser's (POSTGRES_USER's) password, where this service may see it."""
     return os.environ.get("POSTGRES_PASSWORD") or read("postgres-password")
+
+
+def app_db_password():
+    """The app's own login's password, once the migrate service has set it up."""
+    return read("app-db-password")
+
+
+def separate_app_login():
+    """DB_APP_LOGIN=false in the env file keeps every service on POSTGRES_USER."""
+    return (os.environ.get("DB_APP_LOGIN") or "true").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+
+
+def database_login(owner_user):
+    """(user, password) for this process: the app's own login once it's set up, unless this
+    is a step that needs the superuser (SSS_DB_LOGIN=owner: migrate's role step, keys rotate,
+    the APRS and TIGER setup)."""
+    password = app_db_password()
+    if password and separate_app_login() and os.environ.get("SSS_DB_LOGIN") != "owner":
+        return os.environ.get("POSTGRES_APP_USER") or APP_ROLE, password
+    return owner_user, postgres_password()
 
 
 def source(env_name, file_name):
@@ -91,8 +131,11 @@ GENERATORS = {
 
 
 def _write(name, content, uid, mode=0o400):
-    target = path(name)
-    tmp = target.with_name(f".{name}.tmp")
+    _write_at(path(name), content, uid, mode)
+
+
+def _write_at(target, content, uid, mode=0o400):
+    tmp = target.with_name(f".{target.name}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as handle:
         handle.write(content + "\n")
@@ -105,11 +148,22 @@ def _write(name, content, uid, mode=0o400):
 def ensure(say=print):
     """Create whichever key files are missing; never replace one. Returns the names made."""
     DIR.mkdir(parents=True, exist_ok=True)
+    db_dir = DB_DIR.is_dir()  # a stack from before the second volume has only DIR
     if os.geteuid() == 0:
         # The app writes the setup code here (as 10001); nobody else may look inside.
         os.chown(DIR, APP_UID, APP_UID)
-        os.chmod(DIR, 0o711)  # noqa: S103  db and redis must reach their files; no listing
+        os.chmod(DIR, 0o711)  # noqa: S103  redis must reach its file; no listing
+        if db_dir:
+            os.chown(DB_DIR, APP_UID, APP_UID)
+            os.chmod(DB_DIR, 0o700)
     made = []
+    old = DIR / "postgres-password"
+    if db_dir and old.exists():
+        # Kept in the shared volume by the first release of this; move it.
+        if not read("postgres-password"):
+            _write_at(DB_DIR / "postgres-password", old.read_text().strip(), APP_UID)
+            say("keys: moved postgres-password to the database keys volume")
+        old.unlink()
     for name, (make, uid) in GENERATORS.items():
         if not read(name) and not path(name).exists():
             _write(name, make(), uid)

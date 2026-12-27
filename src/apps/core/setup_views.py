@@ -278,10 +278,7 @@ def _step_dba(request):
 
 
 def _db_can_make_roles():
-    try:
-        return dbroles.app_is_superuser()
-    except Exception:  # noqa: BLE001
-        return False
+    return dbroles.can_make_roles()
 
 
 EMAIL_FIELDS = [

@@ -18,4 +18,10 @@ class Command(BaseCommand):
             tiger.prepare()
         except tiger.TigerError as exc:
             raise CommandError(str(exc)) from exc
+        from apps.core import dbroles
+
+        try:
+            dbroles.grant_tiger_read()  # the app's own login may geocode with it
+        except dbroles.RoleError as exc:
+            self.stdout.write(f"tiger_prepare: {exc}")
         self.stdout.write(f"tiger_prepare: database ready (TIGER {tiger.year()}).")

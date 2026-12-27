@@ -46,9 +46,12 @@ x-web-healthcheck: &web-healthcheck
   start_period: 20s
 
 services:
-  # Runs first, as root, and exits: creates the stack's secret key, encryption key and
-  # database and Redis passwords in the `keys` volume, once (spotter/keyfiles.py). Values set
-  # in the env file win, so a stack that has them keeps them. New passwords:
+  # Runs first, as root, and exits: creates the stack's secret key, encryption key and Redis
+  # password in the `keys` volume, and the database superuser's password in `dbkeys`, once
+  # (spotter/keyfiles.py). Values set in the env file win, so a stack that has them keeps
+  # them. `dbkeys` is mounted only where the superuser is needed: never in `web`, `beat`,
+  # `nwws` or the APRS monitor's services, which use the app's own login (sss_app, made by
+  # `migrate`, not a superuser). New passwords:
   #   docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate
   keys:
     image: ${APP_IMAGE:?APP_IMAGE must be set (the deploy job sets it)}
@@ -59,6 +62,7 @@ services:
       - .env
     volumes:
       - keys:/run/sss-keys
+      - dbkeys:/run/sss-dbkeys
 
   db:
     # PostgreSQL 19 with PostGIS and the TIGER geocoder (docker/db), built by CI.
@@ -118,7 +122,7 @@ services:
       # Named volume, scoped by the compose project name (-p), so data survives redeploys.
       # PostgreSQL keeps its data in a versioned folder under here (19/docker).
       - pgsql:/var/lib/postgresql
-      - keys:/run/sss-keys:ro
+      - dbkeys:/run/sss-dbkeys:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -170,8 +174,11 @@ services:
     restart: "no"
     volumes:
       - media:/app/media
-      # Writable here: the first-install setup code is written to it (apps.core.setup).
+      # Writable here: the first-install setup code and the app login's password are
+      # written to it (apps.core.setup, apps.core.dbroles).
       - keys:/run/sss-keys
+      # The database's superuser: makes the app's own login and hands it the tables.
+      - dbkeys:/run/sss-dbkeys:ro
 
   web:
     <<: *app
@@ -188,12 +195,22 @@ services:
     # deliberately, e.g. to an internal/VPN interface.
     ports:
       - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_HOST_PORT:-8001}:8000"
+    volumes:
+      - media:/app/media
+      - keys:/run/sss-keys:ro
+      # The database's superuser, for making a DBA login in the setup wizard and the TIGER status.
+      - dbkeys:/run/sss-dbkeys:ro
     depends_on: *after-migrate
     healthcheck: *web-healthcheck
 
   worker:
     <<: *app
     command: ["worker"]
+    volumes:
+      - media:/app/media
+      - keys:/run/sss-keys:ro
+      # The database's superuser, for loading TIGER data (its tables belong to it).
+      - dbkeys:/run/sss-dbkeys:ro
     depends_on: *after-migrate
 
   beat:
@@ -217,6 +234,12 @@ services:
     environment:
       DJANGO_SETTINGS_MODULE: spotter.settings.aprs
     restart: "no"
+    volumes:
+      - media:/app/media
+      - keys:/run/sss-keys:ro
+      # The database's superuser, for creating the monitor's database.
+      - dbkeys:/run/sss-dbkeys:ro
+
     profiles: ["aprs"]
     depends_on: *app-deps
 
@@ -250,11 +273,18 @@ services:
     <<: *app
     command: ["tiger-setup"]
     restart: "no"
+    volumes:
+      - media:/app/media
+      - keys:/run/sss-keys:ro
+      # The database's superuser, for creating the TIGER database and its extensions.
+      - dbkeys:/run/sss-dbkeys:ro
+
     profiles: ["tiger"]
     depends_on: *after-migrate
 
 volumes:
   keys:
+  dbkeys:
   pgsql:
   pgdata:
   redisdata:

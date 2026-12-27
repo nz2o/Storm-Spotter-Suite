@@ -35,12 +35,16 @@ ROOT_URLCONF = "spotter.urls_aprs"
 WSGI_APPLICATION = "spotter.wsgi.application"
 TEMPLATES = []
 
+# Its own login if APRS_DB_USER is set (e.g. on a separate server); else the app's own
+# login (sss_app) once the main stack's migrate has set it up, else POSTGRES_USER.
+DB_OWNER_USER = env("POSTGRES_USER", "spotter")
+_LOGIN = keyfiles.database_login(DB_OWNER_USER)
 DATABASES = {
     "default": {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": env("APRS_DB_NAME", "aprs"),
-        "USER": env("APRS_DB_USER") or env("POSTGRES_USER", "spotter"),
-        "PASSWORD": env("APRS_DB_PASSWORD") or keyfiles.postgres_password(),
+        "USER": env("APRS_DB_USER") or _LOGIN[0],
+        "PASSWORD": env("APRS_DB_PASSWORD") or _LOGIN[1],
         "HOST": env("APRS_DB_HOST") or env("POSTGRES_HOST", "db"),
         "PORT": env("APRS_DB_PORT") or env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,

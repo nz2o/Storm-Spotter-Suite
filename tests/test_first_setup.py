@@ -29,7 +29,9 @@ STRONG = "correct-horse-battery-staple-42"
 @pytest.fixture
 def keydir(tmp_path, monkeypatch):
     monkeypatch.setattr(keyfiles, "DIR", tmp_path)
-    for name in ("DJANGO_SECRET_KEY", "FIELD_ENCRYPTION_KEY", "POSTGRES_PASSWORD"):
+    monkeypatch.setattr(keyfiles, "DB_DIR", tmp_path / "db")  # not there unless a test makes it
+    for name in ("DJANGO_SECRET_KEY", "FIELD_ENCRYPTION_KEY", "POSTGRES_PASSWORD",
+                 "SSS_DB_LOGIN", "DB_APP_LOGIN", "POSTGRES_APP_USER"):  # fmt: skip
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
@@ -346,7 +348,7 @@ def test_dba_password_is_checked():
 def test_dba_and_readonly_roles():
     """Roles are cluster-wide, but CREATE ROLE is transactional: the test's rollback
     removes them."""
-    if not dbroles.app_is_superuser():
+    if not dbroles.can_make_roles():
         pytest.skip("needs a superuser test login")
     name = "sss_test_dba"
     assert dbroles.create_dba(name, STRONG) == name
@@ -375,3 +377,110 @@ def test_rotate_passwords_needs_the_keys_service(monkeypatch):
     monkeypatch.setattr(os, "geteuid", lambda: 10001)
     with pytest.raises(CommandError, match="keys"):
         call_command("rotate_passwords")
+
+
+# --- the app's own login --------------------------------------------------------------------
+
+
+def test_superuser_password_lives_apart(keydir):
+    (keydir / "db").mkdir()
+    keyfiles.ensure(lambda _m: None)
+    assert (keydir / "db" / "postgres-password").exists()
+    assert not (keydir / "postgres-password").exists()
+    assert keyfiles.postgres_password() == keyfiles.read("postgres-password")
+
+
+def test_superuser_password_moves_to_its_volume(keydir):
+    keyfiles.ensure(lambda _m: None)  # the first layout: one volume
+    first = (keydir / "postgres-password").read_text().strip()
+    (keydir / "db").mkdir()
+    keyfiles.ensure(lambda _m: None)
+    assert not (keydir / "postgres-password").exists()
+    assert (keydir / "db" / "postgres-password").read_text().strip() == first
+
+
+def test_which_login_a_service_uses(keydir, monkeypatch):
+    monkeypatch.setenv("POSTGRES_PASSWORD", "super")
+    assert keyfiles.database_login("spotter") == ("spotter", "super")
+    keyfiles.replace("app-db-password", "app-pw")
+    assert keyfiles.database_login("spotter") == ("sss_app", "app-pw")
+    monkeypatch.setenv("SSS_DB_LOGIN", "owner")
+    assert keyfiles.database_login("spotter") == ("spotter", "super")
+    monkeypatch.delenv("SSS_DB_LOGIN")
+    monkeypatch.setenv("DB_APP_LOGIN", "false")
+    assert keyfiles.database_login("spotter") == ("spotter", "super")
+
+
+def _as_app(cursor, statement, params=None):
+    cursor.execute("SET ROLE sss_app")
+    try:
+        cursor.execute(statement, params)
+    finally:
+        cursor.execute("RESET ROLE")
+
+
+def test_app_login_owns_the_tables_but_isnt_a_superuser(keydir):
+    """Roles are cluster-wide, but this all runs in the test's transaction: rolled back."""
+    if not dbroles.can_make_roles():
+        pytest.skip("needs a superuser test login")
+    lines = []
+    assert dbroles.ensure_app_role(lines.append)
+    password = keyfiles.app_db_password()
+    assert len(password) >= 24
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, rolbypassrls "
+            "FROM pg_roles WHERE rolname = 'sss_app'"
+        )
+        assert cursor.fetchone() == (False, False, False, True, False)
+        cursor.execute(
+            "SELECT count(*) FILTER (WHERE pg_get_userbyid(c.relowner) <> 'sss_app') "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
+            "AND c.relname NOT IN ('spatial_ref_sys')"
+        )
+        assert cursor.fetchone() == (0,)  # partitions included
+        cursor.execute(
+            "SELECT pg_get_userbyid(proowner) FROM pg_proc "
+            "WHERE proname = 'core_site_setting_audit'"
+        )
+        assert cursor.fetchone() == ("sss_app",)
+        # What the app does: read and write, new tables (migrations, partitions), and the
+        # migrations' CREATE EXTENSION IF NOT EXISTS for extensions that are there.
+        _as_app(cursor, "UPDATE core_site_setting SET description = description")
+        _as_app(cursor, "CREATE TABLE public.zz_app_made (id int)")
+        _as_app(cursor, "CREATE EXTENSION IF NOT EXISTS postgis")
+        _as_app(cursor, "CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+        # What it can't: make logins, read password hashes, run programs on the server.
+        for statement in (
+            "CREATE ROLE zz_intruder LOGIN SUPERUSER",
+            "SELECT rolpassword FROM pg_authid",
+            "COPY (SELECT 1) TO PROGRAM 'true'",
+        ):
+            cursor.execute("SAVEPOINT denied")
+            cursor.execute("SET ROLE sss_app")  # undone with the savepoint
+            with pytest.raises(Exception, match="(?i)permission denied|must be superuser"):
+                cursor.execute(statement)
+            cursor.execute("ROLLBACK TO SAVEPOINT denied")
+    # Running it again hands nothing more over; the password is kept.
+    lines.clear()
+    assert dbroles.ensure_app_role(lines.append)
+    assert keyfiles.app_db_password() == password
+    assert not any("now owns" in line for line in lines)
+
+
+def test_app_login_can_be_turned_off(keydir, monkeypatch):
+    monkeypatch.setenv("DB_APP_LOGIN", "false")
+    lines = []
+    assert not dbroles.ensure_app_role(lines.append)
+    assert not keyfiles.app_db_password()
+    assert "DB_APP_LOGIN is off" in lines[0]
+
+
+def test_app_login_needs_a_keys_volume(keydir, monkeypatch):
+    if not dbroles.can_make_roles():
+        pytest.skip("needs a superuser test login")
+    monkeypatch.setattr(keyfiles, "DIR", keydir / "missing")
+    lines = []
+    assert not dbroles.ensure_app_role(lines.append)
+    assert not dbroles.role_exists("sss_app") or "no keys volume" in lines[-1]

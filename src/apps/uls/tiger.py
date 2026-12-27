@@ -46,11 +46,26 @@ def installed():
     return bool(settings.TIGER_ENABLED)
 
 
+def _login():
+    """The TIGER database is set up and loaded as the database's superuser (its extensions'
+    tables belong to it) where this service has that password (worker, admin, tiger-setup);
+    elsewhere the app's own login, which may geocode (read) with it (apps.core.dbroles)."""
+    from spotter import keyfiles
+
+    db = settings.DATABASES["default"]
+    owner = getattr(settings, "DB_OWNER_USER", "") or db["USER"]
+    password = keyfiles.postgres_password()
+    if db["USER"] != owner and password:
+        return owner, password
+    return db["USER"], db["PASSWORD"]
+
+
 def _params(dbname=None):
     db = settings.DATABASES["default"]
+    user, password = _login()
     return {
-        "host": db["HOST"], "port": db["PORT"], "user": db["USER"],
-        "password": db["PASSWORD"], "dbname": dbname or settings.TIGER_DB_NAME,
+        "host": db["HOST"], "port": db["PORT"], "user": user,
+        "password": password, "dbname": dbname or settings.TIGER_DB_NAME,
     }  # fmt: skip
 
 
@@ -193,10 +208,11 @@ def status():
 
 def _env():
     db = settings.DATABASES["default"]
+    user, password = _login()
     env = dict(os.environ)
     env.update({
-        "PGHOST": str(db["HOST"]), "PGPORT": str(db["PORT"]), "PGUSER": str(db["USER"]),
-        "PGPASSWORD": str(db["PASSWORD"]), "PGDATABASE": settings.TIGER_DB_NAME,
+        "PGHOST": str(db["HOST"]), "PGPORT": str(db["PORT"]), "PGUSER": str(user),
+        "PGPASSWORD": str(password), "PGDATABASE": settings.TIGER_DB_NAME,
     })  # fmt: skip
     return env
 
