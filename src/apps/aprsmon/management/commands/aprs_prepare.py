@@ -60,10 +60,32 @@ class Command(BaseCommand):
 
         created = partitions.ensure()
         self.stdout.write(f"aprs_prepare: {len(created)} partitions created.")
+        _hand_over_tables(self.stdout.write)
         from spotter import keyfiles
 
         if ensure_local_site(keyfiles.secret_key()):
             self.stdout.write(f"aprs_prepare: site {keys.LOCAL_SITE!r} ready for this stack.")
+
+
+def _hand_over_tables(say):
+    """aprs-migrate runs as the database's superuser (it may create the database): give the
+    tables to the app's own login, which the monitor's services use, once that exists."""
+    from django.conf import settings
+
+    from spotter import keyfiles
+
+    db = settings.DATABASES["default"]
+    if not keyfiles.app_db_password() or db["USER"] != settings.DB_OWNER_USER:
+        return
+    from apps.core import dbroles
+
+    try:
+        moved = dbroles.adopt(db["NAME"])
+    except dbroles.RoleError as exc:
+        say(f"aprs_prepare: {exc}")
+        return
+    if moved:
+        say(f"aprs_prepare: {dbroles.APP_ROLE} now owns {moved} more tables.")
 
 
 def ensure_local_site(secret_key):

@@ -16,8 +16,8 @@ Storm Spotter Suite ships as a Docker Compose stack. It runs anywhere Docker run
 | `admin` | Admin control panel, a separate service (FR-111) | `ADMIN_BIND:ADMIN_HOST_PORT`, default **`127.0.0.1`**`:8001` |
 | `worker` / `beat` | Celery background jobs and their scheduler (NWS polling, etc.) | none |
 | `nwws` | NWWS-OI listener: warnings, storm reports, MDs and text products within seconds of issue (see *NWWS-OI* below). Idles until switched on in Config → Polling → NWWS-OI. | none |
-| `keys` | One-shot, runs first: creates the stack's secret key, encryption key and database and Redis passwords in the private `keys` volume, once (see *Generated keys and passwords* below). | none |
-| `migrate` | One-shot: applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
+| `keys` | One-shot, runs first: creates the stack's secret key, encryption key and Redis password in the private `keys` volume, and the database superuser's password in `dbkeys`, once (see *Generated keys and passwords* and *Database logins* below). | none |
+| `migrate` | One-shot: sets up the app's own database login (see *Database logins* below), applies database migrations, then exits. `web`, `admin`, `worker` and `beat` wait for it. | none |
 | `db` | PostgreSQL 19 + PostGIS 3.7, with the TIGER geocoder: the stack's own image (`docker/db`, `DB_IMAGE`) | none (internal only) |
 | `redis` | Celery broker and cache, password-protected (generated) | none (internal only) |
 | `aprs-api` / `aprs-listen` / `aprs-migrate` | Optional APRS monitor (`COMPOSE_PROFILES=aprs`): receive-only APRS-IS listener, its read-only API and its own database (see *APRS* below). Can run on a separate server instead. | none (internal only) |
@@ -70,7 +70,7 @@ The wizard's steps are below. Each is saved as you go, and everything it sets ca
 
 1. **Site addresses:** the public and admin sites' addresses, and whether they're behind an HTTPS reverse proxy. The allowed host names, trusted origins and proxy settings are worked out from these. Also the site's time zone.
 2. **First administrator:** your account. It's a superuser in the *administrator* group. You're signed in as it for the rest of the wizard.
-3. **Database administrator** (optional): a PostgreSQL **superuser** login for whoever looks after the database. The app never uses it and doesn't keep its password: save the suggested one before you continue. It also makes `sss_readonly`, a role that can read every table of the app, for reporting logins: `GRANT sss_readonly TO <login>`. Connect with the DBA login like this: `docker compose -p <project> -f docker-compose.deploy.yml exec db psql -U <login> -d spotter`.
+3. **Database administrator** (optional): a PostgreSQL **superuser** login for whoever looks after the database. The app never uses it and doesn't keep its password: save the suggested one before you continue. The admin service makes it with the database's superuser (see *Database logins*). It also makes `sss_readonly`, a role that can read every table of the app, for reporting logins: `GRANT sss_readonly TO <login>`. Connect with the DBA login like this: `docker compose -p <project> -f docker-compose.deploy.yml exec db psql -U <login> -d spotter`.
 4. **Email** (optional): the SMTP server for password resets and email checks, with a button to send a test message.
 5. **NWS contact:** an email address or web page for the National Weather Service's User-Agent rule. Alerts aren't fetched until it's set.
 6. **Finish:** the code is retired and the public site opens.
@@ -81,22 +81,42 @@ The wizard's steps are below. Each is saved as you go, and everything it sets ca
 
 ### Generated keys and passwords
 
-The `keys` service runs first and creates these in the stack's private `keys` volume, once:
-- the Django secret key;
-- the field encryption key;
-- the database password;
-- the Redis password.
+The `keys` service runs first and creates these, once:
+- in the stack's private `keys` volume: the Django secret key, the field encryption key and the Redis password;
+- in a second volume, `dbkeys`: the password of the database's superuser (`POSTGRES_USER`).
 
-No one has to make them up, and they're not in the env file. The volume is mounted read-only everywhere else. Each file can be read only by the service that uses it.
+No one has to make them up, and they're not in the env file. Both volumes are mounted read-only everywhere else, and each file can be read only by the service that uses it. `dbkeys` is mounted only where the superuser is needed (see *Database logins*).
 
 - **The env file still wins:** a stack that sets `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEY` or `POSTGRES_PASSWORD` there keeps using those.
 - **The database password** is set when the database is first created, from the file. An existing database keeps the password it has. The database accepts only password logins (SCRAM), over the stack's network too.
 - **Redis** gets a password, and the app adds it to `REDIS_URL` by itself, as long as the URL points at the stack's own `redis` and has no password of its own.
-- **New passwords:** with the stack up, run `docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate`, then `... up -d --force-recreate`. This changes the database login's password and Redis's password and saves both.
+- **New passwords:** with the stack up, run `docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate`, then `... up -d --force-recreate`. This changes the passwords of the app's database login, the database superuser (unless the env file sets it) and Redis, and saves them.
 - **Moving an existing stack** from the env file's `POSTGRES_PASSWORD` to a generated one: run `keys rotate --adopt`, then remove `POSTGRES_PASSWORD` from the env file and redeploy straight away.
-- **Back up the `keys` volume** with the database. Without the encryption key, stored secrets (Slack tokens, the SMTP password) can't be read. Without the secret key, everyone is signed out.
+- **Back up the `keys` and `dbkeys` volumes** with the database. Without the encryption key, stored secrets (Slack tokens, the SMTP password) can't be read. Without the secret key, everyone is signed out.
 
 Local development (`docker-compose.yml`) doesn't use generated keys: set `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env` as before.
+
+### Database logins
+
+A deploy stack uses separate database logins, so a bug in the app can't take over the database server.
+
+| Login | What it is | Who uses it |
+|---|---|---|
+| `sss_app` | The app's own login. It **owns the app's tables**, so migrations and new partitions work, but it's **not a superuser**: it can't reach other databases, make logins, read password hashes, or run programs or read files on the database server. | `web`, `beat`, `nwws` and the APRS monitor, for everything; `admin`, `worker` and `migrate` for their normal work |
+| `POSTGRES_USER` (`spotter`) | The database's superuser, made by the Postgres image. | Only the steps that need it: `migrate`'s role step, `keys rotate`, the APRS and TIGER setup, loading TIGER data (`worker`), and making a DBA login in the setup wizard (`admin`) |
+| your DBA login (optional) | A superuser you name in the setup wizard. | You, with `psql` |
+| `sss_readonly` | No login of its own; it can read every table of the app. | `GRANT sss_readonly TO <login>` for a reporting tool |
+
+How it's set up:
+- **Every deploy:** the `migrate` service, as the superuser, makes `sss_app` if it's missing, with a generated password saved in the `keys` volume. It hands `sss_app` anything of the app's that the superuser still owns. On an existing stack, the first deploy hands over every table; after that there's only something to hand over if an older image made it. It does the same for the APRS monitor's database, and lets `sss_app` read the TIGER database for geocoding.
+- **After that,** every service connects as `sss_app`. Change history (`core_site_setting_history`) shows it as `sss_app`; changes made with `psql` show your own login.
+- **Where the superuser's password is:** its file is in `dbkeys`, which `web`, `beat`, `nwws` and the APRS monitor don't mount.
+  - On a stack whose env file sets `POSTGRES_PASSWORD`, every container gets that variable. So once `sss_app` is ready, `web`, `beat`, `nwws` and the APRS monitor drop it from their environment as they start.
+  - To take it out of the env file altogether, switch the superuser to a generated password: run `keys rotate --adopt`, then remove `POSTGRES_PASSWORD` from the env file and redeploy straight away.
+- **Rolling back** to an older image is safe: it connects as the superuser, which can use every table whoever owns it.
+- **Turning it off:** `DB_APP_LOGIN=false` in the env file keeps every service on the superuser as before.
+- **Stacks without the keys volume** (an older compose file) stay on the superuser. There's nowhere to keep `sss_app`'s password.
+- **A database you run yourself:** if `POSTGRES_USER` isn't a superuser, nothing changes.
 
 ## Configuration
 
@@ -119,7 +139,8 @@ Every variable in the table below except `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD
 | Variable | Notes |
 |---|---|
 | `DJANGO_SECRET_KEY` | Generated by the `keys` service if blank (deploy stacks). Otherwise required: generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"` |
-| `POSTGRES_PASSWORD` | Generated by the `keys` service if blank (deploy stacks, new databases). Otherwise required. |
+| `POSTGRES_PASSWORD` | The database superuser's password. Generated by the `keys` service if blank (deploy stacks, new databases). Otherwise required. The app itself uses its own login, `sss_app` (see *Database logins*). |
+| `DB_APP_LOGIN` | `false` keeps every service on the database's superuser instead of the app's own login, `sss_app` (default `true`; deploy stacks with the keys volume). |
 | `DJANGO_ALLOWED_HOSTS` | The hostname(s) your proxy forwards, comma-separated |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | e.g. `https://spotter.example.org` |
 | `DJANGO_BEHIND_TLS_PROXY` | `true` when your proxy terminates TLS and sends `X-Forwarded-Proto` |

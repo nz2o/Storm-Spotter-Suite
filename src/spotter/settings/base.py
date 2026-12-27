@@ -201,12 +201,17 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "spotter.wsgi.application"
 
+# The database login: the app's own (sss_app: owns the app's tables, not a superuser) once
+# the migrate service has set it up (apps.core.dbroles), else POSTGRES_USER, the database's
+# superuser. Steps that need the superuser run with SSS_DB_LOGIN=owner (docker/entrypoint.sh).
+DB_OWNER_USER = env("POSTGRES_USER", "spotter")
+_DB_USER, _DB_PASSWORD = keyfiles.database_login(DB_OWNER_USER)
 DATABASES = {
     "default": {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": env("POSTGRES_DB", "spotter"),
-        "USER": env("POSTGRES_USER", "spotter"),
-        "PASSWORD": keyfiles.postgres_password(),  # env file, else generated
+        "USER": _DB_USER,
+        "PASSWORD": _DB_PASSWORD,  # env file, else generated
         "HOST": env("POSTGRES_HOST", "db"),
         "PORT": env("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 60,

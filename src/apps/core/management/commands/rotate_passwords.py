@@ -2,8 +2,9 @@
 
     docker compose -p <project> -f docker-compose.deploy.yml run --rm keys keys rotate
 
-Run while the stack is up. It sets the new Postgres password on the app's login and the new
-Redis password on the running Redis, then writes both to the keys volume. Connections already
+Run while the stack is up. It sets new Postgres passwords on the app's own login (sss_app)
+and the database's superuser, and a new Redis password on the running Redis, then writes
+them to the keys volumes. Connections already
 open keep working; restart the app services afterwards so new ones use the new passwords:
 
     docker compose -p <project> -f docker-compose.deploy.yml up -d --force-recreate
@@ -43,23 +44,9 @@ class Command(BaseCommand):
         env_pg = bool(os.environ.get("POSTGRES_PASSWORD"))
         if only in ("", "postgres"):
             if adopt:
-                if not env_pg:
-                    raise CommandError("POSTGRES_PASSWORD isn't in the env file: nothing to adopt.")
-                dbroles.set_app_password(keyfiles.read("postgres-password"))
-                self.stdout.write(
-                    "The database login now uses the generated password. Remove "
-                    "POSTGRES_PASSWORD from the env file and redeploy now."
-                )
-            elif env_pg:
-                self.stdout.write(
-                    "Postgres: the env file sets POSTGRES_PASSWORD; change it there "
-                    "(or use --adopt)."
-                )
+                self._adopt(env_pg)
             else:
-                password = dbroles.new_password()
-                dbroles.set_app_password(password)
-                keyfiles.replace("postgres-password", password)
-                self.stdout.write("Postgres: new password set and saved.")
+                self._rotate_postgres(env_pg)
         if only in ("", "redis") and not adopt:
             env_url = os.environ.get("REDIS_URL", "redis://redis:6379/0")
             if keyfiles.read("redis-password") and keyfiles.redis_url(env_url) != env_url:
@@ -71,3 +58,29 @@ class Command(BaseCommand):
             else:
                 self.stdout.write("Redis: not using the generated password; nothing to rotate.")
         self.stdout.write("Now restart the app services (up -d --force-recreate).")
+
+    def _adopt(self, env_pg):
+        if not env_pg:
+            raise CommandError("POSTGRES_PASSWORD isn't in the env file: nothing to adopt.")
+        dbroles.set_role_password(dbroles.owner_user(), keyfiles.read("postgres-password"))
+        self.stdout.write(
+            "The database's superuser now uses the generated password. Remove "
+            "POSTGRES_PASSWORD from the env file and redeploy now."
+        )
+
+    def _rotate_postgres(self, env_pg):
+        if keyfiles.app_db_password():
+            password = dbroles.new_password()
+            dbroles.set_role_password(dbroles.APP_ROLE, password)
+            keyfiles.replace("app-db-password", password)
+            self.stdout.write(f"Postgres: new password for the app's login ({dbroles.APP_ROLE}).")
+        if env_pg:
+            self.stdout.write(
+                "Postgres: the env file sets the superuser's POSTGRES_PASSWORD; change it there "
+                "(or use --adopt)."
+            )
+            return
+        password = dbroles.new_password()
+        dbroles.set_role_password(dbroles.owner_user(), password)
+        keyfiles.replace("postgres-password", password)
+        self.stdout.write("Postgres: new password for the superuser, set and saved.")

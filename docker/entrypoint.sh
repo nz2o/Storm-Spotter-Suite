@@ -20,6 +20,22 @@ auto_migrate() {
 # Names this service in Config → Status → Errors & warnings.
 export SSS_SERVICE="$role"
 
+# Services that never need the database's superuser forget its password (from the env file)
+# once the app's own login is set up (apps.core.dbroles), so code running in them can't
+# read it. admin, worker and migrate keep it (DBA logins, TIGER loads, roles).
+case "$role" in
+  web | beat | nwws | aprs-api | aprs-listen)
+    case "${DB_APP_LOGIN:-true}" in
+      false | 0 | no | off) ;;
+      *)
+        if [ -s "${SSS_KEYS_DIR:-/run/sss-keys}/app-db-password" ]; then
+          unset POSTGRES_PASSWORD POSTGRES_PASSWORD_FILE
+        fi
+        ;;
+    esac
+    ;;
+esac
+
 case "$role" in
   keys)
     # Runs as root, before anything else (docker-compose.deploy.yml): creates the stack's
@@ -28,6 +44,7 @@ case "$role" in
     shift
     if [ "${1:-}" = "rotate" ]; then
       shift
+      export SSS_DB_LOGIN=owner  # the database's superuser: it changes logins' passwords
       exec python manage.py rotate_passwords "$@"
     fi
     exec python -c "from spotter import keyfiles; keyfiles.ensure()"
@@ -69,6 +86,9 @@ case "$role" in
     # APRS monitor (FR-167/168): its own database (APRS_DB_NAME, default "aprs"), created
     # here if missing, with PostGIS; then its migrations and hourly partitions.
     export DJANGO_SETTINGS_MODULE=spotter.settings.aprs
+    # As the database's superuser (it may create the database), then the tables go to the
+    # app's own login.
+    export SSS_DB_LOGIN=owner
     exec python manage.py aprs_prepare
     ;;
   aprs-api)
@@ -90,9 +110,14 @@ case "$role" in
   tiger-setup)
     # Local TIGER geocoder (optional, COMPOSE_PROFILES=tiger): its own database, created
     # here if missing, with the extensions; the data is loaded from Config → FCC ULS Data.
+    export SSS_DB_LOGIN=owner  # creates the database and its extensions
     exec python manage.py tiger_prepare
     ;;
   migrate)
+    # The app's own database login (sss_app, not a superuser), as the superuser: made if
+    # missing and given the app's tables (apps.core.dbroles). Everything after uses it.
+    SSS_DB_LOGIN=owner python manage.py db_roles \
+      || echo "db_roles failed; the app keeps its current database login" >&2
     # Migrations, partitions and policy documents (FR-103), under the same lock as above.
     python manage.py migrate_if_needed --always
     # Dev only: select DEV_SEED_CWA as primary if no office is selected yet (no-op if unset).
