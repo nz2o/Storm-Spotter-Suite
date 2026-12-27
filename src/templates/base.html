@@ -15,7 +15,7 @@
     {% if service_role == "admin" %}<span class="badge badge-admin">ADMIN</span>{% endif %}
     {% block topbar %}{% endblock %}
     {% if service_role == "admin" and request.user.is_staff %}
-    {% url "console:status" as status_u %}{% url "console:errors" as errors_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}{% url "console:aprs" as aprs_u %}{% url "console:place-lists" as plists_u %}{% url "console:distress" as distress_u %}{% url "console:districts" as districts_u %}{% url "console:uls" as uls_u %}{% url "console:uls-problems" as ulsp_u %}{% url "console:people" as people_u %}{% url "console:api" as api_u %}
+    {% url "console:status" as status_u %}{% url "console:errors" as errors_u %}{% url "console:streams" as streams_u %}{% url "console:cwas" as cwas_u %}{% url "console:polling" as polling_u %}{% url "console:accounts" as accounts_u %}{% url "console:signin" as signin_u %}{% url "console:reports" as reports_u %}{% url "console:photos" as photos_u %}{% url "console:report-icons" as icons_u %}{% url "console:nets" as nets_u %}{% url "console:map" as map_u %}{% url "console:gr-streams" as gr_u %}{% url "console:aprs" as aprs_u %}{% url "console:place-lists" as plists_u %}{% url "console:distress" as distress_u %}{% url "console:districts" as districts_u %}{% url "console:uls" as uls_u %}{% url "console:uls-problems" as ulsp_u %}{% url "console:people" as people_u %}{% url "console:api" as api_u %}{% url "console:site-settings" as site_u %}
     <nav class="tabs console-nav" aria-label="Config">
       <details class="navgroup{% if request.path == status_u or request.path == errors_u %} on{% endif %}">
         <summary>Status</summary>
@@ -63,6 +63,7 @@
           <a href="{{ plists_u }}" {% if plists_u in request.path %}class="on"{% endif %}>Place lists{% if place_lists_waiting %} <span class="count-badge">{{ place_lists_waiting }}</span>{% endif %}</a>
         </div>
       </details>
+      {% if request.user.is_superuser %}<a href="{{ site_u }}" {% if request.path == site_u %}class="on"{% endif %}>Site settings</a>{% endif %}
       <a href="/">Data admin</a>
     </nav>
     {% endif %}

@@ -736,6 +736,21 @@ Server settings and statistics:
 - **`pg_stat_statements`** (migration `core.0006_pg_stat_statements`): the extension is created in the app database, and the server preloads it (`shared_preload_libraries` on the db service's command line). It has no tables of the app's, so the DDL doesn't change. If the library isn't preloaded (an old compose file), the extension still installs, but reading its view fails with an error until the server restarts with it.
 - **The cluster sort above** fits in memory at the stack's `work_mem` of 16 MB (101 ms down to 92 ms). FCC loads ran a checkpoint every 9 seconds at the stock `max_wal_size` of 1 GB. Now it's 2 GB, with a 15-minute timeout. A full or large load ends with `ANALYZE` of `uls_license` and `uls_inactive`, so plans fit the new rows straight away instead of waiting for autovacuum. The settings are in installation.md, *Database settings*.
 
+## 63. Round 58: site settings in the database (2026-12-27, MVP3)
+
+Settings that used to be env-only are now rows in `core_site_setting` (`apps.core.conf`, Config → Site settings, `manage.py config`). Migration `core.0007_site_settings`:
+
+| Change | Why |
+|---|---|
+| **`core_site_setting.description`** (text, default `''`) | Each `conf.<NAME>` row says what it is, which env variable it replaces, and whether it's encrypted, for a DBA reading the table |
+| **`core_env_seen`** (`name` PK, `fingerprint`, `first_seen_at`) | The env file's side of *last modified wins*: when each env value was first seen. The fingerprint is an HMAC keyed with the secret key, so it reveals nothing about a secret. Tiny: one row per env variable that's set |
+| **`core_site_setting_history`**, index **`core_setting_history_key`** on `(key, changed_at DESC)` | Every insert, update and delete on `core_site_setting`: old and new value (secrets as `"***"`), `changed_at`, `db_user` (`session_user`) and `app_user_id` (the app account, from the transaction setting `sss.app_user` or `updated_by_id`). A plain index, not `db_index`, so there's no unused `varchar_pattern_ops` copy |
+| **Trigger `core_site_setting_audit`** (AFTER INSERT/UPDATE/DELETE, per row) | Fills the history, including changes made with plain SQL. An update that changes neither the value nor `is_secret` (only the description or timestamp) isn't recorded |
+| **Trigger `core_site_setting_stamp`** (BEFORE UPDATE) | A value changed with SQL without touching `updated_at` gets `updated_at = now()`, so it counts as the newest against the env file |
+| Table comments on `core_site_setting` and `core_site_setting_history` | So `\d+` explains them |
+
+The app's settings reads are one small query, at most every 60 seconds per process or when Redis says something changed; writes are a few per admin save.
+
 ## Regenerating the DDL
 
 ```

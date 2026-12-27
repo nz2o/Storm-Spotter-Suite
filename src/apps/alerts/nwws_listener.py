@@ -45,6 +45,9 @@ def _load_config():
     from .models import NwwsConfig
 
     close_old_connections()
+    from apps.core import conf
+
+    conf.load()  # Config → Site settings (the NWS User-Agent and addresses)
     config = NwwsConfig.get()
     try:
         password = decrypt(config.password_encrypted)

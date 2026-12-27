@@ -46,7 +46,21 @@ Either:
 
 ## Configuration
 
-All configuration is in `.env`. See [.env.example](../.env.example) for every variable and what it does. `.env` is git-ignored and must never be committed.
+Configuration lives in two places:
+- **The env file (`.env`)** holds what's needed before the database can be reached or the containers can start: the database and Redis logins, the keys, ports and binds, process counts and the Postgres upgrade switches. See [.env.example](../.env.example). `.env` is git-ignored and must never be committed.
+- **Config → Site settings** (superusers only) holds everything else in the table below, from the site's addresses and security options to email and the data sources. Those values are stored in the database.
+
+### Site settings
+
+Every variable in the table below except `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`, `ADMIN_BIND`, `FIELD_ENCRYPTION_KEY` and `DEV_SEED_CWA` is also a **site setting**. You can set it in the env file as before, or in **Config → Site settings**.
+- **Which counts:** whichever was changed most recently. Saving a setting in Config makes that value count. Changing it in the env file later and redeploying makes the env file's value count again. Each setting on the page says where its value comes from: *set here*, *from the env file* or *default*. *Use the env file's value instead* removes the stored value.
+- **When it applies:** within a few seconds, in every service, with no restart.
+- **Secrets** (the SMTP password) are stored encrypted with `FIELD_ENCRYPTION_KEY` and never shown again; leave the field blank to keep the stored one.
+- **You can't lock yourself out:** the page won't save *Allowed host names* without the name you're using it at.
+- **For DBAs:** the values are plain rows in `core_site_setting` (keys `conf.<NAME>`, each with a `description`). A change made with SQL counts as the newest and applies within a minute. Every change, whether from Config, the command line or SQL, is recorded in `core_site_setting_history` by a database trigger, with who made it (the app account, or the database login) and the old and new values. Secret values are masked as `***`.
+- **From the host shell:** `docker compose exec admin entrypoint manage config list` lists every setting, its value and where it comes from. Also `config get NAME`, `config set NAME VALUE` (or `--prompt` to type a secret without it showing), `config unset NAME` and `config history [NAME]`. Secrets are never printed.
+
+### Env variables
 
 | Variable | Notes |
 |---|---|

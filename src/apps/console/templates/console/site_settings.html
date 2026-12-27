@@ -1,0 +1,38 @@
+{% extends "console/page.html" %}
+{% block page_title %}Site settings{% endblock %}
+{% block page %}
+<p class="muted">Settings that used to live only in the env file. Each one is stored in the database (table <code>core_site_setting</code>, rows <code>conf.&lt;NAME&gt;</code>), so a DBA can read it, and every change, from here, <code>manage.py config</code> or SQL, is kept in <code>core_site_setting_history</code>. Secrets are stored encrypted and never shown again. Every service applies a change within seconds, without a restart.</p>
+<p class="muted small"><b>Env file or database: the newer one wins.</b> Saving a setting here makes this value count. Changing it in the env file later (and redeploying) makes the env file's count again. <i>Use the env file / default</i> removes the value stored here.</p>
+{% for g in groups %}
+<section class="panel" id="{{ g.slug }}">
+  <h2>{{ g.name }}</h2>
+  <form method="post" class="stack">{% csrf_token %}
+    <input type="hidden" name="group" value="{{ g.name }}"><input type="hidden" name="anchor" value="{{ g.slug }}">
+    {% for r in g.items %}
+    <div class="field">
+      <label for="v_{{ r.s.name }}"><b>{{ r.s.label }}</b>
+        <span class="small muted">· {% if r.source == "database" %}set here{% elif r.source == "env" %}from the env file ({{ r.s.env }}){% else %}default{% endif %}</span></label>
+      {% if r.s.kind == "bool" %}
+        <label class="check"><input type="checkbox" id="v_{{ r.s.name }}" name="v_{{ r.s.name }}"{% if r.value %} checked{% endif %}> On</label>
+      {% elif r.s.kind == "choice" %}
+        <select id="v_{{ r.s.name }}" name="v_{{ r.s.name }}">{% for c in r.s.choices %}<option value="{{ c }}"{% if c == r.text %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+      {% elif r.s.secret %}
+        <input type="password" id="v_{{ r.s.name }}" name="v_{{ r.s.name }}" autocomplete="new-password" placeholder="{% if r.has_secret %}saved (leave blank to keep){% else %}not set{% endif %}">
+      {% else %}
+        <input type="text" id="v_{{ r.s.name }}" name="v_{{ r.s.name }}" value="{{ r.text }}" spellcheck="false">
+      {% endif %}
+      {% if r.s.help %}<p class="small muted">{{ r.s.help }}</p>{% endif %}
+      {% if r.source == "database" %}<label class="check small"><input type="checkbox" name="reset_{{ r.s.name }}"> Use the {% if r.env_set %}env file's value{% else %}default{% endif %} instead</label>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="row"><button class="btn primary" type="submit">Save {{ g.name|lower }}</button></div>
+  </form>
+</section>
+{% endfor %}
+<section class="panel">
+  <h2>Still in the env file</h2>
+  <p class="muted small">These are needed before the database can be reached, or to start the containers, so they can't move here:</p>
+  <ul class="small">{% for names, why in bootstrap.items %}<li><code>{{ names }}</code>: {{ why }}</li>{% endfor %}</ul>
+  <p class="muted small">Poll intervals are set in <a href="{% url 'console:polling' %}">Polling</a>; the env file's <code>*_POLL_SECONDS</code> are only their defaults.</p>
+</section>
+{% endblock %}
