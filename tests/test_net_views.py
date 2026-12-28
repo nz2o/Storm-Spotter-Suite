@@ -203,6 +203,7 @@ def test_console_nets_and_role(admin_client, spotter):  # noqa: F811
         "id_minutes": 15,
         "gmrs_id_minutes": 15,
         "notice_stream": "",
+        "regulars_days": 90,
     }
     admin_client.post(f"/config/accounts/{spotter.pk}/net-control/", {"on": "1"})
     assert spotter.groups.filter(name="net_control").exists()
@@ -325,7 +326,7 @@ def test_refresh_countdowns_on_home(client, spotter):  # noqa: F811
 def test_check_in_form_has_type_buttons_and_pin(client, ncs, net):
     client.force_login(ncs)
     page = client.get(f"/net/{net.pk}/").content.decode()
-    assert 'role="radiogroup"' in page and page.count('name="kind"') == 5
+    assert 'role="radiogroup"' in page and page.count('name="kind"') == 7
     assert (
         "Mobile + APRS" in page and "Mobile + SpotterNetwork" in page and "data-pin-checkin" in page
     )

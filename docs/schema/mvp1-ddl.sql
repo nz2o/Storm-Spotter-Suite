@@ -1771,7 +1771,7 @@ CREATE TABLE public.nets_station (
     CONSTRAINT nets_station_en_route CHECK (((((en_route_to)::text = ''::text) AND (en_route_since IS NULL) AND (en_route_eta IS NULL)) OR ((NOT ((en_route_to)::text = ''::text)) AND (en_route_since IS NOT NULL)))),
     CONSTRAINT nets_station_location_source CHECK (((location_source)::text = ANY ((ARRAY[''::character varying, 'geocoded'::character varying, 'pinned'::character varying, 'previous'::character varying])::text[]))),
     CONSTRAINT nets_station_off_freq CHECK (((((off_freq_to)::text = ''::text) AND (off_freq_since IS NULL) AND (off_freq_mhz IS NULL)) OR ((NOT ((off_freq_to)::text = ''::text)) AND (off_freq_since IS NOT NULL)))),
-    CONSTRAINT nets_station_status CHECK (((status)::text = ANY ((ARRAY['mobile'::character varying, 'fixed'::character varying, 'standby'::character varying])::text[]))),
+    CONSTRAINT nets_station_status CHECK (((status)::text = ANY ((ARRAY['mobile'::character varying, 'fixed'::character varying, 'standby'::character varying, 'portable'::character varying, 'short'::character varying])::text[]))),
     CONSTRAINT nets_station_telemetry_mobile CHECK ((((telemetry)::text = ''::text) OR (((status)::text = 'mobile'::text) AND ((telemetry)::text = ANY ((ARRAY['aprs'::character varying, 'spotter_network'::character varying])::text[])))))
 );
 

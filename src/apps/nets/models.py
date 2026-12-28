@@ -429,6 +429,10 @@ class Station(models.Model):
         MOBILE = "mobile", "Mobile"
         FIXED = "fixed", "Fixed"
         STANDBY = "standby", "Standby"
+        # Owner request 2026-12-27: portable (set up away from home) and short time (checking
+        # in for a moment, leaving soon).
+        PORTABLE = "portable", "Portable"
+        SHORT_TIME = "short", "Short time"
 
     class Telemetry(models.TextChoices):
         """A mobile station sending its position (owner decision 2026-12-02; for later use)."""
@@ -491,7 +495,8 @@ class Station(models.Model):
                 name="nets_station_one_open_name",
             ),
             models.CheckConstraint(
-                condition=Q(status__in=["mobile", "fixed", "standby"]), name="nets_station_status"
+                condition=Q(status__in=["mobile", "fixed", "standby", "portable", "short"]),
+                name="nets_station_status",
             ),
             models.CheckConstraint(
                 condition=Q(callsign__regex=CALLSIGN_RE) | (Q(callsign="") & ~Q(name="")),
@@ -576,6 +581,9 @@ STATION_KINDS = {
     "mobile_sn": ("mobile", "spotter_network", "Mobile + SpotterNetwork", "M+SN", ("ms", "sn")),
     "fixed": ("fixed", "", "Fixed", "F", ("f",)),
     "standby": ("standby", "", "Standby", "SB", ("s", "sb")),
+    "portable": ("portable", "", "Portable", "P", ("p", "port")),
+    # Not "st": a place typed after the callsign may start with "St" (St Clair).
+    "short": ("short", "", "Short time", "ST", ("sh", "short")),
 }
 KIND_KEYS = {key: kind for kind, row in STATION_KINDS.items() for key in row[4]}
 

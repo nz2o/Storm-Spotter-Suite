@@ -10,6 +10,9 @@ START_RULES = {
 }
 POLL_SECONDS = (3, 5, 10, 15)
 ID_MINUTES = (0, 5, 10, 15, 20, 30)  # 0: no station ID timer
+# Regulars (owner request 2026-12-27): people who checked in to the same net before drop off
+# the list after this many days without checking in.
+REGULARS_DAYS = (30, 60, 90, 120, 180, 365)
 # Station ID: amateur every 10 minutes (§97.119), GMRS every 15 (§95.1751); chat nets none.
 DEFAULTS = {
     "start_rule": "warning",
@@ -18,6 +21,7 @@ DEFAULTS = {
     "id_minutes": 10,
     "gmrs_id_minutes": 15,
     "notice_stream": "",  # relay stream code; "" = no net-opened notice
+    "regulars_days": 90,
 }
 
 
@@ -33,6 +37,8 @@ def get():
     for key in ("id_minutes", "gmrs_id_minutes"):
         if value[key] not in ID_MINUTES:
             value[key] = DEFAULTS[key]
+    if value["regulars_days"] not in REGULARS_DAYS:
+        value["regulars_days"] = DEFAULTS["regulars_days"]
     if not isinstance(value["notice_stream"], str):
         value["notice_stream"] = ""
     if not isinstance(value["recent_checkouts"], int) or not 0 <= value["recent_checkouts"] <= 50:

@@ -26,10 +26,20 @@
       <input type="hidden" name="lat"><input type="hidden" name="lon">
       <p class="net-pin-note small" hidden></p>
       {% if net.is_chat %}<p id="checkin-help" class="muted small net-checkin-help">A chat net: check people in by name (as they appear in the chat). Several at once: separate with commas or semicolons. Someone whose full name or username matches one account is linked to it.</p>{% else %}
-      <p id="checkin-help" class="muted small net-checkin-help">Callsign → <kbd>Tab</kbd> type (<kbd>←</kbd><kbd>→</kbd> or <kbd>1</kbd>–<kbd>5</kbd>) → <kbd>Tab</kbd> place → <kbd>Enter</kbd>. The type stays for the next one. Several at once: <span class="mono">KD4ABC, N4XYZ ma, W4QRS f Pelham</span> (keys {% for code, label, short, key in kinds %}<span class="mono">{{ key }}</span> {{ short }}{% if not forloop.last %}, {% endif %}{% endfor %}). A fixed station with no place uses where it last checked in from.</p>{% endif %}
+      <p id="checkin-help" class="muted small net-checkin-help">Callsign → <kbd>Tab</kbd> type (<kbd>←</kbd><kbd>→</kbd> or <kbd>1</kbd>–<kbd>{{ kinds|length }}</kbd>) → <kbd>Tab</kbd> place → <kbd>Enter</kbd>. The type stays for the next one. Several at once: <span class="mono">KD4ABC, N4XYZ ma, W4QRS f Pelham</span> (keys {% for code, label, short, key in kinds %}<span class="mono">{{ key }}</span> {{ short }}{% if not forloop.last %}, {% endif %}{% endfor %}). A fixed station with no place uses where it last checked in from.</p>{% endif %}
     </form>
     {% endif %}
     {% include "nets/_stations.html" %}
+    {% if operate and net.is_open %}
+    <details class="net-regulars" data-remember="net-regulars">
+      <summary><h3>Regulars</h3> <span class="muted small">people who've checked in to nets like this one: same type, organization and place</span></summary>
+      <div class="net-regulars-sort small" role="radiogroup" aria-label="Sort regulars">
+        <label class="check"><input type="radio" name="regulars_sort" value="name" checked> A–Z</label>
+        <label class="check"><input type="radio" name="regulars_sort" value="county"> By county</label>
+      </div>
+      {% include "nets/_regulars.html" %}
+    </details>
+    {% endif %}
   </section>
 
   <section class="panel panel-map net-map-panel" data-pane="map" data-pane-title="Map">

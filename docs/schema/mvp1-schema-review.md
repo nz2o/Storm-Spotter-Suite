@@ -751,6 +751,18 @@ Settings that used to be env-only are now rows in `core_site_setting` (`apps.cor
 
 The app's settings reads are one small query, at most every 60 seconds per process or when Redis says something changed; writes are a few per admin save.
 
+## 64. Round 59: regulars and two more check-in types (2026-12-27, MVP3)
+
+Net control's **Regulars** list (owner request 2026-12-27): people who checked in to earlier nets of the same type and organization, held in the same place (a repeater in common, else the same frequency; a GMRS channel), for a one-click check-in. Migration `nets.0020_station_portable_short_time`:
+
+| Change | Why |
+|---|---|
+| **`nets_station_status`** allows `portable` and `short` (Short time) besides `mobile`, `fixed`, `standby` | Two more check-in types net control picks; `status` is still `varchar(8)` |
+| `core_site_setting` key `nets.settings`: **`regulars_days`** (default 90) | Config → Nets: how long someone stays on a net's Regulars list without checking in |
+| `core_site_setting` key **`nets.regulars`** (`{series: days}`) | The window net control picked for their kind of net (service, type, organization, place) |
+
+The list is one query: `nets_station` rows of the series' other nets since the window began (`nets_station_net_idx` on `(net, checked_in_at)`, with the nets found by type and organization, then `nets_net_repeaters`, `frequency_mhz` or `channel`). A weekly net over 90 days reads a few hundred rows. Counties come from `uls_area` (point in polygon, GiST), else `alerts_zone`, cached a week per spot, else the FCC license's `area_county`.
+
 ## Regenerating the DDL
 
 ```

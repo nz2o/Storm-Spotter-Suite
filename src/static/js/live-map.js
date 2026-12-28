@@ -1498,7 +1498,7 @@
         '</div>', { maxWidth: 280 });
     },
   });
-  var STATUS_COLOR = { mobile: "#7cc4fa", fixed: "#e5e7eb", standby: "#f0a830" };
+  var STATUS_COLOR = { mobile: "#7cc4fa", fixed: "#e5e7eb", standby: "#f0a830", portable: "#c4a5fa", short: "#86efac" };
   var stations = L.geoJSON(null, {
     pointToLayer: function (f, latlng) {
       var p = f.properties;

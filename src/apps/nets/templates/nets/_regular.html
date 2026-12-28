@@ -1,0 +1,14 @@
+<li class="net-regular">
+  <div class="net-regular-who"><strong class="mono">{{ p.label }}</strong>{% if p.callsign and p.name %} <span class="small">{{ p.name }}</span>{% endif %}
+    <div class="muted small">{{ p.county }} · {{ p.nets }} net{{ p.nets|pluralize }} · last {{ p.last_seen|local:"M j" }}, {{ p.kind_label }}</div></div>
+  <div class="net-regular-in" role="group" aria-label="Check in {{ p.label }} as">
+    {% if net.is_chat %}
+    <button class="btn small" hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-vals='{"callsign": "{{ p.label|escapejs }}"}' hx-swap="none">Check in</button>
+    {% else %}
+    {% for code, label, short in regular_kinds %}<button class="btn small{% if p.kind == code %} on{% endif %}" title="Check in {{ p.label }}: {{ label }}" hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-vals='{"callsign": "{{ p.callsign }}", "kind": "{{ code }}"}' hx-swap="none">{{ short }}</button>{% endfor %}
+    <details class="net-regular-more"><summary class="btn small{% if p.more_kind %} on{% endif %}" title="More types">⋯</summary>
+      {% for code, label, short in regular_more_kinds %}<button class="btn small{% if p.kind == code %} on{% endif %}" title="Check in {{ p.label }}: {{ label }}" hx-post="{% url 'net-act' net.pk 'check_in' %}" hx-vals='{"callsign": "{{ p.callsign }}", "kind": "{{ code }}"}' hx-swap="none">{{ short }}</button>{% endfor %}
+    </details>
+    {% endif %}
+  </div>
+</li>

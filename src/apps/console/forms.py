@@ -572,6 +572,17 @@ class NetSettingsForm(forms.Form):
         "a scheduled net waiting for one, with a link to join; when a net is secured or "
         "cancelled; and when a scheduled net is cancelled ahead or put back on.",
     )
+    regulars_days = forms.TypedChoiceField(
+        label="Regulars drop off after",
+        coerce=int,
+        required=False,
+        empty_value=None,
+        help_text="Net control's Regulars list: people who checked in to earlier nets of "
+        "the same type and organization, held on the same repeater, frequency or channel, "
+        "for a one-click check-in. Someone who hasn't checked in for this "
+        "long leaves the list. Net control can change it for their own net on the net "
+        "screen.",
+    )
 
     def __init__(self, *args, **kwargs):
         from apps.nets import config
@@ -582,6 +593,7 @@ class NetSettingsForm(forms.Form):
         self.fields["notice_stream"].choices = [("", "Off")] + [
             (s.code, s.get_code_display()) for s in RelayStream.objects.order_by("code")
         ]
+        self.fields["regulars_days"].choices = [(d, f"{d} days") for d in config.REGULARS_DAYS]
         for key in ("id_minutes", "gmrs_id_minutes"):
             self.fields[key].choices = [
                 (m, f"every {m} minutes" if m else "Off") for m in config.ID_MINUTES

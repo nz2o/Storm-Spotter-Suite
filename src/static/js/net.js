@@ -240,3 +240,24 @@
   if (window.sssNetMap) wireTabs();
   else document.addEventListener("sss:netmap-ready", wireTabs, { once: true });
 })();
+
+// Regulars (owner request 2026-12-27): remember whether the list is open and how it's
+// sorted, in this browser.
+(function () {
+  var box = document.querySelector("details.net-regulars");
+  if (!box) return;
+  var store = window.localStorage;
+  try {
+    if (store.getItem("sss:regulars-open") === "1") box.open = true;
+    var sort = store.getItem("sss:regulars-sort");
+    var pick = sort && box.querySelector("input[name=regulars_sort][value='" + sort + "']");
+    if (pick) pick.checked = true;
+  } catch (e) { /* storage off: defaults */ }
+  box.addEventListener("toggle", function () {
+    try { store.setItem("sss:regulars-open", box.open ? "1" : "0"); } catch (e) { /* ignore */ }
+  });
+  box.addEventListener("change", function (ev) {
+    if (ev.target.name !== "regulars_sort") return;
+    try { store.setItem("sss:regulars-sort", ev.target.value); } catch (e) { /* ignore */ }
+  });
+})();
