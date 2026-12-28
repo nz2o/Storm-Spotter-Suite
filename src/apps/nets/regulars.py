@@ -1,10 +1,15 @@
 """Regulars (owner request 2026-12-27): on the net control screen, the people who checked in
-to earlier runs of the same net, for a one-click check-in when net control hears them.
+to earlier nets of the same kind, for a one-click check-in when net control hears them.
 
-"The same net": a scheduled net's other runs (same schedule); an unscheduled net, others
-with its name, service and organization, also unscheduled. Someone who hasn't checked in
-to it for the window (Config → Nets, default 90 days; net control can change it for their
-net) drops off. People already checked in aren't listed.
+"The same kind of net" (owner decision 2026-12-27): the same net type, the same sponsoring
+organization, and held in the same place. Not the net's name. The place:
+- amateur radio: a repeater in common with this net's repeaters; with none, the same
+  frequency;
+- GMRS: the same channel;
+- chat: chat nets.
+While this net has no repeater, frequency or channel yet, type and organization decide.
+Someone who hasn't checked in to one for the window (Config → Nets, default 90 days; net
+control can change it for theirs) drops off. People already checked in aren't listed.
 
 County: where they last checked in from, else their FCC license address.
 """
@@ -24,23 +29,42 @@ OVERRIDES_KEY = "nets.regulars"  # {series key: days}, set by net control
 NO_COUNTY = "County not known"
 
 
+def _place(net):
+    """Where the net is held, as (kind, value): ("r", repeater ids), ("f", MHz), ("c",
+    channel), or ("", None) when it isn't known (or a chat net)."""
+    if net.service == Net.Service.CHAT:
+        return "", None
+    if net.service == Net.Service.GMRS:
+        return ("c", net.channel) if net.channel else ("", None)
+    repeaters = sorted(net.repeaters.values_list("pk", flat=True))
+    if repeaters:
+        return "r", repeaters
+    if net.frequency_mhz is not None:
+        return "f", net.frequency_mhz
+    return "", None
+
+
 def series_key(net):
-    if net.schedule_id:
-        return f"s:{net.schedule_id}"
-    return f"n:{net.organization_id or 0}:{net.service}:{net.name.strip().lower()}"
+    kind, value = _place(net)
+    if kind == "r":
+        value = ",".join(str(v) for v in value)
+    where = f"{kind}:{value}" if kind else "-"
+    return f"{net.service}:{net.net_type_id or 0}:{net.organization_id or 0}:{where}"
 
 
 def series(net):
-    """The other runs of this net."""
-    others = Net.objects.exclude(pk=net.pk)
-    if net.schedule_id:
-        return others.filter(schedule_id=net.schedule_id)
-    return others.filter(
-        schedule__isnull=True,
-        name__iexact=net.name.strip(),
-        service=net.service,
-        organization_id=net.organization_id,
+    """Earlier nets of the same kind: type, organization and place (see the top)."""
+    others = Net.objects.exclude(pk=net.pk).filter(
+        service=net.service, net_type_id=net.net_type_id, organization_id=net.organization_id
     )
+    kind, value = _place(net)
+    if kind == "r":
+        others = others.filter(Q(repeaters__in=value) | Q(frequency_repeater__in=value))
+    elif kind == "f":
+        others = others.filter(frequency_mhz=value)
+    elif kind == "c":
+        others = others.filter(channel=value)
+    return others.distinct()
 
 
 def window_days(net):

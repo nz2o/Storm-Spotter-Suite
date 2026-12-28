@@ -577,8 +577,9 @@ class NetSettingsForm(forms.Form):
         coerce=int,
         required=False,
         empty_value=None,
-        help_text="Net control's Regulars list: people who checked in to earlier runs of "
-        "the same net, for a one-click check-in. Someone who hasn't checked in for this "
+        help_text="Net control's Regulars list: people who checked in to earlier nets of "
+        "the same type and organization, held on the same repeater, frequency or channel, "
+        "for a one-click check-in. Someone who hasn't checked in for this "
         "long leaves the list. Net control can change it for their own net on the net "
         "screen.",
     )

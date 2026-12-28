@@ -2,13 +2,14 @@
 Short time check-in types."""
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.utils import timezone
 
 from apps.nets import regulars, service
-from apps.nets.models import Station
+from apps.nets.models import Net, Station
 from apps.nets.service import parse_check_ins
 
 from .test_nets import office, person  # noqa: F401  (fixture)
@@ -28,9 +29,9 @@ def ncs(office):  # noqa: F811
     return person("ncs", "K4NCS", role=True)
 
 
-def run(ncs, offices, callsigns, name="Tuesday net", days_ago=7):
-    """A past run of the net with these check-ins ({callsign: kind})."""
-    net = service.activate(ncs, name, offices)
+def run(ncs, offices, callsigns, name="Tuesday net", days_ago=7, **kw):
+    """A past net with these check-ins ({callsign: kind})."""
+    net = service.activate(ncs, name, offices, **kw)
     for call, kind in callsigns.items():
         service.check_in(net, ncs, call, kind)
     service.secure(net, ncs)
@@ -51,17 +52,35 @@ def test_new_types_and_their_keys():
     assert parse_check_ins("kd4abc St Clair", "fixed") == [("kd4abc", "fixed", "St Clair")]
 
 
-def test_regulars_are_earlier_check_ins_to_the_same_net(ncs, office):  # noqa: F811
-    run(ncs, [office], {"KD4ABC": "fixed", "N4XYZ": "portable"}, days_ago=20)
-    run(ncs, [office], {"KD4ABC": "mobile"}, days_ago=6)
-    run(ncs, [office], {"W4OLD": "fixed"}, days_ago=100)
-    run(ncs, [office], {"K4OTHER": "fixed"}, name="Thursday net")
-    net = service.activate(ncs, "Tuesday net", [office])
+def test_same_kind_of_net_is_type_organization_and_place(ncs, office):  # noqa: F811
+    """Owner decision 2026-12-27: the same net type, sponsoring organization and place
+    (repeater; else frequency; GMRS channel), whatever the net is called."""
+    from apps.nets.models import NetType, Organization, Repeater
+
+    ares = Organization.objects.create(name="County ARES")
+    club = Organization.objects.create(name="Radio Club")
+    weather = NetType.objects.get(code="weather")
+    other_type = NetType.objects.exclude(pk=weather.pk).first()
+    w4abc = Repeater.objects.create(callsign="W4ABC", frequency_mhz=Decimal("146.8800"))
+    w4xyz = Repeater.objects.create(callsign="W4XYZ", frequency_mhz=Decimal("147.1200"))
+    same = {"organization": ares, "net_type": weather}
+    run(ncs, [office], {"KD4ABC": "fixed", "N4XYZ": "portable"}, days_ago=20,
+        name="Tuesday net", repeaters=[w4abc], **same)  # fmt: skip
+    run(ncs, [office], {"KD4ABC": "mobile"}, days_ago=6,
+        name="Called something else", repeaters=[w4abc, w4xyz], **same)  # fmt: skip
+    run(ncs, [office], {"W4OLD": "fixed"}, days_ago=100, repeaters=[w4abc], **same)
+    run(ncs, [office], {"K4RPT": "fixed"}, repeaters=[w4xyz], **same)  # another repeater
+    run(ncs, [office], {"K4ORG": "fixed"}, repeaters=[w4abc], organization=club,
+        net_type=weather)  # fmt: skip
+    if other_type is not None:
+        run(ncs, [office], {"K4TYP": "fixed"}, repeaters=[w4abc], organization=ares,
+            net_type=other_type)  # fmt: skip
+    net = service.activate(ncs, "Tonight", [office], repeaters=[w4abc], **same)
     rows = {p["label"]: p for p in regulars.regulars(net)}
     assert {"KD4ABC", "N4XYZ"} <= set(rows)
     assert rows["KD4ABC"]["nets"] == 2 and rows["KD4ABC"]["kind"] == "mobile"
     assert rows["N4XYZ"]["kind"] == "portable"
-    assert "W4OLD" not in rows and "K4OTHER" not in rows
+    assert not {"W4OLD", "K4RPT", "K4ORG", "K4TYP"} & set(rows)
     # Checked in now: off the list.
     service.check_in(net, ncs, "KD4ABC", "fixed")
     assert "KD4ABC" not in {p["label"] for p in regulars.regulars(net)}
@@ -69,6 +88,18 @@ def test_regulars_are_earlier_check_ins_to_the_same_net(ncs, office):  # noqa: F
     regulars.set_window(net, 120, ncs)
     assert regulars.window_days(net) == 120
     assert "W4OLD" in {p["label"] for p in regulars.regulars(net)}
+
+
+def test_place_without_a_repeater_is_the_frequency(ncs, office):  # noqa: F811
+    past = run(ncs, [office], {"KD4ABC": "fixed"})
+    Net.objects.filter(pk=past.pk).update(frequency_mhz="146.5200")
+    other = run(ncs, [office], {"N4XYZ": "fixed"})
+    Net.objects.filter(pk=other.pk).update(frequency_mhz="147.5550")
+    net = service.activate(ncs, "Simplex", [office])
+    net.frequency_mhz = "146.5200"
+    net.save(update_fields=["frequency_mhz"])
+    net.refresh_from_db()
+    assert {p["label"] for p in regulars.regulars(net)} == {"KD4ABC"}
 
 
 def test_county_from_where_they_checked_in(ncs, office):  # noqa: F811

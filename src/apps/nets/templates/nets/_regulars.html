@@ -8,7 +8,7 @@
     </select>
   </div>
   {% if not regulars %}
-  <p class="muted small">No one else has checked in to this net in the last {{ regulars_days }} days{% if net.schedule_id %}{% else %} (nets with the same name, service and organization){% endif %}.</p>
+  <p class="muted small">No one has checked in to a net like this one (same type, organization{% if net.service != 'chat' %} and repeater, frequency or channel{% endif %}) in the last {{ regulars_days }} days.</p>
   {% else %}
   <ul class="net-regulars-list by-name">
     {% for p in regulars %}{% include "nets/_regular.html" %}{% endfor %}

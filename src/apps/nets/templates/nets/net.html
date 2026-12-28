@@ -32,7 +32,7 @@
     {% include "nets/_stations.html" %}
     {% if operate and net.is_open %}
     <details class="net-regulars" data-remember="net-regulars">
-      <summary><h3>Regulars</h3> <span class="muted small">people who've checked in to this net before</span></summary>
+      <summary><h3>Regulars</h3> <span class="muted small">people who've checked in to nets like this one: same type, organization and place</span></summary>
       <div class="net-regulars-sort small" role="radiogroup" aria-label="Sort regulars">
         <label class="check"><input type="radio" name="regulars_sort" value="name" checked> A–Z</label>
         <label class="check"><input type="radio" name="regulars_sort" value="county"> By county</label>
