@@ -6,7 +6,7 @@
   <title>{% block title %}Storm Spotter Suite{% endblock %}</title>
   {% include "_icons.html" %}
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
-  {% block head %}{% endblock %}
+  <!--sss:head-->{% block head %}{% endblock %}<!--/sss:head-->
 </head>
 <body class="{% block body_class %}{% endblock %}" data-tz="{% zone_name %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <header class="topbar">
@@ -92,7 +92,7 @@
   </header>
   <main class="{% block main_class %}{% endblock %}">
     {% if messages %}<div class="flash">{% for m in messages %}<p class="result {% if m.level_tag == 'error' %}err{% else %}ok{% endif %}">{{ m }}</p>{% endfor %}</div>{% endif %}
-    {% block content %}{% endblock %}
+    <!--sss:content-->{% block content %}{% endblock %}<!--/sss:content-->
   </main>
   <footer class="footer">
     Not a life-safety tool. Follow official NWS warnings and local emergency management.
@@ -159,6 +159,6 @@
   <div class="toasts" data-notices-url="{{ notices_url }}" aria-live="polite"></div>
   <script src="{% static 'js/notices.js' %}" defer></script>
   {% endif %}{% endif %}
-  {% block scripts %}{% endblock %}
+  <!--sss:scripts-->{% block scripts %}{% endblock %}<!--/sss:scripts-->
 </body>
 </html>

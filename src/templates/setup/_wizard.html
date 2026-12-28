@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Setup · Storm Spotter Suite{% endblock %}
+{% block main_class %}console{% endblock %}
 {% block content %}
 <section class="panel auth-card setup">
   <h1>{% if rerun %}Run setup again{% else %}First-time setup{% endif %}</h1>
   {% if step_index %}
-  <ol class="setup-steps small">{% for key, label in steps %}<li{% if key == step %} class="on" aria-current="step"{% endif %}>{% if forloop.counter < step_index or rerun and key in guide_keys %}<a href="{% url 'setup-step' key %}">{{ label }}</a>{% else %}{{ label }}{% endif %}</li>{% endfor %}</ol>
+  <ol class="setup-steps small">{% for key, label in steps %}<li{% if key == step %} class="on" aria-current="step"{% endif %}>{% if key == step %}{{ label }}{% else %}<a href="{% url 'setup-step' key %}">{{ label }}</a>{% endif %}</li>{% endfor %}</ol>
   <h2>{{ step_index }}. {{ step_label }}</h2>
   {% endif %}
   {% if messages %}{% for m in messages %}<p class="{% if m.tags == 'error' %}err{% else %}ok{% endif %}">{{ m }}</p>{% endfor %}{% endif %}

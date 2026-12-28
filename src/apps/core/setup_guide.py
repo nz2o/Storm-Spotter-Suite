@@ -1,10 +1,10 @@
-"""The wizard's guide steps (owner request 2026-12-27): after the site is open, walk the
-administrator through the rest of Config in a sensible order. Each item explains what to
-set and deep-links (new tab) to the exact section of the Config page that sets it; some
-say what's set now. Nothing here saves settings itself: the Config pages do.
+"""The wizard's guide steps (owner request 2026-12-27): walk the administrator through the
+rest of Config in a sensible order. Each item explains what to set and shows the Config
+section that sets it, forms and all, in the wizard (apps.core.setup_embed); some say what's
+set now. Saving goes through Config's own code, then back to the step.
 
-An item's link is (URL name, query, anchor). A <details> section opens when the link
-names it (static/js/menus.js opens the one in the address's #anchor).
+An item names its Config page (URL name, query) and the section's id on it (anchor); no
+anchor means the page's whole content.
 """
 
 from dataclasses import dataclass, field
@@ -79,6 +79,7 @@ GUIDE = [
                 "Add your office and any neighbors, select the ones to follow, and mark "
                 "one as primary.",
                 "console:cwas",
+                "cwas",
                 status="cwas",
             ),
             Item(
@@ -99,8 +100,9 @@ GUIDE = [
             Item(
                 "Polling",
                 "How often each feed is checked (alerts, outlooks, observations, radio "
-                "lists). Each can be run now from there.",
+                "lists). Each can be run now from here.",
                 "console:polling",
+                "feeds",
             ),
             Item(
                 "SPC outlooks and Mesoscale Discussions",
@@ -215,6 +217,7 @@ GUIDE = [
                 "Report settings",
                 "Geocoders for typed locations and the report options.",
                 "console:reports",
+                "report-settings",
             ),
             Item(
                 "Preload ZIP code centers",
@@ -371,17 +374,30 @@ def link(item):
     return url
 
 
-def rows(step):
-    out = []
+def rows(step, request):
+    from . import setup_embed
+
+    wanted = []
     for item in step.items:
+        try:
+            path = reverse(item.url_name)
+        except NoReverseMatch:
+            path = ""
+        wanted.append((item, path, item.query))
+    found, head, scripts = setup_embed.sections(request, step.slug, [w for w in wanted if w[1]])
+    html = {id(item): fragment for item, fragment in found}
+    out = []
+    for item, _path, _query in wanted:
         status = ""
         if item.status:
             try:
                 status = STATUS[item.status]()
             except Exception:  # noqa: BLE001  a hint only; never break the wizard over it
                 status = ""
-        out.append({"item": item, "url": link(item), "status": status})
-    return out
+        out.append(
+            {"item": item, "url": link(item), "status": status, "html": html.get(id(item), "")}
+        )
+    return out, head, scripts
 
 
 # --- what's set now -----------------------------------------------------------------------

@@ -7,7 +7,8 @@ them again (good for 15 minutes): their password, or, for a Slack/Google/Microso
 signing in with it again (a sign-in in the last 5 minutes counts). No code then.
 
 Steps, each saved as it's done: site addresses → first administrator → DBA login (optional)
-→ email (optional) → NWS contact → finish. Settings go to Config → Site settings
+→ email (optional) → NWS contact → a guide through the rest of Config (deep links) →
+open the site. Settings go to Config → Site settings
 (apps.core.conf), so they can be changed there later.
 """
 
@@ -37,13 +38,14 @@ STEPS = [
     ("dba", "Database administrator"),
     ("email", "Email"),
     ("nws", "NWS contact"),
-    ("finish", "Open the site"),
     *((g.slug, g.title) for g in setup_guide.GUIDE),
-    ("done", "Done"),
+    ("finish", "Open the site"),
 ]
-# After "Open the site": the guide (apps.core.setup_guide), links to the Config pages that
-# set the rest. Any signed-in superuser may read it, no re-entered password: it saves nothing.
-GUIDE_STEPS = {*setup_guide.SLUGS, "done"}
+# Before "Open the site": the guide (apps.core.setup_guide), links to the Config pages that
+# set the rest. During first install the wizard's own session (code, then the administrator
+# it made) may use Config for it (SetupGateMiddleware). After, any signed-in superuser may
+# read the guide with no re-entered password: it saves nothing.
+GUIDE_STEPS = set(setup_guide.SLUGS)
 REAUTH_SECONDS = 15 * 60
 SESSION_TOKEN = "setup_token"  # noqa: S105  a session key name
 SESSION_REAUTH = "setup_reauth_at"
@@ -192,21 +194,34 @@ def step(request, step):
 
 def _guide(request, step):
     if not setup.is_complete():
-        return redirect("setup")
-    if not (request.user.is_authenticated and request.user.is_superuser):
+        if not _allowed(request):
+            return redirect("setup")
+    elif not (request.user.is_authenticated and request.user.is_superuser):
         return redirect(reverse("admin:login") + "?next=" + request.path)
     names = [s for s, _ in STEPS]
     at = names.index(step)
+    guide = setup_guide.BY_SLUG[step]
     context = {
         "back": names[at - 1],
-        "next_step": names[at + 1] if at + 1 < len(names) else "",
-        "next_label": dict(STEPS).get(names[at + 1], "") if at + 1 < len(names) else "",
+        "next_step": names[at + 1],
+        "next_label": dict(STEPS)[names[at + 1]],
+        "guide": guide,
+        "can_open": request.user.is_authenticated and request.user.is_superuser,
     }
-    if step == "done":
-        return _page(request, "done", context)
-    guide = setup_guide.BY_SLUG[step]
-    context.update({"guide": guide, "rows": setup_guide.rows(guide)})
+    if context["can_open"]:
+        rows, head, scripts = setup_guide.rows(guide, request)
+        context.update({"rows": rows, "extra_head": head, "extra_scripts": scripts})
     return _page(request, step, context)
+
+
+def in_wizard_session(request):
+    """First install: is this the wizard's own browser session, signed in as a superuser?
+    (The setup gate lets it use Config, for the guide's links.)"""
+    user = getattr(request, "user", None)
+    if not (user is not None and user.is_authenticated and user.is_superuser):
+        return False
+    token = setup.code_token()
+    return bool(token) and request.session.get(SESSION_TOKEN) == token
 
 
 def _user(request):
@@ -435,15 +450,11 @@ def _step_finish(request):
                 return redirect("setup-step", step="admin")
             setup.complete(user)
             request.session.pop(SESSION_TOKEN, None)
-            messages.success(
-                request,
-                "The site is open, and the setup code no longer works. Now the rest of the "
-                "settings, in order.",
-            )
+            messages.success(request, "Setup is finished. The setup code no longer works.")
         else:
             request.session.pop(SESSION_REAUTH, None)
-            messages.success(request, "Settings saved. Now the rest, in order.")
-        return redirect("setup-step", step=setup_guide.SLUGS[0])
+            messages.success(request, "Settings saved.")
+        return redirect("console:status")
     values = {s.name: (v, src) for s, v, src in conf.current()}
     return _page(request, "finish", {"values": values})
 

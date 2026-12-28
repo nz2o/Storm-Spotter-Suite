@@ -242,21 +242,24 @@ def test_wizard_walkthrough(admin_site, django_user_model):
     assert c.post("/setup/dba/", {"skip": "1"})["Location"] == "/setup/email/"
     assert c.post("/setup/email/", {"skip": "1"})["Location"] == "/setup/nws/"
     assert c.post("/setup/nws/", {"contact": "(bad)"}).status_code == 200
-    assert c.post("/setup/nws/", {"contact": "ops@example.org"})["Location"] == "/setup/finish/"
+    assert c.post("/setup/nws/", {"contact": "ops@example.org"})["Location"] == "/setup/people/"
     values = {s.name: v for s, v, _src in conf.current()}
     assert values["NWS_USER_AGENT"] == "storm-spotter-suite (ops@example.org)"
-    assert c.get("/setup/finish/").status_code == 200
-
-    assert c.post("/setup/finish/")["Location"] == "/setup/people/"
-    assert setup.is_complete()
-    # Then the guide, step by step, to the end.
+    # Then the guide, step by step, before the site opens; its Config links work for this
+    # session (and only this one: see test_config_during_setup_is_the_wizards_session_only).
     from apps.core import setup_guide
 
     for slug in setup_guide.SLUGS:
         page = c.get(f"/setup/{slug}/")
         assert page.status_code == 200, slug
         assert "Next:" in page.content.decode()
-    assert c.get("/setup/done/").status_code == 200
+    assert 'href="/setup/finish/">Open the site' in page.content.decode()
+    assert c.get("/config/cwas/").status_code == 200
+    assert not setup.is_complete()
+    assert c.get("/setup/finish/").status_code == 200
+
+    assert c.post("/setup/finish/")["Location"].endswith("/config/status/")
+    assert setup.is_complete()
     # The code is useless now, even in a new browser.
     other = Client()
     assert other.post("/setup/code/", {"code": code})["Location"] == "/setup/"
@@ -395,30 +398,73 @@ def test_wizard_posts_pass_csrf_over_https(admin_site, settings):
     assert r.status_code == 403
 
 
-def test_guide_links_go_to_real_config_sections(admin_site, django_user_model):
-    """Every guide link resolves, opens a Config page, and the #section is on it."""
-    import re
-
+def test_guide_steps_show_the_real_config_forms(admin_site, django_user_model):
+    """Each guide item shows its Config section in the wizard page, forms and all; the
+    forms post to Config, and say which step to come back to."""
     from apps.core import setup_guide
 
     boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
     setup.complete(boss)
     admin_site.force_login(boss)
-    seen = {}
     for step in setup_guide.GUIDE:
         page = admin_site.get(f"/setup/{step.slug}/")
-        assert page.status_code == 200
+        assert page.status_code == 200, step.slug
         body = page.content.decode()
-        for item in step.items:
-            url = setup_guide.link(item)
-            assert url and f'href="{url.replace("&", "&amp;")}"' in body, item.label
-            path = url.split("#")[0]
-            if path not in seen:
-                r = admin_site.get(path)
-                assert r.status_code == 200, path
-                seen[path] = r.content.decode()
-            if item.anchor:
-                assert re.search(rf'id="{re.escape(item.anchor)}"', seen[path]), url
+        assert " ↗</a>" not in body  # no more open-in-a-new-tab links
+        rows = next(c["rows"] for c in page.context if "guide" in c)
+        for row in rows:
+            assert row["html"], f"{step.slug}: {row['item'].label}"
+            if row["item"].anchor:
+                assert f'id="{row["item"].anchor}"' in row["html"]
+        if "<form" in body:
+            assert f'name="_wizard" value="{step.slug}"' in body
+            assert 'action=""' not in body
+
+
+def test_saving_in_the_wizard_comes_back_to_the_step(admin_site, django_user_model):
+    from apps.alerts import wide
+
+    boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
+    setup.complete(boss)
+    admin_site.force_login(boss)
+    r = admin_site.post("/config/cwas/map-reach/", {"reach": "states", "_wizard": "cwas"})
+    assert r["Location"] == "/setup/cwas/#map-reach"
+    assert wide.reach() == "states"
+    # Without the field, Config as before; a step that doesn't exist is ignored.
+    r = admin_site.post("/config/cwas/map-reach/", {"reach": "cwas"})
+    assert r["Location"] == "/config/cwas/#map-reach"
+    r = admin_site.post("/config/cwas/map-reach/", {"reach": "cwas", "_wizard": "../x"})
+    assert r["Location"] == "/config/cwas/#map-reach"
+    # The message from the save shows on the step.
+    page = admin_site.get("/setup/cwas/")
+    assert "Map alerts:" in page.content.decode()
+
+
+def test_config_during_setup_is_the_wizards_session_only(admin_site, django_user_model):
+    code = code_now()
+    boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
+    # A superuser's session without the code: still sent to the wizard.
+    other = Client()
+    other.force_login(boss)
+    assert other.get("/config/cwas/")["Location"] == "/setup/"
+    assert other.get("/setup/people/")["Location"] == "/setup/"
+    # The code alone (nobody signed in): the guide shows, Config doesn't.
+    admin_site.post("/setup/code/", {"code": code})
+    page = admin_site.get("/setup/people/")
+    assert page.status_code == 200 and "Sign in as the administrator" in page.content.decode()
+    assert admin_site.get("/config/cwas/")["Location"] == "/setup/"
+    assert admin_site.get("/")["Location"] == "/setup/"  # the data admin stays shut
+
+
+def test_every_step_is_a_link(admin_site):
+    from apps.core import setup_views
+
+    admin_site.post("/setup/code/", {"code": code_now()})
+    body = admin_site.get("/setup/site/").content.decode()
+    for key, label in setup_views.STEPS:
+        if key != "site":
+            assert f'href="/setup/{key}/">{label}' in body.replace("&#x27;", "'"), key
+    assert setup_views.STEPS[-1][0] == "finish"
 
 
 def test_guide_needs_a_signed_in_superuser_but_no_password(admin_site, django_user_model):

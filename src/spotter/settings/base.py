@@ -166,6 +166,7 @@ MIDDLEWARE = [
     # Times shown in the profile's time zone, else UTC.
     "apps.core.middleware.UserTimeZoneMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.core.middleware.SetupReturnMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     # FR-103: signed-in users who never agreed to the policies are sent to agree once.

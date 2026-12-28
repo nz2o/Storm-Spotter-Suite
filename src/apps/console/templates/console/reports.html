@@ -2,7 +2,7 @@
 {% block page_title %}Reports{% endblock %}
 {% block page %}
 <div class="console-grid">
-  <section class="panel">
+  <section class="panel" id="report-settings">
     <h2>Storm report settings</h2>
     <form method="post" class="stack">{% csrf_token %}
       {% include "accounts/_form_fields.html" %}

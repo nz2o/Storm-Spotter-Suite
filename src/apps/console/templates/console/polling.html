@@ -1,7 +1,7 @@
 {% extends "console/page.html" %}
 {% block page_title %}Polling{% endblock %}
 {% block page %}
-<section class="panel">
+<section class="panel" id="feeds">
   <h2>How often each feed is checked</h2>
   <p class="muted">Changes apply within a few seconds, no redeploy. Unchanged polls are cheap (ETag / 304). Minimums protect NWS and SPC from over-polling; the default comes from the env file.</p>
   {% include "console/_polling_rows.html" %}
