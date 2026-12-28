@@ -29,7 +29,13 @@ from django.utils import timezone
 from . import config
 
 ICON = 22  # pixels per icon cell
-STATION_COLORS = {"mobile": "#7cc4fa", "fixed": "#e5e7eb", "standby": "#f0a830"}
+STATION_COLORS = {
+    "mobile": "#7cc4fa",
+    "fixed": "#e5e7eb",
+    "standby": "#f0a830",
+    "portable": "#c4a5fa",
+    "short": "#86efac",
+}
 NOTE_COLORS = {"note": "#fde047", "traffic": "#fb923c"}
 REPEATER_COLOR = "#a78bfa"
 

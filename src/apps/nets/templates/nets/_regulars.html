@@ -1,0 +1,24 @@
+<div id="net-regulars" {% if oob %}hx-swap-oob="true"{% endif %}>
+{% if regulars_failed %}<p class="muted small">The regulars list isn't available right now.</p>
+{% elif regulars is not None %}
+  <div class="net-regulars-head row small">
+    <span class="muted">{{ regulars|length }} not checked in · seen in the last</span>
+    <select name="days" aria-label="Regulars: checked in within" hx-post="{% url 'net-act' net.pk 'regulars_days' %}" hx-trigger="change" hx-swap="none">
+      {% for d in regulars_choices %}<option value="{{ d }}"{% if d == regulars_days %} selected{% endif %}>{{ d }} days</option>{% endfor %}
+    </select>
+  </div>
+  {% if not regulars %}
+  <p class="muted small">No one else has checked in to this net in the last {{ regulars_days }} days{% if net.schedule_id %}{% else %} (nets with the same name, service and organization){% endif %}.</p>
+  {% else %}
+  <ul class="net-regulars-list by-name">
+    {% for p in regulars %}{% include "nets/_regular.html" %}{% endfor %}
+  </ul>
+  <div class="net-regulars-list by-county">
+    {% for county, people in regulars_by_county %}
+    <h4 class="small">{{ county }} <span class="muted">({{ people|length }})</span></h4>
+    <ul>{% for p in people %}{% include "nets/_regular.html" %}{% endfor %}</ul>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endif %}
+</div>

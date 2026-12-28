@@ -1,6 +1,7 @@
 {% include "nets/_poll.html" %}
 {% include "nets/_header.html" %}
 {% include "nets/_stations.html" %}
+{% if operate and net.is_open %}{% include "nets/_regulars.html" %}{% endif %}
 {% include "nets/_queue.html" %}
 {% include "nets/_tasks.html" %}
 {% include "nets/_key_points.html" %}

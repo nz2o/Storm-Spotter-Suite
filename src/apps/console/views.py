@@ -1993,6 +1993,7 @@ def nets_page(request):
                 id_minutes=int(data["id_minutes"]),
                 gmrs_id_minutes=int(data["gmrs_id_minutes"]),
                 notice_stream=data["notice_stream"],
+                regulars_days=data["regulars_days"] or config.get()["regulars_days"],
             )
             messages.success(request, "Net settings saved.")
             return redirect("console:nets")

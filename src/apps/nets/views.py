@@ -7,6 +7,7 @@ areas sit outside the swapped panels, so a refresh never eats what someone is ty
 """
 
 import json
+import logging
 from datetime import timedelta
 from urllib.parse import unquote
 
@@ -38,6 +39,8 @@ from .models import (
     Organization,
     Repeater,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _viewer_or_redirect(request):
@@ -120,7 +123,7 @@ def join(request):
     return redirect("net", pk=net.pk)
 
 
-SELF_KINDS = ("fixed", "mobile", "standby")
+SELF_KINDS = ("fixed", "mobile", "portable", "short", "standby")
 
 
 @never_cache
@@ -307,10 +310,12 @@ def _panels(request, net):
         )
         row.photos = sum(1 for p in row.report.photos.all() if p.hidden_at is None)
     tasks = list(net.tasks.all())
+    regulars_ctx = _regulars_context(net) if operate and net.is_open else {}
     from .keypoints import active as active_key_points
     from .models import KEY_POINT_KINDS
 
     return {
+        **regulars_ctx,
         "key_points": list(active_key_points(net)),
         "key_point_kinds": [(k, label) for k, label, _, _ in KEY_POINT_KINDS],
         "net": net,
@@ -458,6 +463,32 @@ def _map_config(net, user=None, request=None):
         "net": {"dataUrl": reverse("net-map", args=[net.pk]), "id": net.pk},
         **my_places_config(user, request),
     }
+
+
+def _regulars_context(net):
+    """Net control's Regulars list (nets.regulars). A failure here mustn't take the net
+    control screen down: the list is left out, and the error logged."""
+    from . import regulars
+
+    try:
+        rows = regulars.regulars(net)
+        return {
+            "regulars": rows,
+            "regulars_by_county": regulars.by_county(rows),
+            "regulars_days": regulars.window_days(net),
+            "regulars_choices": config.REGULARS_DAYS,
+            "regular_kinds": [
+                (code, STATION_KINDS[code][2], STATION_KINDS[code][3])
+                for code in ("fixed", "mobile", "portable", "short", "standby")
+            ],
+            "regular_more_kinds": [
+                (code, STATION_KINDS[code][2], STATION_KINDS[code][3])
+                for code in ("mobile_aprs", "mobile_sn")
+            ],
+        }
+    except Exception:
+        logger.exception("Regulars list for net %s", net.pk)
+        return {"regulars_failed": True}
 
 
 def _regions(request, net, status=200):
@@ -694,6 +725,16 @@ def _take_over(request, net):
     service.take_over(net, request.user, request.POST.get("acting_as", ""))
     if waiting:  # taking NCS of a net waiting for one opens it
         notify.queue(net, "opened")
+
+
+@action("regulars_days")
+def _regulars_days(request, net):
+    from . import regulars
+
+    try:
+        regulars.set_window(net, int(request.POST.get("days", "0")), request.user)
+    except ValueError as exc:
+        raise service.NetError("Pick one of the choices.") from exc
 
 
 @action("standby")
