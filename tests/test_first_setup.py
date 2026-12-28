@@ -247,8 +247,16 @@ def test_wizard_walkthrough(admin_site, django_user_model):
     assert values["NWS_USER_AGENT"] == "storm-spotter-suite (ops@example.org)"
     assert c.get("/setup/finish/").status_code == 200
 
-    assert c.post("/setup/finish/")["Location"].endswith("/config/status/")
+    assert c.post("/setup/finish/")["Location"] == "/setup/people/"
     assert setup.is_complete()
+    # Then the guide, step by step, to the end.
+    from apps.core import setup_guide
+
+    for slug in setup_guide.SLUGS:
+        page = c.get(f"/setup/{slug}/")
+        assert page.status_code == 200, slug
+        assert "Next:" in page.content.decode()
+    assert c.get("/setup/done/").status_code == 200
     # The code is useless now, even in a new browser.
     other = Client()
     assert other.post("/setup/code/", {"code": code})["Location"] == "/setup/"
@@ -385,6 +393,46 @@ def test_wizard_posts_pass_csrf_over_https(admin_site, settings):
         "/setup/code/", {"code": "x", "csrfmiddlewaretoken": tok}, secure=True, HTTP_ORIGIN="null"
     )
     assert r.status_code == 403
+
+
+def test_guide_links_go_to_real_config_sections(admin_site, django_user_model):
+    """Every guide link resolves, opens a Config page, and the #section is on it."""
+    import re
+
+    from apps.core import setup_guide
+
+    boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
+    setup.complete(boss)
+    admin_site.force_login(boss)
+    seen = {}
+    for step in setup_guide.GUIDE:
+        page = admin_site.get(f"/setup/{step.slug}/")
+        assert page.status_code == 200
+        body = page.content.decode()
+        for item in step.items:
+            url = setup_guide.link(item)
+            assert url and f'href="{url.replace("&", "&amp;")}"' in body, item.label
+            path = url.split("#")[0]
+            if path not in seen:
+                r = admin_site.get(path)
+                assert r.status_code == 200, path
+                seen[path] = r.content.decode()
+            if item.anchor:
+                assert re.search(rf'id="{re.escape(item.anchor)}"', seen[path]), url
+
+
+def test_guide_needs_a_signed_in_superuser_but_no_password(admin_site, django_user_model):
+    boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
+    staff = django_user_model.objects.create_user("helper", "h@example.org", STRONG)
+    assert admin_site.get("/setup/people/")["Location"] == "/setup/"  # not set up yet
+    setup.complete(boss)
+    assert "/login/" in admin_site.get("/setup/people/")["Location"]
+    admin_site.force_login(staff)
+    assert "/login/" in admin_site.get("/setup/people/")["Location"]
+    admin_site.force_login(boss)
+    assert admin_site.get("/setup/people/").status_code == 200
+    # The settings steps still want the password.
+    assert admin_site.get("/setup/site/")["Location"] == "/setup/"
 
 
 def test_existing_install_is_not_gated(gate, settings, django_user_model):

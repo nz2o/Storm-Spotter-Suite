@@ -44,7 +44,7 @@
     </form>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="notify">
     <h2>Tell administrators in Slack</h2>
     <p class="muted">Optional: post a short notice when someone requests an account (their name and a link here, never their phone or email). Uses the {% if delivery_method == "bot" %}bot token{% else %}webhook{% endif %} delivery method set on the Slack tab.</p>
     <form method="post" action="{% url 'console:account-settings' %}" class="stack">{% csrf_token %}

@@ -17,3 +17,21 @@
     document.querySelectorAll(SEL + "[open]").forEach(function (d) { d.removeAttribute("open"); });
   });
 })();
+
+// A link to a section (#id) opens it when it's a collapsed <details>, or inside one, so the
+// setup wizard's deep links land on an open section.
+(function () {
+  function openHash() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (!el) return;
+    for (var d = el; d; d = d.parentElement) {
+      if (d.tagName === "DETAILS" && !d.matches("details.navgroup, details.usermenu")) d.open = true;
+    }
+    el.scrollIntoView();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", openHash);
+  else openHash();
+  window.addEventListener("hashchange", openHash);
+})();

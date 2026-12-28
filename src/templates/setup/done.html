@@ -1,0 +1,8 @@
+{% extends "setup/_wizard.html" %}
+{% block step %}
+<p>That's everything. You can come back to any of these steps from <b>App Config → Setup wizard</b>, or change any setting directly in Config.</p>
+<div class="row">
+  <a class="btn" href="{% url 'setup-step' back %}">Back</a>
+  <a class="btn primary" href="{% url 'console:status' %}">Go to Status</a>
+</div>
+{% endblock %}

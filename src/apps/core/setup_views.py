@@ -29,7 +29,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import conf, dbroles, setup, timezones
+from . import conf, dbroles, setup, setup_guide, timezones
 
 STEPS = [
     ("site", "Site addresses"),
@@ -37,8 +37,13 @@ STEPS = [
     ("dba", "Database administrator"),
     ("email", "Email"),
     ("nws", "NWS contact"),
-    ("finish", "Finish"),
+    ("finish", "Open the site"),
+    *((g.slug, g.title) for g in setup_guide.GUIDE),
+    ("done", "Done"),
 ]
+# After "Open the site": the guide (apps.core.setup_guide), links to the Config pages that
+# set the rest. Any signed-in superuser may read it, no re-entered password: it saves nothing.
+GUIDE_STEPS = {*setup_guide.SLUGS, "done"}
 REAUTH_SECONDS = 15 * 60
 SESSION_TOKEN = "setup_token"  # noqa: S105  a session key name
 SESSION_REAUTH = "setup_reauth_at"
@@ -70,9 +75,11 @@ def _page(request, step, context=None, status=200):
         "step_label": dict(STEPS).get(step, ""),
         "step_index": names.index(step) + 1 if step in names else 0,
         "rerun": setup.is_complete(),
+        "guide_keys": GUIDE_STEPS,
         **(context or {}),
     }
-    response = render(request, f"setup/{step}.html", context, status=status)
+    template = "guide" if step in setup_guide.BY_SLUG else step
+    response = render(request, f"setup/{template}.html", context, status=status)
     response["Cache-Control"] = "no-store"
     # same-origin, not no-referrer: every step is a form post, and over HTTPS Django's CSRF
     # check needs the browser's Referer (or a real Origin; no-referrer makes it "null").
@@ -175,10 +182,31 @@ def _signin_again_providers(user):
 def step(request, step):
     if step not in dict(STEPS):
         return redirect("setup")
+    if step in GUIDE_STEPS:
+        return _guide(request, step)
     if not _allowed(request):
         return redirect("setup")
     handler = globals()[f"_step_{step}"]
     return handler(request)
+
+
+def _guide(request, step):
+    if not setup.is_complete():
+        return redirect("setup")
+    if not (request.user.is_authenticated and request.user.is_superuser):
+        return redirect(reverse("admin:login") + "?next=" + request.path)
+    names = [s for s, _ in STEPS]
+    at = names.index(step)
+    context = {
+        "back": names[at - 1],
+        "next_step": names[at + 1] if at + 1 < len(names) else "",
+        "next_label": dict(STEPS).get(names[at + 1], "") if at + 1 < len(names) else "",
+    }
+    if step == "done":
+        return _page(request, "done", context)
+    guide = setup_guide.BY_SLUG[step]
+    context.update({"guide": guide, "rows": setup_guide.rows(guide)})
+    return _page(request, step, context)
 
 
 def _user(request):
@@ -407,11 +435,15 @@ def _step_finish(request):
                 return redirect("setup-step", step="admin")
             setup.complete(user)
             request.session.pop(SESSION_TOKEN, None)
-            messages.success(request, "Setup is finished. The setup code no longer works.")
+            messages.success(
+                request,
+                "The site is open, and the setup code no longer works. Now the rest of the "
+                "settings, in order.",
+            )
         else:
             request.session.pop(SESSION_REAUTH, None)
-            messages.success(request, "Settings saved.")
-        return redirect("console:status")
+            messages.success(request, "Settings saved. Now the rest, in order.")
+        return redirect("setup-step", step=setup_guide.SLUGS[0])
     values = {s.name: (v, src) for s, v, src in conf.current()}
     return _page(request, "finish", {"values": values})
 
