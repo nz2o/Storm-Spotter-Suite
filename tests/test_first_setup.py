@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import stat
+import time
 from datetime import timedelta
 
 import pytest
@@ -305,6 +306,55 @@ def test_rerun_needs_a_signed_in_superuser_and_their_password(admin_site, django
     session["setup_reauth_at"] = (timezone.now() - timedelta(minutes=16)).timestamp()
     session.save()
     assert c.get("/setup/site/")["Location"] == "/setup/"
+
+
+def _signed_in_with_slack(client, user, ago):
+    from allauth.account.internal.flows import login as flows
+
+    session = client.session
+    session[flows._AUTHENTICATION_METHODS_USER_SESSION_KEY] = str(user.pk)
+    session[flows.AUTHENTICATION_METHODS_SESSION_KEY] = [
+        {"method": "socialaccount", "at": time.time() - ago, "provider": "slack", "uid": "U1"}
+    ]
+    session.save()
+
+
+def test_rerun_for_a_slack_only_superuser(admin_site, django_user_model, monkeypatch):
+    """A Slack sign-in has no password to type: signing in with Slack again proves it."""
+    from allauth.socialaccount.models import SocialAccount
+
+    from apps.accounts import signin
+
+    monkeypatch.setattr(signin, "provider_enabled", lambda pid: pid == "slack")
+    boss = django_user_model.objects.create_user("slacker", "s@example.org", is_staff=True)
+    boss.is_superuser = True
+    boss.set_unusable_password()
+    boss.save()
+    SocialAccount.objects.create(user=boss, provider="slack", uid="U1")
+    setup.complete(boss)
+    c = admin_site
+    c.force_login(boss)
+    page = c.get("/setup/confirm/")
+    body = page.content.decode()
+    assert page.status_code == 200
+    assert "Sign in with Slack again" in body and "/accounts/slack/login/" in body
+    assert 'name="password"' not in body
+    # Typing anything as a password gets nowhere.
+    assert c.post("/setup/confirm/", {"password": ""}).status_code == 200
+    assert c.get("/setup/site/")["Location"] == "/setup/"
+    # A Slack sign-in from 10 minutes ago isn't fresh; one just now is.
+    _signed_in_with_slack(c, boss, ago=600)
+    assert c.get("/setup/confirm/").status_code == 200
+    _signed_in_with_slack(c, boss, ago=5)
+    assert c.get("/setup/confirm/")["Location"] == "/setup/site/"
+    assert c.get("/setup/site/").status_code == 200
+
+
+def test_setup_wizard_link_in_config_nav(admin_site, django_user_model):
+    boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
+    setup.complete(boss)
+    admin_site.force_login(boss)
+    assert 'href="/setup/">Setup wizard' in admin_site.get("/config/status/").content.decode()
 
 
 def test_existing_install_is_not_gated(gate, settings, django_user_model):

@@ -2,14 +2,16 @@
 
 Before setup is finished: the one-time code (apps.core.setup) lets a browser session in;
 nothing else on the admin site works until the wizard is done, and the public site shows
-"Setup in progress". After: a signed-in superuser can run it again, once they've re-entered
-their password (good for 15 minutes); no code then.
+"Setup in progress". After: a signed-in superuser can run it again, once they've proved it's
+them again (good for 15 minutes): their password, or, for a Slack/Google/Microsoft sign-in,
+signing in with it again (a sign-in in the last 5 minutes counts). No code then.
 
 Steps, each saved as it's done: site addresses → first administrator → DBA login (optional)
 → email (optional) → NWS contact → finish. Settings go to Config → Site settings
 (apps.core.conf), so they can be changed there later.
 """
 
+import time
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -40,6 +42,7 @@ STEPS = [
 REAUTH_SECONDS = 15 * 60
 SESSION_TOKEN = "setup_token"  # noqa: S105  a session key name
 SESSION_REAUTH = "setup_reauth_at"
+FRESH_SIGNIN_SECONDS = 5 * 60
 
 
 def _client_ip(request):
@@ -113,8 +116,12 @@ def reauth(request):
         return redirect("setup")
     if not (request.user.is_authenticated and request.user.is_superuser):
         return redirect(reverse("admin:login") + "?next=" + reverse("setup"))
+    if _fresh_signin(request):
+        request.session[SESSION_REAUTH] = timezone.now().timestamp()
+        return redirect("setup-step", step="site")
     error = ""
-    if request.method == "POST":
+    has_password = request.user.has_usable_password()
+    if request.method == "POST" and has_password:
         user = authenticate(
             request, username=request.user.get_username(), password=request.POST.get("password")
         )
@@ -122,7 +129,42 @@ def reauth(request):
             request.session[SESSION_REAUTH] = timezone.now().timestamp()
             return redirect("setup-step", step="site")
         error = "That isn't your password."
-    return _page(request, "reauth", {"error": error}, status=400 if error else 200)
+    context = {
+        "error": error,
+        "has_password": has_password,
+        "providers": _signin_again_providers(request.user),
+        "next_url": reverse("setup-reauth"),
+    }
+    return _page(request, "reauth", context, status=400 if error else 200)
+
+
+def _fresh_signin(request):
+    """This session signed in with Slack/Google/Microsoft in the last few minutes, as this
+    user: that proves it's them as well as typing a password would. (allauth keeps a log of
+    this session's sign-ins; a password sign-in still has to type the password here.)"""
+    from allauth.account.authentication import get_authentication_records
+
+    records = [
+        r
+        for r in get_authentication_records(request, request.user)
+        if r.get("method") == "socialaccount"
+    ]
+    if not records:
+        return False
+    at = records[-1].get("at") or 0
+    return 0 <= time.time() - at < FRESH_SIGNIN_SECONDS
+
+
+def _signin_again_providers(user):
+    """The sign-in options this user has linked that are turned on: [(id, label)]."""
+    from apps.accounts import signin
+
+    linked = set(user.socialaccount_set.values_list("provider", flat=True))
+    return [
+        (p.id, p.label)
+        for p in signin.PROVIDERS
+        if p.id in linked and signin.provider_enabled(p.id)
+    ]
 
 
 @never_cache

@@ -63,7 +63,7 @@
           <a href="{{ plists_u }}" {% if plists_u in request.path %}class="on"{% endif %}>Place lists{% if place_lists_waiting %} <span class="count-badge">{{ place_lists_waiting }}</span>{% endif %}</a>
         </div>
       </details>
-      {% if request.user.is_superuser %}<a href="{{ site_u }}" {% if request.path == site_u %}class="on"{% endif %}>Site settings</a>{% endif %}
+      {% if request.user.is_superuser %}<a href="{{ site_u }}" {% if request.path == site_u %}class="on"{% endif %}>Site settings</a>{% url 'setup' as setup_u %}{% if setup_u %} <a href="{{ setup_u }}">Setup wizard</a>{% endif %}{% endif %}
       <a href="/">Data admin</a>
     </nav>
     {% endif %}
