@@ -294,6 +294,7 @@ Requirements that apply across every module rather than belonging to one.
 |---|---|---|---|---|
 | FR-48 | App terminology follows FEMA ICS common terminology where applicable (net control, roles, incident-related language). See [Terminology](terminology.md): plain language, abbreviations spelled out on first use, 24-hour clock, one name per thing; net control terms (NCS, check in/out, net log ≈ ICS 214, traffic ≈ ICS 213, situation and after-action reports) fixed ahead of MVP2. | Must | Implemented | MVP1 |
 | FR-65 | Key records (storm reports, net events, net log entries, user accounts, etc.) capture created-by/created-at and last-modified-by/modified-at. User accounts record created_by/modified_by too. | Must | Implemented | MVP1 |
+| FR-195 | Manuals (owner request 2026-12-27): an executive summary, a feature summary, and install, configuration, admin, moderator, net control, user and operations (DBA and technical) guides, in Markdown under [docs/manuals/](manuals/README.md), with draw.io diagrams (sources and editable PNG exports) and real screenshots of the application taken on a test stack seeded with made-up data. | Should | Implemented | MVP3 |
 
 ## UI Layout
 

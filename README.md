@@ -16,6 +16,7 @@ It's also why this project stays deliberately independent of any one organizatio
 
 ## Documentation
 
+- [Manuals](docs/manuals/README.md) — executive and feature summaries; install, configuration, admin, moderator, net control, user and operations guides
 - [Requirements](docs/requirements.md) — what we are building toward
 - [Installation](docs/installation.md) — setup procedures, CI/CD
 - [Trademarks](docs/trademarks.md) — naming/logo policy, SKYWARN®/NWS non-affiliation
