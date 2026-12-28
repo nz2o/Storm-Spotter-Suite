@@ -6,15 +6,8 @@
   <li>Email: <b>{% if values.EMAIL_HOST.0 %}{{ values.EMAIL_HOST.0 }}{% else %}not set (messages go to the log){% endif %}</b></li>
   <li>NWS contact: <b>{{ values.NWS_USER_AGENT.0|default:"not set" }}</b></li>
 </ul>
-<p>After this, in Config:</p>
-<ul class="small">
-  <li><b>Alerts → CWAs:</b> pick the NWS offices whose alerts you want.</li>
-  <li><b>Alerts → Slack Streams:</b> connect Slack, if you post there.</li>
-  <li><b>Alerts → Polling → NWWS-OI:</b> faster warnings, with an NWWS-OI account.</li>
-  <li><b>Map → APRS</b>, <b>Map → FCC ULS Data</b> and the rest, as you need them.</li>
-</ul>
-<form method="post" class="stack">{% csrf_token %}
+<p class="small">Anything you skipped can be set later in Config, or from <b>App Config → Setup wizard</b>.</p><form method="post" class="stack">{% csrf_token %}
   {% if not rerun %}<p class="muted small">Finishing turns the setup code off for good. The public site opens.</p>{% endif %}
-  <div class="row"><button class="btn primary" type="submit">{% if rerun %}Done{% else %}Finish setup{% endif %}</button></div>
+  <div class="row"><button class="btn primary" type="submit">{% if rerun %}Done{% else %}Open the site{% endif %}</button></div>
 </form>
 {% endblock %}

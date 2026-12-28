@@ -148,8 +148,8 @@ class HeadWithoutBodyMiddleware:
 
 class SetupGateMiddleware:
     """Until first-time setup is finished (apps.core.setup): the admin site sends everything
-    to the wizard, and the public site shows "Setup in progress". Health checks, static
-    files and CSP reports always pass."""
+    to the wizard (but Config, for the wizard's own signed-in session), and the public site
+    shows "Setup in progress". Health checks, static files and CSP reports always pass."""
 
     ALWAYS = ("/healthz", "/static/", "/favicon.ico", "/csp-report/", "/media/")
 
@@ -165,9 +165,56 @@ class SetupGateMiddleware:
         if settings.SERVICE_ROLE == "admin":
             if path.startswith("/setup/"):
                 return self.get_response(request)
+            if path.startswith(("/config/", "/accounts/")):
+                from .setup_views import in_wizard_session
+
+                # The guide's links: only the wizard's own session, signed in as the
+                # administrator it made.
+                if in_wizard_session(request):
+                    return self.get_response(request)
             from django.shortcuts import redirect
 
             return redirect("/setup/")
         from .setup_views import pending_page
 
         return pending_page(request)
+
+
+class SetupReturnMiddleware:
+    """A Config form shown inside the setup wizard (apps.core.setup_embed) posts with a
+    ``_wizard`` field naming its step: after the save, back to that step instead of the
+    Config page. When the form has a problem, Config's page shows it, with a way back."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if (
+            settings.SERVICE_ROLE != "admin"
+            or request.method != "POST"
+            or not request.path.startswith("/config/")
+            or request.headers.get("HX-Request")
+        ):
+            return response
+        from . import setup_embed, setup_guide
+
+        step = request.POST.get(setup_embed.FIELD, "")
+        if step not in setup_guide.BY_SLUG:
+            return response
+        back = f"/setup/{step}/"
+        if response.status_code in (301, 302, 303) and response.get("Location", "").startswith(
+            "/config/"
+        ):
+            fragment = response["Location"].partition("#")[2]
+            response["Location"] = back + (f"#{fragment}" if fragment else "")
+        elif response.status_code in (200, 400) and "text/html" in response.get("Content-Type", ""):
+            note = (
+                '<p class="result err">Setup wizard: fix the problem below and save again, or '
+                f'<a href="{back}">go back to the wizard</a>.</p>'
+            )
+            body = response.content.decode()
+            marker = "<!--sss:content-->"
+            if marker in body:
+                response.content = body.replace(marker, marker + note, 1).encode()
+        return response

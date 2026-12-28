@@ -220,6 +220,16 @@ main.auth h1 { font-size: 20px; margin: 0 0 12px; }
 main.auth .auth-form input:not([type=checkbox]):not([type=radio]), main.auth .auth-form select { width: 100%; }
 .auth-card { padding: 20px 24px; }
 .auth-card .auth-form { margin-top: 4px; }
+.setup .setup-steps { display: flex; flex-wrap: wrap; gap: 2px 16px; padding-left: 0; list-style-position: inside; }
+.setup .setup-steps li.on { font-weight: 600; }
+.setup .setup-guide { padding-left: 1.2em; }
+.setup .setup-guide li { margin-bottom: 10px; }
+section.setup { max-width: 1100px; margin: 0 auto; }
+.setup .setup-item { margin: 22px 0; padding-top: 14px; border-top: 1px solid var(--border, rgba(127,127,127,.3)); }
+.setup .setup-item h3 { margin: 0 0 4px; }
+.setup .setup-howto { margin: 0 0 10px; }
+.setup .setup-embed > .panel, .setup .setup-embed > details.panel { margin: 0; }
+.setup .setup-nav { margin-top: 22px; }
 .auth-form p { margin: 0; display: flex; flex-direction: column; gap: 4px; }
 label.check { align-items: flex-start; }
 label.check input { margin-top: 2px; }

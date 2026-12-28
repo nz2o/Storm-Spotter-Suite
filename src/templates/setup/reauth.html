@@ -1,10 +1,25 @@
 {% extends "setup/_wizard.html" %}
+{% load socialaccount %}
 {% block step %}
-<p>Setup was finished before. You can go through it again to change the site's addresses, add an administrator or a database login, or set up email. To continue, enter your password again.</p>
+<p>Setup was finished before. You can go through it again to change the site's addresses, add an administrator or a database login, or set up email. To continue, show it's you again{% if has_password and providers %}: enter your password, or sign in again{% elif has_password %}: enter your password{% elif providers %}: sign in again{% endif %}.</p>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if providers %}
+<div class="provider-buttons">
+  {% for id, label in providers %}
+  <form method="post" action="{% provider_login_url id process='login' next=next_url %}">{% csrf_token %}
+    <button type="submit" class="btn provider provider-{{ id }}"><span class="provider-mark" aria-hidden="true"></span>Sign in with {{ label }} again</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+{% if has_password %}
 <form method="post" class="stack">{% csrf_token %}
   <label for="password">Your password ({{ request.user.get_username }})</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <input id="password" name="password" type="password" autocomplete="current-password" required{% if not providers %} autofocus{% endif %}>
   <div class="row"><button class="btn primary" type="submit">Continue</button></div>
 </form>
+{% endif %}
+{% if not has_password and not providers %}
+<p class="err">Your account has no password and no sign-in option that's turned on, so the wizard can't check it's you. Sign out and back in, then come here within 5 minutes.</p>
+{% endif %}
 {% endblock %}

@@ -2,14 +2,17 @@
 
 Before setup is finished: the one-time code (apps.core.setup) lets a browser session in;
 nothing else on the admin site works until the wizard is done, and the public site shows
-"Setup in progress". After: a signed-in superuser can run it again, once they've re-entered
-their password (good for 15 minutes); no code then.
+"Setup in progress". After: a signed-in superuser can run it again, once they've proved it's
+them again (good for 15 minutes): their password, or, for a Slack/Google/Microsoft sign-in,
+signing in with it again (a sign-in in the last 5 minutes counts). No code then.
 
 Steps, each saved as it's done: site addresses → first administrator → DBA login (optional)
-→ email (optional) → NWS contact → finish. Settings go to Config → Site settings
+→ email (optional) → NWS contact → a guide through the rest of Config (deep links) →
+open the site. Settings go to Config → Site settings
 (apps.core.conf), so they can be changed there later.
 """
 
+import time
 from urllib.parse import urlsplit
 
 from django.contrib import messages
@@ -27,7 +30,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import conf, dbroles, setup, timezones
+from . import conf, dbroles, setup, setup_guide, timezones
 
 STEPS = [
     ("site", "Site addresses"),
@@ -35,11 +38,18 @@ STEPS = [
     ("dba", "Database administrator"),
     ("email", "Email"),
     ("nws", "NWS contact"),
-    ("finish", "Finish"),
+    *((g.slug, g.title) for g in setup_guide.GUIDE),
+    ("finish", "Open the site"),
 ]
+# Before "Open the site": the guide (apps.core.setup_guide), links to the Config pages that
+# set the rest. During first install the wizard's own session (code, then the administrator
+# it made) may use Config for it (SetupGateMiddleware). After, any signed-in superuser may
+# read the guide with no re-entered password: it saves nothing.
+GUIDE_STEPS = set(setup_guide.SLUGS)
 REAUTH_SECONDS = 15 * 60
 SESSION_TOKEN = "setup_token"  # noqa: S105  a session key name
 SESSION_REAUTH = "setup_reauth_at"
+FRESH_SIGNIN_SECONDS = 5 * 60
 
 
 def _client_ip(request):
@@ -67,11 +77,16 @@ def _page(request, step, context=None, status=200):
         "step_label": dict(STEPS).get(step, ""),
         "step_index": names.index(step) + 1 if step in names else 0,
         "rerun": setup.is_complete(),
+        "guide_keys": GUIDE_STEPS,
         **(context or {}),
     }
-    response = render(request, f"setup/{step}.html", context, status=status)
+    template = "guide" if step in setup_guide.BY_SLUG else step
+    response = render(request, f"setup/{template}.html", context, status=status)
     response["Cache-Control"] = "no-store"
-    response["Referrer-Policy"] = "no-referrer"
+    # same-origin, not no-referrer: every step is a form post, and over HTTPS Django's CSRF
+    # check needs the browser's Referer (or a real Origin; no-referrer makes it "null").
+    # Nothing secret is in these URLs, and other sites still get no Referer.
+    response["Referrer-Policy"] = "same-origin"
     return response
 
 
@@ -113,8 +128,12 @@ def reauth(request):
         return redirect("setup")
     if not (request.user.is_authenticated and request.user.is_superuser):
         return redirect(reverse("admin:login") + "?next=" + reverse("setup"))
+    if _fresh_signin(request):
+        request.session[SESSION_REAUTH] = timezone.now().timestamp()
+        return redirect("setup-step", step="site")
     error = ""
-    if request.method == "POST":
+    has_password = request.user.has_usable_password()
+    if request.method == "POST" and has_password:
         user = authenticate(
             request, username=request.user.get_username(), password=request.POST.get("password")
         )
@@ -122,7 +141,42 @@ def reauth(request):
             request.session[SESSION_REAUTH] = timezone.now().timestamp()
             return redirect("setup-step", step="site")
         error = "That isn't your password."
-    return _page(request, "reauth", {"error": error}, status=400 if error else 200)
+    context = {
+        "error": error,
+        "has_password": has_password,
+        "providers": _signin_again_providers(request.user),
+        "next_url": reverse("setup-reauth"),
+    }
+    return _page(request, "reauth", context, status=400 if error else 200)
+
+
+def _fresh_signin(request):
+    """This session signed in with Slack/Google/Microsoft in the last few minutes, as this
+    user: that proves it's them as well as typing a password would. (allauth keeps a log of
+    this session's sign-ins; a password sign-in still has to type the password here.)"""
+    from allauth.account.authentication import get_authentication_records
+
+    records = [
+        r
+        for r in get_authentication_records(request, request.user)
+        if r.get("method") == "socialaccount"
+    ]
+    if not records:
+        return False
+    at = records[-1].get("at") or 0
+    return 0 <= time.time() - at < FRESH_SIGNIN_SECONDS
+
+
+def _signin_again_providers(user):
+    """The sign-in options this user has linked that are turned on: [(id, label)]."""
+    from apps.accounts import signin
+
+    linked = set(user.socialaccount_set.values_list("provider", flat=True))
+    return [
+        (p.id, p.label)
+        for p in signin.PROVIDERS
+        if p.id in linked and signin.provider_enabled(p.id)
+    ]
 
 
 @never_cache
@@ -130,10 +184,44 @@ def reauth(request):
 def step(request, step):
     if step not in dict(STEPS):
         return redirect("setup")
+    if step in GUIDE_STEPS:
+        return _guide(request, step)
     if not _allowed(request):
         return redirect("setup")
     handler = globals()[f"_step_{step}"]
     return handler(request)
+
+
+def _guide(request, step):
+    if not setup.is_complete():
+        if not _allowed(request):
+            return redirect("setup")
+    elif not (request.user.is_authenticated and request.user.is_superuser):
+        return redirect(reverse("admin:login") + "?next=" + request.path)
+    names = [s for s, _ in STEPS]
+    at = names.index(step)
+    guide = setup_guide.BY_SLUG[step]
+    context = {
+        "back": names[at - 1],
+        "next_step": names[at + 1],
+        "next_label": dict(STEPS)[names[at + 1]],
+        "guide": guide,
+        "can_open": request.user.is_authenticated and request.user.is_superuser,
+    }
+    if context["can_open"]:
+        rows, head, scripts = setup_guide.rows(guide, request)
+        context.update({"rows": rows, "extra_head": head, "extra_scripts": scripts})
+    return _page(request, step, context)
+
+
+def in_wizard_session(request):
+    """First install: is this the wizard's own browser session, signed in as a superuser?
+    (The setup gate lets it use Config, for the guide's links.)"""
+    user = getattr(request, "user", None)
+    if not (user is not None and user.is_authenticated and user.is_superuser):
+        return False
+    token = setup.code_token()
+    return bool(token) and request.session.get(SESSION_TOKEN) == token
 
 
 def _user(request):

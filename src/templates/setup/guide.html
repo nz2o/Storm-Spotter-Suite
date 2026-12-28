@@ -1,0 +1,23 @@
+{% extends "setup/_wizard.html" %}
+{% block head %}{{ extra_head|safe }}{% endblock %}
+{% block step %}
+<p>{{ guide.intro }}</p>
+<p class="muted small">Everything has a working default: change what you need, press that section's Save, and you come back here. Skip anything you don't need, and come back to it later from <b>App Config → Setup wizard</b> or in Config.</p>
+{% if not can_open %}
+<p class="err">Sign in as the administrator from step 2 to set these here. <a href="{% url 'setup-step' 'admin' %}">Go to step 2</a>.</p>
+{% else %}
+{% for r in rows %}
+<div class="setup-item">
+  <h3>{{ forloop.counter }}. {{ r.item.label }}{% if r.status %} <span class="small muted">· now: {{ r.status }}</span>{% endif %}</h3>
+  <p class="setup-howto">{{ r.item.text }}</p>
+  {% if r.html %}<div class="setup-embed console">{{ r.html|safe }}</div>
+  {% else %}<p class="muted small">This section isn't available here{% if r.url %}; <a href="{{ r.url }}">open it in Config</a>{% endif %}.</p>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+<div class="row setup-nav">
+  <a class="btn" href="{% url 'setup-step' back %}">Back</a>
+  {% if next_step %}<a class="btn primary" href="{% url 'setup-step' next_step %}">Next: {{ next_label }}</a>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{{ extra_scripts|safe }}{% endblock %}
