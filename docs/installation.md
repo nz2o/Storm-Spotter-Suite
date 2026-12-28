@@ -36,7 +36,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-`docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below).
+`docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below). To run the latest dev image on another server by hand, see [local deployment guide](local deployment guide).
 
 ### First administrator account
 
@@ -567,7 +567,8 @@ Give or remove the role on **Config → Nets → Net control role** (type a call
 - **GMRS channels on any net:** typing a GMRS channel in the frequency box (`ch 7`, `ch7`, `channel 18`, `GMRS 7`) marks that channel's frequency, shown as "462.7125 MHz · GMRS channel 7";
 - **Off net frequency:** a checked-in station can tell net control it's moving off the net frequency: on the net page, type where (`146.52`, `ch 7`, or anything else, such as a talkgroup) and press **📻 Moving off frequency**. The roster shows "📻 Off net frequency → … since …" until they press **Back on net frequency**, which logs how long they were away. Net control can log the same for any station from the roster (**📻**, then **Back on freq**);
 - **Station ID:** a countdown to the next station identification (10 minutes by default), next to a **✓ ID given** button. Pressing it logs the ID with the NCS callsign and restarts the countdown. It turns amber in the last minute and red, counting up as *OVERDUE*, once due. Everyone watching the net sees the countdown; only net control has the button;
-- **Stations:** made for the keyboard. Type a callsign, **Tab** to the type buttons (Mobile, Mobile + APRS, Mobile + SpotterNetwork, Fixed, Standby; arrow keys or **1**–**5**), **Tab** to the place, **Enter**. The box clears, the cursor goes back to the callsign and the type stays chosen for the next station. Several at once: `KD4ABC, N4XYZ ma, W4QRS f Pelham City Hall` (keys `m`, `ma`, `ms`, `f`, `s` after a callsign set its type; words after that are its place). APRS / SpotterNetwork just record that the station sends its position, for later use.
+- **Stations:** made for the keyboard. Type a callsign, **Tab** to the type buttons (Mobile, Mobile + APRS, Mobile + SpotterNetwork, Fixed, Standby, Portable, Short time; arrow keys or **1**–**7**), **Tab** to the place, **Enter**. The box clears, the cursor goes back to the callsign and the type stays chosen for the next station. Several at once: `KD4ABC, N4XYZ ma, W4QRS f Pelham City Hall` (keys `m`, `ma`, `ms`, `f`, `s`, `p`, `sh` after a callsign set its type; words after that are its place). APRS / SpotterNetwork just record that the station sends its position, for later use.
+- **Regulars:** under the roster, net control's list of people who checked in to earlier nets of the same kind and aren't checked in now: the same net type and sponsoring organization, held in the same place (amateur radio: a repeater in common, else the same frequency; GMRS: the same channel), whatever the net was called. A–Z or **By county** (where they last checked in from, else their FCC license address). One click checks someone in as **F**ixed, **M**obile, **P**ortable, **S**hort **T**ime or **S**tand**b**y, with Mobile + APRS and Mobile + SpotterNetwork under **⋯**; the type they used last is highlighted. Someone who hasn't checked in for 90 days drops off: change the default in **Config → Nets** (30 to 365 days), and net control can change it for their kind of net from the list.
   - **Where:** type an address or place, or press **📍 Pin** and click the map. Places are remembered (Data admin → *Places*): a place looked up once isn't sent to a geocoder again, and a pin replaces the geocoder's guess for that text. A fixed station checked in with no place goes where that callsign last checked in from. Each roster row has the type buttons, **📍** to pin it, and **Out**; recent check-outs are listed below;
 - **Map:** Warnings / Reports / Stations tabs (the net's reports as circles, stations as squares), plus the usual radar, CWAs and repeaters;
 - **Storm reports:** reports sent while the net is active from inside its area join automatically (so do reports whose typed place couldn't be found); reports sent in the 30 minutes before activation are brought in too, and net control can add any report by its number. Each is marked **Relayed to NWS** (its Slack post says so), **Not relayed** with a reason, or **Reject…** with a reason (low quality, false report, safety concern, spam, other), which hides it from the map, the report lists and Slack. **Undo** puts a report back to new (and un-hides a rejected one);
@@ -861,12 +862,12 @@ Its site keys come across, so the app's `APRS_MONITOR_KEY` keeps working.
 ## Verifying the Install
 
 ```
-curl http://localhost:8000/healthz      # {"status": "ok", "service": "public", "database": "ok", "redis": "ok"}
+curl http://localhost:8000/healthz      # {"status": "ok", "service": "public", "database": "ok", "redis": "ok", "partitions": "ok"}
 curl http://127.0.0.1:8001/healthz      # same, with "service": "admin"
 docker compose ps                       # web and admin show (healthy)
 ```
 
-`/healthz` returns HTTP 503 with the failing check marked `"error"` if the database or Redis can't be reached.
+`/healthz` returns HTTP 503 with the failing check marked `"error"` if the database or Redis can't be reached, or this month's partitions are missing. On a new install, until first-time setup is finished, the public site's other pages answer 503 ("being set up") and the admin site's lead to the wizard; `/healthz` works throughout.
 
 ### Errors and warnings
 
