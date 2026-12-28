@@ -74,7 +74,10 @@ def _page(request, step, context=None, status=200):
     }
     response = render(request, f"setup/{step}.html", context, status=status)
     response["Cache-Control"] = "no-store"
-    response["Referrer-Policy"] = "no-referrer"
+    # same-origin, not no-referrer: every step is a form post, and over HTTPS Django's CSRF
+    # check needs the browser's Referer (or a real Origin; no-referrer makes it "null").
+    # Nothing secret is in these URLs, and other sites still get no Referer.
+    response["Referrer-Policy"] = "same-origin"
     return response
 
 

@@ -357,6 +357,33 @@ def test_setup_wizard_link_in_config_nav(admin_site, django_user_model):
     assert 'href="/setup/">Setup wizard' in admin_site.get("/config/status/").content.decode()
 
 
+def test_wizard_posts_pass_csrf_over_https(admin_site, settings):
+    """Browsers on a no-referrer page post with Origin "null" and no Referer, which
+    Django's CSRF check refuses over HTTPS: the pages have to allow same-origin."""
+    settings.ALLOWED_HOSTS = ["admin.example.org"]
+    c = Client(enforce_csrf_checks=True, HTTP_HOST="admin.example.org")
+    page = c.get("/setup/code/", secure=True)
+    assert page["Referrer-Policy"] == "same-origin"
+    token = page.cookies[dj_settings.CSRF_COOKIE_NAME].value
+    origin = "https://admin.example.org"
+    r = c.post(
+        "/setup/code/",
+        {"code": code_now(), "csrfmiddlewaretoken": token},
+        secure=True,
+        HTTP_ORIGIN=origin,
+        HTTP_REFERER=origin + "/setup/code/",
+    )
+    assert r.status_code == 302 and r["Location"] == "/setup/site/"
+    # What a no-referrer page made the browser send: refused.
+    bad = Client(enforce_csrf_checks=True, HTTP_HOST="admin.example.org")
+    bad.get("/setup/code/", secure=True)
+    tok = bad.cookies[dj_settings.CSRF_COOKIE_NAME].value
+    r = bad.post(
+        "/setup/code/", {"code": "x", "csrfmiddlewaretoken": tok}, secure=True, HTTP_ORIGIN="null"
+    )
+    assert r.status_code == 403
+
+
 def test_existing_install_is_not_gated(gate, settings, django_user_model):
     settings.SERVICE_ROLE = "public"
     django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
