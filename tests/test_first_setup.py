@@ -354,7 +354,10 @@ def test_setup_wizard_link_in_config_nav(admin_site, django_user_model):
     boss = django_user_model.objects.create_superuser("boss", "b@example.org", STRONG)
     setup.complete(boss)
     admin_site.force_login(boss)
-    assert 'href="/setup/">Setup wizard' in admin_site.get("/config/status/").content.decode()
+    body = admin_site.get("/config/status/").content.decode()
+    menu = body.split("<summary>App Config</summary>", 1)[1].split("</details>", 1)[0]
+    for label in ("Site settings", 'href="/setup/">Setup wizard', "Data admin", "Organizations"):
+        assert label in menu
 
 
 def test_wizard_posts_pass_csrf_over_https(admin_site, settings):
