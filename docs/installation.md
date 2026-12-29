@@ -62,6 +62,16 @@ How the code is protected:
 
 Open [the local admin wizard](http://127.0.0.1:8001/setup/) or your protected admin URL. Follow the [illustrated setup steps](manuals/install-guide.md#first-time-setup) to create the administrator, set the site addresses and time zone, and configure the site.
 
+### First sign-in for members
+
+After approval, new members complete [account setup](manuals/user-guide.md#first-sign-in)
+on the public site. The same applies to accounts added in Config, Data admin, or
+the site setup wizard. Existing approved accounts keep their settings and skip
+this walkthrough. Approved members can start it voluntarily from **Profile → Replay account setup**.
+Step 4 uses the same map, geocoders, and lookup limits as **Places → Home & Work**.
+The normal migration service applies `accounts.0028`. No new environment variables
+or services are needed.
+
 ## Verify the installation
 
 ```

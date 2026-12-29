@@ -67,6 +67,7 @@ Use the **Guide** column for instructions. FR numbers link features to the [requ
 | Feature | Notes | Guide |
 |---|---|---|
 | Sign-in | Slack, Google, Microsoft, email and password, passkeys; optional two-factor | [Configuration](configuration-guide.md#10-sign-in) |
+| First sign-in | Review agreements and set up contact details, forecast area, privacy, tracking, and live map defaults | [User](user-guide.md#first-sign-in) |
 | Account approval | Every account needs approval; Slack members can be approved automatically | [Admin](admin-guide.md#accounts-and-roles) |
 | Roles | Administrator, moderator, standard; plus Net control, Net Manager, Public safety / EMA / NWS, Developer | [Admin](admin-guide.md#accounts-and-roles) |
 | Profiles and directory | Each member chooses who sees each part of their profile | [User](user-guide.md#your-profile) |

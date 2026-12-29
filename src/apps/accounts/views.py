@@ -64,7 +64,7 @@ def profile(request):
     )
 
 
-def _places_config(user):
+def places_context(user, changes=None):
     """What Places → Home & Work's map needs (my-places.js)."""
     from django.conf import settings
     from django.templatetags.static import static
@@ -74,7 +74,7 @@ def _places_config(user):
     from . import places
 
     saved = places.for_user(user)
-    return saved, {
+    config = {
         "lookupUrl": reverse("account_places_lookup"),
         "tileUrl": settings.MAP_TILE_URL,
         "tileAttribution": settings.MAP_TILE_ATTRIBUTION,
@@ -94,21 +94,25 @@ def _places_config(user):
         },
     }
 
+    for kind, change in (changes or {}).items():
+        # In a Django template, a missing "clear" key would call dict.clear().
+        config["places"][kind] = {"cleared": True} if change.get("clear") else change
+    return {
+        "places_config": config,
+        "place_kinds": [(k, label, config["places"].get(k)) for k, label in places.KINDS],
+    }
+
 
 @login_required
 def places_home(request):
     """Places → Home & Work (owner request 2026-12-16; was on the profile)."""
     from apps.placefiles import hub
 
-    from . import places
-
-    saved, config = _places_config(request.user)
     return render(
         request,
         "accounts/places_home.html",
         {
-            "places_config": config,
-            "place_kinds": [(k, label, saved.get(k)) for k, label in places.KINDS],
+            **places_context(request.user),
             **hub.tabs("home"),
         },
     )
@@ -301,10 +305,13 @@ def places_save(request):
             places.save(request.user, kind, clear=True)
             continue
         lat, lon = request.POST.get(f"{kind}_lat", ""), request.POST.get(f"{kind}_lon", "")
-        if not lat and not lon:
-            continue  # not set, leave as it is
+        address = request.POST.get(f"{kind}_address", "").strip()
+        if not (lat or lon or address):
+            continue
         try:
-            places.save(request.user, kind, lat, lon, request.POST.get(f"{kind}_address", ""))
+            if not lat and not lon:
+                lat, lon = places.lookup_for_user(request.user, address)
+            places.save(request.user, kind, lat, lon, address)
         except places.PlaceError as exc:
             problems.append(f"{label}: {exc}")
     if problems:
@@ -317,22 +324,14 @@ def places_save(request):
 @login_required
 def places_lookup(request):
     """JSON: an address on the map, for the My places picker. Not cached or kept."""
-    from django.core.cache import cache
     from django.http import JsonResponse
-
-    from apps.core import limits
-    from apps.reports import config
 
     from . import places
 
-    key = f"places-lookup:{request.user.pk}"
-    count = cache.get(key, 0)
-    if count >= config.get()["lookups_per_minute"]:
-        limits.site_hit("places_lookup", request.user)
-        return JsonResponse({"ok": False, "error": "Too many lookups; wait a minute."}, status=429)
-    cache.set(key, count + 1, 60)
     try:
-        lat, lon = places.lookup(request.GET.get("q", ""))
+        lat, lon = places.lookup_for_user(request.user, request.GET.get("q", ""))
+    except places.LookupLimited as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=429)
     except places.PlaceError as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     return JsonResponse({"ok": True, "lat": lat, "lon": lon})

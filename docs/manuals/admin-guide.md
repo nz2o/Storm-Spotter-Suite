@@ -42,6 +42,14 @@ Administrators can also [moderate reports](moderator-guide.md) and [run nets](ne
 
 ![Config → Accounts](images/config-accounts.png)
 
+### What new members see
+
+After manual or automatic approval, the public site walks members through
+[first-sign-in setup](user-guide.md#first-sign-in). Accounts you add in Config
+or Data admin start there too. Progress follows the account, so members can
+sign out and finish on another device. They can skip contact details and still
+view the map. Reporting and net control require a complete profile.
+
 ### Edit the privacy policy
 
 1. Open **Config → Accounts → Privacy requests**. Save the contact name and email

@@ -3,6 +3,13 @@
 {% block head_title %}Profile{% endblock %}
 {% block main_class %}auth manage{% endblock %}
 {% block content %}
+{% if request.user.is_approved and not request.user.onboarding_step %}
+<section class="panel" id="account-setup">
+  <h2>Account setup</h2>
+  <p class="muted small">Walk through your saved settings again. Skip any step you want to keep unchanged.</p>
+  <a class="btn" href="{% url 'account_replay' 'welcome' %}">Replay account setup</a>
+</section>
+{% endif %}
 <form method="post" class="profile">
   {% csrf_token %}
   <input type="hidden" name="next" value="{{ next }}">

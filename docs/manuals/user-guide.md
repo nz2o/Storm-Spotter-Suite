@@ -24,19 +24,51 @@ New members confirm they are at least 13 and accept the site policies. If you se
 **Waiting for approval**, your request is already in. Your site may approve it
 automatically. Otherwise, an administrator reviews it.
 
+### First sign-in
+
+The next time you open the public site after approval, select **Continue** on the
+welcome screen. The wizard saves each completed step to your account. If you
+leave halfway through, sign in on any device to resume at the first unfinished step.
+
 ```mermaid
 flowchart TD
-    A[Sign in] --> B{Account approved?}
-    B -->|No| C[Wait for approval]
-    C -->|Approved| D{Policies accepted?}
-    B -->|Yes| D
-    D -->|No| E[Review and accept policies]
-    E --> F[Open the site]
-    D -->|Yes| F
+    A[Account approved] --> B[Welcome]
+    B --> C{Any agreements missing?}
+    C -->|Yes| D[Read and accept outstanding policies]
+    C -->|No| E[Review optional settings]
+    D --> E
+    E --> F[Review and finish setup]
+    F --> G[Open the site]
 ```
 
-**Before your first report**, open [Profile](#your-profile) and enter your name,
-phone number, and emergency contact. Your callsign is optional.
+| Step | What to do |
+|---|---|
+| 1. Welcome | Confirm you’re signed in to the right account. |
+| 2. Site agreements | Confirm your age if asked. Read the policies and check any outstanding boxes. You won’t need to agree twice. |
+| 3. Contact information | Check your name and phone. Add an emergency contact before reporting or running a net. Callsigns are optional. |
+| 4. Your area | Choose a time zone and primary NWS office. Optionally add a ZIP code and set Home, Work, or both on the map. |
+| 5. Privacy and tracking | Choose who sees each part of your profile and whether live tracking starts, asks, or stays off at sign-in. |
+| 6. Live map | Choose a Home radar or leave it on Automatic. If display syncing is on, choose a map style and whether to show radar. |
+| 7. Review | Check your settings and choose **Finish setup**. |
+
+On step 4, select **Home** or **Work**. Type an address and choose **Find** to
+check the pin, tap the map directly, or choose **Use my location**. Drag the pin
+to adjust it. **Enter coordinates** also accepts latitude and longitude in
+decimal degrees. Repeat for the other place if you like.
+
+To remove a saved pin, check **Clear Home** or **Clear Work**. Choose **Save
+and continue** to apply changes. **Skip for now** keeps both saved places.
+You can edit these same pins later in **Places → Home & Work** or by replaying setup.
+
+On step 5, expand **Choose who sees each profile detail** to review who can
+see your phone number, emergency contact, location history, and other information.
+
+![First sign-in privacy and tracking options](images/onboarding-privacy.png)
+
+Use **Save and continue** on steps 3–6 to keep your changes. **Skip for now**
+keeps the previous values. **Back** returns to the preceding step without saving
+the current form. After you finish, use [Profile](#your-profile), [Places](#places),
+and the [map](#the-live-map) to make changes.
 
 ## The live map
 
@@ -185,6 +217,12 @@ The **Places** tab holds your own map places, each on its own page:
 ![Placefiles for GR2Analyst](images/places-placefiles.png)
 
 ## Your profile
+
+Select **Replay account setup** at the top of Profile to walk through the
+[first-sign-in steps](#first-sign-in) again. Your saved settings are prefilled.
+**Save and continue** applies changes immediately. **Skip for now** keeps that
+step unchanged. **Return to Profile** ends the walkthrough without undoing saved
+changes. You can reread policies without accepting them again.
 
 Your **Profile** (from your menu) holds your name, callsigns (amateur and GMRS), DMR and
 public safety radio IDs, spotter training dates, emergency contact, phone numbers, time

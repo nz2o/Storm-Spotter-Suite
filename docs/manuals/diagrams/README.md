@@ -19,7 +19,7 @@ Edit the `mermaid` block in the linked page. Preview the Markdown to check the r
 
 | Process | Exhibit |
 |---|---|
-| Account approval and agreements | [Signing in](../user-guide.md#signing-in) |
+| Account approval and agreements | [First sign-in](../user-guide.md#first-sign-in) |
 | Choosing a moderation action | [Flagged reports](../moderator-guide.md#flagged-reports) |
 | Selecting a radar station | [Automatic radar](../../map.md#automatic-radar) |
 | Recovering a deployment | [Restore a site](../operations-guide.md#restore-a-site) |

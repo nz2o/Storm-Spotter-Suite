@@ -1264,3 +1264,17 @@ img.pl-mini { object-fit: contain; }
 .me-alerts-icon span { display: block; width: 18px; height: 18px; border-radius: 50%; border: 3px dashed #f59e0b; background: #f59e0b33; box-sizing: border-box; }
 /* Address problems' pages */
 .pager { align-items: center; gap: .5rem; margin: .5rem 0; }
+
+/* First sign-in */
+.onboarding progress { flex: 1; min-width: 60px; height: 8px; accent-color: var(--accent); }
+main.auth .onboarding h1 { margin-top: 16px; }
+.onboarding summary { color: var(--accent); cursor: pointer; padding: 8px 0; }
+.onboarding dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.onboarding dt { color: var(--muted); }
+.onboarding dd { margin: 0; overflow-wrap: anywhere; }
+.onboarding .auth-form { margin-bottom: 12px; }
+.onboarding .auth-form select { min-width: 0; max-width: 100%; }
+.onboarding .place-row { min-width: 0; }
+.onboarding .places-map { flex: none; }
+.onboarding #places-form input[name="placing"] { width: auto; }
+.onboarding .place-row details label { flex: 1; min-width: 0; }

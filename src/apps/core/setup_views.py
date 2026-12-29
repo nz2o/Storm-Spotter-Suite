@@ -312,7 +312,10 @@ def _step_admin(request):
         if not errors:
             with transaction.atomic():
                 user = User.objects.create_superuser(
-                    username=form["username"], email=form["email"], password=password
+                    username=form["username"],
+                    email=form["email"],
+                    password=password,
+                    onboarding_step="welcome",
                 )
                 group, _ = Group.objects.get_or_create(name="administrator")
                 user.groups.add(group)
