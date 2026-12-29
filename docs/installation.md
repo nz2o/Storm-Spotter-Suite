@@ -137,3 +137,6 @@ and the [Site settings screenshot](manuals/configuration-guide.md#settings-and-t
 ## CI/CD
 
 You can build and run the GitHub source with Docker Compose. The maintainer runs deployments from GitLab.
+
+For published images, see [Deploying](manuals/install-guide.md#deploying). Maintainers
+can find the publishing and cleanup settings in the [operations guide](manuals/operations-guide.md#github-container-registry).

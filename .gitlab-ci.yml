@@ -1,10 +1,10 @@
 # Storm Spotter Suite: lint, test, build, and deploy the Docker stack.
 #
-# Pipelines run ONLY for an open merge request's pipeline (dev), or a vX.Y.Z tag push
-# (release). A plain push to any branch (including main, or a feature branch with no
-# MR open yet) creates no pipeline at all.
+# MR pipelines deploy to internal dev. Protected main pushes publish GHCR dev.
+# Protected release tags deploy production before publishing GHCR latest.
+# The GHCR maintenance schedule runs only the cleanup job.
 #
-# Stages: lint -> test -> build -> deploy. SAST and Secret Detection (GitLab job
+# Stages: lint -> test -> build -> deploy -> publish. SAST and Secret Detection (GitLab job
 # templates) run in the test stage of MR pipelines too.
 #
 # Tagging (every build also gets an immutable :<commit sha> tag):
@@ -45,6 +45,13 @@
 
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $GHCR_MAINTENANCE == "1"'
+      variables:
+        SAST_DISABLED: "true"
+        SECRET_DETECTION_DISABLED: "true"
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: &main_push '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - when: never
@@ -54,6 +61,7 @@ stages:
   - test
   - build
   - deploy
+  - publish
 
 include:
   - template: Jobs/SAST.gitlab-ci.yml
@@ -65,8 +73,7 @@ default:
     - $SSS_DEV_RUNNER
 
 variables:
-  # Let the SAST / Secret Detection templates run in MR pipelines (the only branch
-  # pipelines this project has).
+  # Let the SAST / Secret Detection templates run in MR pipelines.
   AST_ENABLE_MR_PIPELINES: "true"
   UV_IMAGE: ghcr.io/astral-sh/uv:0.14-python3.15-trixie-slim
   # The test job's image: UV_IMAGE plus GDAL (docker/ci-test.Dockerfile), kept current by
@@ -93,6 +100,7 @@ secret_detection:
 # only when docker/ci-test.Dockerfile changes, its base image moves on, or it's over
 # $REFRESH_DAYS old (GDAL and other apt fixes).
 ci-image:
+  except: [schedules]
   stage: lint
   needs: []
   image: docker:27
@@ -128,6 +136,7 @@ ci-image:
 # The pulls are cheap: the host's Docker keeps both images, so an unchanged one costs a
 # manifest check, not a download.
 db-image:
+  except: [schedules]
   stage: lint
   needs: []
   image: docker:27
@@ -160,6 +169,7 @@ db-image:
       fi
 
 .python_template:
+  except: [schedules]
   image: $UV_IMAGE
   cache:
     key:
@@ -241,6 +251,7 @@ build-release:
     - docker push "$IMAGE:$CI_COMMIT_SHA"
     # :vX.Y.Z and :latest are pushed by deploy-release, once tests have passed.
   rules:
+    - if: *main_push
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
 # ---------------------------------------------------------------------------
@@ -365,3 +376,48 @@ stop-dev:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: manual
+
+# The registry jobs share a lock, so cleanup cannot race a tag change.
+ghcr-publish:
+  stage: publish
+  extends: .build_template
+  resource_group: ghcr
+  environment:
+    name: ghcr/publish
+    action: access
+  rules:
+    - if: *main_push
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  script:
+    - |
+      set -eu
+      tag=latest
+      if [ -z "${CI_COMMIT_TAG:-}" ]; then
+        tag=dev
+        head=$(git ls-remote --exit-code origin "refs/heads/$CI_DEFAULT_BRANCH")
+        if [ "${head%%[[:space:]]*}" != "$CI_COMMIT_SHA" ]; then
+          echo "Skipping superseded main build"
+          exit 0
+        fi
+      fi
+      app="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+      target=ghcr.io/nz2o/storm-spotter-suite
+      docker pull "$app"
+      docker pull "$DB_IMAGE"
+      printf '%s' "$GHCR_PUBLISH_TOKEN" | docker login ghcr.io -u nz2o --password-stdin
+      docker tag "$DB_IMAGE" "$target/db:$tag"
+      docker tag "$app" "$target:$tag"
+      docker push "$target/db:$tag"
+      docker push "$target:$tag"
+
+ghcr-cleanup:
+  stage: publish
+  image: $UV_IMAGE
+  resource_group: ghcr
+  environment:
+    name: ghcr/cleanup
+    action: access
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $GHCR_MAINTENANCE == "1"'
+  script:
+    - python docker/ghcr_cleanup.py

@@ -260,9 +260,9 @@ Never run `down -v` unless you mean to delete the database, the keys and the upl
 
 ## Development and CI
 
-- GitLab CI/CD runs only for merge requests (deploy to dev) and `vX.Y.Z` tags (deploy to
-  production): ruff, the missing-migration check, `manage.py check` with the APRS settings,
-  pytest against PostGIS and Redis, SAST and secret detection, the image build and deploy.
+- Merge requests deploy to internal dev. Protected `main` pushes publish both images to
+  GHCR as `dev` after checks pass. Protected `vX.Y.Z` tags publish `latest` after production
+  deployment. GitLab retains the commit and release tags.
 - **After changing `docker/db`,** set `DB_IMAGE` in `.gitlab-ci.yml` to the tag
   `tests/test_db_image.py` asks for.
 - **Database changes** update [mvp1-ddl.sql](../schema/mvp1-ddl.sql) and add a round to
@@ -280,3 +280,23 @@ Never run `down -v` unless you mean to delete the database, the keys and the upl
 The development runner also handles lint, tests and image builds. Its tag must be
 available to merge request pipelines. Keep deployment secrets in the separate
 environment-scoped file variables.
+
+### GitHub Container Registry
+
+Store the following as masked, protected GitLab project variables with expansion disabled.
+Use separate GitHub classic tokens owned by the package administrator.
+
+| Variable | Environment scope | Permissions |
+|---|---|---|
+| `GHCR_PUBLISH_TOKEN` | `ghcr/publish` | `read:packages`, `write:packages` |
+| `GHCR_CLEANUP_TOKEN` | `ghcr/cleanup` | `read:packages`, `delete:packages` |
+
+After the first push, make both container packages public in GitHub and check anonymous
+pulls. Renew the tokens before expiration.
+
+Schedule a daily pipeline on protected `main` with `GHCR_MAINTENANCE=1`. Review the
+preview log before adding `GHCR_APPLY_CLEANUP=1` to that schedule. Remove the second
+variable to return to preview mode. The job checks the two packages listed in the
+[install guide](install-guide.md#deploying). It keeps tagged images and their platform
+manifests and skips versions updated within 24 hours. Publishing and cleanup share
+a GitLab resource lock. Avoid changing tags manually while cleanup runs.
