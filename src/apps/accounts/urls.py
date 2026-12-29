@@ -24,6 +24,11 @@ def _public_page(view):
 
 
 urlpatterns = [
+    path(
+        "accounts/profile/setup/<slug:replay_step>/",
+        _public_page(onboarding.wizard),
+        name="account_replay",
+    ),
     path("accounts/welcome/", _public_page(onboarding.wizard), name="account_onboarding"),
     path("accounts/profile/", _public_page(views.profile), name="account_profile"),
     path("accounts/places/", views.places_save, name="account_places"),

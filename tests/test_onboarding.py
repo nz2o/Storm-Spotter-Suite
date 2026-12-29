@@ -173,3 +173,58 @@ def test_sync_disabled_preserves_device_preferences(client, member):
     member.refresh_from_db()
     assert member.home_radar == "BMX"
     assert not prefs.for_user(member)["sync"]
+
+
+def test_profile_replay_is_optional_and_preserves_agreements(client):
+    policies.sync_policies()
+    user = User.objects.create_user("existing", time_zone="America/Chicago", first_name="Pat")
+    policies.record_acceptances(user, policies.current_documents(), None)
+    original = list(user.policy_acceptances.order_by("pk").values_list("pk", flat=True))
+    client.force_login(user)
+    other = Client()
+    other.force_login(user)
+    profile = "/accounts/profile/"
+    base = profile + "setup/"
+    assert b"Replay account setup" in client.get(profile).content
+    assert client.get(base + "unknown/").status_code == 404
+    for step in ("welcome", "policies", "contact", "location", "privacy", "display", "review"):
+        url = base + step + "/"
+        page = client.get(url)
+        assert page.context["step"] == step
+        assert b"Return to Profile" in page.content
+        data = {"step": step, "action": "continue"}
+        if step == "policies":
+            assert page.context["form"] is None
+            assert len(page.context["accepted"]) == len(policies.SLUGS)
+        if step in ("contact", "privacy", "display"):
+            data["action"] = "skip"
+        if step == "contact":
+            assert page.context["form"]["first_name"].value() == "Pat"
+            assert (
+                client.post(url, {"step": step, "action": "back"})["Location"] == base + "policies/"
+            )
+        if step == "location":
+            assert page.context["form"]["time_zone"].value() == "America/Chicago"
+            data["time_zone"] = "America/Denver"
+        result = client.post(url, data)
+        assert result.status_code == 302
+        if step == "privacy":
+            assert other.get("/").status_code == 200
+            assert client.get(profile).status_code == 200
+    assert result["Location"] == profile
+    user.refresh_from_db()
+    assert user.first_name == "Pat" and user.time_zone == "America/Denver"
+    assert not user.onboarding_step and user.age_attested_at is None
+    assert list(user.policy_acceptances.order_by("pk").values_list("pk", flat=True)) == original
+
+
+def test_replay_cannot_bypass_first_setup_or_approval(client, member):
+    url = "/accounts/profile/setup/review/"
+    assert client.post(url, {"step": "review", "action": "continue"})["Location"] == URL
+    member.refresh_from_db()
+    assert member.onboarding_step == "welcome"
+    member.approval_status = User.Approval.PENDING
+    member.save()
+    policies.record_acceptances(member, policies.current_documents(), None)
+    assert client.get(url)["Location"] == "/accounts/pending/"
+    assert b"Replay account setup" not in client.get("/accounts/profile/").content

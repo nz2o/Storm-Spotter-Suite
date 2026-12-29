@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -224,7 +225,7 @@ def agreements(user):
 @never_cache
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
-def wizard(request):
+def wizard(request, replay_step=None):
     user = request.user
     posting = request.method == "POST"
     if posting:
@@ -232,11 +233,22 @@ def wizard(request):
         user = User.objects.select_for_update().get(pk=user.pk)
     if not user.is_approved:
         return redirect("account_pending")
-    step = user.onboarding_step
-    if not step:
-        return redirect("home")
-    target = _safe_next(request)
-    resume = reverse("account_onboarding", query={"next": target} if target != "/" else None)
+    # Replay is optional. Its position belongs to this tab, never to the account.
+    replay = replay_step is not None
+    if replay:
+        if user.onboarding_step:
+            return redirect("account_onboarding")
+        if replay_step not in STEPS:
+            raise Http404
+        step = replay_step
+        target = reverse("account_profile")
+        resume = request.path
+    else:
+        step = user.onboarding_step
+        if not step:
+            return redirect("home")
+        target = _safe_next(request)
+        resume = reverse("account_onboarding", query={"next": target} if target != "/" else None)
     if posting and request.POST.get("step") != step:
         return redirect(resume)
     steps = list(STEPS)
@@ -245,7 +257,9 @@ def wizard(request):
     data = request.POST if posting and action == "continue" else None
     accepted = []
     form = None
-    if step == "policies":
+    if step == "policies" and replay:
+        accepted = policies.current_documents()
+    elif step == "policies":
         outstanding, accepted = agreements(user)
         form = AgreeForm(data, user=user, documents=outstanding)
     elif step in OPTIONAL:
@@ -258,10 +272,12 @@ def wizard(request):
         destination = steps[index + 1]
     elif data is not None and (form is None or form.is_valid()):
         if step == "review":
+            if replay:
+                return redirect(target)
             outstanding, _ = agreements(user)
             destination = "policies" if outstanding or not user.age_attested_at else ""
         else:
-            if step == "policies":
+            if step == "policies" and not replay:
                 form.save(request)
             elif form:
                 try:
@@ -271,6 +287,8 @@ def wizard(request):
                     return redirect(resume)
             destination = steps[index + 1]
     if destination is not None:
+        if replay:
+            return redirect("account_replay", replay_step=destination)
         user.onboarding_step = destination
         user.save(update_fields=["onboarding_step", "modified_at"])
         if not destination:
@@ -279,6 +297,7 @@ def wizard(request):
         return redirect(resume)
     context = {
         "step": step,
+        "replay": replay,
         "title": STEPS[step],
         "number": index + 1,
         "count": len(steps),

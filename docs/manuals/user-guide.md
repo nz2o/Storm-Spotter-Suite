@@ -209,6 +209,12 @@ The **Places** tab holds your own map places, each on its own page:
 
 ## Your profile
 
+Select **Replay account setup** at the top of Profile to walk through the
+[first-sign-in steps](#first-sign-in) again. Your saved settings are prefilled.
+**Save and continue** applies changes immediately. **Skip for now** keeps that
+step unchanged. **Return to Profile** ends the walkthrough without undoing saved
+changes. You can reread policies without accepting them again.
+
 Your **Profile** (from your menu) holds your name, callsigns (amateur and GMRS), DMR and
 public safety radio IDs, spotter training dates, emergency contact, phone numbers, time
 zone, ZIP code, CWAs and photo.

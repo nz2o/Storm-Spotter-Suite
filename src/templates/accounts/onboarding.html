@@ -7,13 +7,16 @@
     <progress value="{{ number }}" max="{{ count }}" aria-label="Setup progress"></progress>
   </div>
   <h1>{{ title }}</h1>
-  {% if step == "welcome" %}
+  {% if replay and step == "welcome" %}
+    <p>Review your current settings and the site policies. You won’t need to agree again.</p>
+    <p>Save each change as you go. Skipping a step leaves your settings alone. Return to Profile at any time to leave setup.</p>
+  {% elif step == "welcome" %}
     <p>Welcome, {{ user.first_name|default:user.username }}. Your account is approved. Review the site policies, choose what to share, and set up your live map.</p>
     <p>Each time you continue, we save that step to your account. If you sign out, you can pick up where you left off on any device.</p>
     <p class="muted">You can skip optional settings and change them later.</p>
   {% elif step == "policies" %}
     {% if accepted %}
-      <p>No new agreement needed. Select a title to read the current version.</p>
+      <p>Select a title to read the current version. You don’t need to agree again.</p>
       <ul>{% for doc in accepted %}<li><a href="{% url 'policy' doc.slug %}" target="_blank" rel="noopener">{{ doc.title }}</a></li>{% endfor %}</ul>
     {% endif %}
     {% if form.policy_documents %}<p>Open each policy below, then check its box to agree.</p>{% endif %}
@@ -66,6 +69,10 @@
       {% if number > 1 %}<button class="btn" name="action" value="back" formnovalidate>Back</button>{% endif %}
     </div>
   </form>
+  {% if replay %}
+  <a class="btn small" href="{% url 'account_profile' %}">Return to Profile</a>
+  {% else %}
   <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn small" type="submit">Sign out</button></form>
+  {% endif %}
 </section>
 {% endblock %}
