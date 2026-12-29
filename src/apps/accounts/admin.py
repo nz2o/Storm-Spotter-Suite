@@ -312,6 +312,7 @@ class UserAdmin(BaseUserAdmin):
 
     def save_model(self, request, obj, form, change):
         if not change:
+            obj.onboarding_step = "welcome"
             obj.created_by = request.user
         obj.modified_by = request.user
         super().save_model(request, obj, form, change)

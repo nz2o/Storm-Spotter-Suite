@@ -763,6 +763,19 @@ Net control's **Regulars** list (owner request 2026-12-27): people who checked i
 
 The list is one query: `nets_station` rows of the series' other nets since the window began (`nets_station_net_idx` on `(net, checked_in_at)`, with the nets found by type and organization, then `nets_net_repeaters`, `frequency_mhz` or `channel`). A weekly net over 90 days reads a few hundred rows. Counties come from `uls_area` (point in polygon, GiST), else `alerts_zone`, cached a week per spot, else the FCC license's `area_county`.
 
+## 65. Round 60 — first-sign-in setup (2026-12-28, MVP3)
+
+FR-196 adds `accounts_user.onboarding_step` in `accounts.0028_user_onboarding_step`.
+The column is a non-null `varchar(16)`. Existing accounts get an empty string.
+Approval and the account creation screens set `welcome`. The public wizard stores
+the next step on the account and clears it when the member finishes. No index is
+needed because each request already loads the member by primary key.
+
+Each submission locks the account row, checks the posted step, and saves the
+step and its settings together. A stale tab cannot move a completed account
+back into setup. Existing records for policies, phones, offices, places, location
+tracking, and display preferences remain the source of those values.
+
 ## Regenerating the DDL
 
 ```

@@ -24,19 +24,42 @@ New members confirm they are at least 13 and accept the site policies. If you se
 **Waiting for approval**, your request is already in. Your site may approve it
 automatically. Otherwise, an administrator reviews it.
 
+### First sign-in
+
+The next time you open the public site after approval, select **Continue** on the
+welcome screen. The wizard saves each completed step to your account. If you
+leave halfway through, sign in on any device to resume at the first unfinished step.
+
 ```mermaid
 flowchart TD
-    A[Sign in] --> B{Account approved?}
-    B -->|No| C[Wait for approval]
-    C -->|Approved| D{Policies accepted?}
-    B -->|Yes| D
-    D -->|No| E[Review and accept policies]
-    E --> F[Open the site]
-    D -->|Yes| F
+    A[Account approved] --> B[Welcome]
+    B --> C{Any agreements missing?}
+    C -->|Yes| D[Read and accept outstanding policies]
+    C -->|No| E[Review optional settings]
+    D --> E
+    E --> F[Review and finish setup]
+    F --> G[Open the site]
 ```
 
-**Before your first report**, open [Profile](#your-profile) and enter your name,
-phone number, and emergency contact. Your callsign is optional.
+| Step | What to do |
+|---|---|
+| 1. Welcome | Confirm you’re signed in to the right account. |
+| 2. Site agreements | Confirm your age if asked. Read the policies and check any outstanding boxes. You won’t need to agree twice. |
+| 3. Contact information | Check your name and phone. Add an emergency contact before reporting or running a net. Callsigns are optional. |
+| 4. Your area | Choose a time zone and primary NWS office. Enter a ZIP code or Home coordinates if you wish. To use a map later, open **Places → Home & Work**. |
+| 5. Privacy and tracking | Choose who sees each part of your profile and whether live tracking starts, asks, or stays off at sign-in. |
+| 6. Live map | Choose a Home radar or leave it on Automatic. If display syncing is on, choose a map style and whether to show radar. |
+| 7. Review | Check your settings and choose **Finish setup**. |
+
+On step 5, expand **Choose who sees each profile detail** to review who can
+see your phone number, emergency contact, location history, and other information.
+
+![First sign-in privacy and tracking options](images/onboarding-privacy.png)
+
+Use **Save and continue** on steps 3–6 to keep your changes. **Skip for now**
+keeps the previous values. **Back** returns to the preceding step without saving
+the current form. After you finish, use [Profile](#your-profile), [Places](#places),
+and the [map](#the-live-map) to make changes.
 
 ## The live map
 

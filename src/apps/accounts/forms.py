@@ -70,8 +70,8 @@ def _policy_label(doc):
 class PolicyFieldsMixin:
     """Adds one required checkbox per current policy document (FR-103)."""
 
-    def add_policy_fields(self):
-        self.policy_documents = policies.current_documents()
+    def add_policy_fields(self, documents=None):
+        self.policy_documents = policies.current_documents() if documents is None else documents
         for doc in self.policy_documents:
             if doc.slug == policies.PRIVACY:
                 self.fields["privacy_version"] = forms.CharField(
@@ -158,12 +158,12 @@ class SignupExtraForm(PolicyFieldsMixin, forms.Form):
 class AgreeForm(PolicyFieldsMixin, forms.Form):
     """For accounts created before signup asked (e.g. the bootstrap admin)."""
 
-    def __init__(self, *args, user, **kwargs):
+    def __init__(self, *args, user, documents=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
         if user.age_attested_at is None:
             self.fields["age_attested"] = forms.BooleanField(required=True, label=AGE_LABEL)
-        self.add_policy_fields()
+        self.add_policy_fields(documents)
 
     def save(self, request):
         if "age_attested" in self.fields:
@@ -479,6 +479,7 @@ class AddPersonForm(forms.Form):
                 approval_decided_by=by,
                 approval_decided_at=timezone.now(),
                 approval_note="Created by an administrator",
+                onboarding_step="welcome",
                 created_by=by,
                 modified_by=by,
             )

@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -44,6 +45,17 @@ class PolicyGateMiddleware:
         # Waiting for an administrator: only account pages, policies and sign-out.
         if user.approval_status != User.Approval.APPROVED and not path.startswith(EXEMPT_PREFIXES):
             return redirect("account_pending")
+        # Even signups that already accepted the policies have preferences to review.
+        if user.is_approved and user.onboarding_step and settings.SERVICE_ROLE != "admin":
+            if (
+                path == reverse("account_agree")
+                or path.startswith(GATED_UNDER_ACCOUNTS)
+                or not path.startswith(EXEMPT_PREFIXES)
+            ):
+                query = None
+                if request.method == "GET" and path not in ("/", reverse("account_agree")):
+                    query = {"next": request.get_full_path()}
+                return redirect(reverse("account_onboarding", query=query))
         if request.session.get("policies_ok"):
             return None
         if path.startswith(EXEMPT_PREFIXES) and not path.startswith(GATED_UNDER_ACCOUNTS):

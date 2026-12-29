@@ -46,6 +46,8 @@ def _add_standard_role(user):
 
 def approve(user, by, note="", trained=False):
     with transaction.atomic():
+        if not user.is_approved:
+            user.onboarding_step = "welcome"
         user.approval_status = User.Approval.APPROVED
         user.approval_decided_by = by
         user.approval_decided_at = timezone.now()
@@ -55,6 +57,7 @@ def approve(user, by, note="", trained=False):
         user.save(
             update_fields=[
                 "approval_status",
+                "onboarding_step",
                 "approval_decided_by",
                 "approval_decided_at",
                 "approval_note",

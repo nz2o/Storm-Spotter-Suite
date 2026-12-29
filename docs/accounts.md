@@ -34,6 +34,14 @@ can sign in with a verified matching email or use **Forgot password** to set a p
 - **Before reporting or running a net**, members need a name, phone number, and
   emergency contact. They can also add amateur and GMRS callsigns, a DMR ID, and a public safety radio ID.
 
+### After approval
+
+The next public visit opens [first-sign-in setup](manuals/user-guide.md#first-sign-in).
+Members who signed up themselves can review the documents they already accepted.
+Accounts created by an administrator may still need to confirm their age and
+agree to the policies. An administrator can use Config independently of the
+personal wizard on the public site.
+
 ## Site privacy policy
 
 The public address is `/policies/privacy-policy/`. The [bundled policy](privacy-policy.md)

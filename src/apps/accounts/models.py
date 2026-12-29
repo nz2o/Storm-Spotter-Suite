@@ -95,6 +95,8 @@ class User(AbstractUser):
 
     # FR-101: self-attestation of age >= 13, timestamped at registration.
     age_attested_at = models.DateTimeField(null=True, blank=True)
+    # FR-196. Empty for existing members and once setup is finished.
+    onboarding_step = models.CharField(max_length=16, default="", blank=True, editable=False)
     # FR-64: presence, updated by throttled middleware.
     last_seen_at = models.DateTimeField(null=True, blank=True)
 

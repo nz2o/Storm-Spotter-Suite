@@ -148,10 +148,10 @@ def test_console_lists_and_approves(client, admin_user, pending_user, settings):
     assert pending_user.groups.filter(name="standard").exists()
 
 
-def test_approved_user_gets_in(client, pending_user, admin_user):
+def test_approved_user_starts_onboarding(client, pending_user, admin_user):
     approval.approve(pending_user, admin_user)
     client.force_login(pending_user)
-    assert client.get("/").status_code == 200
+    assert client.get("/")["Location"] == "/accounts/welcome/"
 
 
 @pytest.mark.urls("spotter.urls_admin")
@@ -202,6 +202,7 @@ def test_add_person(client, admin_user):
     client.post("/config/accounts/add/", data)
     user = User.objects.get(email="lee@example.org")
     assert user.is_approved and user.approval_decided_by == admin_user
+    assert user.onboarding_step == "welcome"
     assert not user.has_usable_password()
     assert user.callsign == "K4LEE"
     assert EmailAddress.objects.get(user=user).verified
@@ -266,7 +267,8 @@ def test_auto_approve_approved_workspaces_by_default():
 
     SlackConfig.objects.update_or_create(pk=1, defaults={"team_id": "T0OURS"})
     signin.add_trusted_workspace("T0FRIEND", "Friends", None)
-    assert _social_signup("T0OURS").is_approved
+    auto = _social_signup("T0OURS")
+    assert auto.is_approved and auto.onboarding_step == "welcome"
     assert _social_signup("T0FRIEND").is_approved
     assert _social_signup("T0OTHER").approval_status == "pending"
 

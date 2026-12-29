@@ -1,0 +1,71 @@
+{% extends "allauth/layouts/base.html" %}
+{% block head_title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="panel auth-card onboarding">
+  <div class="row">
+    <span class="muted small">Account setup · Step {{ number }} of {{ count }}</span>
+    <progress value="{{ number }}" max="{{ count }}" aria-label="Setup progress"></progress>
+  </div>
+  <h1>{{ title }}</h1>
+  {% if step == "welcome" %}
+    <p>Welcome, {{ user.first_name|default:user.username }}. Your account is approved. Review the site policies, choose what to share, and set up your live map.</p>
+    <p>Each time you continue, we save that step to your account. If you sign out, you can pick up where you left off on any device.</p>
+    <p class="muted">You can skip optional settings and change them later.</p>
+  {% elif step == "policies" %}
+    {% if accepted %}
+      <p>No new agreement needed. Select a title to read the current version.</p>
+      <ul>{% for doc in accepted %}<li><a href="{% url 'policy' doc.slug %}" target="_blank" rel="noopener">{{ doc.title }}</a></li>{% endfor %}</ul>
+    {% endif %}
+    {% if form.policy_documents %}<p>Open each policy below, then check its box to agree.</p>{% endif %}
+  {% elif step == "contact" %}
+    <p>To send storm reports or run a net, you’ll need a full name, a phone number, and an emergency contact. You can finish these in Profile later.</p>
+  {% elif step == "location" %}
+    <p>Choose how times appear and which forecast area to use. A ZIP code is enough for an approximate location. A Home pin takes priority over your ZIP code.</p>
+  {% elif step == "privacy" %}
+    <p>Your name and callsign remain visible. Officials who verify your reports can see your contact number on those reports.</p>
+  {% elif step == "display" %}
+    {% if not form.theme %}<p>Display syncing is off. Choose the style and layers on each device’s map.</p>{% endif %}
+  {% elif step == "review" %}
+    <p>You can change these choices later in Profile, Places, and the map’s Layers menu.</p>
+    <dl>
+      <dt>Member</dt><dd>{{ user.display_name }}</dd>
+      <dt>Time zone</dt><dd>{{ user.time_zone|default:"Site default" }}</dd>
+      <dt>Forecast office</dt><dd>{{ office.office_id|default:"Site default" }}</dd>
+      <dt>Spotter directory</dt><dd>{{ user.profile_public|yesno:"Listed,Hidden" }}</dd>
+      <dt>Tracking at sign-in</dt><dd>{{ tracking }}</dd>
+      <dt>Home radar</dt><dd>{{ user.home_radar|default:"Automatic" }}</dd>
+      {% if map_settings.theme %}<dt>Map</dt><dd>{{ map_settings.theme|capfirst }} · Radar {{ map_settings.radar|yesno:"on,off" }}</dd>{% endif %}
+    </dl>
+    {% if missing %}<p class="result warn">Before you submit reports or use net control, complete these items in Profile: {{ missing|join:", " }}.</p>{% endif %}
+  {% endif %}
+  <form method="post" class="stack auth-form">
+    {% csrf_token %}
+    <input type="hidden" name="step" value="{{ step }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if step == "privacy" %}
+      {{ form.non_field_errors }}
+      <label class="check">{{ form.profile_public }} <span>{{ form.profile_public.label }}</span></label>
+      <label>{{ form.at_sign_in.label }}{{ form.at_sign_in }}</label>
+      {{ form.at_sign_in.errors }}
+      <small class="muted" id="{{ form.at_sign_in.auto_id }}_helptext">{{ form.at_sign_in.help_text }}</small>
+      <details{% if form.errors %} open{% endif %}>
+        <summary>Choose who sees each profile detail</summary>
+        <p class="muted small">Other spotters are approved members. Officials include administrators, moderators, public safety staff, and net control for their nets.</p>
+        <div class="stack">
+          {% for field in form.rows %}
+            <label>{{ field.label }}{{ field }}{{ field.errors }}</label>
+          {% endfor %}
+        </div>
+      </details>
+    {% elif form %}
+      {% include "accounts/_form_fields.html" %}
+    {% endif %}
+    <div class="row">
+      <button class="btn primary" name="action" value="continue">{% if step == "review" %}Finish setup{% elif optional %}Save and continue{% else %}Continue{% endif %}</button>
+      {% if optional %}<button class="btn" name="action" value="skip" formnovalidate>Skip for now</button>{% endif %}
+      {% if number > 1 %}<button class="btn" name="action" value="back" formnovalidate>Back</button>{% endif %}
+    </div>
+  </form>
+  <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn small" type="submit">Sign out</button></form>
+</section>
+{% endblock %}
