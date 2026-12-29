@@ -24,7 +24,6 @@
 - [NWS alerts and Slack relay](../alerts.md)
 - [Read-only API](../api.md)
 - [Keys, database logins, and PostgreSQL tuning](../infrastructure.md)
-- [GitLab CI/CD for maintainers](../local pipeline guide)
 - [Requirements and implementation status](../requirements.md)
 
 ## Screenshots and diagrams

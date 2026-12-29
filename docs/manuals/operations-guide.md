@@ -260,12 +260,23 @@ Never run `down -v` unless you mean to delete the database, the keys and the upl
 
 ## Development and CI
 
-- [GitLab CI/CD](../local pipeline guide) runs only for merge requests (deploy to dev) and `vX.Y.Z` tags (deploy to
+- GitLab CI/CD runs only for merge requests (deploy to dev) and `vX.Y.Z` tags (deploy to
   production): ruff, the missing-migration check, `manage.py check` with the APRS settings,
   pytest against PostGIS and Redis, SAST and secret detection, the image build and deploy.
 - **After changing `docker/db`,** set `DB_IMAGE` in `.gitlab-ci.yml` to the tag
   `tests/test_db_image.py` asks for.
 - **Database changes** update [mvp1-ddl.sql](../schema/mvp1-ddl.sql) and add a round to
   [mvp1-schema-review.md](../schema/mvp1-schema-review.md).
-- [local maintainer notes](../../local maintainer notes) lists the project's standing rules and how to run the CI
-  checks locally.
+- Set the GitLab project variables below before running CI. Use the default environment
+  scope so GitLab can select a runner before a job starts.
+
+| Setting | Development | Production |
+|---|---|---|
+| Runner tag | `SSS_DEV_RUNNER` | `SSS_PRODUCTION_RUNNER` |
+| Public host port | `SSS_DEV_PORT` | `SSS_PRODUCTION_PORT` |
+| Admin host port | `SSS_DEV_ADMIN_PORT` | `SSS_PRODUCTION_ADMIN_PORT` |
+| Environment URL | `SSS_DEV_URL` | `SSS_PRODUCTION_URL` |
+
+The development runner also handles lint, tests and image builds. Its tag must be
+available to merge request pipelines. Keep deployment secrets in the separate
+environment-scoped file variables.

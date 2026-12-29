@@ -22,7 +22,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-`docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below). To run the latest dev image on another server by hand, see [local deployment guide](local deployment guide).
+`docker-compose.yml` is for local development: it builds the image from source and bind-mounts `src/`, so code changes reload without a rebuild. Deployed environments use `docker-compose.deploy.yml` instead (see CI/CD below). See [Deploying](manuals/install-guide.md#deploying) for manual installation.
 
 For local commands in this guide, use `docker compose`. For a deployed stack, use the same project name and Compose file you used at startup, for example `docker compose -p storm-spotter-suite -f docker-compose.deploy.yml`.
 
@@ -136,4 +136,4 @@ and the [Site settings screenshot](manuals/configuration-guide.md#settings-and-t
 
 ## CI/CD
 
-You can build and run the GitHub source with Docker Compose. Only the maintainer needs access to the [private deployment pipeline](local pipeline guide).
+You can build and run the GitHub source with Docker Compose. The maintainer runs deployments from GitLab.

@@ -6,6 +6,11 @@
 *.key
 secrets/
 
+# Local maintainer instructions and deployment guides
+/AGENTS.md
+/docs/gitlab-ci.md
+/docs/manual-deploy.md
+
 # Python
 __pycache__/
 *.py[cod]

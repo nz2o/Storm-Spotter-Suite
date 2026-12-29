@@ -1,8 +1,7 @@
 # Install guide
 
 Use this guide to deploy a server. For a development build, see
-[Local installation](../installation.md#local-installation). The
-step-by-step commands for a server outside CI are in [local deployment guide](../local deployment guide).
+[Local installation](../installation.md#local-installation).
 
 ## What you need
 
@@ -39,9 +38,8 @@ step-by-step commands for a server outside CI are in [local deployment guide](..
 
 ## Deploying
 
-- **Maintainers** — The [GitLab pipeline](../local pipeline guide) deploys from the self-hosted instance.
+- **Maintainers** — The GitLab pipeline deploys from the self-hosted instance.
 - **By hand** — Use the deployment Compose file on your Docker host.
-  Follow [local deployment guide](../local deployment guide). In short:
 
 ```sh
 mkdir storm-spotter-suite && cd storm-spotter-suite

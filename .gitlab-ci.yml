@@ -1,5 +1,4 @@
 # Storm Spotter Suite: lint, test, build, and deploy the Docker stack.
-# Same model as example's pipeline and the pipeline templates snippets.
 #
 # Pipelines run ONLY for an open merge request's pipeline (dev), or a vX.Y.Z tag push
 # (release). A plain push to any branch (including main, or a feature branch with no
@@ -22,14 +21,13 @@
 #
 # Deploy targets (docker-compose.deploy.yml, NOT docker-compose.yml, which is
 # local-dev-only: it builds from source and bind-mounts src/):
-#   dev        -> dev-runner runner, one shared dev stack, redeployed on every
+#   dev        -> development runner, one shared dev stack, redeployed on every
 #                 MR pipeline. "Latest MR wins."
-#   production -> release-runner runner, redeployed automatically on every release tag.
+#   production -> production runner, redeployed automatically on every release tag.
 # Each environment is its own compose project (-p), so its database/media volumes
 # persist across redeploys and never collide with the other environment's.
 #
-# Runner prerequisite (both release-runner and dev-runner; see
-# pipeline templates): config.toml must mount the host docker socket at
+# Runner prerequisite for both environments: config.toml must mount the host docker socket at
 # /var/run/docker-host.sock (NOT /var/run/docker.sock, which the build job's dind
 # service needs for itself). Build jobs also need privileged = true for dind.
 #
@@ -64,7 +62,7 @@ include:
 default:
   # Applies to every job, including the included SAST / Secret Detection jobs.
   tags:
-    - dev-runner
+    - $SSS_DEV_RUNNER
 
 variables:
   # Let the SAST / Secret Detection templates run in MR pipelines (the only branch
@@ -212,7 +210,7 @@ test:
   services:
     - docker:27-dind
   variables:
-    # Non-TLS dind, as in pipeline templates (this runner's dind service doesn't
+    # Non-TLS dind (this runner's dind service doesn't
     # honor a job-level DOCKER_TLS_CERTDIR override).
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -297,15 +295,15 @@ deploy-dev:
         docker push "$CI_REGISTRY_IMAGE/db:$tag"
       done
   tags:
-    - dev-runner
+    - $SSS_DEV_RUNNER
   variables:
     COMPOSE_PROJECT_NAME: storm-spotter-suite-dev
-    HOST_PORT: "8000"
-    ADMIN_HOST_PORT: "8001"
+    HOST_PORT: "$SSS_DEV_PORT"
+    ADMIN_HOST_PORT: "$SSS_DEV_ADMIN_PORT"
   environment:
     name: dev
-    url: https://example.org
-    # Deliberately NOT on_stop: stop-dev (same lesson as example): GitLab
+    url: $SSS_DEV_URL
+    # Deliberately NOT on_stop: stop-dev: GitLab
     # auto-runs an environment's on_stop job when the branch that deployed it is
     # deleted (e.g. auto-merge + delete source branch), which would tear down the
     # shared "latest MR wins" dev stack. stop-dev below is a plain manual job instead.
@@ -331,21 +329,21 @@ deploy-release:
         docker push "$CI_REGISTRY_IMAGE/db:$tag"
       done
   tags:
-    - release-runner
+    - $SSS_PRODUCTION_RUNNER
   variables:
     COMPOSE_PROJECT_NAME: storm-spotter-suite-production
-    HOST_PORT: "9000"
-    ADMIN_HOST_PORT: "9001"
+    HOST_PORT: "$SSS_PRODUCTION_PORT"
+    ADMIN_HOST_PORT: "$SSS_PRODUCTION_ADMIN_PORT"
   environment:
     name: production
-    url: http://YOUR-HOST:9000
+    url: $SSS_PRODUCTION_URL
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
 stop-dev:
   stage: deploy
   tags:
-    - dev-runner
+    - $SSS_DEV_RUNNER
   image: docker:27
   resource_group: dev
   allow_failure: true
