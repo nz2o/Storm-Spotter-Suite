@@ -96,7 +96,16 @@
   </main>
   <footer class="footer">
     Not a life-safety tool. Follow official NWS warnings and local emergency management.
+    {% url 'policy' 'privacy-policy' as privacy_url %}
+    {% if privacy_url %}<a href="{{ privacy_url }}">Privacy Policy</a>{% endif %}
   </footer>
+  {% if privacy_url %}
+  <dialog id="policy-popup" class="report-dialog" aria-label="Site policy">
+    <form method="dialog" class="report-dialog-close"><button class="btn small" autofocus>Close</button></form>
+    <div class="report-dialog-body" aria-live="polite"></div>
+  </dialog>
+  <script src="{% static 'js/policies.js' %}" defer></script>
+  {% endif %}
   <script nonce="{{ csp_nonce }}">
     /* Times in the viewer's local zone (the profile's, else the site default), for scripts:
        sssTime.hm(iso) "14:05Z" / "09:05 CDT", sssTime.dayHm(iso) adds MM-DD when not

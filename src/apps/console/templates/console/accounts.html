@@ -66,6 +66,7 @@
 
   <section class="panel" id="privacy">
     <h2>Privacy requests</h2>
+    <a class="btn" href="{% url 'console:privacy-policy' %}">Edit privacy policy</a>
     <p class="muted">Who people contact for privacy requests on this site: "what do you have on me", corrections, and copies of anything a data export leaves out. Shown on the privacy policy page, each person's profile page and in their data export. Leave both blank to show "not set yet".</p>
     <form method="post" action="{% url 'console:account-privacy' %}" class="stack">{% csrf_token %}
       {% with f=privacy_form %}

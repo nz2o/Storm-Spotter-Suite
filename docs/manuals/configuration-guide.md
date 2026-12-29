@@ -1,9 +1,8 @@
 # Configuration guide
 
-For administrators setting the site up. It follows the setup wizard's order: the essential
-settings first, then the rest of Config, one area at a time. Every section here is also a
-section of a Config page on the admin site, and the wizard shows the same sections inside
-its steps. Each setting's fine print is in [installation.md](../installation.md).
+Follow the numbered steps during setup. To change one setting later, find its
+menu in the table below. The wizard and **Config** use the same forms.
+See the [technical references](README.md#technical-references) for individual settings.
 
 ![Setup wizard steps](diagrams/setup-flow.png)
 
@@ -26,16 +25,14 @@ folded away.
 
 ## Settings and the env file
 
-- **Config → Site settings** (App Config menu, superusers only) holds the site's
-  addresses, security options, email and data-source URLs. Values are stored in the
-  database and apply within a few seconds in every service, with no restart.
-- **The env file** holds only what's needed before the database can be reached: ports,
-  binds, process counts, Postgres upgrade switches, and the database logins and keys if you
-  don't use generated ones.
-- **Which value counts:** for a setting in both, the one changed last. Each setting on the
-  page says where its value comes from.
-- **Secrets** (the SMTP password, Slack tokens, client secrets) are stored encrypted and
-  never shown again. Leave the field blank to keep the stored one.
+| Where to change a value | What belongs there |
+|---|---|
+| **App Config → Site settings** (superusers) | Site addresses, security, email, and data sources. Changes take effect within seconds. |
+| `.env` | Startup values such as ports, bind addresses, process counts, and database credentials if you supply them. |
+
+If a setting appears in both places, the most recent change wins. **Site settings**
+shows the source of each value. Leave a secret field blank to keep its current value.
+See the [settings reference](../installation.md#configuration) for variable names.
 
 ![Site settings](images/config-site-settings.png)
 
@@ -52,6 +49,8 @@ wizard or in Site settings.
 
 - **Privacy requests:** the person or role, and the email address, that handles privacy
   requests. Shown on the privacy policy, everyone's profile and data downloads.
+- **Edit privacy policy** opens the [Markdown editor](admin-guide.md#edit-the-privacy-policy)
+  under **Privacy requests**. Review the default before opening the site.
 - **Profile photos:** whether photos from people's sign-in provider (Slack, Google,
   Microsoft) are used, and fetching them for everyone now.
 - **Tell administrators in Slack:** a channel that gets a short notice when someone joins

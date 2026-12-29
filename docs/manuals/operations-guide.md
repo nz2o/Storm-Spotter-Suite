@@ -1,8 +1,9 @@
 # Operations guide
 
-For DBAs and technical staff who run the server. It covers how the stack is built, where
-its secrets are, the database, backups, upgrades, monitoring and troubleshooting. Commands
-assume this alias; use your own project name and compose file:
+[Backups](#backups) · [Restore a site](#restore-a-site) · [Upgrades](#upgrades) · [Troubleshooting](#troubleshooting)
+
+The examples use this shell alias. Substitute your project name and Compose file
+in the alias and the volume names throughout this guide.
 
 ```sh
 alias sss='docker compose -p storm-spotter-suite -f docker-compose.deploy.yml'
@@ -147,22 +148,42 @@ chmod 600 keys-*.tgz dbkeys-*.tgz
 
 The key archives are as sensitive as passwords: keep them somewhere safe.
 
-**Restoring into a fresh stack:**
+### Restore a site
 
-1. Put the keys back first, before anything starts:
+Use a fresh stack. Restore the matching `.env` and both key volumes before starting
+services. Replace `YYYY-MM-DD` in the commands with the backup date.
+
+```mermaid
+flowchart TD
+    A[Restore configuration and both key volumes] --> B[Start the database]
+    B --> C[Load the database dump]
+    C --> D{Photos stored locally?}
+    D -->|Yes| E[Restore the media volume]
+    D -->|No| F[Check access to object storage]
+    E --> G[Start the stack and check health]
+    F --> G
+```
+
+1. Restore the keys.
    ```sh
    docker volume create storm-spotter-suite_keys
    docker volume create storm-spotter-suite_dbkeys
    docker run --rm -v storm-spotter-suite_keys:/k -v "$PWD":/b alpine tar xzpf /b/keys-YYYY-MM-DD.tgz --numeric-owner -C /k
    docker run --rm -v storm-spotter-suite_dbkeys:/k -v "$PWD":/b alpine tar xzpf /b/dbkeys-YYYY-MM-DD.tgz --numeric-owner -C /k
    ```
-2. Start the database alone: `sss up -d db`.
+2. Start the database and wait for it to become healthy with `sss up -d --wait db`.
 3. Load the dump (`--no-owner` restores as the superuser; the next start hands the tables
    back to `sss_app`):
    ```sh
    sss exec -T db pg_restore -U spotter -d spotter --clean --if-exists --no-owner < spotter-YYYY-MM-DD.dump
    ```
-4. `sss up -d --wait`. A restored site is already set up, so there's no wizard.
+4. For S3, verify access to the original bucket and skip to step 5. For local photos, restore the media archive.
+   ```sh
+   docker volume create storm-spotter-suite_media
+   docker run --rm -v storm-spotter-suite_media:/m -v "$PWD":/b alpine tar xzpf /b/media-YYYY-MM-DD.tgz --numeric-owner -C /m
+   ```
+5. Run `sss up -d --wait` and [check both sites](install-guide.md#checking-the-install).
+   Confirm that an existing account can sign in and view a saved report. A restored site skips setup.
 
 ## Upgrades
 
@@ -173,15 +194,8 @@ The key archives are as sensitive as passwords: keep them somewhere safe.
 - **The database image:** use `db:19` for the newest tested PostgreSQL 19 build with its
   security fixes; a new major version is a deliberate switch. CI rebuilds the image when
   the upstream `postgis/postgis:19-3.7` image moves on, or once it's six days old.
-- **PostgreSQL 18 → 19** happens by itself the first time the new image starts on 18 data:
-  `pg_upgrade --check`, `pg_upgrade`, extension updates, statistics. `PG_UPGRADE_MODE` is
-  `copy` (default), `clone` or `link`. If it fails, the database doesn't start, the 18 data
-  is untouched, and `.pg-upgrade-failed` stops retries until you delete it. Afterwards,
-  remove the old `18` folder when you're happy.
-- **PostgreSQL 17** stacks move by dump and restore with `docker/pg-upgrade.sh`.
 
-Details, including manual moves, are in
-[installation.md → Upgrading from PostgreSQL 18](../installation.md#upgrading-from-postgresql-18).
+See [PostgreSQL 19 image tags](../infrastructure.md#postgresql-19-images).
 Take a `pg_dump` before any production upgrade.
 
 ## Monitoring
@@ -246,7 +260,7 @@ Never run `down -v` unless you mean to delete the database, the keys and the upl
 
 ## Development and CI
 
-- **CI** runs only for merge requests (deploy to dev) and `vX.Y.Z` tags (deploy to
+- [GitLab CI/CD](../local pipeline guide) runs only for merge requests (deploy to dev) and `vX.Y.Z` tags (deploy to
   production): ruff, the missing-migration check, `manage.py check` with the APRS settings,
   pytest against PostGIS and Redis, SAST and secret detection, the image build and deploy.
 - **After changing `docker/db`,** set `DB_IMAGE` in `.gitlab-ci.yml` to the tag

@@ -1,0 +1,5 @@
+<article class="panel policy">
+  {% if privacy_contact %}{% include "accounts/_privacy_contact.html" with contact=privacy_contact %}{% endif %}
+  {{ html|safe }}
+  {% if doc %}<p class="muted small">Version {{ doc.version }}, effective {{ doc.effective_at|local:"Y-m-d H:i" }}.</p>{% endif %}
+</article>

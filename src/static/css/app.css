@@ -253,6 +253,9 @@ ul.links { padding-left: 18px; margin: 0; }
 ul.links li { margin: 6px 0; }
 table.phones input, table.phones select { width: 100%; }
 article.policy { line-height: 1.6; max-width: 820px; width: min(820px, 100%) !important; }
+#policy-popup { width: min(860px, calc(100vw - 24px)); }
+#policy-popup article, #privacy-policy article { overflow-wrap: anywhere; overflow-x: auto; }
+#privacy-policy textarea { width: 100%; resize: vertical; line-height: 1.5; }
 article.policy h1 { font-size: 22px; }
 article.policy h2 { font-size: 16px; margin-top: 18px; }
 

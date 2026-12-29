@@ -40,7 +40,7 @@ GUIDE = [
             Item(
                 "Privacy requests",
                 'Who people contact for privacy requests ("what do you have on me", '
-                "corrections). Shown on the privacy policy, profiles and data exports.",
+                "corrections). Set the contact and review or edit the site privacy policy.",
                 "console:accounts",
                 "privacy",
             ),

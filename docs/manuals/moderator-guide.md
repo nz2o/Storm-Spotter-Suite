@@ -17,25 +17,31 @@ Moderators get a **Moderation** tab in the top bar of the public site. It has th
 
 ## Flagged reports
 
-Any approved member can flag someone else's report from its popup (*🚩 Report a
-problem…*): false or misleading; showing injured or deceased people or other objectionable
-content; personal or casualty details that shouldn't be shared; illegal; harassment; or
-something else.
+Members’ reports appear immediately. An approved member can flag another person’s
+report with **Report a problem**. Open the report and review the flag, notes, and
+photos against the [Code of Conduct](../code-of-conduct.md). You can also open
+**Moderation** directly on a report without waiting for a flag.
 
-For each flag:
+```mermaid
+flowchart TD
+    A[Review the report] --> B{What breaks the rules?}
+    B -->|Nothing| C[Dismiss open flags]
+    B -->|One photo| D[Hide the photo]
+    B -->|The report| E[Choose a reason and hide the report]
+```
 
-- **Hide** takes the report off the map and the lists, and replaces its Slack post with
-  "removed by net control/admin".
-- **Dismiss** closes the flags and leaves the report as it is.
+**Dismiss** closes the flags and leaves the report visible. **Hide** removes the
+report from maps and lists and closes its flags. With Slack bot delivery, the bot
+also deletes its post, replies, and photo uploads. Webhook posts remain in Slack.
 
-Only administrators can delete a report or remove an account.
+**Unhide** restores a report hidden by moderation and posts it again to Slack.
+Net control handles rejected reports separately. Only administrators can delete
+reports or remove accounts.
 
 ## Where reports come from
 
-Storm reports come from signed-in, approved members, and publish straight away. That's why
-moderation works after the fact, through flags. (The database and the Moderation
-statistics already allow for reports sent without an account, which would wait for a
-moderator, but the report form doesn't offer that today.)
+The report form requires an approved account. The diagram shows where moderation
+fits into the reporting process.
 
 ![Report lifecycle](diagrams/report-flow.png)
 
@@ -67,10 +73,8 @@ which they need to verify reports.
 
 Moderators see these Statistics tabs on the public site, besides the public ones:
 
-- **Moderation:** what's waiting now (flags, and reports without an account if those
-  are ever offered, with the oldest's age); for a date range, how many were approved or rejected and how long it
-  took; rejected reports by reason; flags by reason with how many were hidden, dismissed
-  or still open.
+- **Moderation** shows open flags, the oldest waiting item, review times, and outcomes by reason.
+
 - **User activity:** reports, nets, sign-ins and last seen, per person.
 - **Spotter training:** who's overdue, due soon, not recorded or current.
 

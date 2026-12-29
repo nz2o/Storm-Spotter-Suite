@@ -1,8 +1,8 @@
 # Net control guide
 
-For net control stations (NCS), people with the **Net control** role, and Net Managers.
-The net pages are under **Net** in the top bar of the public site. A dot on it means a net
-is open (gray while on standby).
+Open **Net** in the top bar. A dot means a net is open. A gray dot means standby.
+
+[Start a net](#starting-a-net) · [Run the net](#the-net-control-screen) · [Schedule a net](#scheduled-nets) · [After-action report](#after-the-net)
 
 ![Net lifecycle](diagrams/net-flow.png)
 
@@ -21,19 +21,10 @@ is open (gray while on standby).
 
 ## Before the first net
 
-An administrator sets these up in Data admin:
-
-- **Net types:** Check-in, Weather / SKYWARN, Training, Emergency (ARES / RACES), Traffic,
-  NTS traffic, Public service event, Tactical, Rag chew, Swap / trade, Other.
-- **Sponsoring organizations** (optional; also App Config → Organizations).
-- **Repeaters:** callsign, frequency, offset, tone and location. Each one's *last used*
-  time fills in by itself from nets and APRS.
-- **Activation checklists:** a default one is seeded (announce the net, assign a backup
-  NCS, read the active warnings, confirm liaison to the NWS office, closing
-  announcement). An organization can have its own.
-- **Disposition reasons** for *Not relayed* and *Rejected*.
-- **Callsign authorities:** club and office callsigns, with a trustee (see the
-  [Admin guide](admin-guide.md#callsign-authorities)).
+Ask an administrator to check **Data admin** for net types, repeaters, activation
+checklists, and reasons for **Not relayed** and **Rejected**. If your group uses a
+sponsor or club callsign, check the [organization settings](../nets.md#net-configuration)
+and [callsign permissions](admin-guide.md#callsign-authorities) before going on air.
 
 ## Starting a net
 

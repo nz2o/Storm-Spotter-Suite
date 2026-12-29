@@ -1,25 +1,41 @@
 # User guide
 
-For spotters and members. This guide covers signing in, the live map, sending storm
-reports, your places and your profile.
+[Send a report](#sending-a-storm-report) · [Share your location](#your-status-and-location) · [Change your profile](#your-profile) · [Distress calls](#distress-calls)
 
 > Storm Spotter Suite is not a life-safety tool. In an emergency, call 911 first. Follow
 > official NWS warnings and local emergency management.
+>
+> Read the full [Disclaimer, Safety & Support](../disclaimer.md) for safety guidance,
+> warranty and support terms, and the photo and media release.
 
 ## Signing in
 
-The sign-in page offers the options your site has turned on: **Slack**, **Google**,
-**Microsoft**, **email and password**, or a **passkey**. Two-factor sign-in (an
-authenticator app with recovery codes) and passkeys are optional, from *Two-factor &
-passkeys* in your menu.
+Choose a sign-in method offered by your site. You may see Slack, Google, Microsoft,
+email and password, or a passkey. You can add a passkey or an authenticator app
+under **Two-factor & passkeys**.
 
-**New accounts** give a name, an optional callsign, confirm they're 13 or older, and agree
-to the Privacy Policy, Disclaimer, Trademarks policy and Code of Conduct. Every account is
-approved by an administrator (or automatically, for members of your group's Slack). Until
-then, you'll see that your account is waiting for approval.
+During signup, select **Disclaimer, Safety & Support** or another policy title
+beside its checkbox to read it. You can also open **Privacy Policy** from the
+footer. Choose **Close** or press **Esc** to return.
+Opening a policy leaves the agreement checkbox unchanged.
 
-To send storm reports you also need a **complete profile**: your name, a phone number and
-an emergency contact.
+New members confirm they are at least 13 and accept the site policies. If you see
+**Waiting for approval**, your request is already in. Your site may approve it
+automatically. Otherwise, an administrator reviews it.
+
+```mermaid
+flowchart TD
+    A[Sign in] --> B{Account approved?}
+    B -->|No| C[Wait for approval]
+    C -->|Approved| D{Policies accepted?}
+    B -->|Yes| D
+    D -->|No| E[Review and accept policies]
+    E --> F[Open the site]
+    D -->|Yes| F
+```
+
+**Before your first report**, open [Profile](#your-profile) and enter your name,
+phone number, and emergency contact. Your callsign is optional.
 
 ## The live map
 
@@ -53,10 +69,10 @@ into a thin strip. The map takes the space.
 
 The map's **Layers** panel holds:
 
-- **Radar:** the national mosaic, or a single site's reflectivity, velocity, correlation
-  coefficient, ZDR or storm-relative velocity, with opacity. Single-site products pick the
-  radar nearest you (your live or APRS position, else your Home, else your office) unless
-  you choose one. Set a **home radar** on your profile.
+- **Radar** shows a national mosaic or one station’s products. Choose **Pick on map**
+  to select a station, **Automatic** to let the app choose, or **Home radar** in
+  your profile to save a preference. See [how automatic selection works](../map.md#automatic-radar).
+
 - **Alerts,** with filters for warnings, watches, advisories and statements.
 - **SPC outlook:** Day 1–3 categorical and probabilities, Day 4–8, fire weather.
 - **Surface observations, river gauges, NOAA Weather Radio coverage.**
@@ -97,7 +113,8 @@ Slack (the report is then tied to that warning).
    Beaufort scale or measured, flooding, damage, injuries or fatalities), non-severe (rain,
    snow, sleet, freezing rain, lightning and more) or other, with notes.
 5. **Photos** (optional): from the phone or links, or *Sent via Slack*, *Available on
-   request* or *No photos*.
+   request* or *No photos*. Before uploading, review the
+   [photo and media release](../disclaimer.md#photo-and-media-release).
 
 Confirm the report is accurate, then **Send report**. **No signal?** The report is kept on
 the phone as *Not sent yet* and sent, exactly once, when the connection returns.
@@ -131,7 +148,8 @@ see:
 | Status | Means |
 |---|---|
 | Offline | Not shown |
-| In service, Responding, On site, Mobile | You're out; these start live tracking |
+| In service | You can choose whether to start live tracking |
+| Responding, On site, Mobile | Starts live tracking |
 | Home, Work | You're at your saved place |
 
 - **Live tracking** follows your device and records your position at most once a minute.

@@ -57,6 +57,9 @@ def signup_data(**overrides):
     }
     for slug in policies.SLUGS:
         data[f"policy_{slug}"] = "on"
+    for doc in policies.current_documents():
+        if doc.slug == policies.PRIVACY:
+            data["privacy_version"] = doc.version
     data.update(overrides)
     return data
 
@@ -155,6 +158,7 @@ def test_gate_sends_unagreed_user_to_agree_once(client, synced):
     assert response.status_code == 302
     assert response["Location"].startswith("/accounts/agree/")
     data = {f"policy_{slug}": "on" for slug in policies.SLUGS} | {"age_attested": "on"}
+    data["privacy_version"] = next(d.version for d in synced if d.slug == policies.PRIVACY)
     response = client.post("/accounts/agree/?next=/", data | {"next": "/"})
     assert response.status_code == 302 and response["Location"] == "/"
     assert PolicyAcceptance.objects.filter(user=user).count() == len(policies.SLUGS)
@@ -403,3 +407,76 @@ def test_admin_refuses_non_staff(client):
 
 def test_standard_role_group_exists():
     assert Group.objects.filter(name="standard").exists()
+
+
+@pytest.mark.urls("spotter.urls_admin")
+def test_privacy_editor_publish_preview_and_restore(client, synced):
+    url = "/config/accounts/privacy-policy/"
+    reader = make_user()
+    old = PolicyDocument.objects.get(slug=policies.PRIVACY, is_current=True)
+    data = {
+        "revision": old.content_sha256,
+        "action": "publish",
+        "markdown": "# Local policy\n\n**Our terms**\n\n<script>alert(1)</script>",
+    }
+    client.force_login(reader)
+    assert client.post(url, data).status_code == 302
+    assert not policies.privacy_override()
+    admin = make_user("editor", is_staff=True, is_superuser=True)
+    client.force_login(admin)
+    assert old.content_sha256 in client.get(url).content.decode()
+    preview = client.post(url, data | {"action": "preview"}).content.decode()
+    assert "<strong>Our terms</strong>" in preview and "<script>alert" not in preview
+    assert not policies.privacy_override()
+    for invalid in ["  ", "<script>alert(1)</script>"]:
+        assert client.post(url, data | {"markdown": invalid}).status_code == 200
+        assert not policies.privacy_override()
+    assert client.post(url, data).status_code == 302
+    assert policies.sync_policies()[policies.PRIVACY] == "unchanged"
+    current = PolicyDocument.objects.get(slug=policies.PRIVACY, is_current=True)
+    assert current.title == "Local policy"
+    assert current.pk != old.pk
+    assert PolicyAcceptance.objects.filter(user=reader, document=old).exists()
+    assert not PolicyAcceptance.objects.filter(user=reader, document=current).exists()
+    assert client.post(url, data | {"markdown": "Stale edit"}).status_code == 200
+    client.logout()
+    popup = client.get("/policies/privacy-policy/?popup=1").content.decode()
+    assert "<strong>Our terms</strong>" in popup and "<script" not in popup
+    assert current.version in popup and "<footer" not in popup
+    client.force_login(admin)
+    assert (
+        client.post(url, {"action": "restore", "revision": current.content_sha256}).status_code
+        == 302
+    )
+    assert not policies.privacy_override()
+    old.refresh_from_db()
+    assert old.is_current
+
+
+def test_privacy_popup_and_stale_agreement(client, synced):
+    old = PolicyDocument.objects.get(slug=policies.PRIVACY, is_current=True)
+    user = make_user(agreed=False)
+    client.force_login(user)
+    html = client.get("/accounts/agree/").content.decode()
+    assert 'id="policy-popup"' in html and old.version in html
+    assert policies.publish_privacy("# Revised policy", user, old.content_sha256)
+    data = {f"policy_{slug}": "on" for slug in policies.SLUGS} | {
+        "age_attested": "on",
+        "privacy_version": old.version,
+    }
+    response = client.post("/accounts/agree/", data)
+    assert b"policy changed" in response.content
+    assert not PolicyAcceptance.objects.filter(user=user).exists()
+    new = PolicyDocument.objects.get(slug=policies.PRIVACY, is_current=True)
+    assert (
+        client.post("/accounts/agree/", data | {"privacy_version": new.version}).status_code == 302
+    )
+    assert PolicyAcceptance.objects.filter(user=user, document=new).exists()
+
+
+def test_signup_requires_current_privacy_version(client, synced):
+    data = signup_data()
+    del data["privacy_version"]
+    response = client.post("/accounts/signup/", data)
+    assert b"policy changed" in response.content
+    assert not User.objects.filter(email=data["email"]).exists()
