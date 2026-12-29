@@ -38,6 +38,15 @@ Use this guide to deploy a server. For a development build, see
 
 ## Deploying
 
+For public GitHub Container Registry images, set both variables in the deployment
+environment. Use `dev` for the latest tested main build. Once the first production
+release is published, use `latest` for both images to follow releases.
+
+```dotenv
+APP_IMAGE=ghcr.io/nz2o/storm-spotter-suite:dev
+DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:dev
+```
+
 - **Maintainers** — The GitLab pipeline deploys from the self-hosted instance.
 - **By hand** — Use the deployment Compose file on your Docker host.
 
