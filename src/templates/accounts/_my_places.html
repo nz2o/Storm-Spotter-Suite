@@ -5,25 +5,11 @@
   <form method="post" action="{% url 'account_places' %}" class="stack" id="places-form">{% csrf_token %}
     <div class="places-grid">
       <div class="stack">
-        {% for kind, label, place in place_kinds %}
-        <fieldset class="place-row" data-place="{{ kind }}">
-          <legend><label class="check"><input type="radio" name="placing" value="{{ kind }}"{% if forloop.first %} checked{% endif %}> {% if kind == "home" %}🏠{% else %}💼{% endif %} <b>{{ label }}</b></label></legend>
-          <div class="row">
-            <input type="text" name="{{ kind }}_address" value="{{ place.address|default:'' }}" placeholder="Address, or city and state" aria-label="{{ label }} address" maxlength="200">
-            <button type="button" class="btn small" data-find>Find</button>
-            <button type="button" class="btn small" data-here>Use my location</button>
-          </div>
-          <input type="hidden" name="{{ kind }}_lat" value="{% if place %}{{ place.location.y }}{% endif %}">
-          <input type="hidden" name="{{ kind }}_lon" value="{% if place %}{{ place.location.x }}{% endif %}">
-          <div class="small muted" data-status>{% if place %}Set{% if place.address %}: {{ place.address }}{% else %} on the map{% endif %}{% else %}Not set{% endif %}</div>
-          {% if place %}<label class="check small"><input type="checkbox" name="{{ kind }}_clear" value="1"> Remove {{ label|lower }}</label>{% endif %}
-        </fieldset>
-        {% endfor %}
-        <p class="muted small">Find an address, use your location, or tap the map for the place chosen above; drag the pin to fine-tune.</p>
+        {% include "accounts/_place_fields.html" %}
         <label class="check small"><input type="hidden" name="home_in_positions_shown" value="1"><input type="checkbox" name="home_in_positions" value="1"{% if user.home_in_positions %} checked{% endif %}> <span>Use my Home (else my ZIP code) as where I probably am on the <b>People positions</b> layer, when the app, APRS and Spotter Network haven't placed me recently, and list my Home and Work by name with NWS alerts they're inside (for those who can see that layer, and in the Slack alert posts if the administrators turn that on). That layer is for administrators, or whoever they let see it.</span></label>
         <div class="row"><button class="btn primary" type="submit">Save places</button></div>
       </div>
-      <div id="places-map" class="places-map" role="application" aria-label="Map for placing Home and Work"></div>
+      {% include "accounts/_place_map.html" %}
     </div>
   </form>
 </section>

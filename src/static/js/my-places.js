@@ -17,6 +17,13 @@
   // Roads (dark), Satellite or Topographic, as the site offers them (basemap-picker.js).
   window.sssBaseMaps.attach(map, cfg);
   var markers = {};
+  // A late lookup or device fix must not replace a newer pin or undo Clear.
+  var pending = {};
+  function removePin(kind) {
+    delete pending[kind];
+    if (markers[kind]) map.removeLayer(markers[kind]);
+    delete markers[kind];
+  }
 
   function row(kind) { return form.querySelector('[data-place="' + kind + '"]'); }
   function field(kind, name) { return form.querySelector('[name="' + kind + "_" + name + '"]'); }
@@ -29,6 +36,8 @@
     return L.divIcon({ className: "place-icon", iconSize: [28, 28], html: "<span>" + (cfg.icons[kind] || "📍") + "</span>" });
   }
   function put(kind, lat, lon, how, zoom) {
+    delete pending[kind];
+    field(kind, "lat").disabled = field(kind, "lon").disabled = false;
     field(kind, "lat").value = lat.toFixed(6);
     field(kind, "lon").value = lon.toFixed(6);
     var clear = field(kind, "clear"); if (clear) clear.checked = false;
@@ -46,6 +55,7 @@
 
   Object.keys(cfg.places).forEach(function (kind) {
     var p = cfg.places[kind];
+    if (p.cleared || p.lat == null || p.lon == null) return;
     put(kind, p.lat, p.lon, p.address ? "Set: " + p.address : "Set on the map");
   });
   var pts = Object.keys(markers).map(function (k) { return markers[k].getLatLng(); });
@@ -57,28 +67,83 @@
     put(kind, e.latlng.lat, e.latlng.lng, "Placed on the map — save to keep it");
   });
 
+  form.addEventListener("input", function (ev) {
+    var fs = ev.target.closest("[data-place]");
+    if (!fs) return;
+    var kind = fs.dataset.place;
+    if (ev.target === field(kind, "address")) {
+      removePin(kind);
+      field(kind, "clear").checked = false;
+      field(kind, "lat").disabled = field(kind, "lon").disabled = false;
+      field(kind, "lat").value = field(kind, "lon").value = "";
+      status(kind, "Find the address or tap the map to place a pin.");
+    }
+    if (ev.target === field(kind, "lat") || ev.target === field(kind, "lon")) {
+      removePin(kind);
+      field(kind, "clear").checked = false;
+      status(kind, "Enter both coordinates to place the pin.");
+    }
+    if (ev.target === field(kind, "clear")) {
+      removePin(kind);
+      var lat = field(kind, "lat").value, lon = field(kind, "lon").value;
+      field(kind, "lat").disabled = field(kind, "lon").disabled = ev.target.checked;
+      if (ev.target.checked) status(kind, "Will clear when saved.");
+      else if (lat && lon) put(kind, Number(lat), Number(lon), "Pin restored.");
+      else status(kind, "Not set");
+    }
+  });
+
+  form.addEventListener("change", function (ev) {
+    if (!/_(lat|lon)$/.test(ev.target.name)) return;
+    var kind = ev.target.closest("[data-place]").dataset.place;
+    var lat = field(kind, "lat"), lon = field(kind, "lon");
+    if (lat.value && lon.value && lat.validity.valid && lon.validity.valid) {
+      put(kind, Number(lat.value), Number(lon.value), "Pin set from coordinates.", true);
+    }
+  });
+
+  form.addEventListener("submit", function (ev) {
+    if (ev.submitter && ev.submitter.formNoValidate) return;
+    var kind = Object.keys(pending)[0];
+    if (kind) {
+      ev.preventDefault();
+      status(kind, "Wait for the lookup to finish or tap the map.", true);
+    }
+  });
+
   form.addEventListener("click", function (ev) {
     var fs = ev.target.closest && ev.target.closest("[data-place]");
     if (!fs) return;
     var kind = fs.getAttribute("data-place");
+    var token = {};
+    function failed(message) {
+      if (pending[kind] !== token) return;
+      delete pending[kind];
+      status(kind, message, true);
+    }
     if (ev.target.closest("[data-find]")) {
       var q = field(kind, "address").value.trim();
       if (!q) { status(kind, "Type an address first.", true); return; }
+      pending[kind] = token;
       status(kind, "Looking it up…");
       fetch(cfg.lookupUrl + "?q=" + encodeURIComponent(q), { credentials: "same-origin" })
         .then(function (r) { return r.json(); })
         .then(function (b) {
+          if (pending[kind] !== token) return;
           if (b.ok) put(kind, b.lat, b.lon, "Found — check the pin, then save", true);
-          else status(kind, b.error || "Not found.", true);
+          else failed(b.error || "Not found.");
         })
-        .catch(function () { status(kind, "Couldn't reach the server.", true); });
+        .catch(function () { failed("Couldn't reach the server."); });
     }
     if (ev.target.closest("[data-here]")) {
       if (!navigator.geolocation) { status(kind, "This browser can't share its location.", true); return; }
+      pending[kind] = token;
       status(kind, "Getting your location…");
       navigator.geolocation.getCurrentPosition(function (pos) {
+        if (pending[kind] !== token) return;
+        field(kind, "address").value = "";
         put(kind, pos.coords.latitude, pos.coords.longitude, "Your current location — save to keep it", true);
-      }, function () { status(kind, "Location not available (permission denied?).", true); },
+      }, function () { failed("Location not available (permission denied?)."); },
       { enableHighAccuracy: true, timeout: 15000 });
     }
   });

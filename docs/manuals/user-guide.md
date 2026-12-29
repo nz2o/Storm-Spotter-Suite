@@ -46,10 +46,19 @@ flowchart TD
 | 1. Welcome | Confirm you’re signed in to the right account. |
 | 2. Site agreements | Confirm your age if asked. Read the policies and check any outstanding boxes. You won’t need to agree twice. |
 | 3. Contact information | Check your name and phone. Add an emergency contact before reporting or running a net. Callsigns are optional. |
-| 4. Your area | Choose a time zone and primary NWS office. Enter a ZIP code or Home coordinates if you wish. To use a map later, open **Places → Home & Work**. |
+| 4. Your area | Choose a time zone and primary NWS office. Optionally add a ZIP code and set Home, Work, or both on the map. |
 | 5. Privacy and tracking | Choose who sees each part of your profile and whether live tracking starts, asks, or stays off at sign-in. |
 | 6. Live map | Choose a Home radar or leave it on Automatic. If display syncing is on, choose a map style and whether to show radar. |
 | 7. Review | Check your settings and choose **Finish setup**. |
+
+On step 4, select **Home** or **Work**. Type an address and choose **Find** to
+check the pin, tap the map directly, or choose **Use my location**. Drag the pin
+to adjust it. **Enter coordinates** also accepts latitude and longitude in
+decimal degrees. Repeat for the other place if you like.
+
+To remove a saved pin, check **Clear Home** or **Clear Work**. Choose **Save
+and continue** to apply changes. **Skip for now** keeps both saved places.
+You can edit these same pins later in **Places → Home & Work** or by replaying setup.
 
 On step 5, expand **Choose who sees each profile detail** to review who can
 see your phone number, emergency contact, location history, and other information.

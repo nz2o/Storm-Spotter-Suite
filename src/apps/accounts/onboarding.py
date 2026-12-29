@@ -15,7 +15,7 @@ from apps.alerts.models import Office
 from . import places, policies, prefs, presence
 from .forms import AgreeForm, ProfileForm, SharingForm, normalize_phone
 from .models import User, UserOffice, UserPresence
-from .views import _safe_next
+from .views import _safe_next, places_context
 
 STEPS = {
     "welcome": "Welcome to Storm Spotter Suite",
@@ -114,27 +114,27 @@ class LocationStep(ProfileStep):
             empty_label="Use the site office",
         )
         self.fields["primary"].label_from_instance = lambda o: f"{o.code} — {o.name}"
-        home = places.for_user(user).get("home")
-        self.fields["latitude"] = forms.FloatField(
-            label="Home latitude",
-            min_value=-90,
-            max_value=90,
-            required=False,
-            initial=home.location.y if home else None,
-        )
-        self.fields["longitude"] = forms.FloatField(
-            label="Home longitude",
-            min_value=-180,
-            max_value=180,
-            required=False,
-            initial=home.location.x if home else None,
-            help_text="Decimal degrees. You can also set Home later in Places → Home & Work.",
-        )
+        self.changes = {}
 
     def clean(self):
         data = super().clean()
-        if (data.get("latitude") is None) != (data.get("longitude") is None):
-            raise forms.ValidationError("Enter both Home coordinates or leave both blank.")
+        for kind, label in places.KINDS:
+            if self.data.get(f"{kind}_clear"):
+                self.changes[kind] = {"clear": True}
+                continue
+            address = self.data.get(f"{kind}_address", "").strip()[:200]
+            lat = self.data.get(f"{kind}_lat", "")
+            lon = self.data.get(f"{kind}_lon", "")
+            if not (address or lat or lon):
+                continue
+            change = self.changes[kind] = {"address": address}
+            try:
+                if not lat and not lon:
+                    lat, lon = places.lookup_for_user(self.instance, address)
+                point = places.point(lat, lon)
+                change.update(lat=point.y, lon=point.x)
+            except places.PlaceError as exc:
+                self.add_error(None, f"{label}: {exc}")
         return data
 
     def save(self):
@@ -145,12 +145,8 @@ class LocationStep(ProfileStep):
                 UserOffice.objects.update_or_create(
                     user=self.instance, office=office, defaults={"is_primary": True}
                 )
-        if self.cleaned_data["latitude"] is not None and {"latitude", "longitude"}.intersection(
-            self.changed_data
-        ):
-            places.save(
-                self.instance, "home", self.cleaned_data["latitude"], self.cleaned_data["longitude"]
-            )
+        for kind, change in self.changes.items():
+            places.save(self.instance, kind, **change)
 
 
 class PrivacyStep(SharingForm):
@@ -306,6 +302,8 @@ def wizard(request, replay_step=None):
         "optional": step in OPTIONAL,
         "next": target,
     }
+    if step == "location":
+        context.update(places_context(user, form.changes))
     if step == "review":
         context.update(
             missing=user.missing_profile_items(),

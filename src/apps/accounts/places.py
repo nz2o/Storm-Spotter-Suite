@@ -46,7 +46,7 @@ def geojson(user):
     return {"type": "FeatureCollection", "features": features}
 
 
-def _point(lat, lon):
+def point(lat, lon):
     try:
         lat, lon = float(lat), float(lon)
     except (TypeError, ValueError) as exc:
@@ -67,7 +67,7 @@ def save(user, kind, lat=None, lon=None, address="", clear=False):
         place, _ = SavedPlace.objects.update_or_create(
             user=user,
             kind=kind,
-            defaults={"location": _point(lat, lon), "address": (address or "").strip()[:200]},
+            defaults={"location": point(lat, lon), "address": (address or "").strip()[:200]},
         )
     return place
 
@@ -85,3 +85,23 @@ def lookup(address):
             "Couldn't find that address. Try adding the city and state, or tap the map."
         )
     return found[0], found[1]
+
+
+class LookupLimited(PlaceError):
+    pass
+
+
+def lookup_for_user(user, address):
+    """Share one lookup allowance between Find and saving a typed address."""
+    from django.core.cache import cache
+
+    from apps.core import limits
+    from apps.reports import config
+
+    key = f"places-lookup:{user.pk}"
+    count = cache.get(key, 0)
+    if count >= config.get()["lookups_per_minute"]:
+        limits.site_hit("places_lookup", user)
+        raise LookupLimited("Too many lookups. Try again in a minute.")
+    cache.set(key, count + 1, 60)
+    return lookup(address)

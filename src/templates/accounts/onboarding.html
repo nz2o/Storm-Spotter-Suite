@@ -1,4 +1,8 @@
 {% extends "allauth/layouts/base.html" %}
+{% load static %}
+{% block extra_head %}
+  {% if step == "location" %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}
+{% endblock %}
 {% block head_title %}{{ title }}{% endblock %}
 {% block content %}
 <section class="panel auth-card onboarding">
@@ -41,7 +45,7 @@
     </dl>
     {% if missing %}<p class="result warn">Before you submit reports or use net control, complete these items in Profile: {{ missing|join:", " }}.</p>{% endif %}
   {% endif %}
-  <form method="post" class="stack auth-form">
+  <form method="post" class="stack auth-form"{% if step == "location" %} id="places-form"{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="step" value="{{ step }}">
     <input type="hidden" name="next" value="{{ next }}">
@@ -63,6 +67,13 @@
     {% elif form %}
       {% include "accounts/_form_fields.html" %}
     {% endif %}
+    {% if step == "location" %}
+      <h2>Home and Work (optional)</h2>
+      <p class="muted small">These are the same pins you can edit in Places → Home &amp; Work. Your existing location sharing settings still apply.</p>
+      {% include "accounts/_place_fields.html" %}
+      {% include "accounts/_place_map.html" %}
+      {{ places_config|json_script:"places-config" }}
+    {% endif %}
     <div class="row">
       <button class="btn primary" name="action" value="continue">{% if step == "review" %}Finish setup{% elif optional %}Save and continue{% else %}Continue{% endif %}</button>
       {% if optional %}<button class="btn" name="action" value="skip" formnovalidate>Skip for now</button>{% endif %}
@@ -75,4 +86,12 @@
   <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="btn small" type="submit">Sign out</button></form>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_body %}
+  {% if step == "location" %}
+    <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+    <script src="{% static 'js/basemap-picker.js' %}"></script>
+    <script src="{% static 'js/my-places.js' %}"></script>
+  {% endif %}
 {% endblock %}

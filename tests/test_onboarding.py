@@ -69,15 +69,15 @@ def test_required_agreements_and_resume(client, member):
     assert member.profile_complete and member.callsign == "K4ABC"
     assert member.phones.get().number == "+12055551122"
     Office.objects.get_or_create(code="BMX", defaults={"name": "Birmingham"})
-    assert submit(client, "location", time_zone="America/Denver", latitude="34").status_code == 200
+    assert submit(client, "location", time_zone="America/Denver", home_lat="34").status_code == 200
     assert (
         submit(
             client,
             "location",
             time_zone="America/Denver",
             primary="BMX",
-            latitude="34",
-            longitude="-87",
+            home_lat="34",
+            home_lon="-87",
         ).status_code
         == 302
     )
@@ -228,3 +228,81 @@ def test_replay_cannot_bypass_first_setup_or_approval(client, member):
     policies.record_acceptances(member, policies.current_documents(), None)
     assert client.get(url)["Location"] == "/accounts/pending/"
     assert b"Replay account setup" not in client.get("/accounts/profile/").content
+
+
+def test_location_picker_address_and_adjusted_pin(client, member, monkeypatch):
+    from apps.reports import geocode
+
+    member.onboarding_step = "location"
+    member.save()
+    page = client.get(URL).content.decode()
+    assert 'id="places-map"' in page and "js/my-places.js" in page
+    assert 'name="home_address"' in page and 'name="work_address"' in page
+    calls = []
+
+    def lookup(queries, remember=True):
+        calls.append((queries, remember))
+        return 34.25, -87.5, "test"
+
+    monkeypatch.setattr(geocode, "lookup", lookup)
+    response = submit(
+        client,
+        "location",
+        home_address="123 Sample Rd",
+        work_address="Office",
+        work_lat="34.2",
+        work_lon="-87.1",
+    )
+    assert response.status_code == 302
+    assert calls == [(["123 Sample Rd"], False)]
+    home = member.saved_places.get(kind="home")
+    work = member.saved_places.get(kind="work")
+    assert home.address == "123 Sample Rd" and home.location.y == 34.25
+    assert work.address == "Office" and work.location.x == -87.1
+    submit(client, "privacy", "back")
+    restored = client.get(URL)
+    assert b"123 Sample Rd" in restored.content
+    assert restored.context["places_config"]["places"]["home"]["lat"] == 34.25
+    assert restored.context["places_config"]["places"]["work"]["lon"] == -87.1
+    submit(client, "location", "skip", home_clear="1", work_clear="1")
+    assert member.saved_places.count() == 2
+
+
+def test_replay_places_clear_independently_and_preserve_invalid_edits(client, member, monkeypatch):
+    from apps.accounts import places
+
+    member.onboarding_step = ""
+    member.save()
+    policies.record_acceptances(member, policies.current_documents(), None)
+    places.save(member, "home", 33, -87, "Original home")
+    places.save(member, "work", 34, -88, "Original work")
+    url = "/accounts/profile/setup/location/"
+    page = client.get(url).content
+    assert b"Original home" in page and b"Original work" in page
+    assert b"Clear Home" in page and b"Clear Work" in page
+    data = {"step": "location", "action": "continue"}
+    invalid = client.post(url, data | {"home_clear": "1", "work_lat": "99", "work_lon": "-86"})
+    assert invalid.status_code == 200
+    assert b"Work:" in invalid.content
+    assert b'name="home_clear" value="1" checked' in invalid.content
+    assert member.saved_places.count() == 2
+
+    def no_match(address):
+        raise places.PlaceError("No match")
+
+    monkeypatch.setattr(places, "lookup", no_match)
+    bad = client.post(
+        url, data | {"work_address": "No match", "home_lat": "33.1", "home_lon": "-86.3"}
+    )
+    assert b"Work: No match" in bad.content
+    assert bad.context["places_config"]["places"]["home"]["lat"] == 33.1
+    assert b'value="No match"' in bad.content
+    assert member.saved_places.get(kind="home").location.y == 33
+    assert (
+        client.post(url, data | {"home_clear": "1", "home_address": "Old home"}).status_code == 302
+    )
+    assert member.saved_places.get().kind == "work"
+    assert client.post(url, data | {"work_clear": "1"}).status_code == 302
+    assert not member.saved_places.exists()
+    assert client.post(url, data).status_code == 302
+    assert not member.saved_places.exists()
