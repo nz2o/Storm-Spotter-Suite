@@ -1,18 +1,18 @@
 # Storm Spotter Suite: lint, test, build, and deploy the Docker stack.
 #
 # MR pipelines deploy to internal dev. Protected main pushes publish GHCR dev.
-# Protected release tags deploy production before publishing GHCR latest.
+# Protected release tags publish GHCR latest. Production deployment is manual.
 # The GHCR maintenance schedule runs only the cleanup job.
 #
-# Stages: lint -> test -> build -> deploy -> publish. SAST and Secret Detection (GitLab job
+# Stages: lint -> test -> build -> deploy -> publish -> production. SAST and Secret Detection (GitLab job
 # templates) run in the test stage of MR pipelines too.
 #
 # Tagging (every build also gets an immutable :<commit sha> tag):
 #   MR pipeline       -> :dev            (always overwritten: one shared dev image), moved
 #                                         by deploy-dev only once tests pass and dev runs it
-#   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by deploy-release, after tests)
+#   vX.Y.Z git tag    -> :vX.Y.Z and :latest (pushed by ghcr-publish, after tests)
 # The database image ($DB_IMAGE, pinned by content) gets moving tags too: db:dev
-# (deploy-dev), db:latest (deploy-release), and db:19, the PostgreSQL major version
+# (deploy-dev), db:latest (ghcr-publish), and db:19, the PostgreSQL major version
 # (both), which follows fixes but never a new major version.
 #
 # Speed: build jobs start at once (needs: []), alongside lint and tests, and reuse the
@@ -23,7 +23,7 @@
 # local-dev-only: it builds from source and bind-mounts src/):
 #   dev        -> development runner, one shared dev stack, redeployed on every
 #                 MR pipeline. "Latest MR wins."
-#   production -> production runner, redeployed automatically on every release tag.
+#   production -> production runner, manual job after release publication.
 # Each environment is its own compose project (-p), so its database/media volumes
 # persist across redeploys and never collide with the other environment's.
 #
@@ -62,6 +62,7 @@ stages:
   - build
   - deploy
   - publish
+  - production
 
 include:
   - template: Jobs/SAST.gitlab-ci.yml
@@ -249,7 +250,7 @@ build-release:
     - docker build --pull --cache-from "$IMAGE:latest" --build-arg BUILDKIT_INLINE_CACHE=1
       -f docker/Dockerfile --tag "$IMAGE:$CI_COMMIT_SHA" .
     - docker push "$IMAGE:$CI_COMMIT_SHA"
-    # :vX.Y.Z and :latest are pushed by deploy-release, once tests have passed.
+    # :vX.Y.Z and :latest are pushed by ghcr-publish, once tests have passed.
   rules:
     - if: *main_push
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
@@ -263,7 +264,7 @@ build-release:
   image: docker:27
   variables:
     DOCKER_HOST: "unix:///var/run/docker-host.sock"
-    # Deploy the immutable :<sha> tag this pipeline built, not the moving :dev/:latest.
+    # Dev uses the commit SHA. Production overrides this with the release tag.
     APP_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
   script:
     # See the header comment on why this copy (not just referencing $ENV_FILE
@@ -323,25 +324,14 @@ deploy-dev:
 
 deploy-release:
   extends: .deploy_template
-  needs: [build-release, test, db-image]
+  stage: production
+  needs: [ghcr-publish, db-image]
   resource_group: production
-  script:
-    - !reference [.deploy_template, script]
-    - |
-      for tag in "$CI_COMMIT_TAG" latest; do
-        docker tag "$APP_IMAGE" "$CI_REGISTRY_IMAGE:$tag"
-        docker push "$CI_REGISTRY_IMAGE:$tag"
-      done
-    # The released database image as db:latest, and db:<PostgreSQL major> (db:19).
-    - |
-      db_tag="${DB_IMAGE##*:}"
-      for tag in latest "${db_tag%%-*}"; do
-        docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:$tag"
-        docker push "$CI_REGISTRY_IMAGE/db:$tag"
-      done
   tags:
     - $SSS_PRODUCTION_RUNNER
   variables:
+    APP_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+    DB_IMAGE: "$CI_REGISTRY_IMAGE/db:$CI_COMMIT_TAG"
     COMPOSE_PROJECT_NAME: storm-spotter-suite-production
     HOST_PORT: "$SSS_PRODUCTION_PORT"
     ADMIN_HOST_PORT: "$SSS_PRODUCTION_ADMIN_PORT"
@@ -349,7 +339,9 @@ deploy-release:
     name: production
     url: $SSS_PRODUCTION_URL
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: &protected_release '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+      when: manual
+      allow_failure: true
 
 stop-dev:
   stage: deploy
@@ -387,7 +379,7 @@ ghcr-publish:
     action: access
   rules:
     - if: *main_push
-    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+    - if: *protected_release
   script:
     - |
       set -eu
@@ -404,6 +396,18 @@ ghcr-publish:
       target=ghcr.io/nz2o/storm-spotter-suite
       docker pull "$app"
       docker pull "$DB_IMAGE"
+      # Keep a versioned pair in GitLab for later manual deployment.
+      if [ "$tag" = latest ]; then
+        for release_tag in "$CI_COMMIT_TAG" latest; do
+          docker tag "$app" "$CI_REGISTRY_IMAGE:$release_tag"
+          docker push "$CI_REGISTRY_IMAGE:$release_tag"
+          docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:$release_tag"
+          docker push "$CI_REGISTRY_IMAGE/db:$release_tag"
+        done
+        db_tag="${DB_IMAGE##*:}"
+        docker tag "$DB_IMAGE" "$CI_REGISTRY_IMAGE/db:${db_tag%%-*}"
+        docker push "$CI_REGISTRY_IMAGE/db:${db_tag%%-*}"
+      fi
       printf '%s' "$GHCR_PUBLISH_TOKEN" | docker login ghcr.io -u nz2o --password-stdin
       docker tag "$DB_IMAGE" "$target/db:$tag"
       docker tag "$app" "$target:$tag"

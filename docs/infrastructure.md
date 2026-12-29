@@ -80,6 +80,7 @@ For deployments outside CI, set `DB_IMAGE` to the PostgreSQL 19 image in your re
 | Tag | Moved by | Follows |
 |---|---|---|
 | `<registry>/<project>/db:dev` | each dev deploy, after tests | whatever dev runs, like the app's `:dev` |
+| `<registry>/<project>/db:vX.Y.Z` | release pipeline | version used by the manual production job |
 | `<registry>/<project>/db:latest` | each release | the released image, like the app's `:latest` |
 | `<registry>/<project>/db:19` (recommended) | each dev deploy and release, after tests | the newest tested build of PostgreSQL 19, with its fixes; a new major version is a deliberate switch to `db:20` |
 | `<registry>/<project>/db:19-3.7-<hash>` (`DB_IMAGE` in `.gitlab-ci.yml`) | nothing | pinned |

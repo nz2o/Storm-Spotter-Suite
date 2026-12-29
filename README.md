@@ -12,6 +12,24 @@ Spotters can share reports and locations on a live map, net control stations can
 ## Why was this built, instead of using someone else's existing solution?
 See: [The Boring History/Old Men Arguing](docs/history.md)
 
+## Start with Docker
+
+On a Linux x86-64 host with Docker Engine, Docker Compose and curl, run these commands
+from a directory where you can create a new `storm-spotter-suite` folder.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh -o install.sh
+sh install.sh latest
+```
+
+The [installer](install.sh) pulls the public release images and starts both sites
+on localhost. Open [first-time setup](http://127.0.0.1:8001/setup/) on the Docker host
+and use the command printed by the installer to get your one-time code.
+
+See the [install guide](docs/manuals/install-guide.md#deploying) for remote access,
+manual installation and release images. Read the [release notes](CHANGELOG.md)
+before updating an existing site.
+
 ## Start here
 
 | I want to… | Where to start |
