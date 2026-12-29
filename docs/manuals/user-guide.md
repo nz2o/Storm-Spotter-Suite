@@ -14,9 +14,10 @@ Choose a sign-in method offered by your site. You may see Slack, Google, Microso
 email and password, or a passkey. You can add a passkey or an authenticator app
 under **Two-factor & passkeys**.
 
-During signup, select **Disclaimer, Safety & Support** or another policy title
-beside its checkbox to read it. You can also open **Privacy Policy** from the
-footer. Choose **Close** or press **Esc** to return.
+Open **Privacy Policy**, **Disclaimer**, or **Code of Conduct** from the footer.
+During signup, you can also select the policy title beside its checkbox.
+Choose **Close** or press **Esc** to return. The **GitHub** link at the bottom
+right opens the project repository in a new tab.
 Opening a policy leaves the agreement checkbox unchanged.
 
 New members confirm they are at least 13 and accept the site policies. If you see

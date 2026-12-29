@@ -90,6 +90,18 @@ def test_repo_policies_sync_with_titles(synced):
     assert {d.title for d in synced} >= {"Privacy Policy", "Code of Conduct"}
 
 
+@pytest.mark.parametrize("urlconf", ["spotter.urls_public", "spotter.urls_admin"])
+def test_footer_links(client, urlconf):
+    with override_settings(ROOT_URLCONF=urlconf):
+        page = client.get("/accounts/login/").content.decode()
+        footer = page.split('<footer class="footer">')[1].split("</footer>")[0]
+        for slug in ("privacy-policy", "disclaimer", "code-of-conduct"):
+            assert f'href="/policies/{slug}/"' in footer
+            popup = client.get(f"/policies/{slug}/?popup=1")
+            assert b'<article class="panel policy">' in popup.content
+        assert 'href="https://github.com/nz2o/Storm-Spotter-Suite"' in footer
+
+
 def test_policy_page_renders_and_rewrites_links(client, synced):
     response = client.get("/policies/privacy-policy/")
     assert response.status_code == 200

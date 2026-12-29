@@ -118,7 +118,7 @@ and the [Site settings screenshot](manuals/configuration-guide.md#settings-and-t
 
 ## After setup
 
-- Check the [Disclaimer, Safety & Support](disclaimer.md) link on the signup form before inviting members.
+- Before inviting members, check that **Privacy Policy**, **Disclaimer**, and **Code of Conduct** open from the footer. The **GitHub** link opens the public repository in a new tab.
 - Review **Config → Accounts → Privacy requests**. Set a contact and [customize the privacy policy](manuals/admin-guide.md#edit-the-privacy-policy) before inviting members. Database backups include the published override.
 - Follow the [configuration guide](manuals/configuration-guide.md) to enable optional services.
 - Review [keys and database logins](infrastructure.md) and [back up the database and key volumes](manuals/operations-guide.md#backups).
