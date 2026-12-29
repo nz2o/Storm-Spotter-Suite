@@ -1,7 +1,7 @@
 # Install guide
 
-For whoever deploys the server. This guide gets a stack running and through first-time
-setup. Every setting is explained in [installation.md](../installation.md), and the
+Use this guide to deploy a server. For a development build, see
+[Local installation](../installation.md#local-installation). The
 step-by-step commands for a server outside CI are in [local deployment guide](../local deployment guide).
 
 ## What you need
@@ -39,13 +39,8 @@ step-by-step commands for a server outside CI are in [local deployment guide](..
 
 ## Deploying
 
-There are two ways in:
-
-- **GitLab CI/CD** (how dev and production are deployed): a merge request pipeline
-  deploys to dev, and a `vX.Y.Z` tag deploys to production. The env file is the GitLab
-  `ENV_FILE` variable, scoped per environment. See *CI/CD* in
-  [installation.md](../installation.md#one-time-gitlab--runner-setup) for the runner setup.
-- **By hand, on any Docker host,** with `docker-compose.deploy.yml` and a published image.
+- **Maintainers** — The [GitLab pipeline](../local pipeline guide) deploys from the self-hosted instance.
+- **By hand** — Use the deployment Compose file on your Docker host.
   Follow [local deployment guide](../local deployment guide). In short:
 
 ```sh
@@ -167,8 +162,7 @@ docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
 ```
 
 Every app container applies any migrations its image has before it starts, so updating
-containers one at a time (Dockhand, Watchtower) is safe too. A database on PostgreSQL 18
-is moved to 19 by itself the first time the new database image starts. See the
+containers one at a time (Dockhand, Watchtower) is safe too. See the
 [Operations guide](operations-guide.md#upgrades).
 
 ## Next steps

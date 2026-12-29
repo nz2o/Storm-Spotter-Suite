@@ -366,10 +366,10 @@ def policy(request, slug):
     text = policies.read_policy(slug)
     if text is None:
         raise Http404
-    doc = PolicyDocument.objects.filter(slug=slug, is_current=True).first()
+    doc = PolicyDocument.objects.filter(slug=slug, content_sha256=policies.digest(text)).first()
     return render(
         request,
-        "accounts/policy.html",
+        "accounts/_policy.html" if request.GET.get("popup") == "1" else "accounts/policy.html",
         {
             "html": policies.render_markdown(text),
             "doc": doc,

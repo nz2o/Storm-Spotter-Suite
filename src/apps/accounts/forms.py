@@ -73,11 +73,24 @@ class PolicyFieldsMixin:
     def add_policy_fields(self):
         self.policy_documents = policies.current_documents()
         for doc in self.policy_documents:
+            if doc.slug == policies.PRIVACY:
+                self.fields["privacy_version"] = forms.CharField(
+                    widget=forms.HiddenInput, initial=doc.version, required=False
+                )
             self.fields[f"policy_{doc.slug}"] = forms.BooleanField(
                 required=True,
                 label=_policy_label(doc),
                 error_messages={"required": "You must agree to continue."},
             )
+
+    def clean(self):
+        data = super().clean()
+        version = data.get("privacy_version")
+        if any(d.slug == policies.PRIVACY and d.version != version for d in self.policy_documents):
+            raise forms.ValidationError(
+                "The privacy policy changed. Reload this page and review it before agreeing."
+            )
+        return data
 
     def policy_field_names(self):
         return [f"policy_{doc.slug}" for doc in self.policy_documents]

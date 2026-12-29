@@ -1,49 +1,51 @@
 # Storm Spotter Suite
+## What is Storm Spotter Suite?
+Storm Spotter Suite helps amateur radio teams work with weather and radio-oriented information sharing and coordination.
 
-_This application provides assistance and tooling to teams of storm spotters.._
+Spotters can share reports and locations on a live map, net control stations can track check-ins, and teams can receive National Weather Service alerts in Slack.
 
-> ⚠️ **Not a life-safety tool.** This app does not replace official NOAA/NWS warnings, EAS/WEA alerts, or your local emergency management guidance. Operator safety is the operator's responsibility. You are responsible for your own safety. Use your brain. This machine has none.
+## Important Information
+> ⚠️ **Not a life-safety tool.** This app does not replace official NOAA/NWS warnings, EAS/WEA alerts, or your local emergency management guidance. This app CAN fail, as can the data streams. Operator safety is the operator's responsibility. You are solely responsible for your own safety. Use your brain. This machine has none.
 
-> ⚠️ **The developer is not responsible for damage or injury for your use of this tool.** By using this code, you agree that you will not sue me if you get kilt 👗, disassembled 🦾, diskaboomerated ⚡, knocked on your coconut 🧊, go to the land of Oz 🌪️, break a nail 💅, get your feelings hurt or become prone to fits of rage 😡, or experience any other injury 🤕, boo-boo 🩹, damage 🩼 or mental illness 🤪, resulting from the use of this code. See the [disclaimer](docs/disclaimer.md).
+> ⚠️ **The developer is not responsible for damage or injury for your use of this tool.** By using this code, you agree that you will not sue me if you getharmed in any way, to include: kilt 👗, disassembled 🦾, diskaboomerated ⚡, knocked on your coconut 🧊, go to the land of Oz 🌪️, break a nail 💅, get your feelings hurt or become prone to fits of rage 😡, or experience any other injury 🤕, boo-boo 🩹, damage 🩼 or mental illness 🤪, resulting from the use of this code. See the [disclaimer](docs/disclaimer.md).
 
-## Why This Exists
+## Why was this built, instead of using someone else's existing solution?
+See: [The Boring History/Old Men Arguing](docs/history.md)
 
-I've been a licensed amateur radio operator since 2008, when I lived in Springfield, MO, and in that time I've seen this hobby's worst side up close — the politics, the ego, and the misbehavior some people bring to what should be a shared, cooperative pursuit. I've also seen its best side: everyday operators who just want to be useful, sharpen their skills, and help their community when the weather turns bad, too often overshadowed by the weirdo types.
+## Start here
 
-Storm Spotter Suite is my attempt to serve the amateur radio and weather-spotting community at large — not any single club, agency, or brand — with tooling that makes running a weather net or a spotting effort more efficient. It's built for operators still faithful to the traditional Amateur's Code that good hams have followed for generations: considerate, loyal, progressive, friendly, balanced, and patriotic. If that's how you operate, this tool is for you.
+| I want to… | Where to start |
+|---|---|
+| See what the suite does | [Executive summary](docs/manuals/executive-summary.md) or [feature summary](docs/manuals/feature-summary.md) |
+| Sign in, use the map, or send a spotter report | [User guide](docs/manuals/user-guide.md) |
+| Run a net and prepare an after-action report | [Net control guide](docs/manuals/net-control-guide.md) |
+| Review flags or handle anonymous reports | [Moderator guide](docs/manuals/moderator-guide.md) |
+| Deploy the server and complete first-time setup | [Install guide](docs/manuals/install-guide.md) |
+| Configure the site or set up Slack alerts | [Configuration guide](docs/manuals/configuration-guide.md) |
+| Manage accounts and roles | [Admin guide](docs/manuals/admin-guide.md) |
+| Back up, upgrade, or troubleshoot the stack | [Operations guide](docs/manuals/operations-guide.md) |
 
-It's also why this project stays deliberately independent of any one organization's brand or control — see [Trademarks](docs/trademarks.md). The tool should serve the community, not answer to a single group's politics.
+The [manuals index](docs/manuals/README.md) describes each guide’s audience and explains the sample data and editable diagrams.
 
-## Documentation
+## Technical reference
 
-- [Manuals](docs/manuals/README.md) — executive and feature summaries; install, configuration, admin, moderator, net control, user and operations guides
-- [Requirements](docs/requirements.md) — what we are building toward
-- [Installation](docs/installation.md) — setup procedures, CI/CD
-- [Trademarks](docs/trademarks.md) — naming/logo policy, SKYWARN®/NWS non-affiliation
-- [Disclaimer](docs/disclaimer.md) — warranty, safety, and support terms
-- [Privacy Policy](docs/privacy-policy.md) — what data is collected, who it's shared with, and user data rights
-- [Code of Conduct](docs/code-of-conduct.md) — content and behavior rules
-- This README — how to use the app
+- [Installation and settings](docs/installation.md) covers Docker Compose, first-time setup, site settings, and health checks.
+- [Technical references](docs/manuals/README.md#technical-references) cover individual features, infrastructure, and deployment pipelines.
+- [Requirements](docs/requirements.md) tracks planned and implemented features.
+- [Terminology](docs/terminology.md) explains the language used in the app, Slack, and the manuals.
+- [Database schema review](docs/schema/mvp1-schema-review.md) explains the design decisions behind the [SQL schema](docs/schema/mvp1-ddl.sql).
 
-## Features
+## Community and policies
 
-1. **Weather alert relay to Slack** — captures incoming weather alerts and relays them to a configured Slack channel, so a team of spotters can monitor active alerts without watching a separate feed.
-
-## Installation
-
-See [docs/installation.md](docs/installation.md).
-
-## Usage
-
-_How to run and use the app, with examples._
+- [Contributing](CONTRIBUTING.md) explains how to report bugs, test changes, and open a GitHub pull request.
+- [Code of conduct](docs/code-of-conduct.md) explains the rules for people using the app, including what they can post in reports and photos.
+- [Privacy policy](docs/privacy-policy.md) explains what data the suite collects, who can see it, and your rights.
+- [Trademarks](docs/trademarks.md) covers project branding and independence from SKYWARN® and the NWS.
+- [Disclaimer](docs/disclaimer.md) covers safety, warranty, and support.
 
 ## Support
 
 There is no guaranteed support for this project — see [docs/disclaimer.md](docs/disclaimer.md). It's maintained by one person, for free. If your organization needs guaranteed support or uptime, fork it and build your own team around it, as permitted by the license below.
-
-## Contributing
-
-_How to contribute changes, run tests, and lint the code._
 
 ## License
 

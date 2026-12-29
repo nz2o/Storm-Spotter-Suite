@@ -1,7 +1,7 @@
 """Policy documents users agree to (FR-102/103/104).
 
-The text lives in the repo (docs/<slug>.md, copied into the image). `sync_policies` runs
-on every deploy: when a document's content changes it records a new version and makes it
+A published site privacy policy overrides the repository default. On deployment,
+`sync_policies` runs: when a document's content changes it records a new version and makes it
 current. Existing users are not asked to re-agree when a policy changes; new signups agree
 to whatever is current, and each acceptance row pins the exact version.
 """
@@ -10,11 +10,15 @@ import hashlib
 import re
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
+
+from apps.core.models import SiteSetting
 
 from .models import PolicyAcceptance, PolicyDocument
 
+PRIVACY = PolicyDocument.Slug.PRIVACY_POLICY
+PRIVACY_KEY = "accounts.privacy_policy"
 SLUGS = [choice.value for choice in PolicyDocument.Slug]
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 
@@ -23,9 +27,19 @@ def policy_path(slug):
     return settings.POLICY_DIR / f"{slug}.md"
 
 
-def read_policy(slug):
+def default_policy(slug):
     path = policy_path(slug)
     return path.read_text(encoding="utf-8") if path.exists() else None
+
+
+def privacy_override():
+    return SiteSetting.objects.filter(pk=PRIVACY_KEY).values_list("value", flat=True).first()
+
+
+def read_policy(slug):
+    if slug == PRIVACY and (text := privacy_override()):
+        return text
+    return default_policy(slug)
 
 
 def _title(slug, text):
@@ -36,35 +50,63 @@ def _title(slug, text):
 def sync_policies():
     """Record a new current version for each document whose text changed.
     Returns {slug: "created" | "unchanged" | "missing"}."""
-    results = {}
-    for slug in SLUGS:
-        text = read_policy(slug)
-        if text is None:
-            results[slug] = "missing"
-            continue
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        current = PolicyDocument.objects.filter(slug=slug, is_current=True).first()
-        if current and current.content_sha256 == digest:
-            results[slug] = "unchanged"
-            continue
-        now = timezone.now()
-        with transaction.atomic():
-            PolicyDocument.objects.filter(slug=slug, is_current=True).update(is_current=False)
-            existing = PolicyDocument.objects.filter(slug=slug, content_sha256=digest).first()
-            if existing:  # reverted to an earlier text: make that version current again
-                existing.is_current = True
-                existing.save(update_fields=["is_current"])
-            else:
-                PolicyDocument.objects.create(
-                    slug=slug,
-                    version=f"{now:%Y-%m-%d}-{digest[:8]}",
-                    title=_title(slug, text),
-                    content_sha256=digest,
-                    effective_at=now,
-                    is_current=True,
-                )
-        results[slug] = "created"
-    return results
+    return {slug: sync_policy(slug) for slug in SLUGS}
+
+
+def _lock_policy(slug):
+    # Deployment sync and administrator edits must serialize even on the first publish.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [f"policy:{slug}"])
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@transaction.atomic
+def publish_privacy(text, by, expected):
+    """None restores the bundled policy. Reject edits based on an outdated copy."""
+    _lock_policy(PRIVACY)
+    if digest(read_policy(PRIVACY) or "") != expected:
+        return False
+    if text is None:
+        if not default_policy(PRIVACY):
+            raise ValueError("The bundled privacy policy is unavailable.")
+        SiteSetting.objects.filter(pk=PRIVACY_KEY).delete()
+    else:
+        SiteSetting.objects.update_or_create(
+            key=PRIVACY_KEY, defaults={"value": text, "updated_by": by}
+        )
+    sync_policy(PRIVACY)
+    return True
+
+
+@transaction.atomic
+def sync_policy(slug):
+    _lock_policy(slug)
+    text = read_policy(slug)
+    if text is None:
+        return "missing"
+    checksum = digest(text)
+    current = PolicyDocument.objects.filter(slug=slug, is_current=True)
+    if current.filter(content_sha256=checksum).exists():
+        return "unchanged"
+    current.update(is_current=False)
+    now = timezone.now()
+    doc, created = PolicyDocument.objects.get_or_create(
+        slug=slug,
+        content_sha256=checksum,
+        defaults={
+            "version": f"{now:%Y-%m-%d}-{checksum[:8]}",
+            "title": _title(slug, text)[:200],
+            "effective_at": now,
+            "is_current": True,
+        },
+    )
+    if not created:
+        doc.is_current = True
+        doc.save(update_fields=["is_current"])
+    return "created"
 
 
 def current_documents():
@@ -124,7 +166,18 @@ def _rewrite_link(match):
 
 def render_markdown(text):
     import markdown
+    import nh3
 
-    # Our own repo documents (trusted), not user input. Links between the policies point
-    # at their pages here; links to other repo files become plain text.
-    return markdown.markdown(_REL_LINK.sub(_rewrite_link, text), extensions=["extra", "sane_lists"])
+    html = markdown.markdown(_REL_LINK.sub(_rewrite_link, text), extensions=["extra", "sane_lists"])
+    return nh3.clean(
+        html,
+        tags=set(
+            (
+                "a p br hr em strong del code pre blockquote h1 h2 h3 h4 h5 h6 "
+                "ul ol li table thead tbody tr th td"
+            ).split()
+        ),
+        attributes={"a": {"href", "title"}},
+        url_schemes={"https", "http", "mailto"},
+        link_rel="noopener noreferrer",
+    )

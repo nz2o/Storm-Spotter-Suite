@@ -1,0 +1,36 @@
+{% extends "console/page.html" %}
+{% block page_title %}Privacy policy{% endblock %}
+{% block page %}
+<p><a href="{% url 'console:accounts' %}#privacy">← Accounts and privacy contact</a></p>
+<section class="panel" id="privacy-policy">
+  <h1>Privacy policy</h1>
+  <p>Readers see {% if custom %}your site’s published version{% else %}the bundled default{% endif %}.
+    <a href="{% url 'policy' 'privacy-policy' %}" target="_blank" rel="noopener">View published policy</a></p>
+  <p>Publishing replaces the policy immediately and keeps your edits across upgrades.
+    Existing members keep their previous agreements. The privacy contact appears automatically.</p>
+  {% if preview %}
+    <h2>Preview · unpublished</h2>
+    {% include "accounts/_policy.html" with html=preview %}
+  {% endif %}
+  <form method="post" class="stack">
+    {% csrf_token %}
+    {{ form.non_field_errors }}{{ form.revision }}{{ form.revision.errors }}
+    <label for="{{ form.markdown.id_for_label }}">{{ form.markdown.label }}</label>
+    {{ form.markdown }}{{ form.markdown.errors }}
+    <small class="muted">Use # for the title, ## for sections, **bold** for emphasis, and [label](https://example.org) for links. Scripts and images are removed.</small>
+    <div class="row">
+      <button class="btn" name="action" value="preview">Preview</button>
+      <button class="btn primary" name="action" value="publish">Publish policy</button>
+    </div>
+  </form>
+  {% if can_restore %}
+  <details>
+    <summary>Restore the bundled policy</summary>
+    <p>This replaces your site’s policy immediately. Future updates will follow the bundled text.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ form.revision.value }}">
+      <button class="btn" name="action" value="restore">Restore default policy</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

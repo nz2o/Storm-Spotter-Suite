@@ -38,6 +38,7 @@ from .forms import (
     EventTypeForm,
     NwwsConfigForm,
     PrivacyContactForm,
+    PrivacyPolicyForm,
     SigninProviderForm,
     SlackConfigForm,
     StreamForm,
@@ -1930,6 +1931,45 @@ def account_settings(request):
         approval.set_slack_auto_approve_mode(mode, request.user)
     messages.success(request, "Account request settings saved.")
     return redirect("console:accounts")
+
+
+@staff_member_required
+def privacy_policy(request):
+    from apps.accounts import policies, privacy
+
+    custom = policies.privacy_override()
+    default = policies.default_policy(policies.PRIVACY)
+    current = custom or default or ""
+    form = PrivacyPolicyForm(
+        request.POST if request.method == "POST" else None,
+        initial={"markdown": current, "revision": policies.digest(current)},
+    )
+    preview = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        restore = action == "restore" and bool(default and custom)
+        if restore or (action == "publish" and form.is_valid()):
+            text = None if restore else form.cleaned_data["markdown"]
+            if policies.publish_privacy(text, request.user, request.POST.get("revision")):
+                messages.success(
+                    request,
+                    "Default policy restored." if restore else "Site policy published.",
+                )
+                return redirect("console:privacy-policy")
+            form.add_error(None, "The policy changed. Copy your edits, then reload to review it.")
+        elif form.is_valid():
+            preview = policies.render_markdown(form.cleaned_data["markdown"])
+    return render(
+        request,
+        "console/privacy_policy.html",
+        {
+            "form": form,
+            "preview": preview,
+            "custom": bool(custom),
+            "can_restore": bool(custom and default),
+            "privacy_contact": privacy.contact(),
+        },
+    )
 
 
 @staff_member_required

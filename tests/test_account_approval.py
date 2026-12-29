@@ -32,6 +32,9 @@ def signup_data(**overrides):
     }
     for slug in policies.SLUGS:
         data[f"policy_{slug}"] = "on"
+    for doc in policies.current_documents():
+        if doc.slug == policies.PRIVACY:
+            data["privacy_version"] = doc.version
     data.update(overrides)
     return data
 

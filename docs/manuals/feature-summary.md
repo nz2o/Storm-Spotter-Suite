@@ -1,7 +1,8 @@
 # Feature summary
 
-Every feature of Storm Spotter Suite, grouped by area, with where to read more. FR numbers
-refer to [requirements.md](../requirements.md).
+[Alerts](#alerts-and-slack-relay) · [Reports](#storm-reports) · [Map](#live-map) · [Nets](#nets) · [Accounts](#people-and-security) · [Operations](#administration-and-operations)
+
+Use the **Guide** column for instructions. FR numbers link features to the [requirements](../requirements.md).
 
 ## Alerts and Slack relay
 
@@ -72,6 +73,7 @@ refer to [requirements.md](../requirements.md).
 | Location status and tracking | Offline, In service, Responding, On site, Mobile, Home, Work; history kept for the member's choice | [User](user-guide.md#your-status-and-location) |
 | Distress calls | PAN-PAN or MAYDAY, on the map and in Slack | [User](user-guide.md#distress-calls) |
 | Suspensions and bans | Moderators up to 48 hours; administrators any length | [Moderator](moderator-guide.md#suspending-an-account) |
+| Site privacy policy | Read the policy in a popup. Administrators can preview, publish, and restore Markdown. | [Admin](admin-guide.md#edit-the-privacy-policy) |
 | Privacy | Data download, deactivation, privacy contact, COPPA removal | [Admin](admin-guide.md#removing-and-reactivating-accounts) |
 | Read-only API | Keys per person, scoped to reports or nets, rate-limited | [Configuration](configuration-guide.md#11-distress-calls-and-the-api) |
 
@@ -86,5 +88,5 @@ refer to [requirements.md](../requirements.md).
 | Status and errors | Feeds, upstream API health, rate limits, an errors and warnings list with secrets masked | [Operations](operations-guide.md#monitoring) |
 | Generated keys and passwords | Secret key, encryption key, database and Redis passwords made by the stack | [Operations](operations-guide.md#keys-and-passwords) |
 | Separate database logins | The app runs as `sss_app`, not a superuser; a DBA login from the wizard | [Operations](operations-guide.md#database-logins) |
-| Automatic upgrades | Migrations at start; PostgreSQL 18 data moved to 19 by itself | [Operations](operations-guide.md#upgrades) |
+| Automatic upgrades | Application migrations run at startup | [Operations](operations-guide.md#upgrades) |
 | Statistics | Nets, user activity, alert relay, moderation, spotter training, licenses | [Admin](admin-guide.md#statistics) |

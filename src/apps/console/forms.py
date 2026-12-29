@@ -459,6 +459,25 @@ class AccountNotifyForm(forms.Form):
         return url
 
 
+class PrivacyPolicyForm(forms.Form):
+    revision = forms.CharField(widget=forms.HiddenInput)
+    markdown = forms.CharField(
+        label="Privacy policy (Markdown)",
+        max_length=100000,
+        widget=forms.Textarea(attrs={"rows": 22, "class": "mono"}),
+    )
+
+    def clean_markdown(self):
+        from django.utils.html import strip_tags
+
+        from apps.accounts.policies import render_markdown
+
+        text = self.cleaned_data["markdown"].replace("\r\n", "\n") + "\n"
+        if not strip_tags(render_markdown(text)).strip():
+            raise forms.ValidationError("Enter policy text that readers can see.")
+        return text
+
+
 class PrivacyContactForm(forms.Form):
     """Config → Accounts → Privacy requests (privacy policy, "Accountability")."""
 

@@ -1,22 +1,21 @@
 # Admin guide
 
-For administrators, after the site is set up. Setting it up is in the
-[Configuration guide](configuration-guide.md). Administrators also have every power that
-moderators and net control have, so the [Moderator guide](moderator-guide.md) and the
-[Net control guide](net-control-guide.md) apply too.
+Use the [configuration guide](configuration-guide.md) for initial setup. For daily
+tasks, jump to [accounts](#accounts-and-roles), [Slack](#alerts-and-slack),
+[report log](#report-log), or [errors](#errors-and-warnings).
 
 ## The admin site
 
-The admin site is a separate site from the public one, with its own sign-in (signing in on
-the public site doesn't sign you in to the admin). Only administrators get in. It has:
+Choose **Admin panel** from your user menu and sign in separately. Only administrators
+have access.
 
-- **Config:** the settings pages, grouped in the top bar.
-- **Data admin** (App Config → Data admin): Django's admin for the app's tables: users,
-  net types, repeaters, callsign authorities, checklists, disposition reasons, places,
-  spotter reports.
-- **The setup wizard** (App Config → Setup wizard), to rerun first-time setup.
+| To do this | Open |
+|---|---|
+| Change settings or check service status | **Config** |
+| Edit records such as users, repeaters, or checklists | **App Config → Data admin** |
+| Repeat first-time setup | **App Config → Setup wizard** |
 
-People who can use it see **Admin panel** in their user menu on the public site.
+Administrators can also [moderate reports](moderator-guide.md) and [run nets](net-control-guide.md).
 
 ![Data admin](images/data-admin.png)
 
@@ -42,6 +41,21 @@ People who can use it see **Admin panel** in their user menu on the public site.
 - **Trained spotter:** mark someone trained; training dates are on their profile.
 
 ![Config → Accounts](images/config-accounts.png)
+
+### Edit the privacy policy
+
+1. Open **Config → Accounts → Privacy requests**. Save the contact name and email
+   separately. They appear above the policy automatically.
+2. Select **Edit privacy policy**. The editor starts with the published Markdown.
+   Use `# Privacy Policy` for the title and `##` for section headings.
+3. Choose **Preview** to check the formatting and links. Preview does not save a draft.
+4. Choose **Publish policy** to update the footer link, signup, and agreement page
+   immediately. Open **View published policy** to verify the result.
+
+A site policy stays in place across upgrades. To follow the bundled document
+again, expand **Restore the bundled policy** and choose **Restore default policy**.
+Save a copy of your text first if you want to reuse it. Existing members keep
+their original agreement records and are not prompted again.
 
 ### Editing someone's profile
 
