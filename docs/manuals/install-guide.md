@@ -5,14 +5,14 @@ Use this guide to deploy a server. For a development build, see
 
 ## What you need
 
-- **A Linux server** (or anything that runs Docker) with Docker Engine and the Compose
-  plugin (v2.20 or later). About 6 GB of memory and 4 to 6 CPU cores suit a regional
+- **A Linux x86-64 server** with curl, Docker Engine and a current Compose
+  plugin. About 6 GB of memory and 4 to 6 CPU cores suit a regional
   group, with the APRS monitor. More memory if you load the local TIGER geocoder.
 - **Disk:** a few GB for the database. The FCC license data adds about 300 MB
   (amateur) and 175 MB (GMRS). The TIGER geocoder adds 1 to 8 GB per state.
-- **A reverse proxy** you already run (nginx, Nginx Proxy Manager, Caddy, Traefik,
+- **For remote access, a reverse proxy** you already run (nginx, Nginx Proxy Manager, Caddy, Traefik,
   Pangolin) for TLS. The stack doesn't include one.
-- **Two host names,** for example `spotter.example.org` (public) and
+- **For public deployment, two host names,** for example `spotter.example.org` (public) and
   `spotter-admin.example.org` (admin). The admin site must not be open to the internet:
   publish it only through a VPN, an SSH tunnel or a proxy route with its own
   authentication.
@@ -38,32 +38,53 @@ Use this guide to deploy a server. For a development build, see
 
 ## Deploying
 
-For public GitHub Container Registry images, set both variables in the deployment
-environment. Use `dev` for the latest tested main build. Once the first production
-release is published, use `latest` for both images to follow releases.
+### New installation
 
-```dotenv
-APP_IMAGE=ghcr.io/nz2o/storm-spotter-suite:dev
-DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:dev
-```
+Run the [quick start](../../README.md#start-with-docker) on the Docker host.
+No GitHub account, repository clone or local build is required. The installer creates
+`storm-spotter-suite/` with a Compose file and a small `.env` for the image names
+and network bindings. Docker generates the keys and passwords in named volumes.
+Keep those volumes together with your database backups.
 
-- **Maintainers** — The GitLab pipeline deploys from the self-hosted instance.
-- **By hand** — Use the deployment Compose file on your Docker host.
+The `dev` channel follows tested builds of the main branch. For releases,
+`sh install.sh latest` selects release images for a new installation. For an existing
+installation, follow [Updating](#updating) instead. Keep both images on the same channel.
+
+### Manual installation
+
+To start the same stack without the script, use a fresh directory and an unused
+Compose project name. Both ports are restricted to the Docker host by default here.
 
 ```sh
 mkdir storm-spotter-suite && cd storm-spotter-suite
-# Copy docker-compose.deploy.yml and .env.example from the repository, then:
-cp .env.example .env
-# In .env set APP_IMAGE and DB_IMAGE, the ports and binds, and COMPOSE_PROFILES if you want
-# APRS. Leave DJANGO_SECRET_KEY, POSTGRES_PASSWORD and FIELD_ENCRYPTION_KEY blank: the
-# keys service generates them. Leave DJANGO_SUPERUSER_* blank to use the setup wizard.
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/docker-compose.deploy.yml -o docker-compose.deploy.yml
+umask 077
+cat > .env <<'EOF'
+APP_IMAGE=ghcr.io/nz2o/storm-spotter-suite:latest
+DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:latest
+PUBLIC_BIND=127.0.0.1
+ADMIN_BIND=127.0.0.1
+EOF
 docker compose -p storm-spotter-suite -f docker-compose.deploy.yml pull
 docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
 ```
 
-Then point your reverse proxy at the public port (default 8000) and, through a protected
-route, the admin port (default `127.0.0.1:8001`). With TLS at the proxy, the wizard's
-first step sets the proxy options for you.
+### Connect to the server
+
+On the Docker host, open [the admin wizard](http://127.0.0.1:8001/setup/).
+From another computer, replace `user@server` with your SSH destination and run this
+on that computer. Leave the session open while using the same localhost links.
+
+```sh
+ssh -N -L 8000:127.0.0.1:8000 -L 8001:127.0.0.1:8001 user@server
+```
+
+For a public deployment, route HTTPS through a reverse proxy on the host to
+`127.0.0.1:8000`. Keep port 8001 behind a protected route or tunnel. Enter the
+addresses you intend to use in the wizard. For a local trial use
+`http://127.0.0.1:8000` and `http://127.0.0.1:8001` with the HTTPS proxy option off.
+
+Run the remaining commands from the new `storm-spotter-suite` directory.
 
 ## First-time setup
 
@@ -161,7 +182,9 @@ errors and warnings every service has logged.
 
 ## Updating
 
-Pull the new image and start the stack again:
+[Back up the stack](operations-guide.md#backups) and review the
+[release notes](../../CHANGELOG.md). To change channels, edit both image tags in
+`.env`. Keep the project name and existing volumes. Then run these commands:
 
 ```sh
 docker compose -p storm-spotter-suite -f docker-compose.deploy.yml pull

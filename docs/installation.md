@@ -2,15 +2,16 @@
 
 Choose the instructions for your environment.
 
+- **Try the public images** — Use the [Docker quick start](../README.md#start-with-docker) for a new localhost installation.
 - **Deploy a server** — Follow the [install guide](manuals/install-guide.md#deploying) to start the published images, connect your reverse proxy, and complete setup. The database image includes PostgreSQL 19 and PostGIS 3.7.
 - **Run from source** — Follow [Local installation](#local-installation) to build the stack with Docker Compose.
 - **Update an existing server** — [Back up the stack](manuals/operations-guide.md#backups), then follow the [upgrade procedure](manuals/operations-guide.md#upgrades).
 
 ## Requirements
 
-- Docker Engine with the Compose plugin (`docker compose`, v2.20+)
+- Docker Engine with the Compose plugin (`docker compose`, current version)
 - For a public deployment, a reverse proxy (Caddy, Traefik, nginx, etc.) for TLS and public routing. The stack doesn't include one; it only publishes ports.
-- Docker builds the application image. No local Python installation is required.
+- The public installer uses curl and prebuilt Linux x86-64 images. Only source installs build the app locally.
 
 ## Local installation
 

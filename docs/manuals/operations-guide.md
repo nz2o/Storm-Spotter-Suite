@@ -191,8 +191,8 @@ flowchart TD
   migrations its image has that the database doesn't, and applies them first (a Postgres
   lock lets one container do it), so updating containers one at a time is safe.
   `AUTO_MIGRATE=false` leaves migrations to the `migrate` service alone.
-- **The database image:** use `db:19` for the newest tested PostgreSQL 19 build with its
-  security fixes; a new major version is a deliberate switch. CI rebuilds the image when
+- **The database image:** on GHCR, match the application channel (`dev` or `latest`).
+  The internal GitLab registry also provides `db:19`. CI rebuilds the image when
   the upstream `postgis/postgis:19-3.7` image moves on, or once it's six days old.
 
 See [PostgreSQL 19 image tags](../infrastructure.md#postgresql-19-images).
@@ -261,8 +261,8 @@ Never run `down -v` unless you mean to delete the database, the keys and the upl
 ## Development and CI
 
 - Merge requests deploy to internal dev. Protected `main` pushes publish both images to
-  GHCR as `dev` after checks pass. Protected `vX.Y.Z` tags publish `latest` after production
-  deployment. GitLab retains the commit and release tags.
+  GHCR as `dev` after checks pass. Protected `vX.Y.Z` tags publish `latest` after checks pass.
+  The production deployment is a separate manual job. GitLab retains versioned images.
 - **After changing `docker/db`,** set `DB_IMAGE` in `.gitlab-ci.yml` to the tag
   `tests/test_db_image.py` asks for.
 - **Database changes** update [mvp1-ddl.sql](../schema/mvp1-ddl.sql) and add a round to
@@ -300,3 +300,18 @@ variable to return to preview mode. The job checks the two packages listed in th
 [install guide](install-guide.md#deploying). It keeps tagged images and their platform
 manifests and skips versions updated within 24 hours. Publishing and cleanup share
 a GitLab resource lock. Avoid changing tags manually while cleanup runs.
+
+### Preparing a release
+
+1. Update the version in `pyproject.toml` and run `uv lock`. Record the same version,
+   date and any compatibility or migration steps in the [release notes](../../CHANGELOG.md).
+2. Merge the tested changes. Check the main pipeline and install the public `dev`
+   images on a clean host. Verify setup, both health endpoints and a restart.
+3. Tag only the approved main commit with a protected `vMAJOR.MINOR.PATCH` tag.
+   When the tag reaches GitHub, its release workflow publishes the matching changelog
+   entry. Check that the release appears. Verify both `latest` images through anonymous
+   pulls and record their digests and the commit in the GitLab release. Never move a tag.
+4. To deploy that version to production, verify the target host, configuration, backups
+   and recovery plan. Run **deploy-release** on that tag's pipeline. It uses the
+   versioned GitLab images and runs migrations. Check the job result and both health
+   endpoints separately, since the optional job does not gate publication.

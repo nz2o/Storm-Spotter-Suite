@@ -97,8 +97,11 @@ def test_moving_tags_follow_the_app():
     dev = job("deploy-dev")
     assert 'for tag in dev "${db_tag%%-*}"; do' in dev  # db:dev and db:19
     assert dev.index("db_tag=") > dev.index("!reference [.deploy_template")  # after deploying
-    release = job("deploy-release")
-    assert 'for tag in latest "${db_tag%%-*}"; do' in release
+    release = job("ghcr-publish")
+    assert 'for release_tag in "$CI_COMMIT_TAG" latest; do' in release
+    assert 'docker push "$CI_REGISTRY_IMAGE:$release_tag"' in release
+    assert 'docker push "$CI_REGISTRY_IMAGE/db:$release_tag"' in release
+    assert 'docker push "$CI_REGISTRY_IMAGE/db:${db_tag%%-*}"' in release
     tag = re.search(r"^  DB_IMAGE: \S+:(\S+)$", CI, re.M).group(1)
     assert tag.split("-")[0] == "19"  # db:19 is the PostgreSQL major
 
@@ -108,3 +111,16 @@ def test_images_rebuild_fresh_when_stale():
         script = job(name)
         assert "--no-cache" in script and f'--label "{label}=$(date +%s)"' in script
         assert 'REFRESH_DAYS: "6"' in script
+
+
+def test_release_publication_is_independent_of_production():
+    deploy = job("deploy-release")
+    assert "stage: production" in deploy
+    assert "needs: [ghcr-publish, db-image]" in deploy
+    assert "when: manual" in deploy and "allow_failure: true" in deploy
+    assert 'APP_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"' in deploy
+    assert 'DB_IMAGE: "$CI_REGISTRY_IMAGE/db:$CI_COMMIT_TAG"' in deploy
+    publish = job("ghcr-publish")
+    assert "if: *protected_release" in publish
+    assert "docker compose" not in publish
+    assert "ENV_FILE" not in publish
