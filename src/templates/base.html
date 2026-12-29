@@ -95,9 +95,16 @@
     <!--sss:content-->{% block content %}{% endblock %}<!--/sss:content-->
   </main>
   <footer class="footer">
-    Not a life-safety tool. Follow official NWS warnings and local emergency management.
-    {% url 'policy' 'privacy-policy' as privacy_url %}
-    {% if privacy_url %}<a href="{{ privacy_url }}">Privacy Policy</a>{% endif %}
+    <span>Not a life-safety tool. Follow official NWS warnings and local emergency management.</span>
+    <nav class="footer-links" aria-label="Policies and source code">
+      {% url 'policy' 'privacy-policy' as privacy_url %}
+      {% if privacy_url %}
+      <a href="{{ privacy_url }}">Privacy Policy</a>
+      <a href="{% url 'policy' 'disclaimer' %}">Disclaimer</a>
+      <a href="{% url 'policy' 'code-of-conduct' %}">Code of Conduct</a>
+      {% endif %}
+      <a href="https://github.com/nz2o/Storm-Spotter-Suite" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
   </footer>
   {% if privacy_url %}
   <dialog id="policy-popup" class="report-dialog" aria-label="Site policy">
