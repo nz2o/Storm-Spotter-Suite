@@ -92,11 +92,36 @@ reviewed round by round in [mvp1-schema-review.md](../schema/mvp1-schema-review.
 `/healthz` reports `"partitions": "error"` if this month's is missing:
 `sss exec admin entrypoint manage ensure_partitions` fixes it.
 
-**Settings for a small host** (6 GB and 6 cores for the whole stack). Each can be changed
-with a `PG_*` variable in the env file:
+### PostgreSQL memory budget
+
+For an existing deployment, check that the database service in your Compose file
+supports `PG_MEMORY_LIMIT`. Earlier Compose files ignore this setting. Back up the
+stack before changing it. For a 12 GiB host, the installer’s half-RAM settings are
+
+```dotenv
+PG_MEMORY_LIMIT=6144m
+PG_SHARED_BUFFERS=1536MB
+PG_EFFECTIVE_CACHE_SIZE=4608MB
+```
+
+Set these in `.env` and run `sss up -d --wait` during a maintenance window.
+The database restarts. Verify the limit with `docker stats --no-stream`.
+To restore the defaults, remove all three overrides and run the same command.
+Leave `work_mem` unchanged unless you have measured query concurrency.
+
+Check memory across all services during busy periods. On a 12 GiB host the 6 GiB
+database cap leaves 6 GiB for everything else, including the OS. By default the
+web and admin sites each run three processes, the APRS API runs two and Celery
+starts one worker process per CPU. On a host with many CPUs and limited RAM,
+review `CELERY_CONCURRENCY`, `WEB_CONCURRENCY` and `APRS_API_WORKERS` before
+increasing the database limit.
+
+With the APRS worker enabled, the host needs at least 8 GB of RAM. We recommend 12 GB or more.
+These figures cover the whole stack. Use `PG_*` variables to adjust the PostgreSQL defaults.
 
 | Setting | Default | Env |
 |---|---|---|
+| Database container limit | Uncapped | `PG_MEMORY_LIMIT` |
 | `shared_buffers` | 512MB | `PG_SHARED_BUFFERS` |
 | `effective_cache_size` | 1536MB | `PG_EFFECTIVE_CACHE_SIZE` |
 | `work_mem` | 16MB | `PG_WORK_MEM` |

@@ -37,8 +37,8 @@ For server components and optional services, see the [architecture diagram](oper
 
 ## What it takes to run
 
-- **A server:** about 6 GB of memory and a few CPU cores serve a regional group, APRS
-  monitor included. The database settings are tuned for that size by default.
+- **Server capacity** — With the APRS worker enabled, plan for at least 8 GB of RAM
+  for the whole stack. We recommend 12 GB or more and 4 to 6 CPU cores for a regional group.
 - **Software:** Docker with Compose. Everything else is in the stack. TLS comes from the
   reverse proxy you already run.
 - **Accounts:** an NWS contact address (required by api.weather.gov), a Slack workspace

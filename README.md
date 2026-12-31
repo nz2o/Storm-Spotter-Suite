@@ -31,8 +31,13 @@ curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/insta
 curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- dev
 ```
 
-Both commands include **APRS** by default. Append `--no-aprs` to skip it or
+Both commands include **APRS** by default. Allow **8 GB of RAM minimum** for the
+whole stack with APRS enabled. **12 GB or more is recommended.**
+Append `--no-aprs` to skip it or
 `--tiger` to add the local TIGER geocoder. You can [combine these options](docs/manuals/install-guide.md#aprs-and-tiger).
+
+To [limit PostgreSQL to half the host’s RAM](docs/manuals/install-guide.md#postgresql-memory),
+append `--postgres-half-ram` to either command.
 
 The [installer](install.sh) detects the Docker host’s private IPv4 address and
 prints the setup URL. Open that URL from a browser on the same trusted LAN.

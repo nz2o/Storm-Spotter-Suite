@@ -8,13 +8,15 @@ case "${1:-}" in
 esac
 profiles=aprs
 tiger=false
+pg_half=false
 for option in "$@"; do
     case "$option" in
         --local-only) local_only=true ;;
         --no-aprs) profiles= ;;
         --tiger) tiger=true ;;
+        --postgres-half-ram) pg_half=true ;;
         *)
-            echo "Usage: sh install.sh [dev|latest] [--local-only] [--no-aprs] [--tiger]" >&2
+            echo "Usage: sh install.sh [dev|latest] [--local-only] [--no-aprs] [--tiger] [--postgres-half-ram]" >&2
             exit 2
             ;;
     esac
@@ -41,6 +43,27 @@ lan_address() {
         }'
 }
 
+# A containerized Docker host can report the physical server's RAM. Include
+# visible ancestor limits (cgroup v2 and v1) when sizing the database.
+memory_limits() {
+    awk '/^MemTotal:/ { printf "%.0f\n", $2 * 1024 }' /proc/meminfo
+    while IFS=: read -r hierarchy controllers path; do
+        case ",$controllers," in
+            ,,) root=/sys/fs/cgroup; file=memory.max ;;
+            *,memory,*) root=/sys/fs/cgroup/memory; file=memory.limit_in_bytes ;;
+            *) continue ;;
+        esac
+        dir=$root${path%/}
+        while :; do
+            if [ -r "$dir/$file" ]; then
+                cat "$dir/$file"
+            fi
+            [ "$dir" != "$root" ] || break
+            dir=${dir%/*}
+        done
+    done < /proc/self/cgroup
+}
+
 docker compose version >/dev/null
 project=storm-spotter-suite
 label="com.docker.compose.project=$project"
@@ -62,6 +85,33 @@ if [ "$local_only" = false ]; then
     fi
 fi
 
+if [ "$pg_half" = true ]; then
+    memory=$(docker info --format '{{.MemTotal}} {{.MemoryLimit}}')
+    case "$memory" in
+        *" true") total=${memory% true} ;;
+        *) echo "Docker memory limits are unavailable. Omit --postgres-half-ram." >&2; exit 1 ;;
+    esac
+    total_mib=$(memory_limits | awk -v total="$total" '
+        /^[0-9]+$/ && $1 + 0 < total + 0 { total = $1 }
+        END { print int(total / 1048576) }')
+    budget=$((total_mib / 2))
+    if [ "$budget" -lt 1024 ]; then
+        echo "Cannot verify at least 1 GiB for PostgreSQL. Check Docker and host RAM." >&2
+        exit 1
+    fi
+    echo "Detected RAM: $total_mib MiB. App, workers, Redis and OS share $((total_mib - budget)) MiB if PostgreSQL reaches its limit."
+    case "$profiles" in
+        aprs*)
+            if [ "$total_mib" -lt 8192 ]; then
+                echo "Warning: the whole stack with APRS requires 8 GiB minimum. Increase RAM or use --no-aprs." >&2
+            elif [ "$total_mib" -lt 12288 ]; then
+                echo "With APRS enabled, 12 GiB or more is recommended for the whole stack."
+            fi
+            ;;
+    esac
+    echo "PostgreSQL container limit: $budget MiB. Shared buffers: $((budget / 4)) MiB."
+fi
+
 umask 077
 mkdir "$project"
 cd "$project"
@@ -73,6 +123,14 @@ DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:$channel
 PUBLIC_BIND=$bind
 ADMIN_BIND=$bind
 EOF
+if [ "$pg_half" = true ]; then
+    cat >> .env <<EOF
+PG_MEMORY_LIMIT=${budget}m
+PG_SHARED_BUFFERS=$((budget / 4))MB
+PG_EFFECTIVE_CACHE_SIZE=$((budget * 3 / 4))MB
+EOF
+    unset PG_MEMORY_LIMIT PG_SHARED_BUFFERS PG_EFFECTIVE_CACHE_SIZE
+fi
 if [ -n "$profiles" ]; then
     echo "COMPOSE_PROFILES=$profiles" >> .env
 fi

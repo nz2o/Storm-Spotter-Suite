@@ -370,6 +370,9 @@ Login/logout history itself lives in its own event table (FR-63), not as columns
 
 ## Non-Functional Requirements
 
+- **PostgreSQL tuning (owner request 2026-12-30, implemented)** — Offer `--postgres-half-ram` to cap the database container at half the detected RAM and size its shared buffers and planner cache estimate within that budget. Show the remaining budget for the app, workers, Redis and OS and warn when total memory is below the APRS minimum. Preserve the defaults when omitted.
+
+- **Host memory (FR-201, owner request 2026-12-30)** — With the APRS worker enabled, the host needs at least 8 GB of RAM. We recommend 12 GB or more.
 - **Performance:** Cache `api.weather.gov` responses and minimize external calls — the API is rate-limited. Prefer serving rendered/aggregated data from PostgreSQL over hitting upstream APIs directly wherever practical.
 - **Reliability:**
 - **Security:** Every user has an individual login; no shared credentials. Multiple authentication methods are supported side by side (Google OAuth, database auth), with room to add more providers later. Access is role-based (administrator, moderator, standard user). The admin control panel is a network-isolated separate service (FR-111), not just an app-level permission check — it can be bound to an internal network, VPN, or reverse-proxy rule the public map app isn't subject to. No secrets are ever committed to the git repository — Docker/runtime configuration is supplied via git-ignored `.env` files (see `.gitignore` and Technology Stack), and the repo's `.gitignore` is kept current as new tooling/config is added, not written once and forgotten.
