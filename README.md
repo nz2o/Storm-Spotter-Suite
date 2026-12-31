@@ -31,9 +31,16 @@ curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/insta
 curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- dev
 ```
 
-The [installer](install.sh) pulls the selected public images and starts both sites
-on localhost. Open [first-time setup](http://127.0.0.1:8001/setup/) on the Docker host
-and use the command printed by the installer to get your one-time code.
+The [installer](install.sh) detects the Docker host’s private IPv4 address and
+prints the setup URL. Open that URL from a browser on the same trusted LAN.
+Both sites use plain HTTP. Restrict ports 8000 and 8001 to trusted devices.
+
+For localhost only, append `--local-only` after `latest` or `dev`. The installer
+also falls back to localhost if detection fails. For a previous localhost install,
+follow [direct LAN access](docs/manuals/install-guide.md#direct-lan-access) to change
+the bindings without reinstalling.
+
+Use the command printed by the installer to retrieve the one-time code on the host.
 
 See the [install guide](docs/manuals/install-guide.md#deploying) for remote access,
 manual installation and release images. Read the [release notes](CHANGELOG.md)
