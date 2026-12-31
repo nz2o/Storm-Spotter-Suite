@@ -57,7 +57,7 @@ to create an LXC container with Docker.
 | `migrate` | One-shot: the app's database login, migrations, the setup code |
 | `db` | PostgreSQL 19 with PostGIS 3.7 and the TIGER geocoder (the stack's own image) |
 | `redis` | Background job queue and cache |
-| APRS services | Optional (`COMPOSE_PROFILES=aprs`): a receive-only APRS-IS monitor |
+| APRS services | Receive-only APRS-IS monitor included by the installer unless you pass `--no-aprs` |
 | `tiger-setup` | Optional (`COMPOSE_PROFILES=tiger`): a local address geocoder |
 
 ## Deploying
@@ -74,6 +74,35 @@ Choose `latest` for the current release or `dev` for a tested build of the main
 branch. Bash reads the installer from the pipe, so no `chmod` is needed. For an existing
 installation, follow [Updating](#updating) instead. Keep both images on the same channel.
 
+### APRS and TIGER
+
+The installer starts the APRS API and listener after `aprs-migrate` finishes.
+TIGER stays off unless you request it. To install both, run
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- latest --tiger
+```
+
+Append these options after `latest` or `dev` in any order. You can also add `--local-only`.
+
+| Services | Installer options | `COMPOSE_PROFILES` value |
+|---|---|---|
+| APRS (default) | None | `aprs` |
+| APRS and TIGER | `--tiger` | `aprs,tiger` |
+| TIGER only | `--no-aprs --tiger` | `tiger` |
+| Neither | `--no-aprs` | Omit the setting |
+
+For an **existing installation**, edit the single `COMPOSE_PROFILES` entry in
+`.env` or add it if missing. To enable both, use `COMPOSE_PROFILES=aprs,tiger`.
+Apply the changes from your installation directory.
+
+```sh
+docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
+```
+
+The `tiger-setup` job prepares the database and exits. Load the states you need in
+**Config → FCC ULS Data**. Allow 1 to 8 GB per state.
+
 ### Manual installation
 
 This example restricts both ports to the Docker host. Use a fresh directory and an
@@ -88,6 +117,7 @@ APP_IMAGE=ghcr.io/nz2o/storm-spotter-suite:latest
 DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:latest
 PUBLIC_BIND=127.0.0.1
 ADMIN_BIND=127.0.0.1
+COMPOSE_PROFILES=aprs
 EOF
 docker compose -p storm-spotter-suite -f docker-compose.deploy.yml pull
 docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait

@@ -31,6 +31,9 @@ curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/insta
 curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- dev
 ```
 
+Both commands include **APRS** by default. Append `--no-aprs` to skip it or
+`--tiger` to add the local TIGER geocoder. You can [combine these options](docs/manuals/install-guide.md#aprs-and-tiger).
+
 The [installer](install.sh) detects the Docker host’s private IPv4 address and
 prints the setup URL. Open that URL from a browser on the same trusted LAN.
 Both sites use plain HTTP. Restrict ports 8000 and 8001 to trusted devices.

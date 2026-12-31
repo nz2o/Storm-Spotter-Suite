@@ -6,13 +6,21 @@ local_only=false
 case "${1:-}" in
     dev|latest) channel=$1; shift ;;
 esac
-if [ "${1:-}" = --local-only ]; then
-    local_only=true
-    shift
-fi
-if [ "$#" -ne 0 ]; then
-    echo "Usage: sh install.sh [dev|latest] [--local-only]" >&2
-    exit 2
+profiles=aprs
+tiger=false
+for option in "$@"; do
+    case "$option" in
+        --local-only) local_only=true ;;
+        --no-aprs) profiles= ;;
+        --tiger) tiger=true ;;
+        *)
+            echo "Usage: sh install.sh [dev|latest] [--local-only] [--no-aprs] [--tiger]" >&2
+            exit 2
+            ;;
+    esac
+done
+if [ "$tiger" = true ]; then
+    profiles=${profiles:+$profiles,}tiger
 fi
 
 # Ask the local kernel for the preferred source address. No packet is sent.
@@ -65,6 +73,9 @@ DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:$channel
 PUBLIC_BIND=$bind
 ADMIN_BIND=$bind
 EOF
+if [ -n "$profiles" ]; then
+    echo "COMPOSE_PROFILES=$profiles" >> .env
+fi
 if [ "$bind" != 127.0.0.1 ]; then
     echo "DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,$bind" >> .env
 fi
