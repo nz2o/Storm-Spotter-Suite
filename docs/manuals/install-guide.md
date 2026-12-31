@@ -6,8 +6,9 @@ Use this guide to deploy a server. For a development build, see
 ## What you need
 
 - **A Linux x86-64 server** with curl, Docker Engine and a current Compose
-  plugin. About 6 GB of memory and 4 to 6 CPU cores suit a regional
-  group, with the APRS monitor. More memory if you load the local TIGER geocoder.
+  plugin. Plan for 4 to 6 CPU cores for a regional group.
+- **RAM with the APRS worker enabled** — 8 GB minimum for the whole stack.
+  We recommend **12 GB or more**. Allow extra memory for the local TIGER geocoder.
 - **Disk:** a few GB for the database. The FCC license data adds about 300 MB
   (amateur) and 175 MB (GMRS). The TIGER geocoder adds 1 to 8 GB per state.
 - **For remote access, a reverse proxy** you already run (nginx, Nginx Proxy Manager, Caddy, Traefik,
@@ -27,11 +28,11 @@ to create an LXC container with Docker.
 
 1. Review the [installer source](https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh),
    then run the recommended command in the **Proxmox VE host shell** on an x86-64 host.
-   It requests a Debian container with Docker Compose, 6 CPU cores, 8 GiB of RAM
-   and 64 GiB of disk space.
+   It requests a Debian container with Docker Compose, 6 CPU cores, 12 GiB of RAM
+   and 64 GiB of disk space. For the minimum APRS configuration, set `var_ram="8192"`.
 
    ```bash
-   var_docker_compose='yes' var_docker_socket='l' var_cpu="6" var_ram="8192" var_disk="64" var_os='debian' bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh)"
+   var_docker_compose='yes' var_docker_socket='l' var_cpu="6" var_ram="12288" var_disk="64" var_os='debian' bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh)"
    ```
 
    The `l` (lowercase L) setting enables Docker’s unauthenticated TCP socket on
@@ -102,6 +103,39 @@ docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
 
 The `tiger-setup` job prepares the database and exits. Load the states you need in
 **Config → FCC ULS Data**. Allow 1 to 8 GB per state.
+
+### PostgreSQL memory
+
+For a fresh install, add `--postgres-half-ram` after `latest` or `dev`. The flag
+works with all other installer options. Without it, the installer leaves the
+database container uncapped and uses the existing PostgreSQL defaults.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- latest --postgres-half-ram
+```
+
+The installer uses the smallest RAM total it can see from Docker, Linux and
+the current cgroup hierarchy. In Proxmox, check that the reported budget fits
+the Docker LXC. Docker must support memory limits. The installer stops if it
+cannot calculate a database budget of at least 1 GiB.
+
+The 8 GB minimum and 12 GB recommendation with APRS apply to the **whole stack**.
+If PostgreSQL reaches its cap, the web and admin sites, Celery workers, Redis,
+APRS, other services and the operating system share the remaining RAM.
+
+| Total RAM | Database limit | App and system share | Shared buffers | Planner cache estimate |
+|---|---|---|---|---|
+| 8 GiB | 4 GiB | 4 GiB | 1 GiB | 3 GiB |
+| 12 GiB | 6 GiB | 6 GiB | 1.5 GiB | 4.5 GiB |
+| 16 GiB | 8 GiB | 8 GiB | 2 GiB | 6 GiB |
+
+The limit covers the whole database container. Docker does not reserve the
+memory in advance. The planner estimate allocates no memory. Concurrent queries
+and maintenance can still exceed the limit and cause the kernel to kill database
+processes. Monitor memory during large imports.
+
+The installer saves fixed values in `.env`. After resizing the host or LXC,
+review the [PostgreSQL settings](operations-guide.md#postgresql-memory-budget).
 
 ### Manual installation
 

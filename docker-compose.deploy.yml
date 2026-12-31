@@ -70,8 +70,9 @@ services:
     restart: unless-stopped
     # Time for a clean shutdown (the default 10 s can cut a busy server off mid-checkpoint).
     stop_grace_period: 1m
-    # Server settings, each overridable in the env file (see .env.example): sized for a
-    # 6 GB, 6-core host running the app and the APRS monitor (2026-12-26 review).
+    mem_limit: ${PG_MEMORY_LIMIT:-0}
+    # Server settings can be overridden in the env file (see .env.example).
+    # Whole stack with APRS enabled: 8 GB RAM minimum, 12 GB or more recommended.
     command:
       - postgres
       - -c

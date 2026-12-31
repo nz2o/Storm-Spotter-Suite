@@ -43,12 +43,13 @@ How it's set up:
 
 ## Database settings
 
-The `db` service starts PostgreSQL with settings for a small host: 6 GB of memory and 6 cores for the whole stack, APRS monitor included. Each one can be changed in the env file (`PG_*` in `.env.example`) without touching the compose file:
+With the APRS worker enabled, the host needs at least 8 GB of RAM. We recommend 12 GB or more. This is the total for the stack. Override individual PostgreSQL settings using the `PG_*` variables listed in `.env.example`.
 
 | Setting | Default | Env | What it's for |
 |---|---|---|---|
-| `shared_buffers` | 512MB | `PG_SHARED_BUFFERS` | PostgreSQL's own cache. About a quarter of the stack's memory on a bigger host |
-| `effective_cache_size` | 1536MB | `PG_EFFECTIVE_CACHE_SIZE` | How much the planner may assume is cached (it allocates nothing). About three quarters |
+| Database container memory | No explicit cap | `PG_MEMORY_LIMIT` | [Optional half-RAM budget](manuals/install-guide.md#postgresql-memory) |
+| `shared_buffers` | 512MB | `PG_SHARED_BUFFERS` | PostgreSQL's own cache. The installer uses 25% of the database budget when tuning is enabled |
+| `effective_cache_size` | 1536MB | `PG_EFFECTIVE_CACHE_SIZE` | How much the planner may assume is cached (it allocates nothing). The installer estimates 75% of the database budget when tuning is enabled |
 | `work_mem` | 16MB | `PG_WORK_MEM` | Per sort or hash. The ULS count bubbles' sort spilled to disk at the stock 4MB |
 | `maintenance_work_mem` / `autovacuum_work_mem` | 128MB / 64MB | `PG_MAINTENANCE_WORK_MEM` / `PG_AUTOVACUUM_WORK_MEM` | Index builds and vacuums after FCC loads. The APRS tables vacuum often |
 | `max_wal_size` / `checkpoint_timeout` | 2GB / 15min | `PG_MAX_WAL_SIZE` / `PG_CHECKPOINT_TIMEOUT` | Fewer checkpoints during FCC loads (the stock 1GB / 5min checkpointed every few seconds). `max_wal_size` is disk |
