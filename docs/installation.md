@@ -3,6 +3,7 @@
 Choose the instructions for your environment.
 
 - **Try the public images** — Use the [Docker quick start](../README.md#start-with-docker) for automatic LAN access or append `--local-only` for loopback.
+- **Choose services** — The installer includes APRS by default. [Add TIGER or skip APRS](manuals/install-guide.md#aprs-and-tiger) on either channel.
 - **Use Proxmox VE** — [Prepare a Docker host in an LXC container](manuals/install-guide.md#proxmox-ve), then run the installer inside it.
 - **Connect from another computer** — Use [SSH forwarding](manuals/install-guide.md#connect-to-the-server) or [direct LAN access](manuals/install-guide.md#direct-lan-access).
 - **Deploy a server** — Follow the [install guide](manuals/install-guide.md#deploying) to start the published images, connect your reverse proxy, and complete setup. The database image includes PostgreSQL 19 and PostGIS 3.7.

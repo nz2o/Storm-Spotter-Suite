@@ -43,6 +43,7 @@ def test_public_channel(tmp_path, tag):
         f"DB_IMAGE=ghcr.io/nz2o/storm-spotter-suite/db:{tag}",
         "PUBLIC_BIND=127.0.0.1",
         "ADMIN_BIND=127.0.0.1",
+        "COMPOSE_PROFILES=aprs",
     ]
     assert config.stat().st_mode & 0o077 == 0
     assert (project / "docker-compose.deploy.yml").read_bytes() == (
@@ -94,3 +95,24 @@ def test_loopback_only(tmp_path, monkeypatch, route, args):
     assert (
         "ADMIN_BIND=127.0.0.1" in (tmp_path / "storm-spotter-suite/.env").read_text().splitlines()
     )
+
+
+@pytest.mark.parametrize("channel", ["dev", "latest"])
+@pytest.mark.parametrize(
+    "options,profiles",
+    [
+        ([], ["aprs"]),
+        (["--no-aprs"], []),
+        (["--tiger"], ["aprs,tiger"]),
+        (["--no-aprs", "--tiger"], ["tiger"]),
+        (["--tiger", "--local-only", "--no-aprs"], ["tiger"]),
+    ],
+)
+def test_installer_profiles(tmp_path, monkeypatch, channel, options, profiles):
+    monkeypatch.setenv("COMPOSE_PROFILES", "pg-upgrade")
+    result = run_installer(tmp_path, channel, *options)
+    assert result.returncode == 0
+    lines = (tmp_path / "storm-spotter-suite/.env").read_text().splitlines()
+    assert [
+        line.split("=", 1)[1] for line in lines if line.startswith("COMPOSE_PROFILES=")
+    ] == profiles
