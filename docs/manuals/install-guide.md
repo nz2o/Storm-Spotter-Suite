@@ -19,6 +19,30 @@ Use this guide to deploy a server. For a development build, see
 - **An email address or web page** for the NWS's User-Agent rule. Alerts aren't fetched
   until it's set.
 
+### Proxmox VE
+
+If you run Proxmox VE, you can use the third-party
+[Community Scripts Docker installer](https://community-scripts.org/scripts/docker)
+to create an LXC container with Docker.
+
+1. Review the [installer source](https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh),
+   then run the recommended command in the **Proxmox VE host shell** on an x86-64 host.
+   It requests a Debian container with Docker Compose, 6 CPU cores, 8 GiB of RAM
+   and 64 GiB of disk space.
+
+   ```bash
+   var_docker_compose='yes' var_docker_socket='l' var_cpu="6" var_ram="8192" var_disk="64" var_os='debian' bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh)"
+   ```
+
+   The `l` (lowercase L) setting enables Docker’s unauthenticated TCP socket on
+   `127.0.0.1:2375` inside the container. Keep it local. If you only need the Unix
+   socket, use `var_docker_socket='n'` instead.
+
+2. Open the **new container’s console** and run `docker compose version` to verify Compose.
+3. Run the [Storm Spotter Suite quick start](../../README.md#start-with-docker) inside
+   that container. For [SSH access](#connect-to-the-server), use the container’s address
+   as the SSH destination. The setup page listens on the container’s loopback interface.
+
 ## What gets deployed
 
 ![Services in the stack](diagrams/architecture.png)
@@ -46,8 +70,8 @@ No GitHub account, repository clone or local build is required. The installer cr
 and network bindings. Docker generates the keys and passwords in named volumes.
 Keep those volumes together with your database backups.
 
-The `dev` channel follows tested builds of the main branch. For releases,
-`sh install.sh latest` selects release images for a new installation. For an existing
+Choose `latest` for the current release or `dev` for a tested build of the main
+branch. Bash reads the installer from the pipe, so no `chmod` is needed. For an existing
 installation, follow [Updating](#updating) instead. Keep both images on the same channel.
 
 ### Manual installation

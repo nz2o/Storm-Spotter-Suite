@@ -14,15 +14,24 @@ See: [The Boring History/Old Men Arguing](docs/history.md)
 
 ## Start with Docker
 
-On a Linux x86-64 host with Docker Engine, Docker Compose and curl, run these commands
-from a directory where you can create a new `storm-spotter-suite` folder.
+Running Proxmox VE? You can [prepare a Docker container](docs/manuals/install-guide.md#proxmox-ve) first.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh -o install.sh
-sh install.sh latest
+On a Linux x86-64 host with Docker Engine, Docker Compose, curl and Bash, choose
+one command. Run it where you can create a new `storm-spotter-suite` folder.
+
+**Latest release (recommended)**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- latest
 ```
 
-The [installer](install.sh) pulls the public release images and starts both sites
+**Development build from the main branch**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- dev
+```
+
+The [installer](install.sh) pulls the selected public images and starts both sites
 on localhost. Open [first-time setup](http://127.0.0.1:8001/setup/) on the Docker host
 and use the command printed by the installer to get your one-time code.
 

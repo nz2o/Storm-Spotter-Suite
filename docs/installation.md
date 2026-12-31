@@ -3,6 +3,7 @@
 Choose the instructions for your environment.
 
 - **Try the public images** — Use the [Docker quick start](../README.md#start-with-docker) for a new localhost installation.
+- **Use Proxmox VE** — [Prepare a Docker host in an LXC container](manuals/install-guide.md#proxmox-ve), then run the installer inside it.
 - **Deploy a server** — Follow the [install guide](manuals/install-guide.md#deploying) to start the published images, connect your reverse proxy, and complete setup. The database image includes PostgreSQL 19 and PostGIS 3.7.
 - **Run from source** — Follow [Local installation](#local-installation) to build the stack with Docker Compose.
 - **Update an existing server** — [Back up the stack](manuals/operations-guide.md#backups), then follow the [upgrade procedure](manuals/operations-guide.md#upgrades).
