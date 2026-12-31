@@ -1,5 +1,7 @@
 # Diagrams
 
+See the [public data model](../../data-model.md) for the Mermaid entity relationship diagrams.
+
 Each diagram in this folder is a draw.io file (`.drawio`) with a PNG export beside it. The PNGs carry the
 diagram inside them, so draw.io can open and edit the PNG too.
 

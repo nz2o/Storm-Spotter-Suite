@@ -4,6 +4,7 @@ Choose the instructions for your environment.
 
 - **Try the public images** — Use the [Docker quick start](../README.md#start-with-docker) for automatic LAN access or append `--local-only` for loopback.
 - **Choose services** — The installer includes APRS by default. [Add TIGER or skip APRS](manuals/install-guide.md#aprs-and-tiger) on either channel.
+- **Plan a Raspberry Pi field host that reconnects briefly to sync** — Review the [proposed offline service list](offline.md#what-runs-offline). Offline deployment is still in the backlog.
 - **Tune PostgreSQL** — [Limit the database container to half of host RAM](manuals/install-guide.md#postgresql-memory) with `--postgres-half-ram`.
 - **Use Proxmox VE** — [Prepare a Docker host in an LXC container](manuals/install-guide.md#proxmox-ve), then run the installer inside it.
 - **Connect from another computer** — Use [SSH forwarding](manuals/install-guide.md#connect-to-the-server) or [direct LAN access](manuals/install-guide.md#direct-lan-access).
