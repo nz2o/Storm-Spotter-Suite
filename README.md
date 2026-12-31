@@ -75,6 +75,8 @@ The [manuals index](docs/manuals/README.md) describes each guide’s audience an
 - [Technical references](docs/manuals/README.md#technical-references) cover individual features, infrastructure, and deployment pipelines.
 - [Requirements](docs/requirements.md) tracks planned and implemented features.
 - [Terminology](docs/terminology.md) explains the language used in the app, Slack, and the manuals.
+- [Public data model](docs/data-model.md) explains how the tables connect with six ER diagrams and a searchable key catalog.
+- [Offline operations](docs/offline.md) covers planned Raspberry Pi field operations with preloaded maps, local sign-in and brief connections to sync with a central server.
 - [Database schema review](docs/schema/mvp1-schema-review.md) explains the design decisions behind the [SQL schema](docs/schema/mvp1-ddl.sql).
 
 ## Community and policies

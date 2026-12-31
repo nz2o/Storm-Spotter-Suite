@@ -15,6 +15,8 @@
 
 ## Technical references
 
+- [Public data model and ER diagrams](../data-model.md)
+- [Offline operations roadmap](../offline.md)
 - [Installation and site settings](../installation.md)
 - [Accounts, privacy, and roles](../accounts.md)
 - [Spotter reports and places](../reports.md)

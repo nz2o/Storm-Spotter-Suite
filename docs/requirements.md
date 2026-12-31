@@ -301,6 +301,19 @@ Requirements that apply across every module rather than belonging to one.
 | FR-199 | Public repository preparation (owner request 2026-12-29). Keep local maintainer instructions and deployment guides out of published source. Use generic site names in setup examples and tests. GitLab project variables supply runner tags, ports and environment URLs. | Must | Implemented | MVP3 |
 | FR-200 | Public containers (owner request 2026-12-29). Publish app and database images to GHCR as `dev` from protected main and `latest` after release checks. Deploy production manually from the tested release images (owner request 2026-12-29). Schedule cleanup of obsolete untagged versions older than 24 hours while retaining active manifests. | Must | Implemented | MVP3 |
 | FR-201 | Public installation (owner request 2026-12-29). Start the app and database from public images with Docker Compose, protect the admin port, document upgrades and maintain versioned [release notes](../CHANGELOG.md). Detect the LAN address by default, provide `--local-only` and fall back to loopback when detection fails. Document optional [Proxmox VE setup](manuals/install-guide.md#proxmox-ve) with the Community Scripts Docker installer (owner request 2026-12-30). Include APRS by default with `--no-aprs` to opt out. Enable TIGER only with `--tiger` (owner request 2026-12-30). | Must | Implemented | MVP3 |
+| FR-202 | Publish the [data model](data-model.md) with entity relationship diagrams and a table catalog (owner request 2026-12-30). | Should | Implemented | MVP3 |
+
+### 10. Offline operations and synchronization
+
+Owner requests dated 2026-12-30. FR-203 through FR-205 apply only to Raspberry Pi or similar
+small field hosts that periodically reconnect to a central server for brief sync sessions.
+See the [offline roadmap](offline.md) for field tests and open decisions.
+
+| ID | Requirement | Priority | Status | Iteration |
+|---|---|---|---|---|
+| FR-203 | Serve [preloaded regional tiles](offline.md#preloaded-maps) on a Raspberry Pi LAN. Keep CWA boundaries and local net operations available without internet. Omit APRS and disable live polling. Support [normal LAN and licensed amateur radio modes](offline.md#two-network-modes) with or without DNS (owner request 2026-12-30). | Should | Not Started | Backlog |
+| FR-204 | [Sync field records](offline.md#sync-after-reconnection) to a central host over a non-amateur internet connection after reconnecting, preserving logs, nets, reports, attribution and links across retries. | Should | Not Started | Backlog |
+| FR-205 | Support [offline sign-in](offline.md#offline-sign-in) for Slack-linked operators on the trusted LAN and reconcile identities safely on reconnect. Evaluate [authentication over amateur radio](offline.md#us-amateur-radio-rules-and-authentication) separately. | Should | Not Started | Backlog |
 
 ## UI Layout
 
