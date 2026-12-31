@@ -19,6 +19,30 @@ Use this guide to deploy a server. For a development build, see
 - **An email address or web page** for the NWS's User-Agent rule. Alerts aren't fetched
   until it's set.
 
+### Proxmox VE
+
+If you run Proxmox VE, you can use the third-party
+[Community Scripts Docker installer](https://community-scripts.org/scripts/docker)
+to create an LXC container with Docker.
+
+1. Review the [installer source](https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh),
+   then run the recommended command in the **Proxmox VE host shell** on an x86-64 host.
+   It requests a Debian container with Docker Compose, 6 CPU cores, 8 GiB of RAM
+   and 64 GiB of disk space.
+
+   ```bash
+   var_docker_compose='yes' var_docker_socket='l' var_cpu="6" var_ram="8192" var_disk="64" var_os='debian' bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/docker.sh)"
+   ```
+
+   The `l` (lowercase L) setting enables Docker’s unauthenticated TCP socket on
+   `127.0.0.1:2375` inside the container. Keep it local. If you only need the Unix
+   socket, use `var_docker_socket='n'` instead.
+
+2. Open the **new container’s console** and run `docker compose version` to verify Compose.
+3. Run the [Storm Spotter Suite quick start](../../README.md#start-with-docker) inside
+   that container. Use the printed LXC address in your browser. If the installer
+   reports localhost, see [direct LAN access](#direct-lan-access).
+
 ## What gets deployed
 
 ![Services in the stack](diagrams/architecture.png)
@@ -26,7 +50,7 @@ Use this guide to deploy a server. For a development build, see
 | Service | What it does |
 |---|---|
 | `web` | The public site: map, reports, nets, profiles |
-| `admin` | Config, Data admin and the setup wizard; bound to `127.0.0.1` by default |
+| `admin` | Config, Data admin and the setup wizard; use port 8001 on the selected address |
 | `worker`, `beat` | Background jobs and their schedule: polling, Slack, maps, FCC data, geocoding |
 | `nwws` | The NWWS-OI listener; idle until turned on |
 | `keys` | One-shot: makes the secret key, encryption key and the database and Redis passwords |
@@ -46,14 +70,14 @@ No GitHub account, repository clone or local build is required. The installer cr
 and network bindings. Docker generates the keys and passwords in named volumes.
 Keep those volumes together with your database backups.
 
-The `dev` channel follows tested builds of the main branch. For releases,
-`sh install.sh latest` selects release images for a new installation. For an existing
+Choose `latest` for the current release or `dev` for a tested build of the main
+branch. Bash reads the installer from the pipe, so no `chmod` is needed. For an existing
 installation, follow [Updating](#updating) instead. Keep both images on the same channel.
 
 ### Manual installation
 
-To start the same stack without the script, use a fresh directory and an unused
-Compose project name. Both ports are restricted to the Docker host by default here.
+This example restricts both ports to the Docker host. Use a fresh directory and an
+unused Compose project name.
 
 ```sh
 mkdir storm-spotter-suite && cd storm-spotter-suite
@@ -71,7 +95,20 @@ docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
 
 ### Connect to the server
 
-On the Docker host, open [the admin wizard](http://127.0.0.1:8001/setup/).
+For a new quick start, use the setup URL printed by the installer. It uses the
+`ip` command from iproute2 to find a private IPv4 address on the preferred route
+and sets both Docker bindings and Django’s allowed hosts. Check that the selected
+address is reachable from your browser. Use a DHCP reservation to keep it stable.
+
+For a shared network, a same-host proxy or SSH forwarding, opt out of LAN access
+by appending `--local-only` to either command. This example installs the latest release.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- latest --local-only
+```
+
+If detection fails, the installer also selects localhost. In localhost mode,
+open [the admin wizard](http://127.0.0.1:8001/setup/).
 From another computer, replace `user@server` with your SSH destination and run this
 on that computer. Leave the session open while using the same localhost links.
 
@@ -84,7 +121,44 @@ For a public deployment, route HTTPS through a reverse proxy on the host to
 addresses you intend to use in the wizard. For a local trial use
 `http://127.0.0.1:8000` and `http://127.0.0.1:8001` with the HTTPS proxy option off.
 
-Run the remaining commands from the new `storm-spotter-suite` directory.
+### Direct LAN access
+
+For a trusted home network, you can bind both sites to the Docker host’s private
+IPv4 address. In Proxmox, use the address assigned to the **Docker LXC**. Replace
+`192.168.1.50` below with that address. If the installer already chose the right address,
+skip to [first-time setup](#first-time-setup).
+
+HTTP sends the setup code and login credentials unencrypted. Prefer the SSH tunnel
+on shared networks. Restrict both ports to trusted devices and never forward the
+admin port through your router.
+
+If you already ran the localhost installer, keep the existing installation. From
+the directory where you started the installer, run these commands on the Docker host.
+
+```sh
+cd storm-spotter-suite
+cp -p .env .env.before-lan
+```
+
+In `.env`, update the two bindings and add or update the allowed hosts. Keep
+`127.0.0.1` for the internal health checks.
+
+```dotenv
+PUBLIC_BIND=192.168.1.50
+ADMIN_BIND=192.168.1.50
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.50
+```
+
+Apply the changes without removing volumes.
+
+```sh
+docker compose -p storm-spotter-suite -f docker-compose.deploy.yml up -d --wait
+```
+
+Open `http://192.168.1.50:8001/setup/` in the other computer’s browser. For direct
+HTTP, enter `http://192.168.1.50:8000` as the public URL and `http://192.168.1.50:8001`
+as the admin URL. Leave the HTTPS proxy option off. To restore the original bindings,
+copy `.env.before-lan` back to `.env` and repeat the Compose command.
 
 ## First-time setup
 
@@ -94,6 +168,8 @@ set up" (HTTP 503), and every admin page leads to the wizard at `/setup/`.
 ![Setup wizard steps](diagrams/setup-flow.png)
 
 ### 1. Get the setup code
+
+Run the remaining commands from the `storm-spotter-suite` directory on the Docker host.
 
 The code is printed in a box headed `FIRST-TIME SETUP` in the `migrate` and `admin` logs:
 

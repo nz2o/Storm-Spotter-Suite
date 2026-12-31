@@ -14,17 +14,33 @@ See: [The Boring History/Old Men Arguing](docs/history.md)
 
 ## Start with Docker
 
-On a Linux x86-64 host with Docker Engine, Docker Compose and curl, run these commands
-from a directory where you can create a new `storm-spotter-suite` folder.
+Running Proxmox VE? You can [prepare a Docker container](docs/manuals/install-guide.md#proxmox-ve) first.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh -o install.sh
-sh install.sh latest
+On a Linux x86-64 host with Docker Engine, Docker Compose, curl and Bash, choose
+one command. Run it where you can create a new `storm-spotter-suite` folder.
+
+**Latest release (recommended)**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- latest
 ```
 
-The [installer](install.sh) pulls the public release images and starts both sites
-on localhost. Open [first-time setup](http://127.0.0.1:8001/setup/) on the Docker host
-and use the command printed by the installer to get your one-time code.
+**Development build from the main branch**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nz2o/Storm-Spotter-Suite/main/install.sh | bash -s -- dev
+```
+
+The [installer](install.sh) detects the Docker host’s private IPv4 address and
+prints the setup URL. Open that URL from a browser on the same trusted LAN.
+Both sites use plain HTTP. Restrict ports 8000 and 8001 to trusted devices.
+
+For localhost only, append `--local-only` after `latest` or `dev`. The installer
+also falls back to localhost if detection fails. For a previous localhost install,
+follow [direct LAN access](docs/manuals/install-guide.md#direct-lan-access) to change
+the bindings without reinstalling.
+
+Use the command printed by the installer to retrieve the one-time code on the host.
 
 See the [install guide](docs/manuals/install-guide.md#deploying) for remote access,
 manual installation and release images. Read the [release notes](CHANGELOG.md)

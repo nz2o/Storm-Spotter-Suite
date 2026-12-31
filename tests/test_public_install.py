@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run_installer(tmp_path, *args):
     for name, body in {
+        "ip": 'echo "${TEST_ROUTE:-}"',
         "curl": 'cp "$SOURCE/docker-compose.deploy.yml" "$4"',
         "docker": 'echo "$@" >> "$SOURCE_LOG"\nif [ "$1" = volume ]; then echo "${EXISTING:-}"; fi',
     }.items():
@@ -58,3 +59,38 @@ def test_refuses_unknown_tag_and_existing_volumes(tmp_path, monkeypatch):
     monkeypatch.setenv("EXISTING", "existing_volume")
     assert run_installer(tmp_path).returncode == 1
     assert not (tmp_path / "storm-spotter-suite").exists()
+
+
+@pytest.mark.parametrize("tag", ["latest", "dev"])
+@pytest.mark.parametrize("address", ["10.12.34.56", "172.16.0.2", "172.31.255.3", "192.168.1.50"])
+def test_private_route(tmp_path, monkeypatch, tag, address):
+    monkeypatch.setenv("TEST_ROUTE", f"192.0.2.1 via 10.0.0.1 dev eth0 src {address} uid 0")
+    result = run_installer(tmp_path, tag)
+    assert result.returncode == 0
+    assert f"http://{address}:8001/setup/" in result.stdout.decode()
+    lines = (tmp_path / "storm-spotter-suite/.env").read_text().splitlines()
+    assert f"PUBLIC_BIND={address}" in lines
+    assert f"ADMIN_BIND={address}" in lines
+    assert f"DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,{address}" in lines
+
+
+@pytest.mark.parametrize(
+    "route,args",
+    [
+        ("dev eth0 src 10.12.34.56", ["dev", "--local-only"]),
+        ("dev eth0 src 10.12.34.56", ["--local-only"]),
+        ("dev eth0 src 203.0.113.50", []),
+        ("dev eth0 src 172.32.1.2", []),
+        ("dev eth0 src 10.0.0.999", []),
+        ("dev docker0 src 172.17.0.1", []),
+        ("dev wg0 src 10.0.0.1", []),
+    ],
+)
+def test_loopback_only(tmp_path, monkeypatch, route, args):
+    monkeypatch.setenv("TEST_ROUTE", route)
+    result = run_installer(tmp_path, *args)
+    assert result.returncode == 0
+    assert b"http://127.0.0.1:8001/setup/" in result.stdout
+    assert (
+        "ADMIN_BIND=127.0.0.1" in (tmp_path / "storm-spotter-suite/.env").read_text().splitlines()
+    )
